@@ -349,9 +349,24 @@ internal class Office
         if (kind == "solid") { f.Solid(); f.ForeColor.RGB = Rgb(S(fill["color"])); f.Transparency = 0; }
         else { f.TwoColorGradient(2, 1); f.ForeColor.RGB = Rgb(S(fill["from"])); f.BackColor.RGB = Rgb(S(fill["to"])); }
     }
+    static List<string> SelectedSlideIds(dynamic win)
+    {
+        var ids = new List<string>();
+        try
+        {
+            dynamic selection = win.Selection;
+            int type = I(selection.Type);
+            if (type < 1 || type > 3) return ids;
+            try { foreach (dynamic slide in selection.SlideRange) ids.Add(S(slide.SlideID)); }
+            catch (COMException) { ids.Clear(); }
+            if (ids.Count == 0 && (type == 2 || type == 3)) ids.Add(S(win.View.Slide.SlideID));
+        }
+        catch (COMException) { ids.Clear(); }
+        return ids;
+    }
     static Dictionary<string, object> Snapshot(dynamic app, string scope)
     {
-        dynamic doc = app.ActivePresentation, win = app.ActiveWindow, sel = win.Selection;
+        dynamic doc = app.ActivePresentation, win = app.ActiveWindow;
         var ids = new List<string>();
         foreach (dynamic slide in doc.Slides)
             ids.Add(S(slide.SlideID));
@@ -361,24 +376,16 @@ internal class Office
             chosen.AddRange(ids);
         else
         {
-            try
-            {
-                foreach (dynamic sl in sel.SlideRange)
-                    chosen.Add(S(sl.SlideID));
-            }
-            catch (COMException)
-            {
-            }
-            if (chosen.Count == 0)
-                chosen.Add(S(win.View.Slide.SlideID));
+            chosen = SelectedSlideIds(win);
+            Check(chosen.Count > 0 && chosen.All(id => ids.Contains(id)), "无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。");
         }
         Check(chosen.Count <= 60, "每次最多编辑 60 页。");
         var selected = new List<string>();
-        if (scope == "selected" && chosen.Count == 1 && (sel.Type == 2 || sel.Type == 3))
+        if (scope == "selected" && chosen.Count == 1 && (win.Selection.Type == 2 || win.Selection.Type == 3))
         {
             try
             {
-                foreach (dynamic sh in sel.ShapeRange)
+                foreach (dynamic sh in win.Selection.ShapeRange)
                     selected.Add(S(sh.Id));
             }
             catch (COMException)
@@ -439,14 +446,23 @@ internal class Office
                                                   new { width = (double)doc.PageSetup.SlideWidth,
                                                         height = (double)doc.PageSetup.SlideHeight } } };
     }
-    static object PresentationTarget(dynamic doc)
+    static object PresentationTarget(dynamic app, dynamic doc, bool selected)
     {
         var slideIds = new List<string>();
         foreach (dynamic slide in doc.Slides)
             slideIds.Add(S(slide.SlideID));
         Check(slideIds.Count <= 500, "演示稿超过 500 页。");
-        return new { slideIds, size = new { width = (double)doc.PageSetup.SlideWidth,
-                                            height = (double)doc.PageSetup.SlideHeight } };
+        var target = new Dictionary<string, object> { { "slideIds", slideIds },
+            { "size", new { width = (double)doc.PageSetup.SlideWidth, height = (double)doc.PageSetup.SlideHeight } } };
+        if (selected)
+        {
+            Check(slideIds.Count > 0, "当前演示稿没有页面。可选择「插入当前演示稿末尾」。");
+            List<string> selectedIds = SelectedSlideIds(app.ActiveWindow);
+            Check(selectedIds.Count == 1 && slideIds.Contains(selectedIds[0]),
+                  "请在 PowerPoint 的缩略图中只选中一页，再插入。");
+            target["afterSlideId"] = selectedIds[0];
+        }
+        return target;
     }
     static object PowerPoint(dynamic app, Dictionary<string, object> q, string op, string kind)
     {
@@ -461,7 +477,7 @@ internal class Office
         object guard = new { name = S(doc.FullName), window = S(app.ActiveWindow.Caption) };
         if (op == "presentationCopy") { doc.SaveCopyAs(S(q["file"]), 24); return null; }
         if (op == "presentationTarget")
-            return new { guard, target = PresentationTarget(doc) };
+            return new { guard, target = PresentationTarget(app, doc, S(Get(q, "position")) == "selected") };
         if (op == "presentation")
             return new { guard, snapshot = Snapshot(app, S(q["scope"])) };
         if (op == "selection")
@@ -507,23 +523,29 @@ internal class Office
         Same(q["guard"], guard);
         if (op == "append")
         {
-            // Appending does not depend on the current selection or existing shape content.
-            // Keep the original document, page order and dimensions fixed across rendering.
-            Same(q["target"], PresentationTarget(doc));
+            var prepared = D(q["target"]);
+            Same(prepared, PresentationTarget(app, doc, prepared.ContainsKey("afterSlideId")));
+            if (prepared.ContainsKey("afterSlideId"))
+                Check(S(Get(q, "afterSlideId")) == S(prepared["afterSlideId"]), "选中页已变化，请重新选择插入位置。");
             int before = doc.Slides.Count;
             int position = q.ContainsKey("afterSlideId") ? I(doc.Slides.FindBySlideID(I(q["afterSlideId"])).SlideIndex) : before;
             var originals = A(D(q["target"])["slideIds"]).Select(S).ToArray();
+            var added = new List<int>();
             try
             {
                 int n = doc.Slides.InsertFromFile(S(q["file"]), position);
-                Check(n == I(q["count"]) && doc.Slides.Count == before+n, "导入页数与预览不一致。");
+                Check(n > 0 && doc.Slides.Count == before+n, "导入页数与预览不一致。");
                 for (int i=0;i<originals.Length;i++)
                     Check(S(doc.Slides[i < position ? i+1 : i+n+1].SlideID) == originals[i], "插入位置与预览不一致。");
+                for (int i = 1; i <= n; i++)
+                    added.Add(I(doc.Slides[position+i].SlideID));
+                Check(n == I(q["count"]), "导入页数与预览不一致。");
             }
             catch
             {
-                for (int i = doc.Slides.Count; i > 0; i--)
-                    if (!originals.Contains((string)S(doc.Slides[i].SlideID))) doc.Slides[i].Delete();
+                // Only remove positively identified results of this import.
+                foreach (int id in added) doc.Slides.FindBySlideID(id).Delete();
+                Check(doc.Slides.Count == before, "可能已插入部分页面，请检查插入位置后再试。");
                 throw;
             }
             return null;

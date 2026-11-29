@@ -127,10 +127,11 @@ export interface PresentationSnapshot {
   size: PageSize | null;
   skipped: number;
 }
-/** Appending pages depends on the deck and its size, not the current selection. */
 export interface PresentationInsertTarget {
   slideIds: string[];
   size: PageSize | null;
+  /** Bound to a single selected slide only when selection-based insertion was requested. */
+  afterSlideId?: string;
 }
 export interface ShapePatch {
   slideId: string;
@@ -175,7 +176,7 @@ export interface PresentationAccess {
     images?: Record<string, string>,
   ) => Promise<void>;
   focus?: (slideId: string, shapeId?: string) => Promise<void>;
-  prepareInsert: () => Promise<PresentationInsertTarget>;
+  prepareInsert: (position?: 'selected') => Promise<PresentationInsertTarget>;
   insert: (
     base64: string,
     count: number,

@@ -32,7 +32,8 @@ import {
   type EditingTurn,
 } from '../core/editing-conversation';
 import { EditingConversation } from './EditingConversation';
-import { ThemeDesigner } from './ThemeDesigner';
+import { ThemeDesigner, themeSamples } from './ThemeDesigner';
+import { slideThemeEdits } from '../presentation/design-themes';
 import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optimization';
 
 function displayChange(value: unknown, empty: string) {
@@ -512,6 +513,7 @@ export function PresentationEdit({
           <label>
             {t('页面范围', 'Slide range')}
             <select
+              aria-label={t('页面范围', 'Slide range')}
               value={scope}
               disabled={busy}
               onChange={(e) => {
@@ -546,38 +548,37 @@ export function PresentationEdit({
         )}
         {snapshot && (
           <>
-            {working && (
+            {working || access?.capabilities.backgrounds ? (
               <ThemeDesigner
-                key={working.id}
+                key={working?.id || 'live-theme'}
+                kind={working ? 'copy' : 'host'}
+                snapshot={snapshot}
                 runtime={{ busy, run, request, notify, demo }}
                 disabled={
                   needsRead ||
-                  snapshot.scope !== 'all' ||
+                  snapshot.scope !== scope ||
                   Boolean(
                     proposal &&
                     !written &&
                     (chosen.size || actionSelection.size || proposal.slideOrder),
                   )
                 }
-                samples={snapshot.slides.map((s) => {
-                  const data = s.shapes.find((o) => o.chart)?.chart?.data;
-                  return {
-                    title: s.title,
-                    detail: s.shapes.find((o) => o.role === 'body' && o.text)?.text,
-                    values: data?.categories.slice(0, 3).flatMap((label, i) => {
-                      const v = data.series[0]?.values[i];
-                      return typeof v === 'number' ? [{ label, value: v }] : [];
-                    }),
-                  };
-                })}
-                onApply={async (style) => {
+                samples={themeSamples(snapshot.slides)}
+                onApply={async (style, onlySlideId) => {
+                  if (!working) {
+                    if (!access) return;
+                    setNeedsRead(true);
+                    await access.apply(snapshot, slideThemeEdits(snapshot, style));
+                    setProposal(undefined);
+                    return;
+                  }
                   const previous = working;
-                  const copy = working.file.themed(snapshot, style);
+                  const copy = working.file.themed(snapshot, style, onlySlideId);
                   const applied = await showDesignedCopy({ ...working, file: copy });
                   setThemeUndo({ previous, applied });
                 }}
                 onUndo={
-                  themeUndo?.applied === snapshot && !needsRead
+                  working && themeUndo?.applied === snapshot && !needsRead
                     ? async () => {
                         await showDesignedCopy(themeUndo.previous);
                         setThemeUndo(undefined);
@@ -585,6 +586,13 @@ export function PresentationEdit({
                     : undefined
                 }
               />
+            ) : (
+              <p className="field-help">
+                {t(
+                  '此 PowerPoint 入口不支持直接应用主题。请打开 PPTX 工作副本后换主题。',
+                  'This PowerPoint entry cannot apply a theme in place. Open a PPTX working copy to change themes.',
+                )}
+              </p>
             )}
             <button
               className="secondary"

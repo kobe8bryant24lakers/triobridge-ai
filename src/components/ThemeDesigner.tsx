@@ -5,17 +5,33 @@ import {
   builtInThemes,
   parseThemes,
   readableOn,
+  slideThemeEdits,
   themeFonts,
   validatedTheme,
   type DeckTheme,
 } from '../presentation/design-themes';
-import type { PresentationRuntime } from './presentation-runtime';
+import { englishCount, type PresentationRuntime } from './presentation-runtime';
+import type { PresentationAccess, PresentationSnapshot, SlideState } from '../presentation/types';
 
 export interface ThemeSample {
   title: string;
   detail?: string;
   values?: { label: string; value: number }[];
 }
+export function themeSamples(slides: SlideState[]): ThemeSample[] {
+  return slides.map((s) => {
+    const data = s.shapes.find((o) => o.chart)?.chart?.data;
+    return {
+      title: s.title,
+      detail: s.shapes.find((o) => o.role === 'body' && o.text)?.text,
+      values: data?.categories.slice(0, 3).flatMap((label, i) => {
+        const value = data.series[0]?.values[i];
+        return typeof value === 'number' ? [{ label, value }] : [];
+      }),
+    };
+  });
+}
+type ThemeDestination = 'default' | 'selected' | 'all' | 'one';
 const savedKey = 'triobridge.presentation.saved-themes.v1';
 function loadSaved(): DeckTheme[] {
   try {
@@ -35,30 +51,114 @@ function loadSaved(): DeckTheme[] {
 }
 export function ThemeDesigner({
   runtime,
-  samples,
+  samples: originalSamples,
   initialPage = 0,
   onApply,
   onUndo,
   disabled = false,
+  kind = 'draft',
+  host,
+  snapshot,
 }: {
   runtime: Pick<PresentationRuntime, 'busy' | 'run' | 'request' | 'notify' | 'demo'>;
   samples: ThemeSample[];
   initialPage?: number;
-  onApply: (theme: DeckTheme) => void | Promise<void>;
+  onApply: (theme: DeckTheme, onlySlideId?: string) => void | Promise<void>;
   onUndo?: () => void | Promise<void>;
   disabled?: boolean;
+  kind?: 'draft' | 'copy' | 'host';
+  /** The generation preview can also send style-only edits to an open PowerPoint deck. */
+  host?: PresentationAccess;
+  snapshot?: PresentationSnapshot;
 }) {
   const [open, setOpen] = useState(false),
     [ideas, setIdeas] = useState<DeckTheme[]>([]),
     [saved, setSaved] = useState(loadSaved);
   const [selected, setSelected] = useState<DeckTheme>(),
     [samplePage, setSamplePage] = useState(initialPage);
+  const [destination, setDestination] = useState<ThemeDestination>('default'),
+    [hostSnapshot, setHostSnapshot] = useState<PresentationSnapshot>();
+  const liveFromDraft = destination === 'selected' || destination === 'all';
+  const target = liveFromDraft ? hostSnapshot : snapshot;
+  const samples = liveFromDraft ? themeSamples(hostSnapshot?.slides ?? []) : originalSamples;
+  const canStyleHost = Boolean(host?.capabilities.read && host.capabilities.backgrounds);
+  const appliesToHost = kind === 'host' || liveFromDraft;
+  const localPage = Math.min(samplePage, samples.length - 1);
+  const count = destination === 'one' ? 1 : samples.length;
+  async function chooseDestination(next: ThemeDestination) {
+    setDestination(next);
+    setHostSnapshot(undefined);
+    if (next === 'one') return;
+    setSamplePage(next === 'default' ? initialPage : 0);
+    if (!host || (next !== 'selected' && next !== 'all')) return;
+    await runtime.run(t('读取主题应用范围', 'Reading the theme target'), async (signal) => {
+      const read = await host.read(next);
+      if (!read.slides.length)
+        throw Error(t('此范围内没有可应用主题的页面。', 'There are no slides in this scope.'));
+      if (!signal.aborted) setHostSnapshot(read);
+    });
+  }
   const [brief, setBrief] = useState(''),
     [useBrand, setUseBrand] = useState(false),
     [brand, setBrand] = useState('#245887');
   const id = useId(),
     busy = runtime.busy || disabled,
-    sample = samples[Math.min(samplePage, samples.length - 1)];
+    sample: ThemeSample = samples[localPage] ?? {
+      title: t('请先读取目标页', 'Read the target slides first'),
+    };
+  const location = appliesToHost
+    ? t('当前 PowerPoint', 'Open PowerPoint presentation')
+    : kind === 'copy'
+      ? t('PPTX 工作副本', 'PPTX working copy')
+      : t('生成预览', 'Generated preview');
+  const specificPages =
+    target?.scope === 'selected'
+      ? target.slides.map((slide) => slide.index + 1)
+      : destination === 'one'
+        ? [localPage + 1]
+        : undefined;
+  const scopeDescription =
+    liveFromDraft && !hostSnapshot
+      ? t('请先读取目标页。', 'Read the target slides first.')
+      : specificPages
+        ? t(
+            `第 ${specificPages.join('、')} 页`,
+            `${specificPages.length === 1 ? 'Slide' : 'Slides'} ${specificPages.join(', ')}`,
+          )
+        : t(`全部 ${count} 页`, `All ${englishCount(count, 'slide')}`);
+  async function applyTheme(style: DeckTheme) {
+    await runtime.run(t('应用主题', 'Applying theme'), async () => {
+      const theme = validatedTheme(style);
+      if (liveFromDraft) {
+        if (!host || !hostSnapshot) return;
+        setHostSnapshot(undefined);
+        await host.apply(hostSnapshot, slideThemeEdits(hostSnapshot, theme));
+      } else if (destination === 'one' && snapshot) {
+        await onApply(theme, snapshot.slides[localPage].id);
+      } else {
+        await onApply(theme);
+      }
+      setOpen(false);
+      if (kind === 'draft' && !liveFromDraft) {
+        runtime.notify(
+          t(
+            `已更新 ${count} 页生成预览的主题。`,
+            `Updated the theme for ${englishCount(count, 'slide')} in the generated preview.`,
+          ),
+        );
+      } else {
+        const deck = appliesToHost
+          ? t('当前演示稿', 'open presentation')
+          : t('工作副本', 'working copy');
+        runtime.notify(
+          t(
+            `已将主题「${theme.name}」应用到${deck}的 ${count} 页。`,
+            `Applied “${theme.name}” to ${englishCount(count, 'slide')} in the ${deck}.`,
+          ),
+        );
+      }
+    });
+  }
   const selectedTheme = selected && { ...selected, accent: useBrand ? brand : selected.accent };
   function useIdeas(list: DeckTheme[]) {
     setIdeas(list);
@@ -113,7 +213,7 @@ export function ThemeDesigner({
       true,
     );
   }
-  if (!sample) return null;
+  if (!originalSamples.length) return null;
   return (
     <section className="theme-designer" aria-label={t('主题设计', 'Theme designer')}>
       <div className="button-row">
@@ -126,6 +226,8 @@ export function ThemeDesigner({
           onClick={() => {
             if (!open) {
               setSaved(loadSaved());
+              setDestination('default');
+              setHostSnapshot(undefined);
               setSamplePage(initialPage);
               if (!ideas.length) useIdeas(builtInThemes());
             }
@@ -135,7 +237,7 @@ export function ThemeDesigner({
           <Palette size={16} />
           {t('快速换主题', 'Quick themes')}
         </button>
-        {onUndo && (
+        {onUndo && !liveFromDraft && (
           <button
             type="button"
             className="text-button"
@@ -153,6 +255,49 @@ export function ThemeDesigner({
       </div>
       {open && (
         <div id={id} className="theme-sheet">
+          {(kind === 'copy' || (kind === 'draft' && canStyleHost)) && (
+            <label>
+              {t('主题应用范围', 'Apply theme to')}
+              <select
+                aria-label={t('主题应用范围', 'Apply theme to')}
+                value={destination}
+                disabled={busy}
+                onChange={(e) => void chooseDestination(e.target.value as ThemeDestination)}
+              >
+                <option value="default">
+                  {kind === 'copy'
+                    ? t('整个 PPTX 工作副本', 'Entire PPTX working copy')
+                    : t('生成预览', 'Generated preview')}
+                </option>
+                {kind === 'copy' ? (
+                  <option value="one">
+                    {t('工作副本中的预览示例页', 'Previewed slide in the working copy')}
+                  </option>
+                ) : (
+                  <>
+                    {host?.capabilities.selected && (
+                      <option value="selected">
+                        {t('当前 PowerPoint 选中页', 'Selected slides in PowerPoint')}
+                      </option>
+                    )}
+                    <option value="all">
+                      {t('整份现有 PowerPoint 演示稿', 'Entire open PowerPoint presentation')}
+                    </option>
+                  </>
+                )}
+              </select>
+            </label>
+          )}
+          {liveFromDraft && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => void chooseDestination(destination)}
+            >
+              {t('重新读取主题应用范围', 'Refresh the theme target')}
+            </button>
+          )}
           <div className="ppt-field-grid">
             <label>
               {t('风格要求', 'Design brief')}
@@ -168,12 +313,12 @@ export function ThemeDesigner({
               {t('预览示例页', 'Preview slide')}
               <select
                 disabled={busy}
-                value={Math.min(samplePage, samples.length - 1)}
+                value={localPage}
                 onChange={(e) => setSamplePage(Number(e.target.value))}
               >
                 {samples.map((s, i) => (
                   <option key={i} value={i}>
-                    {i + 1}. {s.title}
+                    {(target?.slides[i]?.index ?? i) + 1}. {s.title}
                   </option>
                 ))}
               </select>
@@ -202,7 +347,7 @@ export function ThemeDesigner({
             <button
               type="button"
               className="secondary"
-              disabled={busy || !brief.trim() || runtime.demo}
+              disabled={busy || !samples.length || !brief.trim() || runtime.demo}
               onClick={() => void design()}
             >
               {t('按描述生成三套', 'Generate three from brief')}
@@ -353,19 +498,32 @@ export function ThemeDesigner({
                 </fieldset>
               </details>
               <p className="field-help" role="status">
-                {t(
-                  '已选「' +
-                    selectedTheme.name +
-                    '」 · 全部 ' +
-                    samples.length +
-                    ' 页的背景、字体和配色',
-                  'Selected ' +
-                    selectedTheme.name +
-                    ' · Background, type and colors on all ' +
-                    samples.length +
-                    ' slides',
-                )}
+                {location} · {scopeDescription}
               </p>
+              {appliesToHost && (
+                <p className="field-help">
+                  {t(
+                    '直接修改目标页的背景和文本框字体、颜色。图表、表格和母版沿用原样。',
+                    'Applies slide backgrounds and text fonts and colors in place. Charts, tables and masters keep their styles.',
+                  )}
+                </p>
+              )}
+              {kind === 'copy' && destination === 'one' && (
+                <p className="field-help">
+                  {t(
+                    '只调整本页对象。共享母版和图表配色沿用原样。',
+                    'Styles only this slide’s objects. Shared master and chart colors stay the same.',
+                  )}
+                </p>
+              )}
+              {kind === 'draft' && !canStyleHost && (
+                <p className="field-help">
+                  {t(
+                    '此入口只能更新生成预览。要调整现有页面，请在「编辑现有」打开 PPTX 工作副本。',
+                    'This entry updates the preview. To style existing slides, open a PPTX working copy in Edit existing.',
+                  )}
+                </p>
+              )}
               {saved.includes(selected!) && (
                 <div
                   className="theme-saved-preview"
@@ -381,25 +539,26 @@ export function ThemeDesigner({
               <div className="button-row">
                 <button
                   className="primary"
-                  disabled={busy}
-                  onClick={() =>
-                    void runtime.run(t('应用整稿主题', 'Applying deck theme'), async () => {
-                      await onApply(validatedTheme(selectedTheme));
-                      setOpen(false);
-                      runtime.notify(
-                        t(
-                          '主题「' + selectedTheme.name + '」已应用到 ' + samples.length + ' 页。',
-                          selectedTheme.name + ' applied to ' + samples.length + ' slides.',
-                        ),
-                      );
-                    })
-                  }
+                  type="button"
+                  disabled={busy || (liveFromDraft && !hostSnapshot)}
+                  onClick={() => void applyTheme(selectedTheme)}
                 >
-                  {t(
-                    '应用到全部 ' + samples.length + ' 页',
-                    'Apply to all ' + samples.length + ' slides',
-                  )}
+                  {kind === 'draft' && !liveFromDraft
+                    ? t('更新生成预览', 'Update generated preview')
+                    : t('应用主题', 'Apply theme')}
                 </button>
+                {kind === 'draft' && canStyleHost && !liveFromDraft && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() =>
+                      void chooseDestination(host?.capabilities.selected ? 'selected' : 'all')
+                    }
+                  >
+                    {t('应用到现有演示稿…', 'Apply to open presentation…')}
+                  </button>
+                )}
                 <button
                   type="button"
                   className="text-button"

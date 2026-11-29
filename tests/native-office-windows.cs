@@ -16,10 +16,35 @@ public class TestSlide
     public TestBackground Background = new TestBackground();
     public int SlideIndex { get { return Owner.Items.IndexOf(this) + 1; } }
     public TestSlides Owner { get; set; }
-    public object Shapes { get { throw new Exception("Insertion must not read slide objects."); } }
+    public TestThemeShape[] ThemeShapes;
+    public string Notes;
+    public object Shapes { get { if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
 }
 public class TestColor { public int RGB { get; set; } }
+public class TestThemeShape
+{
+    public int Id, Type, HasTextFrame;
+    public double Left, Top, Width = 600, Height = 40;
+    public string Name;
+    public TestFrame TextFrame;
+    public int[] ChartValues;
+}
+public class TestFrame { public TestTextRange TextRange = new TestTextRange(); }
+public class TestTextRange
+{
+    public string Text = "Original heading";
+    public TestFont Font = new TestFont();
+    public TestParagraph ParagraphFormat = new TestParagraph();
+}
+public class TestFont
+{
+    public string Name = "Arial";
+    public double Size = 20;
+    public int Bold;
+    public TestColor Color = new TestColor();
+}
+public class TestParagraph { public int Alignment = 1; }
 public class TestBackground { public TestBackgroundFill Fill = new TestBackgroundFill(); }
 public class TestBackgroundFill
 {
@@ -64,10 +89,17 @@ public class TestWindow
 {
     // PowerPoint.DocumentWindow does not expose Word/Excel's HWND property.
     public string Caption { get; set; }
-    public object Selection { get { throw new Exception("Insertion must not read a selection."); } }
+    public TestSlideSelection Selected;
+    public TestSlideSelection Selection { get { if (Selected == null) throw new Exception("End insertion must not read a selection."); return Selected; } }
+}
+public class TestSlideSelection
+{
+    public int Type = 1;
+    public TestSlide[] SlideRange;
 }
 public class TestApplication
 {
+    public void StartNewUndoEntry() {}
     public TestPresentation ActivePresentation { get; set; }
     public TestWindow ActiveWindow { get; set; }
 }
@@ -235,18 +267,21 @@ internal class WindowsOfficeTests
         try { return InvokePowerPoint.Invoke(null, new object[] { app, input, op, "" }); }
         catch (TargetInvocationException e) { throw e.InnerException; }
     }
-    static Dictionary<string, object> Prepare(TestApplication app)
+    static Dictionary<string, object> Prepare(TestApplication app, bool selected = false)
     {
         // Round-trip the actual helper result through the IPC JSON representation.
         return (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(
-            Call(app, "presentationTarget", new Dictionary<string, object>())));
+            Call(app, "presentationTarget", selected ? new Dictionary<string, object> {{"position", "selected"}} : new Dictionary<string, object>())));
     }
     static void Append(TestApplication app, Dictionary<string, object> prepared, int count = 2)
     {
-        Call(app, "append", new Dictionary<string, object> {
+        var input = new Dictionary<string, object> {
             { "guard", prepared["guard"] }, { "target", prepared["target"] },
             { "file", "generated.pptx" }, { "count", count }
-        });
+        };
+        var target = (Dictionary<string, object>)prepared["target"];
+        if (target.ContainsKey("afterSlideId")) input["afterSlideId"] = target["afterSlideId"];
+        Call(app, "append", input);
     }
     static void RejectChangedTarget(Action<TestApplication> change, string description)
     {
@@ -560,6 +595,56 @@ internal class WindowsOfficeTests
         Check(app.ActivePresentation.Slides.Items.Select(s=>s.SlideID).SequenceEqual(new[]{256,900,901,257}), "Targeted insertion order");
         Console.WriteLine("Windows PowerPoint backgrounds and anchored insertion: 4 scenarios passed.");
     }
+    static void SelectedSlideScenarios()
+    {
+        var app = App();
+        var slides = app.ActivePresentation.Slides;
+        slides.Add(258); slides.Add(259); slides.Add(260);
+        app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = new[] { slides[2] } };
+        var target = Prepare(app, true);
+        app.ActiveWindow.Selected.SlideRange = new[] { slides[3] };
+        bool rejected = false;
+        try { Append(app, target); } catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && slides.ImportCalls == 0, "Changed selection must not append or insert.");
+        foreach (var invalid in new[] { new TestSlide[0], new[] {slides[1],slides[2]} })
+        {
+            app.ActiveWindow.Selected.SlideRange = invalid;
+            rejected = false;
+            try { Prepare(app, true); } catch (InvalidOperationException) { rejected = true; }
+            Check(rejected && slides.ImportCalls == 0, "An empty or ambiguous selection must not insert.");
+        }
+        app.ActiveWindow.Selected.SlideRange = new[] { slides[2] };
+        Append(app, Prepare(app, true));
+        Check(slides.Items.Select(s => s.SlideID).SequenceEqual(new[]{256,257,900,901,258,259,260}),
+              "The two generated slides must be in source order after slide two.");
+        Console.WriteLine("Windows PowerPoint selected insertion: 4 scenarios passed.");
+    }
+    static void ExistingThemeScenario()
+    {
+        var app = App();
+        var slides = app.ActivePresentation.Slides;
+        slides[1].ThemeShapes = new TestThemeShape[0];
+        var title = new TestThemeShape { Id = 1, Type = 17, Name = "Main Title", HasTextFrame = -1, TextFrame = new TestFrame() };
+        var chart = new TestThemeShape { Id = 2, Type = 3, Name = "Chart", ChartValues = new[] { 5, 9 } };
+        slides[2].ThemeShapes = new[] { title, chart };
+        slides[2].Notes = "Speaker notes";
+        app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = new[] { slides[2] } };
+        var captured = (Dictionary<string,object>)Json.DeserializeObject(Json.Serialize(Call(app, "presentation",
+            new Dictionary<string, object> {{"scope","selected"}})));
+        captured["proposal"] = new {
+            actions = new[] { new { kind = "background", slideId = "257", fill = new { kind = "solid", color = "#18262D" } } },
+            changes = new[] { new { slideId = "257", shapeId = "1", fontName = "Georgia", fontColor = "#F2F5ED" } }
+        };
+        captured["proposal"] = Json.DeserializeObject(Json.Serialize(captured["proposal"]));
+        Call(app,"edit",captured);
+        Check(slides.Items.Select(s => s.SlideID).SequenceEqual(new[] {256,257}) && slides.ImportCalls == 0, "Styling must preserve slide order.");
+        Check(slides[1].Background.Fill.ForeColor.RGB == 0 && slides[2].Background.Fill.ForeColor.RGB == 0x2D2618, "Only the confirmed slide gets a background.");
+        Check(title.TextFrame.TextRange.Text == "Original heading" && title.TextFrame.TextRange.Font.Name == "Georgia" &&
+              title.TextFrame.TextRange.Font.Color.RGB == 0xEDF5F2, "Existing heading should receive the style.");
+        Check(slides[2].Notes == "Speaker notes" && slides[2].ThemeShapes[1] == chart &&
+              chart.ChartValues.SequenceEqual(new[] {5,9}), "Notes and native chart must survive.");
+        Console.WriteLine("Windows PowerPoint existing-slide theme passed.");
+    }
     public static void Main()
     {
         var app = App();
@@ -590,6 +675,8 @@ internal class WindowsOfficeTests
                   .SequenceEqual(new[] { 256, 257 }), "Count mismatch must roll back new slides.");
         Console.WriteLine("Windows PowerPoint insertion: 9 scenarios passed.");
         BackgroundScenarios();
+        SelectedSlideScenarios();
+        ExistingThemeScenario();
         WordScenarios();
         PaneDispatchScenarios();
     }

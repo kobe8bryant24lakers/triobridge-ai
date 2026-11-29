@@ -97,7 +97,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             read: true,
             selected: true,
             reorder: navigator.platform.startsWith('Win'),
-            insert: navigator.platform.startsWith('Win'),
+            insert: true,
             create: true,
             thumbnail: false,
             backup: true,
@@ -116,9 +116,10 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             const checked = validateEdit(proposal, snapshot);
             await call('edit', { token: slideTokens.get(snapshot), proposal: checked });
           },
-          async prepareInsert() {
+          async prepareInsert(position) {
             const result = await call<{ token: string; target: PresentationInsertTarget }>(
               'presentationTarget',
+              position ? { position } : undefined,
             );
             insertTokens.set(result.target, result.token);
             return result.target;

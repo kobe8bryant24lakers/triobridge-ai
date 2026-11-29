@@ -73,9 +73,16 @@ function office() {
       pageSetup: { slideWidth: 720, slideHeight: 540, load },
       getSelectedSlides: vi.fn(() => ({ items: [slides.find((s) => s.id === 'b')!], load })),
       getSelectedShapes: vi.fn(() => ({ items: [heading], load })),
-      insertSlidesFromBase64: () => {
+      insertSlidesFromBase64: (_bytes: string, options: { targetSlideId?: string }) => {
         writes.push('insert');
-        for (let i = 0; i < insertCount; i++) slides.push({ ...slides[0], id: `inserted${i}` });
+        const at = options.targetSlideId
+          ? slides.findIndex((s) => s.id === options.targetSlideId) + 1
+          : 0;
+        slides.splice(
+          at,
+          0,
+          ...Array.from({ length: insertCount }, (_, i) => ({ ...slides[0], id: `inserted${i}` })),
+        );
       },
     },
     sync: async () => {
@@ -97,13 +104,34 @@ function office() {
     partial: () => {
       partial = true;
     },
-    wrongInsertCount: () => {
+    insertTwo: () => {
       insertCount = 2;
     },
   };
 }
 afterEach(() => vi.unstubAllGlobals());
 describe('native PowerPoint bridge transaction boundaries', () => {
+  it('inserts the whole group after the selected second slide and preserves every following slide', async () => {
+    const f = office();
+    f.slides.push({ ...f.slides[0], id: 'd' }, { ...f.slides[0], id: 'e' });
+    f.insertTwo();
+    const target = await f.access.prepareInsert('selected');
+    expect(target.afterSlideId).toBe('b');
+    await f.access.insert('source', 2, target);
+    expect(f.slides.map((s) => s.id)).toEqual(['a', 'b', 'inserted0', 'inserted1', 'c', 'd', 'e']);
+  });
+  it('rejects a changed, missing or ambiguous slide selection without writing', async () => {
+    const f = office(),
+      target = await f.access.prepareInsert('selected');
+    f.presentation.getSelectedSlides.mockReturnValue({ items: [f.slides[0]], load: () => {} });
+    await expect(f.access.insert('source', 1, target)).rejects.toThrow('选中页已变化');
+    for (const items of [[], f.slides.slice(0, 2)]) {
+      f.presentation.getSelectedSlides.mockReturnValue({ items, load: () => {} });
+      await expect(f.access.prepareInsert('selected')).rejects.toThrow('只选中一页');
+      await expect(f.access.insert('source', 1, target)).rejects.toThrow('只选中一页');
+    }
+    expect(f.writes).toEqual([]);
+  });
   it('reads selected objects, recognizes 4:3 titles and preserves small footers', async () => {
     const f = office(),
       snap = await f.access.read('selected');
@@ -203,7 +231,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     await f.access.insert('test', 1, await f.access.prepareInsert());
     expect(f.slides.map((s) => s.id)).toEqual(['a', 'b', 'c', 'inserted0']);
     const bad = office();
-    bad.wrongInsertCount();
+    bad.insertTwo();
     await expect(bad.access.insert('test', 1, await bad.access.prepareInsert())).rejects.toThrow(
       '不要直接重复插入',
     );
