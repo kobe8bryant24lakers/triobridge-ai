@@ -452,12 +452,12 @@ export function downloadBlob(blob: Blob, filename: string) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
+export function presentationFile(base64: string, name: string) {
+  return new File([bytes64(base64)], `${name.replace(/[\\/:*?"<>|]/g, '-').slice(0, 155)}.pptx`, {
+    type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  });
+}
 export function downloadPresentation(base64: string, name: string) {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  downloadBlob(
-    new Blob([bytes], {
-      type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    }),
-    `${name}.pptx`,
-  );
+  const file = presentationFile(base64, name);
+  downloadBlob(file, file.name);
 }

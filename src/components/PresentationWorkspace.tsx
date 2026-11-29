@@ -12,7 +12,11 @@ import { complete } from '../core/model-client';
 import { officeError } from '../office/bridge';
 import { MaterialsPicker } from './MaterialsPicker';
 import { DeckGenerator } from './DeckGenerator';
-import { PresentationEdit } from './PresentationEdit';
+import {
+  openWorkingPresentation,
+  PresentationEdit,
+  type WorkingPresentation,
+} from './PresentationEdit';
 import { DataChart } from './DataChart';
 import type { PresentationRuntime } from './presentation-runtime';
 
@@ -24,6 +28,7 @@ export function PresentationWorkspace({
   sharedUnavailable,
   mode,
   onBusyChange,
+  onModeChange,
 }: {
   bridge: HostBridge;
   model?: RuntimeModelProfile;
@@ -31,10 +36,22 @@ export function PresentationWorkspace({
   sharedUnavailable: boolean;
   mode: PresentationMode;
   onBusyChange: (busy: boolean) => void;
+  onModeChange?: (mode: PresentationMode) => void;
 }) {
   const [context, setContext] = useState<MaterialContext>({ materials: [], includeImages: false }),
     [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
     [notice, setNotice] = useState<{ text: string; error?: boolean }>();
+  const [draftCopy, setDraftCopy] = useState<WorkingPresentation>();
+  const [candidate, setCandidate] = useState<WorkingPresentation>();
+  const [editingDraft, setEditingDraft] = useState(false);
+  async function editGenerated(file: File, pageIndex: number) {
+    const copy = await openWorkingPresentation(file, file.name);
+    copy.startSlideId = copy.initial.slides[pageIndex]?.id;
+    if (draftCopy) setCandidate(copy);
+    else setDraftCopy(copy);
+    setEditingDraft(true);
+    onModeChange?.('edit');
+  }
   const operation = useRef<AbortController | null>(null),
     alive = useRef(true);
   useEffect(() => {
@@ -127,7 +144,13 @@ export function PresentationWorkspace({
         if (!busy) setNotice(undefined);
       }}
     >
-      <MaterialsPicker context={context} onChange={setContext} busy={Boolean(busy)} run={run} />
+      <MaterialsPicker
+        compact={mode === 'edit'}
+        context={context}
+        onChange={setContext}
+        busy={Boolean(busy)}
+        run={run}
+      />
       {busy && (
         <div className="ppt-progress" role="status">
           <LoaderCircle size={18} className="spin" />
@@ -156,10 +179,74 @@ export function PresentationWorkspace({
         </div>
       )}
       <div hidden={mode !== 'generate'} aria-hidden={mode !== 'generate'}>
-        <DeckGenerator {...runtime} />
+        <DeckGenerator {...runtime} onEditCopy={onModeChange ? editGenerated : undefined} />
       </div>
       <div hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
-        <PresentationEdit {...runtime} />
+        {draftCopy && (
+          <div
+            className="ppt-edit-session"
+            role="group"
+            aria-label={t('编辑对象', 'Editing target')}
+          >
+            <button
+              className="secondary"
+              aria-pressed={editingDraft}
+              disabled={Boolean(busy)}
+              onClick={() => setEditingDraft(true)}
+            >
+              {t('生成稿工作副本', 'Generated working copy')}
+            </button>
+            <button
+              className="secondary"
+              aria-pressed={!editingDraft}
+              disabled={Boolean(busy)}
+              onClick={() => setEditingDraft(false)}
+            >
+              {t('其他演示稿', 'Other presentation')}
+            </button>
+          </div>
+        )}
+        {candidate && editingDraft && (
+          <div
+            className="ppt-confirm"
+            role="group"
+            aria-label={t('选择生成稿副本', 'Choose a generated copy')}
+          >
+            <p>
+              {t(
+                '已有一份生成稿工作副本。要保留其中的修改，请先下载，再从当前预览新建副本。',
+                'You already have a working copy. Download it to keep its edits before starting a new copy from the preview.',
+              )}
+            </p>
+            <div className="button-row">
+              <button
+                className="primary"
+                disabled={Boolean(busy)}
+                onClick={() => setCandidate(undefined)}
+              >
+                {t('继续编辑已有副本', 'Keep editing my copy')}
+              </button>
+              <button
+                className="secondary"
+                disabled={Boolean(busy)}
+                onClick={() => {
+                  setDraftCopy(candidate);
+                  setCandidate(undefined);
+                }}
+              >
+                {t('从当前预览新建副本', 'Start a new copy from the preview')}
+              </button>
+            </div>
+          </div>
+        )}
+        <div hidden={editingDraft}>
+          <PresentationEdit {...runtime} />
+        </div>
+        {draftCopy && (
+          <div hidden={!editingDraft}>
+            <PresentationEdit key={draftCopy.id} {...runtime} initialCopy={draftCopy} />
+          </div>
+        )}
       </div>
       <div hidden={mode !== 'chart'} aria-hidden={mode !== 'chart'}>
         <DataChart {...runtime} />

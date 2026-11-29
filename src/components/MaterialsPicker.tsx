@@ -6,6 +6,7 @@ import { readMaterials } from '../presentation/materials';
 import type { Material, MaterialContext, MaterialIssue } from '../presentation/types';
 
 interface Props {
+  compact?: boolean;
   context: MaterialContext;
   onChange: (value: MaterialContext) => void;
   busy: boolean;
@@ -15,13 +16,16 @@ interface Props {
     cancellable?: boolean,
   ) => Promise<void>;
 }
-export function MaterialsPicker({ context, onChange, busy, run }: Props) {
+export function MaterialsPicker({ context, onChange, busy, run, compact = false }: Props) {
   const [materials, setMaterials] = useState<Material[]>([]),
     [issues, setIssues] = useState<MaterialIssue[]>([]),
     [progress, setProgress] = useState('');
   const folder = useRef<HTMLInputElement>(null),
     files = useRef<HTMLInputElement>(null);
-  const [open, setOpen] = useState(true);
+  const [expanded, setExpanded] = useState(true);
+  const [editExpanded, setEditExpanded] = useState(false);
+  const open = compact ? editExpanded : expanded;
+  const setOpen = compact ? setEditExpanded : setExpanded;
   async function choose(list: FileList | null) {
     if (!list?.length) return;
     const chosen = Array.from(list);

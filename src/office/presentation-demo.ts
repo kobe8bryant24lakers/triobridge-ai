@@ -125,6 +125,7 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
 ${JSON.stringify(plan, null, 2)}`,
         ),
       );
+      return read(before.scope);
     },
     insert: async (_base64, count, target, afterSlideId) => {
       const anchor = target.afterSlideId ?? afterSlideId;

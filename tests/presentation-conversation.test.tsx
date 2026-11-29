@@ -212,12 +212,16 @@ describe('PowerPoint multi-turn editing', () => {
     expect(content(third, 1).request.presentation.slides[0].shapes[0].text).toBe('季度业务回顾');
     expect(f.apply).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole('button', { name: '应用所选 1 项改动' }));
-    await userEvent.click(screen.getByRole('button', { name: '确认应用改动' }));
     await waitFor(() => expect(f.apply).toHaveBeenCalledTimes(1));
-    fireEvent.change(screen.getByLabelText('继续调整'), { target: { value: '继续修改' } });
-    expect(screen.getByRole('button', { name: '发送修改要求' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: '重新读取页面' }));
     expect(screen.queryByLabelText('继续调整')).not.toBeInTheDocument();
+    f.request.mockResolvedValueOnce(JSON.stringify({ summary: '保留字号并更新标题', changes: [] }));
+    fireEvent.change(screen.getByLabelText('编辑要求'), { target: { value: '再更新标题' } });
+    await userEvent.click(screen.getByRole('button', { name: '生成局部修改方案' }));
+    const next = content(f.request.mock.calls[3][0], 1);
+    expect(next.request.presentation.slides[0].shapes[0]).toMatchObject({
+      text: '新标题',
+      font: { size: 36, bold: false },
+    });
   });
 
   it('only sends explicitly read slides for a numbered request or mixed background instruction', async () => {
@@ -259,6 +263,63 @@ describe('PowerPoint multi-turn editing', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
     expect(f.request).toHaveBeenCalledTimes(1);
     expect(content(f.request.mock.calls[0][0], 1).request.presentation.slides).toHaveLength(3);
+  });
+
+  it('keeps the pending text edit when previewing a layout adjustment for the same slide', async () => {
+    const f = fixture();
+    f.request.mockResolvedValue(
+      JSON.stringify({
+        summary: '更新标题',
+        changes: [{ slideId: 'demo-1', shapeId: 'title', text: '新的季度标题' }],
+      }),
+    );
+    render(<PresentationEdit {...f.props} />);
+    await userEvent.click(screen.getByRole('button', { name: '读取页面与对象' }));
+    fireEvent.change(screen.getByLabelText('编辑要求'), { target: { value: '更新标题' } });
+    await userEvent.click(screen.getByRole('button', { name: '生成局部修改方案' }));
+    await userEvent.click(screen.getByRole('button', { name: '优化布局' }));
+    await userEvent.click(screen.getByRole('button', { name: '预览布局改动' }));
+    await userEvent.click(screen.getByRole('button', { name: /应用所选 .* 项改动/ }));
+    expect(f.apply).toHaveBeenCalledOnce();
+    expect(f.apply.mock.calls[0][1].changes).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ slideId: 'demo-1', shapeId: 'title', text: '新的季度标题' }),
+      ]),
+    );
+  });
+
+  it('requires confirmation for a multi-page host edit and preserves the model scope after applying it', async () => {
+    const f = fixture();
+    render(<PresentationEdit {...f.props} />);
+    await userEvent.click(screen.getByRole('button', { name: '读取页面与对象' }));
+    fireEvent.change(screen.getByLabelText('编辑要求'), {
+      target: { value: '把整份 PPT 背景改为米白色，但第 2 页改为深蓝色' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '生成局部修改方案' }));
+    await userEvent.click(screen.getByRole('button', { name: /应用所选 .* 项改动/ }));
+    expect(f.apply).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: '确认应用改动' }));
+    expect(f.apply).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('region', { name: '改动预览' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '生成局部修改方案' })).toBeDisabled();
+    expect(f.request).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: '重新读取页面' }));
+    expect(screen.getByRole('button', { name: '生成局部修改方案' })).toBeEnabled();
+  });
+
+  it('does not widen a local edit into a different open presentation with identical slide IDs', async () => {
+    const f = fixture();
+    f.access.sameDocument = () => false;
+    render(<PresentationEdit {...f.props} />);
+    await userEvent.click(screen.getByRole('button', { name: '读取页面与对象' }));
+    fireEvent.change(screen.getByLabelText('编辑要求'), {
+      target: { value: '把整份 PPT 背景改为米白色，但第 2 页改为深蓝色' },
+    });
+    await userEvent.click(screen.getByRole('button', { name: '生成局部修改方案' }));
+    expect(f.errors.mock.calls[0][0].message).toContain('演示稿已切换');
+    expect(screen.queryByRole('region', { name: '改动预览' })).not.toBeInTheDocument();
+    expect(f.apply).not.toHaveBeenCalled();
+    expect(f.request).not.toHaveBeenCalled();
   });
 
   it('revises chart recommendations with manual settings, never alters data, and rejects invalid revisions atomically', async () => {

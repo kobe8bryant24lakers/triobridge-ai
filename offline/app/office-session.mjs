@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { mkdtemp, rm, readFile, stat, writeFile, copyFile, rename, unlink } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -66,6 +67,16 @@ export function createOfficeSession(
     targets.set(token, entry);
     return token;
   }
+  let lastPresentation;
+  function bindPresentation(guard, snapshot) {
+    if (!lastPresentation || !isDeepStrictEqual(lastPresentation.guard, guard))
+      lastPresentation = { guard, id: randomUUID() };
+    return {
+      token: remember({ guard, snapshot, kind: 'presentation' }),
+      documentId: lastPresentation.id,
+      snapshot,
+    };
+  }
   async function dispatch(action, data = {}) {
     if (closed) throw Error('工作台已关闭。');
     if (action === 'release') {
@@ -91,7 +102,7 @@ export function createOfficeSession(
         ['all', 'selected'].includes(data.scope)
       ) {
         const { guard, snapshot } = await office(action, { scope: data.scope });
-        return { token: remember({ guard, snapshot, kind: 'presentation' }), snapshot };
+        return bindPresentation(guard, snapshot);
       }
       if (action === 'presentationCopy' && host === 'powerpoint') {
         temp = await mkdtemp(join(tmpdir(), 'triobridge-copy-'));
@@ -158,7 +169,24 @@ export function createOfficeSession(
           proposal,
         });
         targets.delete(data.token);
-        return value;
+        if (!data.refresh) return value;
+        // A successful edit consumes the old token. Bind the next one only to the
+        // same document and slides, even when a second deck has identical IDs.
+        try {
+          const { guard, snapshot } = await office('presentation', { scope: entry.snapshot.scope });
+          const ids = (view) => view.slides.map((slide) => slide.id).sort();
+          if (
+            !isDeepStrictEqual(guard, entry.guard) ||
+            snapshot.scope !== entry.snapshot.scope ||
+            !isDeepStrictEqual(ids(snapshot), ids(entry.snapshot)) ||
+            !isDeepStrictEqual([...snapshot.slideIds].sort(), [...entry.snapshot.slideIds].sort())
+          )
+            return null;
+          return bindPresentation(guard, snapshot);
+        } catch {
+          // The write succeeded even if the user closed the deck before readback.
+          return null;
+        }
       }
       if (
         host === 'powerpoint' &&

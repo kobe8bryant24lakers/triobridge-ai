@@ -196,7 +196,7 @@ export function SlideTools({
     [limit, setLimit] = useState(12);
   return (
     <div className="ppt-slide-tools">
-      <details className="ppt-quick" open>
+      <details className="ppt-quick">
         <summary>{t('页面背景与批量配方', 'Slide backgrounds and recipes')}</summary>
         <fieldset disabled={disabled} className="ppt-tool-fields">
           <div className="ppt-field-grid">

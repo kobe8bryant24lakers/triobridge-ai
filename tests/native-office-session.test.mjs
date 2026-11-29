@@ -26,6 +26,84 @@ test('Mac PowerPoint uses all indexed slide range members and never substitutes 
   assert.deepEqual(Array.from(selected(win)), ['99']);
 });
 
+test('Mac editing and inserting read real master dimensions for both selected slides and the whole presentation', () => {
+  const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
+  const request = runInNewContext(script + '\npowerpoint', { ObjC: { import() {} } });
+  const slide = { slideID: () => 257, shapes: [] };
+  const slides = Object.assign([slide], { slideID: () => [257] });
+  const doc = { name: () => 'QA', slides, slideMaster: {} };
+  const app = {
+    activePresentation: doc,
+    activeWindow: {
+      selection: {
+        selectionType: () => 'selection type slides',
+        slideRange: { slides },
+      },
+    },
+  };
+  const readSize = (scope) => request(app, { op: 'presentation', scope }).snapshot.size;
+  for (const [width, height] of [
+    [960, 540],
+    [720, 540],
+    [540.5, 811.25],
+  ]) {
+    doc.slideMaster = { width: () => width, height: () => height };
+    for (const size of [
+      readSize('all'),
+      readSize('selected'),
+      request(app, { op: 'presentationTarget', position: 'selected' }).target.size,
+    ]) {
+      assert.equal(size.width, width);
+      assert.equal(size.height, height);
+    }
+  }
+  for (const invalid of [
+    () => 0,
+    () => NaN,
+    () => {
+      throw Error('unavailable');
+    },
+  ]) {
+    doc.slideMaster = { width: () => 960, height: invalid };
+    assert.equal(readSize('selected'), null);
+    assert.throws(() => request(app, { op: 'presentationTarget' }), /页面尺寸/);
+  }
+});
+
+test('Mac PowerPoint writes to the reviewed presentation if the active window switches during an edit', () => {
+  const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
+  const edit = runInNewContext(
+    script + '\n((app, request, read) => { pptSnapshot = read; return powerpoint(app, request); })',
+    { ObjC: { import() {} } },
+  );
+  const presentation = (name) => ({
+    name: () => name,
+    fullName: () => name,
+    slides: [{ shapes: [{ textFrame: { textRange: { content: () => '原文' } } }] }],
+  });
+  const reviewed = presentation('reviewed.pptx');
+  const other = presentation('other.pptx');
+  const app = {
+    // PowerPoint JXA specifiers resolve the active document at the time of use.
+    activePresentation: other,
+    presentations: { byName: (name) => (name === reviewed.name() ? reviewed : other) },
+  };
+  const guard = [reviewed.name(), reviewed.fullName()];
+  const snapshot = { scope: 'selected', slides: [{ id: '2', index: 0, shapes: [{ id: '1' }] }] };
+  edit(
+    app,
+    {
+      op: 'edit',
+      guard,
+      snapshot,
+      proposal: { changes: [{ slideId: '2', shapeId: '1', text: '新文字' }] },
+    },
+    () => ({ guard, snapshot }),
+  );
+  assert.equal(reviewed.slides[0].shapes[0].textFrame.textRange.content, '新文字');
+  assert.equal(other.slides[0].shapes[0].textFrame.textRange.content(), '原文');
+});
+
 test('Mac Word inserts into the new collapsed range and never into the original selection', () => {
   const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
   const word = runInNewContext(script + '\nword', { ObjC: { import() {} } });
@@ -203,6 +281,51 @@ test('native slide insertion uses a separate document target without reading a s
   );
   assert.equal(existsSync(importedFile), false);
   assert.equal((await session.invoke('append', append)).ok, false);
+});
+
+test('a second slide edit requires a fresh token for the same document and selected pages', async () => {
+  for (const change of ['none', 'document', 'selection', 'closed']) {
+    let edits = 0;
+    const session = createOfficeSession('powerpoint', '.', {
+      run: async (_root, q) => {
+        if (q.op === 'edit') {
+          edits++;
+          return;
+        }
+        assert.equal(q.op, 'presentation');
+        if (edits && change === 'closed') throw Error('Document closed');
+        return {
+          guard: { doc: edits && change === 'document' ? 'private-b.pptx' : 'private-a.pptx' },
+          snapshot: {
+            scope: 'selected',
+            slideIds: ['1', '2'],
+            slides: [{ id: edits && change === 'selection' ? '2' : '1', title: String(edits) }],
+          },
+        };
+      },
+    });
+    const { value: first } = await session.invoke('presentation', { scope: 'selected' });
+    const apply = (token) =>
+      session.invoke('edit', { token, proposal: { changes: [] }, refresh: true });
+    const second = await apply(first.token);
+    assert.equal(second.ok, true);
+    assert.equal((await apply(first.token)).ok, false);
+    assert.equal(edits, 1);
+    if (change === 'none') {
+      assert.equal(second.value.snapshot.slides[0].title, '1');
+      assert.equal(second.value.documentId, first.documentId);
+      assert.notEqual(second.value.token, first.token);
+      assert.equal((await apply(second.value.token)).ok, true);
+      assert.equal(edits, 2);
+    } else {
+      assert.equal(second.value, null);
+      if (change === 'document') {
+        const other = await session.invoke('presentation', { scope: 'selected' });
+        assert.notEqual(other.value.documentId, first.documentId);
+        assert.equal(JSON.stringify(other).includes('private-'), false);
+      }
+    }
+  }
 });
 
 test('a selected insertion token pins one page and can never become an end insertion', async () => {

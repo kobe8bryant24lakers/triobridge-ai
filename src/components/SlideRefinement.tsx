@@ -70,28 +70,43 @@ function editableText(page: DeckSlide) {
   });
   return items;
 }
+interface SlideEdit {
+  instruction: string;
+  edits?: { id: string; value: string }[];
+  selected: string[];
+}
+
+const emptyEdit: SlideEdit = { instruction: '', selected: [] };
+
 export function SlideRefinement({
   page,
+  slides = [page],
   index,
   runtime,
   disabled,
   onApply,
 }: {
   page: DeckSlide;
+  slides?: DeckSlide[];
   index: number;
   runtime: PresentationRuntime;
   disabled: boolean;
   onApply: (next: DeckSlide) => void;
 }) {
-  const [open, setOpen] = useState(false),
-    [instruction, setInstruction] = useState(''),
-    [pending, setPending] = useState<{
-      source: DeckSlide;
-      edits: { id: string; value: string }[];
-    }>();
-  const [selected, setSelected] = useState<string[]>([]),
-    fields = editableText(page),
-    valid = pending?.source === page;
+  const [open, setOpen] = useState(false);
+  const [drafts, setDrafts] = useState(() => new Map<DeckSlide, SlideEdit>());
+  const { instruction, edits, selected } = drafts.get(page) || emptyEdit;
+  const fields = editableText(page);
+
+  function updateDraft(change: Partial<SlideEdit>) {
+    setDrafts((previous) => {
+      // A changed slide needs fresh suggestions; navigation and reordering keep its identity.
+      const next = new Map([...previous].filter(([slide]) => slides.includes(slide)));
+      next.set(page, { ...(previous.get(page) || emptyEdit), ...change });
+      return next;
+    });
+  }
+
   const busy = disabled || runtime.busy;
   async function generate() {
     await runtime.run(
@@ -127,8 +142,7 @@ export function SlideRefinement({
             return { id: field.id, value: text(edit.value, field.limit, field.label) };
           })
           .filter((e) => fields.find((f) => f.id === e.id)!.value !== e.value);
-        setPending({ source: page, edits });
-        setSelected(edits.map((e) => e.id));
+        updateDraft({ edits, selected: edits.map((e) => e.id) });
       },
       true,
     );
@@ -159,8 +173,7 @@ export function SlideRefinement({
               )}
               value={instruction}
               onChange={(e) => {
-                setInstruction(e.target.value);
-                setPending(undefined);
+                updateDraft({ instruction: e.target.value, edits: undefined, selected: [] });
               }}
             />
           </label>
@@ -175,8 +188,7 @@ export function SlideRefinement({
                 className="text-button"
                 disabled={busy}
                 onClick={() => {
-                  setInstruction(goal);
-                  setPending(undefined);
+                  updateDraft({ instruction: goal, edits: undefined, selected: [] });
                 }}
               >
                 {goal}
@@ -191,9 +203,17 @@ export function SlideRefinement({
           >
             {t('生成本页建议', 'Suggest edits for this slide')}
           </button>
-          {valid && pending && (
+          {runtime.demo && (
+            <p className="field-help">
+              {t(
+                '连接模型可生成单页建议，也可直接编辑本页文字与备注。',
+                'Connect a model for slide suggestions, or edit the slide text and notes directly.',
+              )}
+            </p>
+          )}
+          {edits && (
             <>
-              {pending.edits.length === 0 ? (
+              {edits.length === 0 ? (
                 <p className="field-help">
                   {t(
                     '本轮没有文字改动，请调整要求再试。',
@@ -201,7 +221,7 @@ export function SlideRefinement({
                   )}
                 </p>
               ) : (
-                pending.edits.map((edit) => {
+                edits.map((edit) => {
                   const f = fields.find((v) => v.id === edit.id)!;
                   return (
                     <label key={edit.id} className="checkbox-label refine-diff">
@@ -210,11 +230,11 @@ export function SlideRefinement({
                         disabled={busy}
                         checked={selected.includes(edit.id)}
                         onChange={(e) =>
-                          setSelected(
-                            e.target.checked
+                          updateDraft({
+                            selected: e.target.checked
                               ? [...selected, edit.id]
                               : selected.filter((id) => id !== edit.id),
-                          )
+                          })
                         }
                       />
                       <span>
@@ -226,17 +246,17 @@ export function SlideRefinement({
                   );
                 })
               )}
-              {!!pending.edits.length && (
+              {!!edits.length && (
                 <button
                   className="primary"
                   disabled={busy || !selected.length}
                   onClick={() => {
                     const next = structuredClone(page);
-                    for (const e of pending.edits)
+                    for (const e of edits)
                       if (selected.includes(e.id))
                         fields.find((f) => f.id === e.id)!.write(next, e.value);
                     onApply(next);
-                    setPending(undefined);
+                    updateDraft({ edits: undefined, selected: [] });
                     setOpen(false);
                   }}
                 >
