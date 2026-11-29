@@ -121,6 +121,25 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '写入内容无效或过大。': 'The content is invalid or too large to write.',
   '幻灯片改动无效。': 'The proposed slide changes are invalid.',
   '待插入页数无效。': 'The number of slides to insert is invalid.',
+  '当前演示稿没有页面。可选择「插入当前演示稿末尾」。':
+    'This presentation is empty. Choose Append to current deck.',
+  '请在 PowerPoint 的缩略图中只选中一页，再插入。':
+    'Select exactly one slide in the PowerPoint thumbnail pane and try again.',
+  '无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。':
+    'Select the target slides in the PowerPoint thumbnail pane and read them again.',
+  '选中页已变化，请重新选择插入位置。':
+    'The selected slide changed. Choose the insertion point again.',
+  '可能已插入部分页面，请检查插入位置后再试。':
+    'Some slides may have been inserted. Check the insertion point before trying again.',
+  '无法确认生成页的来源。':
+    'The source presentation for the generated slides could not be verified.',
+  '剪贴板已变化，请重新选择插入位置。': 'The clipboard changed. Choose the insertion point again.',
+  '无法暂存当前剪贴板，请使用内嵌窗格插页。':
+    'The current clipboard contents could not be preserved. Insert the slides from the embedded task pane.',
+  '插入位置无效。': 'Choose a valid slide insertion point.',
+  '无法读取当前演示稿的页面尺寸。': 'Could not read the slide dimensions of the open presentation.',
+  '插入位置已变化。': 'The insertion point changed.',
+  '目标页面已经改变，请重新读取。': 'The target slide changed. Read it again.',
   '演示稿文件过大。': 'The presentation file is too large.',
   '演示稿格式无效。': 'Invalid presentation file.',
   '已取消保存演示稿。': 'Saving the presentation was cancelled.',

@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import Pptx from 'pptxgenjs';
 import { ThemeDesigner } from '../src/components/ThemeDesigner';
+import { createDemoPresentation } from '../src/office/presentation-demo';
 import { SlideRefinement } from '../src/components/SlideRefinement';
 import { DeckReview } from '../src/components/DeckReview';
 import { DraftLayout } from '../src/components/DraftLayout';
@@ -66,12 +67,46 @@ describe('post-generation editing', () => {
     expect(apply).not.toHaveBeenCalled();
     await user.click(screen.getByText('微调所选主题'));
     await user.selectOptions(screen.getByLabelText('标题字体'), 'Georgia');
-    await user.click(screen.getByRole('button', { name: '应用到全部 7 页' }));
+    await user.click(screen.getByRole('button', { name: '更新生成预览' }));
     expect(apply).toHaveBeenCalledWith({ ...themes[1], headingFont: 'Georgia' });
     expect(() =>
       parseThemes(JSON.stringify({ themes: [themes[0], themes[0], themes[0]] })),
     ).toThrow();
     expect(contrast(themes[1].background, themes[1].ink)).toBeGreaterThan(4.5);
+  });
+  it('applies a theme from generation directly to confirmed existing slides without importing any slides', async () => {
+    const user = userEvent.setup(),
+      host = createDemoPresentation(vi.fn()),
+      applyDraft = vi.fn();
+    const apply = vi.spyOn(host, 'apply'),
+      insert = vi.spyOn(host, 'insert');
+    const before = await host.read('all');
+    render(
+      <ThemeDesigner
+        runtime={runtime('')}
+        samples={[{ title: '生成页' }]}
+        host={host}
+        onApply={applyDraft}
+      />,
+    );
+    await user.click(screen.getByRole('button', { name: '快速换主题' }));
+    await user.click(screen.getByRole('button', { name: '应用到现有演示稿…' }));
+    await user.click(screen.getByRole('radio', { name: '夜间讲堂' }));
+    expect(apply).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '应用主题' }));
+    const [target, proposal] = apply.mock.calls[0];
+    expect(target.scope).toBe('selected');
+    expect(proposal.actions).toHaveLength(1);
+    for (const patch of proposal.changes)
+      expect(Object.keys(patch).sort()).toEqual(['fontColor', 'fontName', 'shapeId', 'slideId']);
+    const after = await host.read('all');
+    expect(after.slideIds).toEqual(before.slideIds);
+    expect(after.slides.slice(1)).toEqual(before.slides.slice(1));
+    expect(after.slides[0].shapes.map((s) => s.text)).toEqual(
+      before.slides[0].shapes.map((s) => s.text),
+    );
+    expect(applyDraft).not.toHaveBeenCalled();
+    expect(insert).not.toHaveBeenCalled();
   });
   it('applies only approved edits on one slide, and surfaces missing evidence', async () => {
     const u = userEvent.setup(),
@@ -132,6 +167,7 @@ describe('post-generation editing', () => {
       h: 4,
     });
     slide.addNotes('Original notes');
+    p.addSlide().addText('Second slide', { x: 1, y: 1, w: 7, h: 1 }).addNotes('Other notes');
     const bytes = bytes64((await p.write({ outputType: 'base64' })) as string),
       original = new PptxWorkingCopy(bytes),
       before = await original.read(),
@@ -149,6 +185,18 @@ describe('post-generation editing', () => {
     ))
       expect(dst[name]).toEqual(src[name]);
     expect(new Uint8Array(await (await original.backup()).arrayBuffer())).toEqual(bytes);
+    const one = original.themed(before, style, before.slides[0].id);
+    const partial = unpack(new Uint8Array(await (await one.backup()).arrayBuffer()));
+    expect(Object.keys(partial).sort()).toEqual(Object.keys(src).sort());
+    for (const name of Object.keys(src).filter((n) => n !== 'ppt/slides/slide1.xml'))
+      expect(partial[name]).toEqual(src[name]);
+    const scoped = await one.read();
+    expect(scoped.slideIds).toEqual(before.slideIds);
+    expect(scoped.slides[0].effectiveBackground).toEqual({
+      kind: 'solid',
+      color: style.background,
+    });
+    expect(scoped.slides[1]).toEqual(before.slides[1]);
   });
   it('proposes only bounded geometry and swaps an intact picture/text pair', () => {
     const base = { type: 'Shape', name: 'N', width: 40, height: 14 };

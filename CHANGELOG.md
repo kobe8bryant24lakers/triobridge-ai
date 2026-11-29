@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 — 2026-11-29
+
+- Insert a group of generated slides after one selected thumbnail in preview order, including from the Mac standalone workbench. The confirmation shows the original page number. End insertion remains an explicit choice for empty or existing decks.
+- Apply a theme directly to selected slides or the entire open presentation. The workbench changes slide backgrounds and text fonts and colors in place, preserving slide order, chart data and speaker notes. In a PPTX working copy, choose the previewed slide or the entire file.
+- Verified insertion, selected-slide styling and whole-deck styling after saving and reopening in PowerPoint 16.114.4 on Mac. Windows coverage includes native bridge regression tests. Interactive validation in Windows PowerPoint is still pending.
+
+### 简体中文
+
+- 选中一张缩略图，核对原页码后，整组生成页会按预览顺序插入并顺延后面的原页。Mac 独立工作台也支持此操作。空稿或需要追加时，可以明确选择末尾插入。
+- 在主题预览中选择目标，点「应用主题」即可原位修改选中页或整份现有演示稿的背景和文字样式，保留页序、图表数据和演讲者备注。PPTX 工作副本可选择仅修改示例页或修改整份文件。
+- Mac PowerPoint 16.114.4 已通过插页、单页换主题、整稿换主题和保存重开验证。Windows 已有原生桥接回归，桌面 PowerPoint 的人工验收仍待完成。
+
 ## 0.12.0 — 2026-11-26
 
 - Compare three themes on a slide from your own deck. Choose a built-in design, ask the current model for three custom options, or adjust fonts and colors. Apply a design to the full deck, save a favorite, or undo the change.

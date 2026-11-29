@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { json, object, text } from './validation';
-import type { PresentationTheme } from './types';
+import type { EditProposal, PresentationSnapshot, PresentationTheme } from './types';
 
 export interface DeckTheme extends PresentationTheme {
   name: string;
@@ -22,6 +22,32 @@ export function contrast(a: string, b: string) {
 export function readableOn(background: string, preferred: string) {
   if (contrast(background, preferred) >= 4.5) return preferred;
   return contrast(background, '#FFFFFF') > contrast(background, '#111111') ? '#FFFFFF' : '#111111';
+}
+
+/** Live hosts can style pages and text runs without replacing any slide or chart. */
+export function slideThemeEdits(snapshot: PresentationSnapshot, style: DeckTheme): EditProposal {
+  const theme = validatedTheme(style);
+  return {
+    summary: t('应用主题「' + theme.name + '」', 'Apply theme “' + theme.name + '”'),
+    actions: snapshot.slides.map(({ id }) => ({
+      kind: 'background',
+      slideId: id,
+      fill: { kind: 'solid', color: theme.background },
+    })),
+    changes: snapshot.slides.flatMap((slide) =>
+      slide.shapes
+        .filter((shape) => shape.text?.trim())
+        .map((shape) => ({
+          slideId: slide.id,
+          shapeId: shape.id,
+          fontName: shape.role === 'title' ? theme.headingFont : theme.font,
+          fontColor: readableOn(
+            theme.background,
+            shape.role === 'title' ? theme.accent : theme.ink,
+          ),
+        })),
+    ),
+  };
 }
 export function chartPalette(theme?: PresentationTheme) {
   return [

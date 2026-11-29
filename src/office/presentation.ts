@@ -21,17 +21,49 @@ const supports = (version: string) =>
 const textTypes = new Set(['TextBox', 'GeometricShape', 'Placeholder']);
 const round = (n: number) => Math.round(n * 100) / 100;
 
-async function loadInsertTarget(ctx: PowerPoint.RequestContext): Promise<PresentationInsertTarget> {
+async function loadInsertTarget(
+  ctx: PowerPoint.RequestContext,
+  position?: 'selected',
+): Promise<PresentationInsertTarget> {
   if (!supports('1.10'))
     throw new Error('当前 Office 无法读取准确页面尺寸，请下载 PPT 后手动导入。');
   const slides = ctx.presentation.slides,
     pageSize = ctx.presentation.pageSetup;
+  if (position && !supports('1.5'))
+    throw Error(
+      t('当前 Office 无法读取选中页。', 'This Office version cannot read the selected slide.'),
+    );
   slides.load('items/id');
   pageSize.load('slideWidth,slideHeight');
-  await ctx.sync();
+  let selected: PowerPoint.SlideScopedCollection | undefined;
+  const hint = t(
+    '请在 PowerPoint 的缩略图中只选中一页，再插入。',
+    'Select exactly one slide in the PowerPoint thumbnail pane and try again.',
+  );
+  try {
+    if (position) {
+      selected = ctx.presentation.getSelectedSlides();
+      selected.load('items/id');
+    }
+    await ctx.sync();
+  } catch (error) {
+    if (position) throw Error(hint);
+    throw error;
+  }
   if (slides.items.length > 500) throw new Error('演示稿超过 500 页，请拆分后再插入。');
+  const slideIds = slides.items.map((slide) => slide.id);
+  if (position && !slideIds.length)
+    throw Error(
+      t(
+        '当前演示稿没有页面。可选择「插入当前演示稿末尾」。',
+        'This presentation is empty. Choose Append to current deck.',
+      ),
+    );
+  const anchor = selected?.items.length === 1 ? selected.items[0].id : undefined;
+  if (position && (!anchor || !slideIds.includes(anchor))) throw Error(hint);
   return {
-    slideIds: slides.items.map((slide) => slide.id),
+    slideIds,
+    ...(anchor ? { afterSlideId: anchor } : {}),
     size: { width: pageSize.slideWidth, height: pageSize.slideHeight },
   };
 }
@@ -361,7 +393,7 @@ export function createPresentationAccess(): PresentationAccess {
       read: supports('1.4'),
       selected: supports('1.5'),
       reorder: supports('1.8'),
-      insert: supports('1.2'),
+      insert: supports('1.2') && supports('1.10'),
       create: supports('1.1'),
       thumbnail: supports('1.8'),
       backup: Office.context.requirements.isSetSupported('CompressedFile', '1.1'),
@@ -375,7 +407,7 @@ export function createPresentationAccess(): PresentationAccess {
           await ctx.sync();
         });
     },
-    prepareInsert: () => PowerPoint.run(loadInsertTarget),
+    prepareInsert: (position) => PowerPoint.run((ctx) => loadInsertTarget(ctx, position)),
     apply: applyEdits,
     create: async (base64) => {
       await PowerPoint.createPresentation(base64);
@@ -385,7 +417,18 @@ export function createPresentationAccess(): PresentationAccess {
       let started = false;
       try {
         await PowerPoint.run(async (ctx) => {
-          const now = await loadInsertTarget(ctx);
+          const now = await loadInsertTarget(ctx, target.afterSlideId ? 'selected' : undefined);
+          if (
+            target.afterSlideId &&
+            (target.afterSlideId !== now.afterSlideId ||
+              (afterSlideId !== undefined && afterSlideId !== target.afterSlideId))
+          )
+            throw Error(
+              t(
+                '选中页已变化，尚未插入。请重新选择插入位置。',
+                'The selected slide changed. Choose the insertion point again.',
+              ),
+            );
           if (
             JSON.stringify(target.slideIds) !== JSON.stringify(now.slideIds) ||
             target.size?.width !== now.size?.width ||
@@ -394,8 +437,9 @@ export function createPresentationAccess(): PresentationAccess {
             throw new Error('演示稿页序或尺寸已变化，尚未插入。请检查当前演示稿并更新预览。');
           const slides = ctx.presentation.slides;
           const before = now.slideIds;
-          const pos = afterSlideId === undefined ? before.length : before.indexOf(afterSlideId) + 1;
-          if (afterSlideId !== undefined && !pos)
+          const anchor = target.afterSlideId ?? afterSlideId;
+          const pos = anchor === undefined ? before.length : before.indexOf(anchor) + 1;
+          if (anchor !== undefined && !pos)
             throw Error(t('插入位置已变化。', 'The insertion point changed.'));
           ctx.presentation.insertSlidesFromBase64(base64, {
             formatting: PowerPoint.InsertSlideFormatting.keepSourceFormatting,

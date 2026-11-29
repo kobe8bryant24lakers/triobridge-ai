@@ -27,6 +27,7 @@ export function restylePackage(
   paths: string[],
   snapshot: PresentationSnapshot,
   style: DeckTheme,
+  includeSharedParts = true,
 ) {
   const colors = chartPalette(style),
     schemes = new Set<string>(),
@@ -34,7 +35,7 @@ export function restylePackage(
   paths.forEach((path, index) => {
     const slide = snapshot.slides[index],
       parts = hierarchy(pkg, path);
-    if (parts[3]) schemes.add(parts[3]);
+    if (includeSharedParts && parts[3]) schemes.add(parts[3]);
     writeBackground(pkg, path, { kind: 'solid', color: style.background }, {}, new Map());
     const backdrops: {
       left: number;
@@ -97,7 +98,7 @@ export function restylePackage(
         });
       }
       const chart = chartPart(pkg, path, shape);
-      if (chart) charts.add(chart);
+      if (includeSharedParts && chart) charts.add(chart);
     }
   });
   for (const part of charts) {

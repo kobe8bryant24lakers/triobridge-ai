@@ -80,8 +80,12 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
       backgrounds: true,
     },
     read,
-    prepareInsert: async () =>
-      structuredClone({ slideIds: current().slideIds, size: current().size }),
+    prepareInsert: async (position) =>
+      structuredClone({
+        slideIds: current().slideIds,
+        size: current().size,
+        ...(position ? { afterSlideId: current().slides[0].id } : {}),
+      }),
     apply: async (before, input) => {
       const snapshot = current();
       assertSnapshotUnchanged(before, await read(before.scope));
@@ -122,11 +126,13 @@ ${JSON.stringify(plan, null, 2)}`,
         ),
       );
     },
-    insert: async (_base64, count) => {
+    insert: async (_base64, count, target, afterSlideId) => {
+      const anchor = target.afterSlideId ?? afterSlideId;
+      const page = anchor ? target.slideIds.indexOf(anchor) + 1 : 0;
       onWrite(
         t(
-          `演示：已模拟在末尾插入 ${count} 页。下载 PPTX 可查看实际可编辑文件。`,
-          `Demo: ${count} slides appended to the simulated presentation. Download the PPTX to see the editable file.`,
+          `演示：已模拟在${page ? '第 ' + page + ' 页后' : '末尾'}插入 ${count} 页。`,
+          `Demo: inserted ${count} slides ${page ? 'after slide ' + page : 'at the end'}.`,
         ),
       );
     },

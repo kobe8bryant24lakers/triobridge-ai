@@ -63,6 +63,44 @@ function runtime() {
 beforeEach(() => vi.clearAllMocks());
 
 describe('append generated PowerPoint pages independently of selection', () => {
+  it('pins the selected page before confirmation, retains the draft after a refused write and allows a fresh choice', async () => {
+    const user = userEvent.setup(),
+      f = runtime();
+    const selected = { ...f.target, slideIds: ['1', '2', '3', '4', '5'], afterSlideId: '2' };
+    vi.mocked(f.access.prepareInsert).mockResolvedValue(selected);
+    vi.mocked(f.access.insert).mockRejectedValueOnce(new Error('选中页已改变'));
+    render(<DeckGenerator {...f.props} />);
+    await user.type(screen.getByLabelText('演示要求'), '两页季度小结');
+    const pages = screen.getByLabelText('生成页数');
+    await user.clear(pages);
+    await user.type(pages, '2');
+    await user.click(screen.getByRole('button', { name: '生成整套 PPT' }));
+    const start = await screen.findByRole('button', { name: '插入到选中页后' });
+    await user.click(start);
+    expect(f.access.prepareInsert).toHaveBeenCalledWith('selected');
+    expect(screen.getByText(/将在原第 2 页后按预览顺序插入 2 页/)).toBeVisible();
+    expect(f.access.insert).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: '确认插入 2 页' }));
+    expect(start).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '已检查现有页面，重新选择插入位置' }));
+    await user.click(start);
+    await user.click(screen.getByRole('button', { name: '确认插入 2 页' }));
+    expect(f.access.insert).toHaveBeenLastCalledWith('rendered-pptx', 2, selected, '2');
+    expect(f.props.notify).toHaveBeenLastCalledWith(
+      expect.stringContaining('已在原第 2 页后插入 2 页'),
+    );
+  });
+  it('never falls back to the end when the selected page is unavailable', async () => {
+    const user = userEvent.setup(),
+      f = runtime();
+    render(<DeckGenerator {...f.props} />);
+    await user.type(screen.getByLabelText('演示要求'), '季度简报');
+    await user.click(screen.getByRole('button', { name: '生成整套 PPT' }));
+    await user.click(await screen.findByRole('button', { name: '插入到选中页后' }));
+    expect(f.errors.mock.calls[0][0].message).toContain('只选中一页');
+    expect(f.access.insert).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /确认插入/ })).not.toBeInTheDocument();
+  });
   it('generates from materials and appends a deck at the target size without reading selected objects', async () => {
     const user = userEvent.setup();
     const f = runtime();

@@ -7,6 +7,55 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
 });
+test('a generated preview can style a confirmed existing slide, then insert its two new pages separately', async ({
+  page,
+}) => {
+  const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await page.getByLabel('演示要求', { exact: true }).fill('生成两页季度小结');
+  await page.getByLabel('生成页数', { exact: true }).fill('2');
+  await button('生成整套 PPT').click();
+  await button('快速换主题').click();
+  await button('应用到现有演示稿…').click();
+  await expect(page.getByText('当前 PowerPoint · 第 1 页', { exact: true })).toBeVisible();
+  await page.getByRole('radio', { name: '夜间讲堂', exact: true }).check();
+  await button('应用主题').click();
+  await expect(page.getByText('已将主题「夜间讲堂」应用到当前演示稿的 1 页。')).toBeVisible();
+  await button('插入到选中页后').click();
+  await expect(page.getByText(/将在原第 1 页后按预览顺序插入 2 页/)).toBeVisible();
+  await button('确认插入 2 页').click();
+  await expect(page.getByText(/已在原第 1 页后插入 2 页/)).toBeVisible();
+});
+test('downloads a working copy with a theme on the chosen example slide only', async ({ page }) => {
+  const deck = new Pptx();
+  deck.addSlide().addText('Keep first').addNotes('First notes');
+  deck.addSlide().addText('Restyle second').addNotes('Second notes');
+  const source = (await deck.write({ outputType: 'nodebuffer' })) as Buffer;
+  const before = unzipSync(new Uint8Array(source));
+  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await page.getByLabel('打开 PPTX 工作副本').setInputFiles({
+    name: 'two.pptx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+    buffer: source,
+  });
+  await page.getByRole('button', { name: '快速换主题' }).click();
+  await page.getByLabel('主题应用范围', { exact: true }).selectOption('one');
+  await page.getByRole('combobox', { name: /预览示例页/ }).selectOption('1');
+  await page.getByRole('radio', { name: '夜间讲堂', exact: true }).check();
+  await page.getByRole('button', { name: '应用主题', exact: true }).click();
+  await expect(page.getByText('已将主题「夜间讲堂」应用到工作副本的 1 页。')).toBeVisible();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载工作副本', exact: true }).click();
+  const after = unzipSync(new Uint8Array(await readFile((await (await download).path())!)));
+  expect(strFromU8(after['ppt/slides/slide2.xml'])).toContain('18262D');
+  expect(strFromU8(after['ppt/slides/slide2.xml'])).toContain('Restyle second');
+  for (const part of [
+    'ppt/slides/slide1.xml',
+    'ppt/presentation.xml',
+    'ppt/theme/theme1.xml',
+    'ppt/notesSlides/notesSlide2.xml',
+  ])
+    expect(after[part]).toEqual(before[part]);
+});
 test('compares a saved slide using its embedded picture and follows the selected geometry changes', async ({
   page,
 }) => {
@@ -32,8 +81,8 @@ test('compares a saved slide using its embedded picture and follows the selected
   });
   await page.getByRole('button', { name: '快速换主题' }).click();
   await page.getByRole('radio', { name: '蓝色简报' }).check();
-  await page.getByRole('button', { name: '应用到全部 1 页' }).click();
-  await expect(page.getByText('主题「蓝色简报」已应用到 1 页。')).toBeVisible();
+  await page.getByRole('button', { name: '应用主题', exact: true }).click();
+  await expect(page.getByText('已将主题「蓝色简报」应用到工作副本的 1 页。')).toBeVisible();
   await page.getByRole('button', { name: '优化布局', exact: true }).click();
   await page.getByLabel('布局调整').selectOption('swap');
   await page.getByRole('button', { name: '预览布局改动' }).click();

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm, readFile, stat, writeFile, copyFile, rename, unlink } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { constants } from 'node:fs';
 import { reportRtf } from './report.mjs';
@@ -52,7 +52,11 @@ export function runOffice(root, input) {
   });
 }
 
-export function createOfficeSession(host, root, { run = runOffice, saveDeck, openDeck } = {}) {
+export function createOfficeSession(
+  host,
+  root,
+  { run = runOffice, saveDeck, openDeck, importDirectory } = {},
+) {
   const targets = new Map();
   let busy = false,
     closed = false;
@@ -98,7 +102,17 @@ export function createOfficeSession(host, root, { run = runOffice, saveDeck, ope
         return (await readFile(file)).toString('base64');
       }
       if (action === 'presentationTarget' && host === 'powerpoint') {
-        const { guard, target } = await office(action);
+        if (data.position !== undefined && data.position !== 'selected')
+          throw Error('插入位置无效。');
+        const { guard, target } = await office(
+          action,
+          data.position ? { position: data.position } : {},
+        );
+        if (
+          data.position &&
+          (!target.afterSlideId || !target.slideIds.includes(target.afterSlideId))
+        )
+          throw Error('请在 PowerPoint 的缩略图中只选中一页，再插入。');
         return { token: remember({ guard, target, kind: 'presentation-insert' }), target };
       }
       const entry = targets.get(data.token);
@@ -152,13 +166,28 @@ export function createOfficeSession(host, root, { run = runOffice, saveDeck, ope
       ) {
         if (action === 'append' && (!Number.isSafeInteger(data.count) || data.count < 1))
           throw Error('待插入页数无效。');
+        const anchor =
+          action === 'append' ? (entry.target.afterSlideId ?? data.afterSlideId) : undefined;
+        if (
+          action === 'append' &&
+          ((data.afterSlideId !== undefined && data.afterSlideId !== anchor) ||
+            (anchor !== undefined && !entry.target.slideIds.includes(anchor)))
+        )
+          throw Error('目标页面已经改变，请重新读取。');
         if (typeof data.base64 !== 'string' || data.base64.length > 90000000)
           throw Error('演示稿文件过大。');
         const bytes = Buffer.from(data.base64, 'base64');
         if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x04034b50)
           throw Error('演示稿格式无效。');
-        temp = await mkdtemp(join(tmpdir(), 'triobridge-deck-'));
-        const file = join(temp, 'deck.pptx');
+        // PowerPoint can open its own temporary directory without an interactive macOS file grant.
+        const macImport = action === 'append' && process.platform === 'darwin';
+        const importRoot =
+          importDirectory ??
+          (macImport
+            ? join(homedir(), 'Library/Containers/com.microsoft.Powerpoint/Data/tmp')
+            : tmpdir());
+        temp = await mkdtemp(join(importRoot, 'triobridge-deck-'));
+        const file = join(temp, macImport ? 'TrioBridge-' + randomUUID() + '.pptx' : 'deck.pptx');
         await writeFile(file, bytes, { mode: 0o600 });
         if (action === 'create') {
           const destination = await saveDeck();
@@ -178,14 +207,12 @@ export function createOfficeSession(host, root, { run = runOffice, saveDeck, ope
           }
           return;
         }
-        if (data.afterSlideId !== undefined && !entry.target.slideIds.includes(data.afterSlideId))
-          throw Error('目标页面已经改变，请重新读取。');
         await office('append', {
           file,
           guard: entry.guard,
           target: entry.target,
           count: data.count,
-          ...(data.afterSlideId ? { afterSlideId: data.afterSlideId } : {}),
+          ...(anchor ? { afterSlideId: anchor } : {}),
         });
         targets.delete(data.token);
         return;

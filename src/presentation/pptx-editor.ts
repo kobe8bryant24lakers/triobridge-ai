@@ -383,12 +383,28 @@ export class PptxWorkingCopy implements PresentationAccess {
     this.revisions.set(snapshot, this.version);
     return snapshot;
   };
-  themed(snapshot: PresentationSnapshot, theme: DeckTheme) {
+  themed(snapshot: PresentationSnapshot, theme: DeckTheme, onlySlideId?: string) {
     if (this.revisions.get(snapshot) !== this.version)
       throw Error(t('请重新读取工作副本。', 'Read the working copy again.'));
     const pkg = new OfficePackage(unpack(this.bytes));
-    const paths = slideEntries(pkg, mainPart(pkg)).map((entry) => entry.path);
-    restylePackage(pkg, paths, snapshot, validatedTheme(theme));
+    const entireDeck = onlySlideId === undefined;
+    const entries = slideEntries(pkg, mainPart(pkg)).filter(
+      (e) => entireDeck || e.id === onlySlideId,
+    );
+    const slides = snapshot.slides.filter((s) => entireDeck || s.id === onlySlideId);
+    if (
+      !slides.length ||
+      entries.length !== slides.length ||
+      entries.some((e, i) => e.id !== slides[i].id)
+    )
+      throw Error(t('请重新读取工作副本。', 'Read the working copy again.'));
+    restylePackage(
+      pkg,
+      entries.map((e) => e.path),
+      { ...snapshot, slides },
+      validatedTheme(theme),
+      entireDeck,
+    );
     return new PptxWorkingCopy(pkg.pack());
   }
   backup = async () => new Blob([new Uint8Array(this.bytes)], { type: mime });

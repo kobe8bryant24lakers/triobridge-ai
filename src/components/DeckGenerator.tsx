@@ -2,7 +2,12 @@ import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
 import { useState } from 'react';
 import { ArrowDown, ArrowUp, Download, Presentation, Sparkles, Trash2 } from 'lucide-react';
-import type { DeckContent, DeckSlide, MaterialContext } from '../presentation/types';
+import type {
+  DeckContent,
+  DeckSlide,
+  MaterialContext,
+  PresentationInsertTarget,
+} from '../presentation/types';
 import { allTables, deckMessages, parseDeck } from '../presentation/content';
 import { chartData } from '../presentation/charts';
 import {
@@ -110,8 +115,8 @@ export function DeckGenerator(runtime: PresentationRuntime) {
     [usedContext, setUsedContext] = useState<MaterialContext>(),
     [stamp, setStamp] = useState(''),
     [page, setPage] = useState(0),
-    [confirmAppend, setConfirmAppend] = useState(false),
-    [appended, setAppended] = useState(false);
+    [confirmAppend, setConfirmAppend] = useState<false | 'end' | PresentationInsertTarget>(false),
+    [appended, setAppended] = useState<false | 'done' | 'check'>(false);
   const [undoDesign, setUndoDesign] = useState<{
     before: DeckContent;
     after: DeckContent;
@@ -230,8 +235,27 @@ export function DeckGenerator(runtime: PresentationRuntime) {
       true,
     );
   }
+  async function selectInsertionPoint() {
+    setConfirmAppend(false);
+    if (!access) return;
+    await run(t('读取选中页', 'Reading the selected slide'), async () => {
+      const target = await access.prepareInsert('selected');
+      if (!target.afterSlideId || !target.slideIds.includes(target.afterSlideId))
+        throw Error(
+          t(
+            '请在 PowerPoint 的缩略图中只选中一页，再插入。',
+            'Select exactly one slide in the PowerPoint thumbnail pane and try again.',
+          ),
+        );
+      setConfirmAppend(target);
+    });
+  }
+  const selectedTarget = confirmAppend && confirmAppend !== 'end' ? confirmAppend : undefined;
+  const anchorPage =
+    selectedTarget?.afterSlideId &&
+    selectedTarget.slideIds.indexOf(selectedTarget.afterSlideId) + 1;
   async function exportTo(target: 'download' | 'open' | 'append') {
-    if (!draft || !usedContext || outdated) return;
+    if (!draft || !usedContext || outdated || (target === 'append' && !confirmAppend)) return;
     await run(
       target === 'append'
         ? t('插入完整页面', 'Inserting slides')
@@ -239,7 +263,9 @@ export function DeckGenerator(runtime: PresentationRuntime) {
       async (signal) => {
         // Match the current deck when appending; never silently assume a custom slide size.
         const insertTarget =
-          target === 'append' && access ? await access.prepareInsert() : undefined;
+          target === 'append' && access
+            ? selectedTarget || (await access.prepareInsert())
+            : undefined;
         if (target === 'append' && !insertTarget?.size)
           throw new Error(
             t(
@@ -273,16 +299,32 @@ export function DeckGenerator(runtime: PresentationRuntime) {
           );
         }
         if (target === 'append' && access && insertTarget) {
-          // A failed Office response can follow a partial write. Require a new preview
-          // instead of allowing a second click to duplicate pages blindly.
-          setAppended(true);
           setConfirmAppend(false);
-          await access.insert(base64, draft.slides.length, insertTarget);
+          try {
+            if (selectedTarget)
+              await access.insert(
+                base64,
+                draft.slides.length,
+                insertTarget,
+                selectedTarget.afterSlideId,
+              );
+            else await access.insert(base64, draft.slides.length, insertTarget);
+          } catch (error) {
+            // The host may have written some pages before returning an error.
+            setAppended('check');
+            throw error;
+          }
+          setAppended('done');
           notify(
-            t(
-              `已在当前演示稿末尾插入 ${draft.slides.length} 页，请检查页面。可使用 Office 撤销。`,
-              `Appended ${englishCount(draft.slides.length, 'slide')}. Check the end of the deck. You can undo the insertion in Office.`,
-            ),
+            anchorPage
+              ? t(
+                  `已在原第 ${anchorPage} 页后插入 ${draft.slides.length} 页，后续原页已顺延。`,
+                  `Inserted ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}. The following slides moved down.`,
+                )
+              : t(
+                  `已在当前演示稿末尾插入 ${draft.slides.length} 页，请检查页面。可使用 Office 撤销。`,
+                  `Appended ${englishCount(draft.slides.length, 'slide')}. Check the end of the deck. You can undo the insertion in Office.`,
+                ),
           );
         }
       },
@@ -424,6 +466,7 @@ export function DeckGenerator(runtime: PresentationRuntime) {
             <DeckReview deck={draft} busy={busy} onSelect={setPage} />
             <ThemeDesigner
               runtime={runtime}
+              host={access}
               initialPage={page}
               disabled={outdated}
               samples={draft.slides.map((s) => {
@@ -756,25 +799,59 @@ export function DeckGenerator(runtime: PresentationRuntime) {
                 {t('在 PowerPoint 中打开', 'Open in PowerPoint')}
               </button>
             )}
+            {access?.capabilities.insert && access.capabilities.selected && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || outdated || Boolean(appended)}
+                onClick={() => void selectInsertionPoint()}
+              >
+                {t('插入到选中页后', 'Insert after selected slide')}
+              </button>
+            )}
             {access?.capabilities.insert && (
               <button
                 className="secondary"
-                disabled={busy || outdated || appended}
-                onClick={() => setConfirmAppend(true)}
+                disabled={busy || outdated || Boolean(appended)}
+                onClick={() => setConfirmAppend('end')}
               >
-                {appended
-                  ? t('已尝试插入，请检查末尾', 'Insertion attempted. Check the last slide.')
-                  : t('插入当前演示稿末尾', 'Append to current deck')}
+                {t('插入当前演示稿末尾', 'Append to current deck')}
               </button>
             )}
           </div>
+          {appended === 'check' && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || outdated}
+              onClick={() => setAppended(false)}
+            >
+              {t(
+                '已检查现有页面，重新选择插入位置',
+                'I checked the slides. Choose an insertion point again',
+              )}
+            </button>
+          )}
+          {!access?.capabilities.insert && (
+            <p className="field-help">
+              {t(
+                '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
+                'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
+              )}
+            </p>
+          )}
           {confirmAppend && !outdated && (
             <div className="ppt-confirm">
               <p>
-                {t(
-                  `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
-                  `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
-                )}
+                {anchorPage
+                  ? t(
+                      `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
+                      `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
+                    )
+                  : t(
+                      `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
+                      `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
+                    )}
               </p>
               <div className="button-row">
                 <button className="primary" disabled={busy} onClick={() => void exportTo('append')}>

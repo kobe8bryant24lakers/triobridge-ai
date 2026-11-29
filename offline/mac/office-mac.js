@@ -387,17 +387,192 @@ function pptSetBackground(app, slide, style) {
     fill.backColor = rgb(style.to);
   } else fail('请在 PPTX 工作副本中使用此背景。');
 }
+function pptSlideIds(doc) {
+  return doc.slides.length ? doc.slides.slideID().map(String) : [];
+}
+function pptSelectedSlideIds(win) {
+  const selection = win.selection,
+    range = selection.slideRange,
+    kind = String(optional(() => selection.selectionType(), ''));
+  if (!/slides|shapes|text/.test(kind)) return [];
+  // PowerPoint's slide range exposes indexed members but rejects bulk slideID().
+  const count = optional(() => range.slides.length, 0);
+  if (count) {
+    const ids = [];
+    for (let i = 0; i < count; i++) {
+      const id = optional(() => range.slides[i].slideID(), null);
+      if (!id) return [];
+      ids.push(String(id));
+    }
+    return ids;
+  }
+  const owner = /shapes|text/.test(kind) && optional(() => win.view.slide.slideID(), null);
+  return owner ? [String(owner)] : [];
+}
+function pptInsertTarget(app, selected) {
+  const doc = app.activePresentation,
+    ids = pptSlideIds(doc);
+  if (ids.length > 500) fail('演示稿超过 500 页，请拆分后再插入。');
+  const size = { width: doc.slideMaster.width(), height: doc.slideMaster.height() };
+  if (!(size.width > 0 && size.height > 0)) fail('无法读取当前演示稿的页面尺寸。');
+  const target = { slideIds: ids, size };
+  if (selected) {
+    if (!ids.length) fail('当前演示稿没有页面。可选择「插入当前演示稿末尾」。');
+    const anchors = pptSelectedSlideIds(app.activeWindow);
+    if (anchors.length !== 1 || !ids.includes(anchors[0]))
+      fail('请在 PowerPoint 的缩略图中只选中一页，再插入。');
+    target.afterSlideId = anchors[0];
+  }
+  return { guard: documentKey(doc), target };
+}
+
+// PowerPoint pastes entire slides at the end. Its AppleScript move command accepts
+// a relative insertion location, which the JavaScript scripting bridge cannot express.
+function positionPastedSlides(name, ids, anchor, following) {
+  const source = [
+    'on positionSlides(docName, addedIDs, firstAdded, nextOriginal, nextID)',
+    'tell application "Microsoft PowerPoint"',
+    'set dest to presentation docName',
+    'repeat with expectedID in addedIDs',
+    'if (slide ID of slide firstAdded of dest) is not (contents of expectedID) then error "source changed"',
+    'if (slide ID of slide nextOriginal of dest) is not nextID then error "anchor changed"',
+    'move slide firstAdded of dest to before slide nextOriginal of dest',
+    'set firstAdded to firstAdded + 1',
+    'set nextOriginal to nextOriginal + 1',
+    'end repeat',
+    'end tell',
+    'end positionSlides',
+  ].join('\n');
+  const D = $.NSAppleEventDescriptor,
+    list = D.listDescriptor,
+    added = D.listDescriptor;
+  ids.forEach((id, i) => added.insertDescriptorAtIndex(D.descriptorWithInt32(Number(id)), i + 1));
+  [
+    D.descriptorWithString(name),
+    added,
+    D.descriptorWithInt32(anchor.originalCount + 1),
+    D.descriptorWithInt32(anchor.position + 1),
+    D.descriptorWithInt32(Number(following)),
+  ].forEach((v, i) => list.insertDescriptorAtIndex(v, i + 1));
+  const code = (s) => s.split('').reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
+  const event = D.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+    code('ascr'),
+    code('psbr'),
+    D.nullDescriptor,
+    -1,
+    0,
+  );
+  event.setParamDescriptorForKeyword(D.descriptorWithString('positionSlides'), code('snam'));
+  event.setParamDescriptorForKeyword(list, code('----'));
+  const error = Ref();
+  $.NSAppleScript.alloc.initWithSource(source).executeAppleEventError(event, error);
+  if (error[0] && !error[0].isNil()) fail('插入位置已变化。');
+}
+
+function pastePowerPointSlides(app, q) {
+  ObjC.import('AppKit');
+  const now = pptInsertTarget(app, Boolean(q.target.afterSlideId));
+  same(q.guard, now.guard);
+  same(q.target, now.target);
+  const before = now.target.slideIds,
+    position = q.afterSlideId === undefined ? before.length : before.indexOf(q.afterSlideId) + 1;
+  if (
+    (q.afterSlideId !== undefined && !position) ||
+    (now.target.afterSlideId && now.target.afterSlideId !== q.afterSlideId)
+  )
+    fail('选中页已变化，请重新选择插入位置。');
+  // Bind the original document before opening the temporary source presentation.
+  const dest = app.presentations.byName(now.guard[0]),
+    ids = () => pptSlideIds(dest);
+  const path = $(q.file).stringByResolvingSymlinksInPath.js,
+    name = $(q.file).lastPathComponent.js;
+  const added = [],
+    board = $.NSPasteboard.generalPasteboard,
+    saved = $.NSMutableArray.alloc.init;
+  let source,
+    ownClipboard,
+    changed = false;
+  const previousClipboard = Number(board.changeCount);
+  for (let i = 0; i < board.pasteboardItems.count; i++) {
+    const old = board.pasteboardItems.objectAtIndex(i),
+      copy = $.NSPasteboardItem.alloc.init;
+    for (let j = 0; j < old.types.count; j++) {
+      const type = old.types.objectAtIndex(j),
+        data = old.dataForType(type);
+      if (!data || data.isNil() || !copy.setDataForType(data, type))
+        fail('无法暂存当前剪贴板，请使用内嵌窗格插页。');
+    }
+    saved.addObject(copy);
+  }
+  try {
+    app.open(Path(q.file));
+    const opened = app.presentations.byName(name);
+    if ($(String(opened.fullName())).stringByResolvingSymlinksInPath.js !== path)
+      fail('无法确认生成页的来源。');
+    source = opened;
+    if (source.slides.length !== q.count) fail('导入页数与预览不一致。');
+    for (let i = 0; i < q.count; i++) {
+      same(now.guard, documentKey(dest));
+      same(before.concat(added), ids());
+      if (
+        Number(board.changeCount) !==
+        (ownClipboard === undefined ? previousClipboard : ownClipboard)
+      )
+        fail('剪贴板已变化，请重新选择插入位置。');
+      app.copyObject(source.slides[i]);
+      ownClipboard = Number(board.changeCount);
+      changed = true;
+      app.pasteObject(dest);
+      const after = ids(),
+        expected = before.concat(added);
+      if (
+        after.length !== expected.length + 1 ||
+        expected.includes(after[after.length - 1]) ||
+        expected.some((id, n) => id !== after[n])
+      )
+        fail('插入后的页数或位置核对未通过。');
+      added.push(after[after.length - 1]);
+    }
+    if (position < before.length)
+      positionPastedSlides(
+        now.guard[0],
+        added,
+        { originalCount: before.length, position },
+        before[position],
+      );
+    same(before.slice(0, position).concat(added, before.slice(position)), ids());
+  } catch (e) {
+    if (changed) {
+      // Remove only IDs positively observed as ours. Never delete unrelated slides.
+      try {
+        for (const id of added.slice().reverse()) {
+          const index = ids().indexOf(id);
+          if (index >= 0) app.delete(dest.slides[index]);
+        }
+        same(before, ids());
+      } catch (_) {
+        fail('可能已插入部分页面，请检查插入位置后再试。');
+      }
+    }
+    throw e;
+  } finally {
+    if (source) optional(() => app.close(source, { saving: 'no' }), null);
+    if (ownClipboard !== undefined && Number(board.changeCount) === ownClipboard) {
+      board.clearContents;
+      if (saved.count) board.writeObjects(saved);
+    }
+  }
+}
 function pptSnapshot(a, scope) {
   const doc = a.activePresentation,
     window = a.activeWindow;
-  const slideIds = doc.slides.slideID().map(String);
+  const slideIds = pptSlideIds(doc);
   if (slideIds.length > 500) fail('演示稿超过 500 页，请拆分后再编辑。');
   let ids = slideIds,
     selectedShapeIds = [];
   if (scope === 'selected') {
-    const range = window.selection.slideRange;
-    ids = optional(() => range.slides.slideID().map(String), []);
-    if (!ids.length) ids = [String(window.view.slide.slideID())];
+    ids = pptSelectedSlideIds(window);
+    if (!ids.length) fail('无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。');
   }
   if (ids.length > 60) fail('每次最多处理 60 页，请在 PowerPoint 中缩小选区。');
   let skipped = 0,
@@ -469,6 +644,8 @@ function pptSnapshot(a, scope) {
   };
 }
 function powerpoint(a, q) {
+  if (q.op === 'presentationTarget') return pptInsertTarget(a, q.position === 'selected');
+  if (q.op === 'append') return pastePowerPointSlides(a, q);
   if (q.op === 'openDeck') {
     a.open(Path(q.file));
     a.activate();

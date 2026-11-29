@@ -1,9 +1,30 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
 import { createOfficeSession } from '../offline/app/office-session.mjs';
 import { reportRtf } from '../offline/app/report.mjs';
+
+test('Mac PowerPoint uses all indexed slide range members and never substitutes the active slide for a multi-selection', () => {
+  const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
+  const selected = runInNewContext(script + '\npptSelectedSlideIds', { ObjC: { import() {} } });
+  const win = {
+    view: { slide: { slideID: () => 99 } },
+    selection: {
+      selectionType: () => 'selection type slides',
+      slideRange: { slides: [{ slideID: () => 257 }, { slideID: () => 258 }] },
+    },
+  };
+  assert.deepEqual(Array.from(selected(win)), ['257', '258']);
+  win.selection.slideRange.slides.pop();
+  assert.deepEqual(Array.from(selected(win)), ['257']);
+  win.selection.selectionType = () => 'selection type none';
+  assert.deepEqual(Array.from(selected(win)), []);
+  win.selection.selectionType = () => 'selection type shapes';
+  win.selection.slideRange.slides = [];
+  assert.deepEqual(Array.from(selected(win)), ['99']);
+});
 
 test('Mac Word inserts into the new collapsed range and never into the original selection', () => {
   const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
@@ -153,6 +174,7 @@ test('native slide insertion uses a separate document target without reading a s
   const target = { slideIds: ['256', '257'], size: { width: 960, height: 540 } };
   let importedFile;
   const session = createOfficeSession('powerpoint', '.', {
+    importDirectory: tmpdir(),
     run: async (_root, q) => {
       calls.push(q);
       if (q.op === 'presentationTarget') return { guard, target };
@@ -183,6 +205,35 @@ test('native slide insertion uses a separate document target without reading a s
   assert.equal((await session.invoke('append', append)).ok, false);
 });
 
+test('a selected insertion token pins one page and can never become an end insertion', async () => {
+  const target = {
+    slideIds: ['1', '2', '3', '4', '5'],
+    size: { width: 960, height: 540 },
+    afterSlideId: '2',
+  };
+  const calls = [];
+  const session = createOfficeSession('powerpoint', '.', {
+    importDirectory: tmpdir(),
+    run: async (_root, q) => {
+      calls.push(q);
+      if (q.op === 'presentationTarget') {
+        assert.equal(q.position, 'selected');
+        return { guard: ['fixture'], target };
+      }
+    },
+  });
+  const { value } = await session.invoke('presentationTarget', { position: 'selected' });
+  const data = { token: value.token, count: 2, base64: deckBytes().toString('base64') };
+  assert.equal((await session.invoke('append', { ...data, afterSlideId: '5' })).ok, false);
+  assert.equal(calls.length, 1);
+  assert.equal((await session.invoke('append', data)).ok, true);
+  assert.equal(calls[1].afterSlideId, '2');
+  assert.equal(existsSync(calls[1].file), false);
+  delete target.afterSlideId;
+  assert.equal((await session.invoke('presentationTarget', { position: 'selected' })).ok, false);
+  session.close();
+});
+
 test('native slide insertion rejects edit snapshots, other hosts and invalid counts before writing', async () => {
   const calls = [];
   const run = async (_root, q) => {
@@ -192,7 +243,10 @@ test('native slide insertion rejects edit snapshots, other hosts and invalid cou
       return { guard: {}, target: { slideIds: [], size: { width: 720, height: 540 } } };
     assert.fail('invalid insertion must not reach Office');
   };
-  const session = createOfficeSession('powerpoint', '.', { run });
+  const session = createOfficeSession('powerpoint', '.', {
+    importDirectory: tmpdir(),
+    run,
+  });
   const snapshot = await session.invoke('presentation', { scope: 'selected' });
   assert.equal(
     (
