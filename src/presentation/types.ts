@@ -170,11 +170,14 @@ export interface PresentationAccess {
     charts?: boolean;
   };
   read: (scope: 'selected' | 'all') => Promise<PresentationSnapshot>;
+  /** For a desktop workbench that can switch between open presentations. */
+  sameDocument?: (first: PresentationSnapshot, second: PresentationSnapshot) => boolean;
+  /** A successful write may return a refreshed snapshot bound to the same target. */
   apply: (
     snapshot: PresentationSnapshot,
     proposal: EditProposal,
     images?: Record<string, string>,
-  ) => Promise<void>;
+  ) => Promise<PresentationSnapshot | void>;
   focus?: (slideId: string, shapeId?: string) => Promise<void>;
   prepareInsert: (position?: 'selected') => Promise<PresentationInsertTarget>;
   insert: (

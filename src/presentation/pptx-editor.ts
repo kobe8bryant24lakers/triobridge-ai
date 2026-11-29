@@ -592,5 +592,7 @@ export class PptxWorkingCopy implements PresentationAccess {
     this.bytes = bytes;
     this.pkg = reopened;
     this.version++;
+    this.revisions.set(now, this.version);
+    return now;
   };
 }

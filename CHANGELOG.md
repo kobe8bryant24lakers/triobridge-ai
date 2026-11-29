@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.14.0 — 2026-11-29
+
+- Open the slide you are previewing in a PPTX working copy. Pick a text box, compare its original and revised text, apply the changes, and download the edited deck.
+- Browse a generated deck with Previous and Next. Each slide keeps its AI instructions and checked suggestions as you move between slides. You can edit speaker notes, apply a layout to the current slide, and undo a slide removal.
+- When editing an open presentation, apply reviewed single-slide text and style changes with one click, then continue from the updated content. The preview identifies the destination and affected slides. Multi-slide writes to the open deck and changes to slide order or structure ask for confirmation.
+- Layout optimization uses the real slide dimensions on Mac and recognizes native text boxes across PowerPoint hosts. Preview fixes for misaligned text, uneven spacing, shallow overlaps, and objects extending beyond the slide.
+
+### 简体中文
+
+- 从生成预览直接进入 PPTX 工作副本，编辑器会定位到刚才查看的页面。选中文本框，比对原文和新文，应用后即可下载修改稿。
+- 用「上一页」和「下一页」浏览初稿，切页时保留各页的 AI 修改要求和已勾选建议。可修改演讲备注，为当前页预览布局，并撤销移除页面的操作。
+- 在已打开的演示稿中，核对目标页后，单页文字和样式预览可一次点击应用，接着修改更新后的内容。跨页写入当前稿，以及重排、插页、拆页会再次确认。
+- 布局优化识别 PowerPoint 原生文本框，在 Mac 上按文稿实际尺寸计算。可预览文本框对齐、间距、轻微重叠和越界的修正效果。
+
 ## 0.13.0 — 2026-11-29
 
 - Insert a group of generated slides after one selected thumbnail in preview order, including from the Mac standalone workbench. The confirmation shows the original page number. End insertion remains an explicit choice for empty or existing decks.

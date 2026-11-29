@@ -7,6 +7,12 @@ import { validateEdit } from '../presentation/editing';
 import type { PresentationInsertTarget, PresentationSnapshot } from '../presentation/types';
 import type { NativeWorkbench } from './transport';
 
+interface BoundSlides {
+  token: string;
+  documentId: string;
+  snapshot: PresentationSnapshot;
+}
+
 interface Target {
   token: string;
   label: string;
@@ -19,7 +25,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const word = host === 'word',
     excel = host === 'excel',
     ppt = host === 'powerpoint';
-  const slideTokens = new WeakMap<PresentationSnapshot, string>();
+  const slideTokens = new WeakMap<PresentationSnapshot, BoundSlides>();
   const insertTokens = new WeakMap<PresentationInsertTarget, string>();
   async function call<T>(action: string, data?: unknown): Promise<T> {
     const result = await native.office(action, data);
@@ -105,16 +111,25 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             gradient: true,
           },
           async read(scope) {
-            const result = await call<{ token: string; snapshot: PresentationSnapshot }>(
-              'presentation',
-              { scope },
-            );
-            slideTokens.set(result.snapshot, result.token);
+            const result = await call<BoundSlides>('presentation', { scope });
+            slideTokens.set(result.snapshot, result);
             return result.snapshot;
+          },
+          sameDocument(first, second) {
+            const id = slideTokens.get(first)?.documentId;
+            return first === second || (!!id && id === slideTokens.get(second)?.documentId);
           },
           async apply(snapshot, proposal) {
             const checked = validateEdit(proposal, snapshot);
-            await call('edit', { token: slideTokens.get(snapshot), proposal: checked });
+            const next = await call<BoundSlides | null>('edit', {
+              token: slideTokens.get(snapshot)?.token,
+              proposal: checked,
+              refresh: true,
+            });
+            if (next?.snapshot) {
+              slideTokens.set(next.snapshot, next);
+              return next.snapshot;
+            }
           },
           async prepareInsert(position) {
             const result = await call<{ token: string; target: PresentationInsertTarget }>(

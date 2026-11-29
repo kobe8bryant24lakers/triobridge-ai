@@ -72,7 +72,7 @@ async function readPresentation(
   scope: 'selected' | 'all',
   fixedIds?: string[],
   prior?: PresentationSnapshot,
-): Promise<PresentationSnapshot> {
+) {
   if (!supports('1.4'))
     throw new Error(
       '当前 PowerPoint 版本无法读取页面对象，请更新 Office。仍可根据素材生成并下载 PPT。',
@@ -82,11 +82,9 @@ async function readPresentation(
   return PowerPoint.run(async (ctx) => {
     const all = ctx.presentation.slides;
     all.load('items/id');
-    const selected =
-      !fixedIds && scope === 'selected' ? ctx.presentation.getSelectedSlides() : null;
+    const selected = scope === 'selected' ? ctx.presentation.getSelectedSlides() : null;
     selected?.load('items/id');
-    const selection =
-      !fixedIds && scope === 'selected' ? ctx.presentation.getSelectedShapes() : null;
+    const selection = scope === 'selected' ? ctx.presentation.getSelectedShapes() : null;
     selection?.load('items/id');
     const pageSize = supports('1.10') ? ctx.presentation.pageSetup : null;
     pageSize?.load('slideWidth,slideHeight');
@@ -130,12 +128,16 @@ async function readPresentation(
       s.textFrame.textRange.paragraphFormat.load('horizontalAlignment');
     });
     await ctx.sync();
+    const sameSelection =
+      !selected ||
+      (selected.items.length === ids.length &&
+        selected.items.every((slide) => ids.includes(slide.id)));
     let skipped = 0;
     const result: PresentationSnapshot = {
       scope,
       slideIds,
       size: pageSize ? { width: pageSize.slideWidth, height: pageSize.slideHeight } : null,
-      selectedShapeIds: selection?.items.map((s) => s.id) || [],
+      selectedShapeIds: sameSelection ? selection?.items.map((s) => s.id) || [] : [],
       skipped: 0,
       slides: slides.map((slide) => {
         const shapes: ShapeState[] = slide.shapes.items.map((s) => {
@@ -202,7 +204,7 @@ async function readPresentation(
     };
     result.skipped = skipped;
     if (JSON.stringify(result).length > 150_000) throw new Error('所选页面内容过多，请缩小范围。');
-    return result;
+    return { snapshot: result, sameSelection };
   });
 }
 
@@ -238,7 +240,10 @@ async function applyEdits(
   if (proposal.slideOrder && !supports('1.8'))
     throw new Error('当前 PowerPoint 不支持页面重排，请更新 Office。');
   // Re-read every scoped object before any writes, including style/geometry and page order.
-  assertSnapshotUnchanged(snapshot, await readPresentation(snapshot.scope, undefined, snapshot));
+  assertSnapshotUnchanged(
+    snapshot,
+    (await readPresentation(snapshot.scope, undefined, snapshot)).snapshot,
+  );
   let started = false;
   try {
     await PowerPoint.run(async (ctx) => {
@@ -292,7 +297,7 @@ async function applyEdits(
       started = true;
       await ctx.sync();
     });
-    const now = await readPresentation(
+    const { snapshot: now, sameSelection } = await readPresentation(
       snapshot.scope,
       snapshot.slides.map((s) => s.id),
     );
@@ -334,6 +339,7 @@ async function applyEdits(
           );
       }
     }
+    return sameSelection ? now : undefined;
   } catch (error) {
     if (started)
       throw new Error(
@@ -398,7 +404,7 @@ export function createPresentationAccess(): PresentationAccess {
       thumbnail: supports('1.8'),
       backup: Office.context.requirements.isSetSupported('CompressedFile', '1.1'),
     },
-    read: readPresentation,
+    read: async (scope) => (await readPresentation(scope)).snapshot,
     focus: async (id, shape) => {
       if (supports('1.5'))
         await PowerPoint.run(async (ctx) => {

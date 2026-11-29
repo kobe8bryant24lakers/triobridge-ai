@@ -1,7 +1,18 @@
+import './deck-generator.css';
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
-import { useState } from 'react';
-import { ArrowDown, ArrowUp, Download, Presentation, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FilePenLine,
+  Presentation,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
 import type {
   DeckContent,
   DeckSlide,
@@ -13,6 +24,7 @@ import { chartData } from '../presentation/charts';
 import {
   DEFAULT_THEME,
   downloadPresentation,
+  presentationFile,
   renderDeck,
   STANDARD,
   WIDE,
@@ -104,7 +116,12 @@ function demoDeck(count: number): DeckContent {
     ),
   };
 }
-export function DeckGenerator(runtime: PresentationRuntime) {
+export function DeckGenerator({
+  onEditCopy,
+  ...runtime
+}: PresentationRuntime & {
+  onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
+}) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const localPictures = useBackgroundPictures(run);
   const [brief, setBrief] = useState(''),
@@ -117,17 +134,29 @@ export function DeckGenerator(runtime: PresentationRuntime) {
     [page, setPage] = useState(0),
     [confirmAppend, setConfirmAppend] = useState<false | 'end' | PresentationInsertTarget>(false),
     [appended, setAppended] = useState<false | 'done' | 'check'>(false);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const slidePicker = useRef<HTMLSelectElement>(null);
+  const deliveryHeading = useRef<HTMLHeadingElement>(null);
+  const focusGeneratedPreview = useRef(false);
+  useEffect(() => {
+    if (draft && focusGeneratedPreview.current) {
+      previewHeading.current?.focus();
+      focusGeneratedPreview.current = false;
+    }
+  }, [draft]);
   const [undoDesign, setUndoDesign] = useState<{
     before: DeckContent;
     after: DeckContent;
     beforeTheme: typeof theme;
     afterTheme: typeof theme;
-    kind: 'theme' | 'layout' | 'text';
+    kind: 'theme' | 'layout' | 'text' | 'remove';
+    page: number;
   }>();
   const canUndo = undoDesign?.after === draft && undoDesign?.afterTheme === theme;
   function undoLastDesign() {
     if (undoDesign && canUndo) {
       setDraft(undoDesign.before);
+      if (undoDesign.kind === 'remove') setPage(undoDesign.page);
       updateTheme(undoDesign.beforeTheme);
       setUndoDesign(undefined);
     }
@@ -135,10 +164,17 @@ export function DeckGenerator(runtime: PresentationRuntime) {
   function changeDesign(
     next: DeckContent,
     nextTheme: typeof theme,
-    kind: 'theme' | 'layout' | 'text',
+    kind: 'theme' | 'layout' | 'text' | 'remove',
   ) {
     if (!draft) return;
-    setUndoDesign({ before: draft, after: next, beforeTheme: theme, afterTheme: nextTheme, kind });
+    setUndoDesign({
+      before: draft,
+      after: next,
+      beforeTheme: theme,
+      afterTheme: nextTheme,
+      kind,
+      page,
+    });
     setDraft(next);
     updateTheme(nextTheme);
   }
@@ -179,6 +215,7 @@ export function DeckGenerator(runtime: PresentationRuntime) {
           );
         if (signal.aborted) return;
         const result = parseDeck(raw, context, count);
+        focusGeneratedPreview.current = true;
         setDraft(result);
         setUsedContext(context);
         setStamp(fingerprint);
@@ -254,7 +291,7 @@ export function DeckGenerator(runtime: PresentationRuntime) {
   const anchorPage =
     selectedTarget?.afterSlideId &&
     selectedTarget.slideIds.indexOf(selectedTarget.afterSlideId) + 1;
-  async function exportTo(target: 'download' | 'open' | 'append') {
+  async function exportTo(target: 'download' | 'open' | 'append' | 'edit') {
     if (!draft || !usedContext || outdated || (target === 'append' && !confirmAppend)) return;
     await run(
       target === 'append'
@@ -280,6 +317,9 @@ export function DeckGenerator(runtime: PresentationRuntime) {
           insertTarget?.size || (ratio === 'wide' ? WIDE : STANDARD),
         );
         if (signal.aborted) return;
+        if (target === 'edit' && onEditCopy) {
+          await onEditCopy(presentationFile(base64, draft.title), page);
+        }
         if (target === 'download') {
           downloadPresentation(base64, draft.title);
           notify(
@@ -447,12 +487,22 @@ export function DeckGenerator(runtime: PresentationRuntime) {
         </button>
       </section>
       {draft && current && usedContext && (
-        <section className="ppt-result" aria-label={t('整稿预览', 'Deck preview')}>
+        <section className="ppt-result draft-preview" aria-label={t('整稿预览', 'Deck preview')}>
           <div className="section-heading">
-            <h2>{t('整稿预览', 'Deck preview')}</h2>
+            <h2 ref={previewHeading} tabIndex={-1}>
+              {t('整稿预览', 'Deck preview')}
+            </h2>
             <span>
               {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
             </span>
+            <button
+              type="button"
+              className="text-button"
+              onClick={() => deliveryHeading.current?.focus()}
+            >
+              {t('下载与使用', 'Use or download')}
+              <ArrowDown size={14} aria-hidden="true" />
+            </button>
           </div>
           {outdated && (
             <p className="notice warning" role="status">
@@ -462,81 +512,6 @@ export function DeckGenerator(runtime: PresentationRuntime) {
               )}
             </p>
           )}
-          <div className="post-generation-tools">
-            <DeckReview deck={draft} busy={busy} onSelect={setPage} />
-            <ThemeDesigner
-              runtime={runtime}
-              host={access}
-              initialPage={page}
-              disabled={outdated}
-              samples={draft.slides.map((s) => {
-                const chart = s.chart;
-                const table =
-                  chart && allTables(usedContext).find((entry) => entry.id === chart.tableId);
-                const data =
-                  table && chart && chartData(table, chart.category, chart.series, chart.type);
-                return {
-                  title: s.title,
-                  detail:
-                    s.subtitle ||
-                    s.bullets?.[0] ||
-                    s.columns?.[0]?.heading ||
-                    s.steps?.[0]?.detail ||
-                    s.metrics?.[0]?.label,
-                  values: data?.series[0].values
-                    .flatMap((value, index) =>
-                      value === null ? [] : [{ label: data.categories[index], value }],
-                    )
-                    .slice(0, 3),
-                };
-              })}
-              onApply={(style) =>
-                changeDesign(
-                  {
-                    ...draft,
-                    slides: draft.slides.map((s) => {
-                      const { background: previousBackground, ...rest } = s;
-                      return rest;
-                    }),
-                  },
-                  { ...style, fill: { kind: 'solid', color: style.background } },
-                  'theme',
-                )
-              }
-              onUndo={canUndo && undoDesign?.kind === 'theme' ? undoLastDesign : undefined}
-            />
-            <SlideRefinement
-              key={page}
-              page={current}
-              index={page}
-              runtime={runtime}
-              disabled={outdated}
-              onApply={(next) =>
-                changeDesign(
-                  { ...draft, slides: draft.slides.map((s, i) => (i === page ? next : s)) },
-                  theme,
-                  'text',
-                )
-              }
-            />
-            {canUndo && undoDesign?.kind === 'text' && (
-              <button className="text-button" disabled={busy} onClick={undoLastDesign}>
-                {t('撤销本页优化', 'Undo slide refinement')}
-              </button>
-            )}
-            <DraftLayout
-              context={localPictures.withPictures(usedContext)}
-              theme={theme}
-              deck={draft}
-              busy={busy || outdated}
-              onApply={(next) => changeDesign(next, theme, 'layout')}
-            />
-            {canUndo && undoDesign?.kind === 'layout' && (
-              <button className="text-button" disabled={busy} onClick={undoLastDesign}>
-                {t('撤销布局优化', 'Undo layout optimization')}
-              </button>
-            )}
-          </div>
           <label className="field-label">
             {t('文件标题', 'File title')}
             <input
@@ -550,6 +525,7 @@ export function DeckGenerator(runtime: PresentationRuntime) {
             <label>
               {t('预览页面', 'Preview slide')}
               <select
+                ref={slidePicker}
                 value={page}
                 disabled={busy}
                 onChange={(e) => setPage(Number(e.target.value))}
@@ -562,41 +538,25 @@ export function DeckGenerator(runtime: PresentationRuntime) {
               </select>
             </label>
             <div className="button-row">
-              {[-1, 1].map((direction) => (
-                <button
-                  key={direction}
-                  className="icon-button"
-                  aria-label={
-                    direction < 0
-                      ? t('页面前移', 'Move slide up')
-                      : t('页面后移', 'Move slide down')
-                  }
-                  disabled={busy || page + direction < 0 || page + direction >= draft.slides.length}
-                  onClick={() => {
-                    const slides = [...draft.slides];
-                    [slides[page], slides[page + direction]] = [
-                      slides[page + direction],
-                      slides[page],
-                    ];
-                    setDraft({ ...draft, slides });
-                    setPage(page + direction);
-                    setAppended(false);
-                  }}
-                >
-                  {direction < 0 ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-                </button>
-              ))}
               <button
+                type="button"
                 className="icon-button"
-                aria-label={t('移除此页', 'Remove slide')}
-                disabled={busy || draft.slides.length <= 1}
-                onClick={() => {
-                  setDraft({ ...draft, slides: draft.slides.filter((_, i) => i !== page) });
-                  setPage(Math.max(0, page - 1));
-                  setAppended(false);
-                }}
+                disabled={busy || page === 0}
+                aria-label={t('上一页', 'Previous slide')}
+                title={t('上一页', 'Previous slide')}
+                onClick={() => setPage(page - 1)}
               >
-                <Trash2 size={16} />
+                <ChevronLeft size={17} />
+              </button>
+              <button
+                type="button"
+                className="icon-button"
+                disabled={busy || page + 1 >= draft.slides.length}
+                aria-label={t('下一页', 'Next slide')}
+                title={t('下一页', 'Next slide')}
+                onClick={() => setPage(page + 1)}
+              >
+                <ChevronRight size={17} />
               </button>
             </div>
           </div>
@@ -605,19 +565,6 @@ export function DeckGenerator(runtime: PresentationRuntime) {
             context={localPictures.withPictures(usedContext)}
             theme={theme}
           />
-          <details className="ppt-options">
-            <summary>{t('本页背景', 'Slide background')}</summary>
-            <fieldset className="ppt-tool-fields" disabled={busy}>
-              <BackgroundPicker
-                allowDefault
-                fill={current.background}
-                context={localPictures.withPictures(usedContext)}
-                pickPicture={localPictures.pick}
-                defaultColor={theme.background}
-                onChange={(background) => updatePage({ background })}
-              />
-            </fieldset>
-          </details>
           <p className="field-help">
             {t(
               '内容与版式概览；最终排版请在 PowerPoint 中核对。来源：',
@@ -628,159 +575,350 @@ export function DeckGenerator(runtime: PresentationRuntime) {
               .join(t('、', ', ')) ||
               t('未引用素材，需核实事实', 'No sources cited. Verify the facts.')}
           </p>
-          <details className="ppt-page-editor" key={page}>
-            <summary>{t('编辑本页文字与备注', 'Edit slide text and notes')}</summary>
-            <label>
-              {t('页面标题', 'Slide title')}
-              <input
-                value={current.title}
-                maxLength={64}
-                disabled={busy}
-                onChange={(e) => updatePage({ title: e.target.value })}
-              />
-            </label>
-            {current.subtitle !== undefined && (
+          <section aria-labelledby="draft-slide-tools-heading">
+            <h3 id="draft-slide-tools-heading">
+              {t(`编辑第 ${page + 1} 页`, `Edit slide ${page + 1}`)}
+            </h3>
+            <p className="field-help">
+              {t(
+                '手动修改即时显示在这份预览中。',
+                'Manual edits appear immediately in this preview.',
+              )}
+            </p>
+            <SlideRefinement
+              slides={draft.slides}
+              page={current}
+              index={page}
+              runtime={runtime}
+              disabled={outdated}
+              onApply={(next) =>
+                changeDesign(
+                  { ...draft, slides: draft.slides.map((s, i) => (i === page ? next : s)) },
+                  theme,
+                  'text',
+                )
+              }
+            />
+            {canUndo && undoDesign?.kind === 'text' && undoDesign.page === page && (
+              <button className="text-button" disabled={busy} onClick={undoLastDesign}>
+                {t('撤销本页优化', 'Undo slide refinement')}
+              </button>
+            )}
+            <details className="ppt-page-editor">
+              <summary>{t('编辑本页文字与备注', 'Edit slide text and notes')}</summary>
               <label>
-                {t('副标题', 'Subtitle')}
-                <textarea
-                  value={current.subtitle}
-                  maxLength={180}
+                {t('页面标题', 'Slide title')}
+                <input
+                  value={current.title}
+                  maxLength={64}
                   disabled={busy}
-                  rows={2}
-                  onChange={(e) => updatePage({ subtitle: e.target.value })}
+                  onChange={(e) => updatePage({ title: e.target.value })}
                 />
               </label>
-            )}
-            {current.bullets && (
-              <label>
-                {t('要点（每行一条）', 'Bullets (one per line)')}
-                <textarea
-                  value={current.bullets.join('\n')}
-                  disabled={busy}
-                  rows={5}
-                  onChange={(e) => updatePage({ bullets: e.target.value.split('\n') })}
-                />
-              </label>
-            )}
-            {current.columns?.map((c, i) => (
-              <div key={i}>
+              {current.subtitle !== undefined && (
                 <label>
-                  {t(`第 ${i + 1} 栏标题`, `Column ${i + 1} heading`)}
-                  <input
-                    value={c.heading}
-                    maxLength={32}
-                    disabled={busy}
-                    onChange={(e) =>
-                      updatePage({
-                        columns: current.columns!.map((v, n) =>
-                          n === i ? { ...v, heading: e.target.value } : v,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t('栏要点（每行一条）', 'Column bullets (one per line)')}
+                  {t('副标题', 'Subtitle')}
                   <textarea
-                    value={c.bullets.join('\n')}
+                    value={current.subtitle}
+                    maxLength={180}
                     disabled={busy}
-                    rows={3}
-                    onChange={(e) =>
-                      updatePage({
-                        columns: current.columns!.map((v, n) =>
-                          n === i ? { ...v, bullets: e.target.value.split('\n') } : v,
-                        ),
-                      })
-                    }
+                    rows={2}
+                    onChange={(e) => updatePage({ subtitle: e.target.value })}
                   />
                 </label>
-              </div>
-            ))}
-            {current.metrics?.map((m, i) => (
-              <div className="ppt-field-grid" key={i}>
-                {(['label', 'value', 'detail'] as const).map((k) => (
-                  <label key={k}>
-                    {k === 'label'
-                      ? t('指标名称', 'Metric name')
-                      : k === 'value'
-                        ? t('指标值', 'Value')
-                        : t('说明', 'Description')}
+              )}
+              {current.bullets && (
+                <label>
+                  {t('要点（每行一条）', 'Bullets (one per line)')}
+                  <textarea
+                    value={current.bullets.join('\n')}
+                    disabled={busy}
+                    rows={5}
+                    onChange={(e) => updatePage({ bullets: e.target.value.split('\n') })}
+                  />
+                </label>
+              )}
+              {current.columns?.map((c, i) => (
+                <div key={i}>
+                  <label>
+                    {t(`第 ${i + 1} 栏标题`, `Column ${i + 1} heading`)}
                     <input
-                      value={m[k]}
+                      value={c.heading}
+                      maxLength={32}
                       disabled={busy}
-                      maxLength={k === 'value' ? 16 : k === 'label' ? 24 : 80}
                       onChange={(e) =>
                         updatePage({
-                          metrics: current.metrics!.map((v, n) =>
-                            n === i ? { ...v, [k]: e.target.value } : v,
+                          columns: current.columns!.map((v, n) =>
+                            n === i ? { ...v, heading: e.target.value } : v,
                           ),
                         })
                       }
                     />
                   </label>
+                  <label>
+                    {t('栏要点（每行一条）', 'Column bullets (one per line)')}
+                    <textarea
+                      value={c.bullets.join('\n')}
+                      disabled={busy}
+                      rows={3}
+                      onChange={(e) =>
+                        updatePage({
+                          columns: current.columns!.map((v, n) =>
+                            n === i ? { ...v, bullets: e.target.value.split('\n') } : v,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+              {current.metrics?.map((m, i) => (
+                <div className="ppt-field-grid" key={i}>
+                  {(['label', 'value', 'detail'] as const).map((k) => (
+                    <label key={k}>
+                      {k === 'label'
+                        ? t('指标名称', 'Metric name')
+                        : k === 'value'
+                          ? t('指标值', 'Value')
+                          : t('说明', 'Description')}
+                      <input
+                        value={m[k]}
+                        disabled={busy}
+                        maxLength={k === 'value' ? 16 : k === 'label' ? 24 : 80}
+                        onChange={(e) =>
+                          updatePage({
+                            metrics: current.metrics!.map((v, n) =>
+                              n === i ? { ...v, [k]: e.target.value } : v,
+                            ),
+                          })
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+              ))}
+              {current.steps?.map((s, i) => (
+                <div key={i}>
+                  <label>
+                    {t('步骤 ', 'Step ')}
+                    {i + 1}
+                    <input
+                      value={s.title}
+                      maxLength={24}
+                      disabled={busy}
+                      onChange={(e) =>
+                        updatePage({
+                          steps: current.steps!.map((v, n) =>
+                            n === i ? { ...v, title: e.target.value } : v,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                  <label>
+                    {t('步骤说明', 'Step details')}
+                    <input
+                      value={s.detail}
+                      maxLength={80}
+                      disabled={busy}
+                      onChange={(e) =>
+                        updatePage({
+                          steps: current.steps!.map((v, n) =>
+                            n === i ? { ...v, detail: e.target.value } : v,
+                          ),
+                        })
+                      }
+                    />
+                  </label>
+                </div>
+              ))}
+              <label>
+                {t('演讲备注', 'Speaker notes')}
+                <textarea
+                  value={current.notes}
+                  maxLength={2500}
+                  disabled={busy}
+                  rows={4}
+                  onChange={(e) => updatePage({ notes: e.target.value })}
+                />
+              </label>
+            </details>
+            <details className="ppt-options">
+              <summary>{t('本页背景', 'Slide background')}</summary>
+              <fieldset className="ppt-tool-fields" disabled={busy}>
+                <BackgroundPicker
+                  allowDefault
+                  fill={current.background}
+                  context={localPictures.withPictures(usedContext)}
+                  pickPicture={localPictures.pick}
+                  defaultColor={theme.background}
+                  onChange={(background) => updatePage({ background })}
+                />
+              </fieldset>
+            </details>
+            <details className="ppt-options">
+              <summary>{t('调整页序或移除本页', 'Reorder or remove this slide')}</summary>
+              <div className="button-row">
+                {[-1, 1].map((direction) => (
+                  <button
+                    key={direction}
+                    className="secondary"
+                    aria-label={
+                      direction < 0
+                        ? t('页面前移', 'Move slide up')
+                        : t('页面后移', 'Move slide down')
+                    }
+                    disabled={
+                      busy || page + direction < 0 || page + direction >= draft.slides.length
+                    }
+                    onClick={() => {
+                      const slides = [...draft.slides];
+                      [slides[page], slides[page + direction]] = [
+                        slides[page + direction],
+                        slides[page],
+                      ];
+                      setDraft({ ...draft, slides });
+                      setPage(page + direction);
+                      setAppended(false);
+                      setConfirmAppend(false);
+                    }}
+                  >
+                    {direction < 0 ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+                    {direction < 0 ? t('前移', 'Move up') : t('后移', 'Move down')}
+                  </button>
                 ))}
+                <button
+                  className="secondary"
+                  aria-label={t('移除此页', 'Remove slide')}
+                  disabled={busy || draft.slides.length <= 1}
+                  onClick={() => {
+                    changeDesign(
+                      { ...draft, slides: draft.slides.filter((_, i) => i !== page) },
+                      theme,
+                      'remove',
+                    );
+                    setPage(Math.min(page, draft.slides.length - 2));
+                  }}
+                >
+                  <Trash2 size={16} />
+                  {t('移除', 'Remove')}
+                </button>
               </div>
-            ))}
-            {current.steps?.map((s, i) => (
-              <div key={i}>
-                <label>
-                  {t('步骤 ', 'Step ')}
-                  {i + 1}
-                  <input
-                    value={s.title}
-                    maxLength={24}
-                    disabled={busy}
-                    onChange={(e) =>
-                      updatePage({
-                        steps: current.steps!.map((v, n) =>
-                          n === i ? { ...v, title: e.target.value } : v,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-                <label>
-                  {t('步骤说明', 'Step details')}
-                  <input
-                    value={s.detail}
-                    maxLength={80}
-                    disabled={busy}
-                    onChange={(e) =>
-                      updatePage({
-                        steps: current.steps!.map((v, n) =>
-                          n === i ? { ...v, detail: e.target.value } : v,
-                        ),
-                      })
-                    }
-                  />
-                </label>
-              </div>
-            ))}
-            <label>
-              {t('演讲备注', 'Speaker notes')}
-              <textarea
-                value={current.notes}
-                maxLength={2500}
+            </details>
+            {canUndo && undoDesign?.kind === 'remove' && (
+              <button
+                type="button"
+                className="text-button"
                 disabled={busy}
-                rows={4}
-                onChange={(e) => updatePage({ notes: e.target.value })}
+                onClick={undoLastDesign}
+              >
+                {t('撤销移除页面', 'Undo slide removal')}
+              </button>
+            )}
+          </section>
+          <section aria-labelledby="draft-deck-tools-heading">
+            <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
+            <div className="post-generation-tools">
+              <DeckReview
+                deck={draft}
+                busy={busy}
+                onSelect={(index) => {
+                  setPage(index);
+                  slidePicker.current?.focus();
+                }}
               />
-            </label>
-          </details>
-          <EditingConversation
-            id="deck-conversation"
-            turns={turns}
-            value={followUp}
-            onChange={setFollowUp}
-            onSubmit={() => void refine()}
-            onReset={() => {
-              setTurns([]);
-              setFollowUp('');
-            }}
-            disabled={busy}
-            stale={outdated}
-          />
+              <ThemeDesigner
+                runtime={runtime}
+                host={access}
+                initialPage={page}
+                disabled={outdated}
+                samples={draft.slides.map((s) => {
+                  const chart = s.chart;
+                  const table =
+                    chart && allTables(usedContext).find((entry) => entry.id === chart.tableId);
+                  const data =
+                    table && chart && chartData(table, chart.category, chart.series, chart.type);
+                  return {
+                    title: s.title,
+                    detail:
+                      s.subtitle ||
+                      s.bullets?.[0] ||
+                      s.columns?.[0]?.heading ||
+                      s.steps?.[0]?.detail ||
+                      s.metrics?.[0]?.label,
+                    values: data?.series[0].values
+                      .flatMap((value, index) =>
+                        value === null ? [] : [{ label: data.categories[index], value }],
+                      )
+                      .slice(0, 3),
+                  };
+                })}
+                onApply={(style) =>
+                  changeDesign(
+                    {
+                      ...draft,
+                      slides: draft.slides.map((s) => {
+                        const { background: previousBackground, ...rest } = s;
+                        return rest;
+                      }),
+                    },
+                    { ...style, fill: { kind: 'solid', color: style.background } },
+                    'theme',
+                  )
+                }
+                onUndo={canUndo && undoDesign?.kind === 'theme' ? undoLastDesign : undefined}
+              />
+              <DraftLayout
+                currentPage={page}
+                context={localPictures.withPictures(usedContext)}
+                theme={theme}
+                deck={draft}
+                busy={busy || outdated}
+                onApply={(next) => changeDesign(next, theme, 'layout')}
+              />
+              {canUndo && undoDesign?.kind === 'layout' && (
+                <button className="text-button" disabled={busy} onClick={undoLastDesign}>
+                  {t('撤销布局优化', 'Undo layout optimization')}
+                </button>
+              )}
+            </div>
+            <EditingConversation
+              id="deck-conversation"
+              turns={turns}
+              value={followUp}
+              onChange={setFollowUp}
+              onSubmit={() => void refine()}
+              onReset={() => {
+                setTurns([]);
+                setFollowUp('');
+              }}
+              disabled={busy}
+              stale={outdated}
+            />
+          </section>
+          <h3 ref={deliveryHeading} tabIndex={-1} className="draft-delivery-heading">
+            {t('使用这份草稿', 'Use this draft')}
+          </h3>
+          <p className="field-help">
+            {t('下载 PPTX 可保存当前预览。', 'Download the PPTX to save this preview.')}
+            {onEditCopy &&
+              t(
+                ' 在工作副本中可逐项调整页面对象。',
+                ' Open a working copy to edit individual slide objects.',
+              )}
+          </p>
           <div className="button-row ppt-export">
+            {onEditCopy && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || outdated}
+                onClick={() => void exportTo('edit')}
+              >
+                <FilePenLine size={17} />
+                {t('在工作副本中继续编辑', 'Continue editing in a working copy')}
+              </button>
+            )}
             <button
               className="primary"
               disabled={busy || outdated}

@@ -409,12 +409,22 @@ function pptSelectedSlideIds(win) {
   const owner = /shapes|text/.test(kind) && optional(() => win.view.slide.slideID(), null);
   return owner ? [String(owner)] : [];
 }
+function pptPageSize(doc) {
+  // The PowerPoint scripting dictionary exposes both dimensions in points on the master.
+  return optional(() => {
+    const width = doc.slideMaster.width(),
+      height = doc.slideMaster.height();
+    return Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0
+      ? { width, height }
+      : null;
+  }, null);
+}
 function pptInsertTarget(app, selected) {
   const doc = app.activePresentation,
     ids = pptSlideIds(doc);
   if (ids.length > 500) fail('演示稿超过 500 页，请拆分后再插入。');
-  const size = { width: doc.slideMaster.width(), height: doc.slideMaster.height() };
-  if (!(size.width > 0 && size.height > 0)) fail('无法读取当前演示稿的页面尺寸。');
+  const size = pptPageSize(doc);
+  if (!size) fail('无法读取当前演示稿的页面尺寸。');
   const target = { slideIds: ids, size };
   if (selected) {
     if (!ids.length) fail('当前演示稿没有页面。可选择「插入当前演示稿末尾」。');
@@ -640,7 +650,7 @@ function pptSnapshot(a, scope) {
   });
   return {
     guard: documentKey(doc),
-    snapshot: { scope, slides, slideIds, selectedShapeIds, skipped, size: null },
+    snapshot: { scope, slides, slideIds, selectedShapeIds, skipped, size: pptPageSize(doc) },
   };
 }
 function powerpoint(a, q) {
@@ -709,8 +719,8 @@ function powerpoint(a, q) {
   same(q.guard, now.guard);
   same(q.snapshot, now.snapshot);
   if (q.proposal.slideOrder) fail('请在 PowerPoint 中调整页面顺序。');
-  const namedDoc = a.presentations.byName(String(doc.name()));
-  same(documentKey(doc), documentKey(namedDoc));
+  const namedDoc = a.presentations.byName(q.guard[0]);
+  same(q.guard, documentKey(namedDoc));
   const backgrounds = (q.proposal.actions || []).map((action) => {
     const target = now.snapshot.slides.find((s) => s.id === action.slideId);
     if (
@@ -747,7 +757,7 @@ function powerpoint(a, q) {
       const slide = now.snapshot.slides.find((s) => s.id === p.slideId),
         shape = slide && slide.shapes.find((s) => s.id === p.shapeId);
       if (!shape) fail('页面对象已变化。');
-      const obj = doc.slides[slide.index].shapes[Number(shape.id) - 1],
+      const obj = namedDoc.slides[slide.index].shapes[Number(shape.id) - 1],
         r = obj.textFrame.textRange;
       if (p.text !== undefined) set(r, 'content', p.text);
       if (p.fontName !== undefined) set(r.font, 'fontName', p.fontName);

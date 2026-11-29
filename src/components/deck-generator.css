@@ -1,0 +1,20 @@
+.draft-preview > .section-heading {
+  flex-wrap: wrap;
+}
+
+.draft-preview > .section-heading > span {
+  color: var(--muted);
+  margin-inline-end: auto;
+}
+
+.draft-preview .page-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.draft-preview > section + section,
+.draft-preview > .draft-delivery-heading {
+  margin-top: 20px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}

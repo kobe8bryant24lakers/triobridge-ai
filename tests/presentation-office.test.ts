@@ -214,6 +214,22 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(after.slides[1].shapes[1]).toEqual(snap.slides[0].shapes[1]);
     expect(after.slideIds).toEqual(['a', 'b', 'c']);
   });
+  it('verifies the original page without binding the next edit to a newly selected page', async () => {
+    const f = office();
+    const snap = await f.access.read('selected');
+    const oldSelection = f.presentation.getSelectedSlides();
+    f.presentation.getSelectedSlides.mockImplementation(() => ({
+      ...oldSelection,
+      items: f.writes.length ? [f.slides[0]] : oldSelection.items,
+    }));
+    const next = await f.access.apply(snap, {
+      summary: '修改已确认的标题',
+      changes: [{ slideId: 'b', shapeId: 'title', text: '已应用标题' }],
+    });
+    expect(next).toBeUndefined();
+    expect((await f.access.read('all')).slides[1].shapes[0].text).toBe('已应用标题');
+  });
+
   it('reports possible partial application when Office fails after mutations begin', async () => {
     const f = office(),
       snap = await f.access.read('selected');

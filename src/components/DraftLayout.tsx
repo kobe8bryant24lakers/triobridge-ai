@@ -6,6 +6,7 @@ import { SlidePreview } from './PresentationPreview';
 import type { DeckContent, MaterialContext, PresentationTheme } from '../presentation/types';
 export function DraftLayout({
   deck,
+  currentPage = 0,
   busy,
   onApply,
   context,
@@ -14,18 +15,20 @@ export function DraftLayout({
   context: MaterialContext;
   theme: PresentationTheme;
   deck: DeckContent;
+  currentPage?: number;
   busy: boolean;
   onApply: (deck: DeckContent) => void;
 }) {
-  const [review, setReview] = useState<DeckContent>(),
+  const [review, setReview] = useState<{ deck: DeckContent; page: number }>(),
     [chosen, setChosen] = useState<number[]>([]);
   const available = deck.slides.flatMap((s, i) => {
     const layout = suggestedArrangement(s);
     return layout && layout !== s.arrangement ? [{ i, layout }] : [];
   });
-  const [previewPage, setPreviewPage] = useState(0);
-  const previewSlide = available.find((v) => v.i === previewPage) || available[0];
-  const visible = review === deck;
+  const currentIsEligible = available.some(({ i }) => i === currentPage);
+  const [previewPage, setPreviewPage] = useState(currentPage);
+  const previewSlide = available.find((v) => v.i === previewPage);
+  const visible = review?.deck === deck && review.page === currentPage;
   return (
     <section className="draft-layout">
       <button
@@ -34,8 +37,9 @@ export function DraftLayout({
         disabled={busy}
         aria-expanded={visible}
         onClick={() => {
-          setReview(visible ? undefined : deck);
-          setChosen(available.map((x) => x.i));
+          setReview(visible ? undefined : { deck, page: currentPage });
+          setChosen(currentIsEligible ? [currentPage] : []);
+          setPreviewPage(currentPage);
         }}
       >
         <PanelsTopLeft size={16} />
@@ -44,22 +48,47 @@ export function DraftLayout({
       {visible && (
         <div className="theme-sheet">
           <p className="field-help">
-            {available.length
-              ? t(
-                  '勾选需要换版式的页，文字和数据沿用原稿。',
-                  'Choose slides to reflow using their existing text and data.',
-                )
-              : t('当前版式没有可自动重排的页。', 'There are no eligible slides to reflow.')}
+            {!available.length
+              ? t('当前版式没有可自动重排的页。', 'There are no eligible slides to reflow.')
+              : currentIsEligible
+                ? t(
+                    `可单独重排第 ${currentPage + 1} 页，也可勾选其他页面一起应用。`,
+                    `Reflow slide ${currentPage + 1} on its own or select additional slides.`,
+                  )
+                : t(
+                    `第 ${currentPage + 1} 页沿用原版式。可勾选其他页面优化布局。`,
+                    `Slide ${currentPage + 1} keeps its layout. Choose another slide to reflow.`,
+                  )}
           </p>
+          {available.length > 1 && (
+            <button
+              type="button"
+              className="text-button"
+              disabled={busy}
+              onClick={() => {
+                if (chosen.length === available.length) {
+                  setChosen([]);
+                } else {
+                  setChosen(available.map((v) => v.i));
+                  if (!previewSlide) setPreviewPage(available[0].i);
+                }
+              }}
+            >
+              {chosen.length === available.length
+                ? t('清除选择', 'Clear selection')
+                : t('选择全部可优化页', 'Select all eligible slides')}
+            </button>
+          )}
           {available.map(({ i, layout }) => (
             <label className="checkbox-label" key={i}>
               <input
                 type="checkbox"
                 disabled={busy}
                 checked={chosen.includes(i)}
-                onChange={(e) =>
-                  setChosen(e.target.checked ? [...chosen, i] : chosen.filter((v) => v !== i))
-                }
+                onChange={(e) => {
+                  setChosen(e.target.checked ? [...chosen, i] : chosen.filter((v) => v !== i));
+                  if (e.target.checked) setPreviewPage(i);
+                }}
               />
               <span>
                 {i + 1}. {deck.slides[i].title} · {arrangementName(layout)}

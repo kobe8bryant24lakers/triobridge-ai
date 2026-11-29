@@ -646,6 +646,7 @@ export function Workbench({
             demoModel={isDemoModel}
             sharedUnavailable={sharedUnavailable}
             mode={presentationMode}
+            onModeChange={setPresentationMode}
             onBusyChange={setPresentationBusy}
           />
         </>

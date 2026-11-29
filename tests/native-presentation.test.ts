@@ -56,19 +56,30 @@ describe('native PowerPoint insertion targets', () => {
         ok: true,
         value:
           action === 'presentation'
-            ? { token: 'edit-token', snapshot }
+            ? { token: 'edit-token', documentId: 'deck-a', snapshot }
             : action === 'presentationTarget'
               ? { token: 'append-token', target }
-              : undefined,
+              : action === 'edit'
+                ? { token: 'next-edit', documentId: 'deck-a', snapshot: structuredClone(snapshot) }
+                : undefined,
       })),
     };
     const access = createNativeBridge(native).presentation!;
     const editing = await access.read('selected');
     const insertion = await access.prepareInsert();
-    await access.apply(editing, { summary: '保留现有内容', changes: [] });
+    const next = await access.apply(editing, { summary: '保留现有内容', changes: [] });
+    expect(next).toBeDefined();
+    expect(access.sameDocument?.(editing, next!)).toBe(true);
+    await access.apply(next!, { summary: '下一轮', changes: [] });
+    expect(native.office).toHaveBeenCalledWith('edit', {
+      token: 'next-edit',
+      refresh: true,
+      proposal: { summary: '下一轮', changes: [] },
+    });
     await access.insert('new-slides', 2, insertion);
     expect(native.office).toHaveBeenCalledWith('edit', {
       token: 'edit-token',
+      refresh: true,
       proposal: { summary: '保留现有内容', changes: [] },
     });
     expect(native.office).toHaveBeenLastCalledWith('append', {
