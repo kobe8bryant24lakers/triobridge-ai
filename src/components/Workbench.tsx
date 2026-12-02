@@ -184,6 +184,13 @@ export function Workbench({
         )
       : '';
 
+  // Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
+  function focusIsLost() {
+    const current = document.activeElement as (HTMLElement & { disabled?: boolean }) | null;
+    return (
+      !current || current === document.body || !current.isConnected || Boolean(current.disabled)
+    );
+  }
   // The first lasting reason Generate is unavailable, shown next to the button.
   function findGenerateBlocker(): { text: string; settings?: boolean } | undefined {
     if (pendingCell)
@@ -336,7 +343,11 @@ export function Workbench({
       request.current = controller;
       setBusy('generating');
       // The pressed control is disabled while generating; keep keyboard focus on something usable.
-      requestAnimationFrame(() => (continuing ? outputRef : stopButton).current?.focus());
+      // A fast answer may already have focused the result, so only act while this request runs.
+      requestAnimationFrame(() => {
+        if (request.current === controller && focusIsLost())
+          (continuing ? outputRef : stopButton).current?.focus();
+      });
       const text = isDemoModel
         ? continuing
           ? result
@@ -394,7 +405,9 @@ export function Workbench({
       operation.current = false;
       request.current = null;
       if (!succeeded && !disposed.current)
-        requestAnimationFrame(() => (continuing ? outputRef : generateButton).current?.focus());
+        requestAnimationFrame(() => {
+          if (focusIsLost()) (continuing ? outputRef : generateButton).current?.focus();
+        });
     }
   }
   async function prepare(kind: WriteKind, trigger: HTMLElement) {

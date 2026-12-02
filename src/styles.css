@@ -1037,12 +1037,14 @@ pre {
   color: var(--muted);
 }
 .conversation-composer {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
   margin-top: 12px;
   padding: 12px 0;
   background: var(--surface);
+}
+.conversation-composer.pinned {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
   border-top: 1px solid var(--line);
 }
 .conversation-composer label {

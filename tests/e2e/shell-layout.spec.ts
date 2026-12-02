@@ -95,6 +95,15 @@ test('the chat input stays pinned and a long answer starts in view', async ({ pa
   expect(heading.y + heading.height).toBeLessThanOrEqual(composer.y);
 });
 
+test('the input does not cover the suggestions before a conversation starts', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  const suggestions = (await page.getByRole('group', { name: '提问示例' }).boundingBox())!;
+  const composer = (await page.locator('.conversation-composer').boundingBox())!;
+  expect(suggestions.y + suggestions.height).toBeLessThanOrEqual(composer.y);
+});
+
 test('notices stay in view at the bottom of a narrow pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/');
@@ -113,7 +122,10 @@ test('notices stay in view at the bottom of a narrow pane', async ({ page }) => 
 });
 
 test('pages open at the top and the workbench keeps its place', async ({ page }) => {
-  await useTestModel(page, Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 段结果。`).join('\n\n'));
+  await useTestModel(
+    page,
+    Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 段结果。`).join('\n\n'),
+  );
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto(OFFICE_PANE + '?host=word');
   await page.getByLabel('参考内容').fill('需要改写的原文');
@@ -124,9 +136,7 @@ test('pages open at the top and the workbench keeps its place', async ({ page })
   await page.getByRole('button', { name: '模型设置', exact: true }).click();
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
   await page.getByRole('button', { name: '工作台', exact: true }).click();
-  await expect
-    .poll(() => page.evaluate(() => scrollY))
-    .toBeGreaterThanOrEqual(before - 2);
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(before - 2);
 });
 
 test('360px browser demo keeps its app switcher within 160px', async ({ page }) => {

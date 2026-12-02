@@ -359,7 +359,8 @@ export function Conversation({
       )}
       <form
         ref={composer}
-        className="conversation-composer"
+        // Pin only once there is a conversation to scroll; before that it would cover the suggestions.
+        className={`conversation-composer${exchanges.length ? ' pinned' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
