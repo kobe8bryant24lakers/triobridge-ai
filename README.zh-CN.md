@@ -6,7 +6,7 @@
 
 从连接模型到确认写入，按图操作 Word、Excel 和 PowerPoint。[下载中文图解使用指南（PowerPoint，44 页）](https://kobe8bryant24lakers.github.io/triobridge-ai/assets/TrioBridge-AI-User-Guide-zh-CN.pptx)
 
-工作台默认使用简体中文。在独立窗口或 Office 侧边栏中，点三桥 AI 标志旁的语言菜单，选择 **English** 或 **简体中文**。安装版的 Word、Excel 和 PowerPoint 共用此偏好。
+工作台默认使用简体中文。在独立窗口或 Office 侧边栏顶部点 文A 语言按钮，即可切换为 **English**，再点一次回到 **简体中文**。安装版的 Word、Excel 和 PowerPoint 共用此偏好。
 
 ## 下载与安装
 

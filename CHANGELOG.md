@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- The Office task pane header is now a single row of tabs plus the language button. It is 47px tall at 320px, down from 212px, and stays visible while you scroll. Inside Office, the pane shows the current app instead of buttons for apps it cannot switch to. Navigation fits on one row in Chinese and English.
+- The language control is a one-tap 文A button that names the language it switches to (English / 中文).
+- In Word and Excel, the write buttons now appear directly under the result, ahead of the follow-up editing panel.
+- A greyed-out Generate button now says what is missing: a source, required instructions, a model (with a link to Model Settings) or a shorter text. The PowerPoint deck button asks for a brief.
+- Keyboard focus moves to Stop while generating and lands on the result when it is ready. After a failure or Stop, focus returns to Generate. Sending a chat message keeps focus in the input.
+- The chat input stays pinned to the bottom while the conversation scrolls, and a long new answer opens at its start. Notices stay visible at the bottom of the pane.
+- Each page keeps its own scroll position, and a page you have not opened yet starts at the top.
+- The browser demo mentions demo mode once per screen.
+- The illustrated user guides (`docs/assets/TrioBridge-AI-User-Guide-*.pptx`) and the Pages screenshots (`docs/assets/office-*.webp`, `docs/assets/workbench.png`) still show the previous header and labels.
+
+### 简体中文
+
+- Office 侧边栏顶部改为一行：页面标签加语言按钮。在 320px 宽度下高 47px（原为 212px），滚动时保持可见。在 Office 中只显示当前应用，不再显示无法切换的其他应用按钮。中英文导航都能放在一行内。
+- 语言切换改为一键的 文A 按钮，按钮上直接写目标语言（English / 中文）。
+- Word 和 Excel 的写入按钮移到结果正下方，位于继续调整面板之前。
+- 「生成预览」不可用时，按钮旁会说明缺少什么：参考内容、必填要求、模型（附模型设置入口）或需要缩短的文字。PPT 整稿按钮会提示先填写演示要求。
+- 生成时键盘焦点移到「停止」，结果出来后落在结果上；失败或停止后回到「生成预览」。发送对话后焦点留在输入框。
+- 对话输入框固定在底部，对话随页面滚动；较长的新回答从开头显示。提示信息固定显示在侧边栏底部。
+- 每个页面记住各自的滚动位置，首次打开的页面从顶部开始。
+- 浏览器演示每屏只提示一次演示模式。
+- 图文使用指南（`docs/assets/TrioBridge-AI-User-Guide-*.pptx`）和 Pages 截图（`docs/assets/office-*.webp`、`docs/assets/workbench.png`）仍是旧版顶部栏和标签。
+
 ## 0.14.0 — 2026-11-29
 
 - Open the slide you are previewing in a PPTX working copy. Pick a text box, compare its original and revised text, apply the changes, and download the edited deck.

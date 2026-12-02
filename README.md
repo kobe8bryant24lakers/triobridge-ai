@@ -6,7 +6,7 @@ Use your own models in Word, Excel, and PowerPoint. Open the workbench in a sepa
 
 Learn how to connect a model, generate content, and confirm changes in each Office app. [Download the illustrated user guide in English (PowerPoint, 40 slides)](https://kobe8bryant24lakers.github.io/triobridge-ai/assets/TrioBridge-AI-User-Guide-en.pptx)
 
-The workbench opens in Simplified Chinese by default. Use the language selector near the TrioBridge AI logo to choose **English** or **简体中文** in the standalone window or Office task pane. The installed workbench shares this preference across Word, Excel and PowerPoint.
+The workbench opens in Simplified Chinese by default. Select the 文A language button at the top of the standalone window or Office task pane to switch to **English**, and again to return to **简体中文**. The installed workbench shares this preference across Word, Excel and PowerPoint.
 
 ## Download and install
 
