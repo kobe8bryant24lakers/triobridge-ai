@@ -84,6 +84,7 @@ export function Conversation({
   }, []);
   useEffect(() => {
     // Reveal the newest exchange above the pinned composer. A long answer shows its start.
+    // Runs only when the conversation changes, so returning to this page keeps your place.
     const latest = transcript.current?.lastElementChild;
     const form = composer.current;
     if (!visible || !latest || !form) return;
@@ -93,7 +94,7 @@ export function Conversation({
     if (item.top >= 0 && item.bottom <= limit - 12) return;
     if (item.height > limit - 72) latest.scrollIntoView?.({ block: 'start' });
     else window.scrollBy({ top: item.bottom - limit + 12 });
-  }, [exchanges, visible]);
+  }, [exchanges]);
 
   async function chooseModel(id: string) {
     if (active) return;

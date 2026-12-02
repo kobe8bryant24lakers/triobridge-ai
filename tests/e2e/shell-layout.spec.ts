@@ -139,6 +139,49 @@ test('pages open at the top and the workbench keeps its place', async ({ page })
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(before - 2);
 });
 
+test('narrow nav keeps the whole keyboard focus ring visible', async ({ page, browserName }) => {
+  test.skip(
+    browserName === 'webkit',
+    'Safari skips buttons when tabbing without Full Keyboard Access',
+  );
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto(OFFICE_PANE + '?host=word');
+  for (let i = 0; i < 8; i++) {
+    await page.keyboard.press('Tab');
+    if (
+      await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === '模型设置')
+    )
+      break;
+  }
+  const ring = await page.evaluate(() => {
+    const nav = document.querySelector('.utility-nav')!.getBoundingClientRect();
+    const button = document.activeElement!;
+    const box = button.getBoundingClientRect();
+    const style = getComputedStyle(button);
+    const extent = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+    return {
+      label: button.getAttribute('aria-label'),
+      inside: box.top - extent >= nav.top - 0.5 && box.bottom + extent <= nav.bottom + 0.5,
+    };
+  });
+  expect(ring).toEqual({ label: '模型设置', inside: true });
+});
+
+test('returning to the chat restores where you were reading', async ({ page }) => {
+  await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto(OFFICE_PANE + '?host=word');
+  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await page.getByLabel('你的问题').fill('请给一个很长的回答');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  await expect(page.locator('.conversation-answer')).toContainText('第一行');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.getByRole('button', { name: '模型设置', exact: true }).click();
+  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => scrollY)).toBe(0);
+});
+
 test('360px browser demo keeps its app switcher within 160px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/');

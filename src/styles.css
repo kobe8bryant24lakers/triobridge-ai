@@ -2298,6 +2298,10 @@ summary {
   .utility-nav button svg {
     display: none;
   }
+  /* The scrolling tab row would clip an outer ring, so draw it inside the tab. */
+  .utility-nav button:focus-visible {
+    outline-offset: -3px;
+  }
   .language-toggle {
     padding: 4px 8px;
     gap: 4px;
