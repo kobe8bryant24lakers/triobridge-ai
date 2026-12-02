@@ -182,6 +182,46 @@ export function Workbench({
         )
       : '';
 
+  // The first lasting reason Generate is unavailable, shown next to the button.
+  function findGenerateBlocker(): { text: string; settings?: boolean } | undefined {
+    if (pendingCell)
+      return {
+        text: t(
+          '先完成或取消正在编辑的单元格。',
+          'Finish or cancel the cell you are editing first.',
+        ),
+      };
+    if (!model && !isDemoModel)
+      return { text: t('还没有可用的模型。', 'No model is set up yet.'), settings: true };
+    if (!isDemoModel && sharedUnavailable)
+      return {
+        text:
+          profiles.mode === 'checking'
+            ? t('正在读取共享模型设置…', 'Loading shared model settings…')
+            : t(
+                '本机模型服务未就绪，请在模型设置中检查连接。',
+                'The local model service isn’t ready. Check the connection in Model Settings.',
+              ),
+      };
+    if (task.needsSource && !source.trim())
+      return {
+        text: bridge.capabilities.read
+          ? t(
+              '先读取选区，或在上方粘贴参考内容。',
+              'Read the selection or paste source text above first.',
+            )
+          : t('先在上方粘贴参考内容。', 'Paste source text above first.'),
+      };
+    if (task.needsInstruction && !instruction.trim())
+      return { text: t('先填写具体要求。', 'Enter your requirements first.') };
+    if (sourceError || instructionError)
+      return {
+        text: t('内容超出长度上限，请按上方提示缩短。', 'Shorten the text as noted above first.'),
+      };
+  }
+  const generateBlocker = findGenerateBlocker();
+  const showBlocker = Boolean(generateBlocker && !busy);
+
   async function chooseModel(id: string) {
     if (switchingModel) return;
     setSwitchingModel(true);
@@ -833,15 +873,8 @@ export function Workbench({
               <button
                 className="primary generate-button"
                 onClick={() => void generate()}
-                disabled={
-                  active ||
-                  pendingCell ||
-                  Boolean(sourceError || instructionError) ||
-                  (!model && !isDemoModel) ||
-                  (!isDemoModel && sharedUnavailable) ||
-                  (task.needsSource && !source.trim()) ||
-                  (task.needsInstruction && !instruction.trim())
-                }
+                disabled={active || Boolean(generateBlocker)}
+                aria-describedby={showBlocker ? 'generate-blocker' : undefined}
               >
                 {busy === 'generating' ? (
                   <LoaderCircle size={18} className="spin" />
@@ -860,6 +893,22 @@ export function Workbench({
                 </button>
               )}
             </div>
+            {showBlocker && (
+              <div className="generate-blocker">
+                <p id="generate-blocker">{generateBlocker!.text}</p>
+                {generateBlocker!.settings && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={active}
+                    onClick={onSettings}
+                  >
+                    {t('添加模型', 'Add a model')}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
             {!isDemoModel && (
               <p className="privacy-note">
                 <ShieldCheck size={14} />
@@ -1135,22 +1184,6 @@ export function Workbench({
                     {structured ? t('下载 JSON', 'Download JSON') : t('下载文本', 'Download Text')}
                   </button>
                 </div>
-                <EditingConversation
-                  id="workbench-editing"
-                  turns={editingTurns}
-                  value={followUp}
-                  onChange={setFollowUp}
-                  onSubmit={() => {
-                    if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
-                  }}
-                  onReset={() => {
-                    setEditingTurns([]);
-                    setFollowUp('');
-                  }}
-                  disabled={active || pendingCell || editing}
-                  unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
-                  stale={outdated}
-                />
                 <div className="write-actions">
                   {canDocument && (
                     <button
@@ -1248,6 +1281,22 @@ export function Workbench({
                                   'This app or selection does not support writing here. Copy and paste the result manually.',
                                 )}
                 </p>
+                <EditingConversation
+                  id="workbench-editing"
+                  turns={editingTurns}
+                  value={followUp}
+                  onChange={setFollowUp}
+                  onSubmit={() => {
+                    if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
+                  }}
+                  onReset={() => {
+                    setEditingTurns([]);
+                    setFollowUp('');
+                  }}
+                  disabled={active || pendingCell || editing}
+                  unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
+                  stale={outdated}
+                />
               </>
             )}
           </section>
