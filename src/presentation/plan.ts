@@ -1,0 +1,388 @@
+import { t } from '../i18n';
+import { allTables, LAYOUT_LABELS, tableSlideFits } from './content';
+import { chartData } from './charts';
+import { fields, json, list, object, text } from './validation';
+import type {
+  DeckContent,
+  DeckSlide,
+  Material,
+  MaterialContext,
+  MaterialTable,
+  SlideLayout,
+} from './types';
+
+/** One planned slide: the message it carries, how it is laid out and what it draws on. */
+export interface PlanSlide {
+  title: string;
+  layout: SlideLayout;
+  points: string[];
+  tableId?: string;
+  imageId?: string;
+  sources: string[];
+}
+export interface DeckPlan {
+  title: string;
+  slides: PlanSlide[];
+}
+export interface LayoutSupport {
+  chart: MaterialTable[];
+  table: MaterialTable[];
+  image: Material[];
+}
+
+export const PLAN_LIMITS = {
+  minSlides: 2,
+  maxSlides: 20,
+  title: 64,
+  deckTitle: 100,
+  points: 4,
+  point: 100,
+};
+const slideName = (index: number) => t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
+const TEXT_LAYOUTS: SlideLayout[] = ['cover', 'bullets', 'twoColumn', 'metrics', 'process'];
+
+/** The first category and value columns that form a valid chart, if any. */
+export function chartColumns(
+  table: MaterialTable,
+): { category: number; series: number[] } | undefined {
+  for (let value = 0; value < table.headers.length; value++)
+    for (let category = 0; category < table.headers.length; category++) {
+      if (category === value) continue;
+      try {
+        chartData(table, category, [value], 'column');
+        return { category, series: [value] };
+      } catch {
+        // Not chartable with these columns; try the next pair.
+      }
+    }
+}
+
+export function layoutSupport(context: MaterialContext): LayoutSupport {
+  const tables = allTables(context);
+  return {
+    chart: tables.filter((table) => chartColumns(table)),
+    table: tables.filter(tableSlideFits),
+    image: context.materials.filter((material) => material.image),
+  };
+}
+
+/** Layouts a plan can use with these materials, in the order the deck layouts are listed. */
+export function supportedLayouts(support: LayoutSupport): SlideLayout[] {
+  return [
+    ...TEXT_LAYOUTS,
+    ...(support.chart.length ? (['chart'] as const) : []),
+    ...(support.image.length ? (['image'] as const) : []),
+    ...(support.table.length ? (['table'] as const) : []),
+    'closing',
+  ];
+}
+
+export function parsePlan(raw: string, context: MaterialContext, count: number): DeckPlan {
+  const data = json(raw);
+  const label = t('页面规划', 'Slide plan');
+  fields(data, ['title', 'slides'], label);
+  const slides = list(data.slides, PLAN_LIMITS.maxSlides, label);
+  if (slides.length !== count)
+    throw new Error(
+      t(
+        `需要规划 ${count} 页，模型返回了 ${slides.length} 页。请重新规划。`,
+        `Expected a plan for ${count} slides, but the model returned ${slides.length}. Plan again.`,
+      ),
+    );
+  const support = layoutSupport(context);
+  const ids = new Set(context.materials.map((material) => material.id));
+  return {
+    title: text(data.title, PLAN_LIMITS.deckTitle, t('演示稿标题', 'Presentation title')),
+    slides: slides.map((value, index): PlanSlide => {
+      const name = slideName(index);
+      const s = object(value, name);
+      fields(s, ['title', 'layout', 'points', 'tableId', 'imageId', 'sources'], name);
+      if (
+        typeof s.layout !== 'string' ||
+        !Object.prototype.hasOwnProperty.call(LAYOUT_LABELS, s.layout)
+      )
+        throw new Error(t(`${name}的版式不支持。`, `${name} uses an unsupported layout.`));
+      const layout = s.layout as SlideLayout;
+      const pointLabel = t(`${name}要点`, `${name} points`);
+      const sourceLabel = t(`${name}来源`, `${name} sources`);
+      const result: PlanSlide = {
+        title: text(s.title, PLAN_LIMITS.title, t(`${name}结论`, `${name} takeaway`)),
+        layout,
+        points: list(s.points ?? [], PLAN_LIMITS.points, pointLabel)
+          .map((point) => text(point, PLAN_LIMITS.point, pointLabel, true))
+          .filter((point) => point.trim()),
+        sources: list(s.sources ?? [], 40, sourceLabel).map((id) => text(id, 30, sourceLabel)),
+      };
+      if (result.sources.some((id) => !ids.has(id)))
+        throw new Error(t(`${name}引用了未知来源。`, `${name} references an unknown source.`));
+      // Bindings matter only where the layout draws on a table or an image; others are dropped.
+      if (layout === 'chart' || layout === 'table') {
+        const options = layout === 'chart' ? support.chart : support.table;
+        if (!options.some((table) => table.id === s.tableId))
+          throw new Error(
+            layout === 'chart'
+              ? t(
+                  `${name}的图表需要可绘制的素材表格。`,
+                  `${name} needs a source table that can be charted.`,
+                )
+              : t(
+                  `${name}需要不超过 6 列、10 行的素材表格。`,
+                  `${name} needs a source table with at most 6 columns and 10 rows.`,
+                ),
+          );
+        result.tableId = s.tableId as string;
+      }
+      if (layout === 'image') {
+        if (!support.image.some((material) => material.id === s.imageId))
+          throw new Error(t(`${name}需要已选的图片素材。`, `${name} needs a selected image.`));
+        result.imageId = s.imageId as string;
+      }
+      return result;
+    }),
+  };
+}
+
+/** Drops blank point lines left while editing. Titles and point text are kept as written. */
+export function cleanPlan(plan: DeckPlan): DeckPlan {
+  return {
+    ...plan,
+    slides: plan.slides.map((slide) => ({
+      ...slide,
+      points: slide.points.filter((point) => point.trim()),
+    })),
+  };
+}
+
+/** Reasons the plan cannot be built yet, naming the slide where there is one. */
+export function planProblems(
+  plan: DeckPlan,
+  context: MaterialContext,
+): { index?: number; text: string }[] {
+  const problems: { index?: number; text: string }[] = [];
+  const { minSlides, maxSlides } = PLAN_LIMITS;
+  if (plan.slides.length < minSlides || plan.slides.length > maxSlides)
+    problems.push({
+      text: t(
+        `页面规划需要 ${minSlides}–${maxSlides} 页。`,
+        `A slide plan needs ${minSlides}–${maxSlides} slides.`,
+      ),
+    });
+  if (!plan.title.trim() || plan.title.length > PLAN_LIMITS.deckTitle)
+    problems.push({
+      text: t(
+        '请填写不超过 100 字符的演示稿标题。',
+        'Enter a presentation title of up to 100 characters.',
+      ),
+    });
+  const support = layoutSupport(context);
+  plan.slides.forEach((slide, index) => {
+    const name = slideName(index);
+    const points = slide.points.filter((point) => point.trim());
+    const problem = !slide.title.trim()
+      ? t(`${name}还没有结论标题。`, `${name} needs a takeaway.`)
+      : slide.title.length > PLAN_LIMITS.title
+        ? t(`${name}的结论最多 64 字符。`, `${name}’s takeaway can be up to 64 characters.`)
+        : points.length > PLAN_LIMITS.points
+          ? t(`${name}最多 4 条要点。`, `${name} can have up to 4 points.`)
+          : points.some((point) => point.length > PLAN_LIMITS.point)
+            ? t(
+                `${name}的每条要点最多 100 字符。`,
+                `Each point on ${name} can be up to 100 characters.`,
+              )
+            : slide.layout === 'chart' && !support.chart.some((x) => x.id === slide.tableId)
+              ? t(
+                  `${name}的图表数据已不可用，请重新选择数据表。`,
+                  `${name}’s chart data is no longer available. Choose a table again.`,
+                )
+              : slide.layout === 'table' && !support.table.some((x) => x.id === slide.tableId)
+                ? t(
+                    `${name}的表格已不可用，请重新选择数据表。`,
+                    `${name}’s table is no longer available. Choose a table again.`,
+                  )
+                : slide.layout === 'image' && !support.image.some((x) => x.id === slide.imageId)
+                  ? t(
+                      `${name}的图片已不可用，请重新选择图片。`,
+                      `${name}’s image is no longer available. Choose an image again.`,
+                    )
+                  : undefined;
+    if (problem) problems.push({ index, text: problem });
+  });
+  return problems;
+}
+
+/** Checks a built deck against the plan and keeps the plan's titles word for word. */
+export function applyPlan(deck: DeckContent, plan: DeckPlan): DeckContent {
+  if (deck.slides.length !== plan.slides.length)
+    throw new Error(
+      t(
+        `模型返回了 ${deck.slides.length} 页，规划为 ${plan.slides.length} 页。请重新生成。`,
+        `The model returned ${deck.slides.length} slides, but the plan has ${plan.slides.length}. Generate again.`,
+      ),
+    );
+  return {
+    ...deck,
+    title: plan.title,
+    slides: deck.slides.map((slide, index) => {
+      const planned = plan.slides[index];
+      const name = slideName(index);
+      if (slide.layout !== planned.layout)
+        throw new Error(
+          t(
+            `${name}没有按规划使用「${LAYOUT_LABELS[planned.layout]}」版式，请重新生成。`,
+            `${name} did not use the planned “${LAYOUT_LABELS[planned.layout]}” layout. Generate again.`,
+          ),
+        );
+      const used =
+        slide.layout === 'chart'
+          ? slide.chart?.tableId
+          : slide.layout === 'table'
+            ? slide.tableId
+            : slide.imageId;
+      const expected = planned.layout === 'image' ? planned.imageId : planned.tableId;
+      if (['chart', 'table', 'image'].includes(planned.layout) && used !== expected)
+        throw new Error(
+          t(
+            `${name}没有使用规划中的数据，请重新生成。`,
+            `${name} did not use the planned data. Generate again.`,
+          ),
+        );
+      return { ...slide, title: planned.title };
+    }),
+  };
+}
+
+const DEMO_FLOW: SlideLayout[] = ['bullets', 'twoColumn', 'metrics', 'process'];
+function demoCopy(layout: SlideLayout): { title: string; points: string[] } {
+  switch (layout) {
+    case 'cover':
+      return {
+        title: t('三季度回顾：增长来自更快的服务', 'Q3 review: growth came from faster service'),
+        points: [t('合成示例，用于体验页面规划', 'A synthetic example for trying the slide plan')],
+      };
+    case 'twoColumn':
+      return {
+        title: t('服务改进已见效，协作仍需加强', 'Service improved; teamwork still needs work'),
+        points: [
+          t('本季度：响应流程优化', 'This quarter: a faster response process'),
+          t('下季度：完善跨团队协作', 'Next quarter: better cross-team work'),
+        ],
+      };
+    case 'metrics':
+      return {
+        title: t('三项关键指标全部向好', 'All three key metrics improved'),
+        points: [t('营收', 'Revenue'), t('订单', 'Orders'), t('准时率', 'On-time rate')],
+      };
+    case 'process':
+      return {
+        title: t('下季度分三步落实改进', 'Three steps for next quarter'),
+        points: [
+          t('梳理问题', 'Identify issues'),
+          t('明确负责人', 'Assign owners'),
+          t('按月复盘', 'Review monthly'),
+        ],
+      };
+    case 'closing':
+      return {
+        title: t('请确认下季度的三项重点', 'Confirm the three priorities for next quarter'),
+        points: [t('确认负责人和截止日期', 'Confirm owners and deadlines')],
+      };
+    default:
+      return {
+        title: t(
+          '客户响应提速是本季度最大进展',
+          'Faster responses were the biggest gain this quarter',
+        ),
+        points: [
+          t('响应时间从 24 小时缩短到 8 小时', 'Response time fell from 24 to 8 hours'),
+          t('新版入门指南已上线', 'The new onboarding guide is live'),
+        ],
+      };
+  }
+}
+
+/** A fixed plan for the browser demo: cover, a cycle of text layouts, then closing. */
+export function demoPlan(count: number): DeckPlan {
+  return {
+    title: t('季度业务回顾 · 演示示例', 'Quarterly business review · Demo'),
+    slides: Array.from({ length: count }, (_, index): PlanSlide => {
+      const layout =
+        index === 0
+          ? 'cover'
+          : index === count - 1
+            ? 'closing'
+            : DEMO_FLOW[(index - 1) % DEMO_FLOW.length];
+      const copy = demoCopy(layout);
+      const repeat = index > DEMO_FLOW.length && index < count - 1;
+      return {
+        title: repeat ? t(`${copy.title}（续）`, `${copy.title} (cont.)`) : copy.title,
+        layout,
+        points: copy.points,
+        sources: [],
+      };
+    }),
+  };
+}
+
+/** Demo content that follows a plan's titles, layouts and bindings, so edits show in the demo. */
+export function demoDeckFromPlan(plan: DeckPlan, context: MaterialContext): DeckContent {
+  const clip = (value: string, max: number) => [...value].slice(0, max).join('');
+  const notes = t('固定演示内容，未调用模型。', 'Fixed demo content. No model was called.');
+  const pending = t('待补充', 'To be confirmed');
+  return {
+    title: plan.title,
+    slides: cleanPlan(plan).slides.map((s): DeckSlide => {
+      const points = s.points.length ? s.points : [pending];
+      const base = { title: s.title, layout: s.layout, notes, sources: [] as string[] };
+      const column = (heading: string, items: string[]) => ({
+        heading,
+        bullets: (items.length ? items : [pending]).slice(0, 4).map((p) => clip(p, 100)),
+      });
+      switch (s.layout) {
+        case 'cover':
+        case 'closing':
+          return { ...base, subtitle: clip(points.join(t('；', '; ')), 180) };
+        case 'bullets':
+          return { ...base, bullets: points.slice(0, 5).map((p) => clip(p, 130)) };
+        case 'twoColumn': {
+          const half = Math.ceil(points.length / 2);
+          return {
+            ...base,
+            columns: [
+              column(t('现状', 'Today'), points.slice(0, half)),
+              column(t('下一步', 'Next'), points.slice(half)),
+            ],
+          };
+        }
+        case 'metrics':
+          return {
+            ...base,
+            metrics: points.slice(0, 4).map((p, i) => ({
+              label: clip(p, 24),
+              value: ['+12%', '560', '96%', '8h'][i],
+              detail: t('演示数值', 'Demo value'),
+            })),
+          };
+        case 'process':
+          return {
+            ...base,
+            steps: points.slice(0, 5).map((p) => ({
+              title: clip(p, 24),
+              detail: t('演示步骤', 'Demo step'),
+            })),
+          };
+        case 'chart': {
+          const table = allTables(context).find((x) => x.id === s.tableId)!;
+          return { ...base, chart: { type: 'column', tableId: table.id, ...chartColumns(table)! } };
+        }
+        case 'table':
+          return { ...base, tableId: s.tableId };
+        case 'image':
+          return {
+            ...base,
+            imageId: s.imageId,
+            bullets: points.slice(0, 5).map((p) => clip(p, 130)),
+          };
+      }
+    }),
+  };
+}

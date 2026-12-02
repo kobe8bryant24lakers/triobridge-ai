@@ -44,6 +44,15 @@ export const LAYOUT_LABELS: Record<SlideLayout, string> = {
 export function allTables(context: MaterialContext): MaterialTable[] {
   return context.materials.flatMap((m) => m.tables);
 }
+/** A table slide shows at most 6 columns and 10 rows, with short headers and cells. */
+export function tableSlideFits(table: MaterialTable): boolean {
+  return (
+    table.headers.length <= 6 &&
+    table.rows.length <= 10 &&
+    table.headers.every((h) => h.length <= 50) &&
+    table.rows.every((r) => r.every((c) => String(c ?? '').length <= 80))
+  );
+}
 const texts = (value: unknown, max: number, length: number, label: string) =>
   list(value, max, label).map((v) => text(v, length, label));
 export function parseDeck(raw: string, context: MaterialContext, count?: number): DeckContent {
@@ -208,13 +217,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
       }
       if (s.tableId !== undefined) {
         const table = tables.find((t) => t.id === s.tableId);
-        if (
-          !table ||
-          table.headers.length > 6 ||
-          table.rows.length > 10 ||
-          table.headers.some((h) => h.length > 50) ||
-          table.rows.some((r) => r.some((c) => String(c ?? '').length > 80))
-        )
+        if (!table || !tableSlideFits(table))
           throw new Error(
             t(
               '单页表格最多 6 列、10 行，单元格最多 80 字符；请选择精简数据。',
