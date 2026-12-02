@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- PowerPoint 素材生成 can plan slides before writing the deck. **Plan slides** proposes one card per slide: the takeaway the audience should remember, a layout, the table or image it uses and up to four points.
+  - Edit any card, reorder, add or remove slides. Layouts are limited to what your selected files support.
+  - **Build deck from plan** follows the plan exactly, keeping your titles word for word. A reply that departs from the plan is rejected with the slide named, and your plan and earlier deck are kept.
+  - If the files or brief change after planning, the plan is kept and marked. Planning again keeps one restorable version.
+  - **Generate deck** still works in one step.
+  - Planning and building each send the selected files.
 - The Office task pane header is now a single row of tabs plus the language button. It is 47px tall at 320px, down from 212px, and stays visible while you scroll. Inside Office, the pane shows the current app instead of buttons for apps it cannot switch to. Navigation fits on one row in Chinese and English.
 - The language control is a one-tap 文A button that names the language it switches to (English / 中文).
 - In Word and Excel, the write buttons now appear directly under the result, ahead of the follow-up editing panel.
@@ -14,6 +20,12 @@
 
 ### 简体中文
 
+- PPT「素材生成」可以先规划页面再生成整稿。「规划页面」为每页给出一张卡片：要让听众记住的一句话结论、版式、要用的表格或图片，以及最多 4 条要点。
+  - 可以修改任意卡片，调整页序，添加或删除页面。版式只列出所选素材支持的选项。
+  - 「按规划生成整套 PPT」严格按规划生成，页标题沿用你写的原文。模型偏离规划时会指出是哪一页，并保留规划和之前的初稿。
+  - 规划后改了素材或要求，规划会保留并提示。重新规划后可恢复上一版。
+  - 「生成整套 PPT」仍可一步生成。
+  - 规划和生成都会发送所选素材。
 - Office 侧边栏顶部改为一行：页面标签加语言按钮。在 320px 宽度下高 47px（原为 212px），滚动时保持可见。在 Office 中只显示当前应用，不再显示无法切换的其他应用按钮。中英文导航都能放在一行内。
 - 语言切换改为一键的 文A 按钮，按钮上直接写目标语言（English / 中文）。
 - Word 和 Excel 的写入按钮移到结果正下方，位于继续调整面板之前。
