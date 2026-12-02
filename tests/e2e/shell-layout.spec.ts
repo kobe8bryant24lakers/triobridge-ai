@@ -48,6 +48,87 @@ for (const language of ['zh-CN', 'en'] as const)
       expect(box.y + box.height).toBeLessThanOrEqual(64);
     });
 
+async function useTestModel(page: Page, answer: string) {
+  await page.addInitScript(
+    (profiles) => localStorage.setItem('triobridge.profiles.v1', profiles),
+    JSON.stringify({
+      version: 1,
+      activeId: 'test',
+      profiles: [
+        {
+          id: 'test',
+          name: '合成测试模型',
+          baseUrl: 'https://example.test/v1',
+          model: 'test',
+          apiKey: '',
+          rememberKey: false,
+          timeoutSeconds: 5,
+        },
+      ],
+    }),
+  );
+  await page.route('https://example.test/v1/chat/completions', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ choices: [{ message: { content: answer } }] }),
+    }),
+  );
+}
+
+test('the chat input stays pinned and a long answer starts in view', async ({ page }) => {
+  await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await page.getByLabel('你的问题').fill('请给一个很长的回答');
+  await page.getByRole('button', { name: '发送', exact: true }).click();
+  // The answer renders as one block, so its heading marks where the answer starts.
+  const answerStart = page.locator('.conversation-answer h3').last();
+  await expect(page.locator('.conversation-answer')).toContainText('第一行');
+  await expect
+    .poll(async () => (await answerStart.boundingBox())?.y ?? -1)
+    .toBeGreaterThanOrEqual(0);
+  const composer = (await page.locator('.conversation-composer').boundingBox())!;
+  expect(Math.abs(composer.y + composer.height - 700)).toBeLessThanOrEqual(2);
+  const heading = (await answerStart.boundingBox())!;
+  expect(heading.y + heading.height).toBeLessThanOrEqual(composer.y);
+});
+
+test('notices stay in view at the bottom of a narrow pane', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/');
+  await page.getByRole('button', { name: '读取示例选区' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
+  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '确认写入', exact: true }).click();
+  const notice = page.locator('.global-notice');
+  await expect(notice).toContainText('已写入模拟文档');
+  await expect
+    .poll(async () => {
+      const box = (await notice.boundingBox())!;
+      return box.y >= 0 && box.y + box.height <= 700;
+    })
+    .toBe(true);
+});
+
+test('pages open at the top and the workbench keeps its place', async ({ page }) => {
+  await useTestModel(page, Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 段结果。`).join('\n\n'));
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto(OFFICE_PANE + '?host=word');
+  await page.getByLabel('参考内容').fill('需要改写的原文');
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
+  await expect(page.getByRole('region', { name: '结果预览', exact: true })).toBeFocused();
+  const before = await page.evaluate(() => scrollY);
+  expect(before).toBeGreaterThan(0);
+  await page.getByRole('button', { name: '模型设置', exact: true }).click();
+  await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
+  await page.getByRole('button', { name: '工作台', exact: true }).click();
+  await expect
+    .poll(() => page.evaluate(() => scrollY))
+    .toBeGreaterThanOrEqual(before - 2);
+});
+
 test('360px browser demo keeps its app switcher within 160px', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/');

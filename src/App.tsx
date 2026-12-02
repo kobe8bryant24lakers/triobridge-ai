@@ -1,7 +1,7 @@
 import { isUiLanguage, t, useUiLanguage } from './i18n';
 import { uiMessage } from './i18n-errors';
 import { nativeWorkbench } from './offline/transport';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -110,14 +110,27 @@ export default function App({ officeBridge }: Props) {
   function save(next: LocalProfileState) {
     profileController.saveLocal(next);
   }
+  // Each page keeps its own scroll position; a page not visited yet opens at the top.
+  const scrollMemory = useRef<Partial<Record<Page, number>>>({});
+  const scrollRoot = () => document.scrollingElement ?? document.documentElement;
+  function navigate(next: Page) {
+    scrollMemory.current[page] = scrollRoot().scrollTop;
+    setPage(next);
+  }
+  useLayoutEffect(() => {
+    scrollRoot().scrollTop = scrollMemory.current[page] ?? 0;
+  }, [page]);
   function switchHost(next: HostKind) {
     if (next === host) {
-      setPage('work');
+      navigate('work');
       return;
     }
     setHost(next);
     setDemoDocument('');
-    setPage('work');
+    // The new app's workbench starts fresh at the top.
+    delete scrollMemory.current.work;
+    if (page === 'work') scrollRoot().scrollTop = 0;
+    else navigate('work');
   }
   return (
     <div className={`app-shell ${officeBridge ? 'office-shell' : ''}`}>
@@ -190,7 +203,7 @@ export default function App({ officeBridge }: Props) {
                 className={page === target ? 'active' : ''}
                 aria-current={page === target ? 'page' : undefined}
                 aria-label={name() === short() ? undefined : name()}
-                onClick={() => setPage(target)}
+                onClick={() => navigate(target)}
                 disabled={busy}
               >
                 <Icon size={18} aria-hidden="true" />
@@ -252,7 +265,7 @@ export default function App({ officeBridge }: Props) {
               state={profiles}
               onSave={save}
               sharedActions={profileController.actions}
-              onBack={() => setPage('work')}
+              onBack={() => navigate('work')}
             />
           ) : page === 'help' ? (
             <section className="help-page">
@@ -331,7 +344,7 @@ export default function App({ officeBridge }: Props) {
               profiles={profiles}
               visible={page === 'conversation'}
               onChooseModel={(id) => profileController.activate(id)}
-              onSettings={() => setPage('settings')}
+              onSettings={() => navigate('settings')}
               onBusyChange={setConversationBusy}
             />
           </div>
@@ -341,7 +354,7 @@ export default function App({ officeBridge }: Props) {
               bridge={bridge}
               profiles={profiles}
               onChooseModel={(id) => profileController.activate(id)}
-              onSettings={() => setPage('settings')}
+              onSettings={() => navigate('settings')}
               onBusyChange={setWorkBusy}
               demoScenario={demoScenario}
               presentationMode={presentationMode}

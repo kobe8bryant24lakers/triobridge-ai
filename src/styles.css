@@ -978,20 +978,14 @@ pre {
   flex-wrap: wrap;
   gap: 8px 24px;
 }
+/* The page scrolls the conversation; the composer below stays pinned to the viewport. */
 .conversation-transcript {
-  max-height: min(520px, 60dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 4px 12px 4px 4px;
+  padding: 4px;
   border-block: 1px solid var(--line);
-}
-.conversation-transcript:focus-visible {
-  outline: 3px solid #d0a23f;
-  outline-offset: 3px;
 }
 .conversation-exchange {
   padding-block: 16px;
+  scroll-margin-top: 16px;
 }
 .conversation-exchange + .conversation-exchange {
   border-top: 1px solid var(--line);
@@ -1043,13 +1037,19 @@ pre {
   color: var(--muted);
 }
 .conversation-composer {
-  padding-top: 24px;
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: 12px;
+  padding: 12px 0;
+  background: var(--surface);
+  border-top: 1px solid var(--line);
 }
 .conversation-composer label {
   margin-bottom: 8px;
 }
 .conversation-composer textarea {
-  min-height: 110px;
+  min-height: 64px;
 }
 .conversation-send-row {
   margin-top: 12px;
@@ -1657,9 +1657,14 @@ pre {
 .notice svg {
   margin-top: 2px;
 }
+/* Notices stay in view instead of rendering below the whole workbench. */
 .global-notice {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
   align-items: center;
   justify-content: space-between;
+  box-shadow: 0 6px 24px #163c3422;
 }
 .global-notice .icon-button {
   width: 28px;
@@ -2296,10 +2301,17 @@ summary {
     gap: 4px;
   }
   .office-shell .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
     flex-direction: row;
     align-items: center;
     gap: 6px;
     padding: 6px 12px 0;
+  }
+  /* Anything scrolled into view clears the sticky one-row header. */
+  .office-shell .main-content * {
+    scroll-margin-top: 60px;
   }
   .office-shell .brand,
   .office-shell .app-current {
