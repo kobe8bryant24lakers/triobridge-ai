@@ -12,6 +12,71 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+.slide-plan {
+  margin-top: 24px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.slide-plan-list {
+  display: grid;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 0;
+  list-style: none;
+}
+
+.slide-plan-card {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.slide-plan-card .ppt-field-grid {
+  margin: 0;
+}
+
+.slide-plan-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.slide-plan-card-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+
+.slide-plan-actions {
+  display: flex;
+  gap: 2px;
+}
+
+.slide-plan-actions .icon-button {
+  width: 34px;
+  height: 34px;
+  flex-basis: 34px;
+}
+
+.slide-plan-problems {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  font-size: 12px;
+  color: #54655b;
+}
+
+.slide-plan-details {
+  margin-top: 20px;
+}
+
+.slide-plan-details > summary {
+  font-weight: 600;
+}
+
 .draft-preview > section + section,
 .draft-preview > .draft-delivery-heading {
   margin-top: 20px;
