@@ -3,7 +3,7 @@ export type OutputKind = 'text' | 'formula' | 'outline' | 'document' | 'table';
 export type WriteKind = 'replace' | 'insert' | 'formula' | 'slides' | 'document' | 'table';
 
 export type ModelApiFormat = 'openai' | 'anthropic';
-export type CompletionPurpose = 'presentation-deck';
+export type CompletionPurpose = 'presentation-deck' | 'presentation-pro';
 
 export interface ModelProfile {
   id: string;

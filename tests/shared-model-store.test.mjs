@@ -90,6 +90,54 @@ async function fixture(t, options = {}) {
 const add = (store, id = 'first', expectedRevision = 0, credential = replace()) =>
   store.upsert({ expectedRevision, profile: profile(id), credential });
 
+test('the native store binds presentation Pro to the saved official profile and reports Responses usage', async (t) => {
+  const calls = [];
+  const { store, operations } = await fixture(t, {
+    fetcher: async (...args) => {
+      calls.push(args);
+      return Response.json({
+        status: 'completed',
+        model: 'gpt-6.2-astra',
+        output: [
+          {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Revised.' }],
+          },
+        ],
+        usage: {
+          input_tokens: 3,
+          output_tokens: 5,
+          total_tokens: 8,
+          output_tokens_details: { reasoning_tokens: 2 },
+        },
+      });
+    },
+  });
+  await add(store);
+  const payload = {
+    profileId: 'first',
+    profileRevision: 1,
+    purpose: 'presentation-pro',
+    messages: [{ role: 'user', content: 'Review the deck.' }],
+  };
+  const previous = operations.length;
+  await assert.rejects(store.complete(payload), { code: 'config' });
+  assert.equal(operations.length, previous);
+  await store.upsert({
+    expectedRevision: 1,
+    profile: profile('official', { baseUrl: 'https://api.openai.com/v1', model: 'gpt-6.2-astra' }),
+    credential: replace(),
+  });
+  const { body } = await store.complete({ ...payload, profileId: 'official', profileRevision: 2 });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0][0], 'https://api.openai.com/v1/responses');
+  assert.equal(calls[0][1].headers.Authorization, 'Bearer private-test-secret');
+  assert.equal(body.localModel.endpoint, calls[0][0]);
+  assert.equal(body.choices[0].message.content, 'Revised.');
+  assert.equal(body.usage.completion_tokens_details.reasoning_tokens, 2);
+});
+
 test('conversation history accepts assistant text without accepting tools or assistant images', () => {
   const messages = [
     { role: 'system', content: 'Read-only conversation.' },
