@@ -2199,22 +2199,36 @@ summary {
 .brand-header .brand {
   margin: 0;
 }
-.language-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent);
-}
-.language-control select {
-  width: auto;
+.language-toggle {
   min-height: 32px;
-  padding: 3px 6px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink);
-  background: var(--panel, white);
+  padding: 4px 10px;
+  gap: 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.language-toggle svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.language-toggle:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.app-current {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
 }
 @media (max-width: 720px) {
   .brand-header {
@@ -2222,6 +2236,70 @@ summary {
     align-items: center;
     justify-content: space-between;
     margin-bottom: 14px;
+  }
+}
+/* Narrow panes: navigation never wraps; inside Office the header is a single row. */
+@media (max-width: 600px) {
+  .sidebar {
+    padding: 12px 12px 0;
+  }
+  .brand-header {
+    margin-bottom: 8px;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .brand strong {
+    font-size: 16px;
+  }
+  .app-nav {
+    min-height: 38px;
+  }
+  .utility-nav {
+    margin-top: 6px;
+    flex-wrap: nowrap;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .utility-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .utility-nav button {
+    flex: 0 0 auto;
+    padding: 10px 5px;
+    white-space: nowrap;
+  }
+  .utility-nav button svg {
+    display: none;
+  }
+  .language-toggle {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .office-shell .sidebar {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px 0;
+  }
+  .office-shell .brand,
+  .office-shell .app-current {
+    display: none;
+  }
+  .office-shell .sidebar-main {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+  }
+  .office-shell .brand-header {
+    order: 2;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+  .office-shell .utility-nav {
+    margin-top: 0;
   }
 }
 
