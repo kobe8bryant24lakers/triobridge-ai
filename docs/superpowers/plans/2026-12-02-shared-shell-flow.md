@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Never touch the files the user has uncommitted on `main`: `docs/POWERPOINT.md`, `scripts/model-protocol.*`, `scripts/shared-model-store.mjs`, `src/components/PresentationWorkspace.tsx`, `src/core/model-client.ts`, `src/core/types.ts`, `tests/model-protocol-local.test.mjs`, `tests/presentation-conversation.test.tsx`, `tests/shared-model-store.test.mjs`.
+- Leave the files of the separate, in-progress PowerPoint model-protocol work alone: `PresentationWorkspace.tsx`, `core/types.ts`, `core/model-client.ts`, `scripts/model-protocol.*`, `scripts/shared-model-store.mjs` and their tests.
 - Every new or changed UI string uses `t(zh, en)` with both halves.
 - Keep nav accessible names `工作台`, `对话模式`, `模型设置`, `使用指南` (Chinese UI), which tests rely on.
 - Keep DESIGN.md tokens; reuse root CSS custom properties. No `:has()` (Safari 15 target).

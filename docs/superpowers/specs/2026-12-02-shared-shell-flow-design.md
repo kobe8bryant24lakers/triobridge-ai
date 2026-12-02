@@ -44,7 +44,7 @@ and these acceptance criteria. They handed the "how" to the implementer.
 
 ## Constraints
 
-- The user has 10 uncommitted files on `main`, including `PresentationWorkspace.tsx`, `core/types.ts` and `model-client.ts`. This work happens on branch `worktree-ui-shell-flow` and must not touch those files.
+- PowerPoint model-protocol work was in progress separately (touching `PresentationWorkspace.tsx`, `core/types.ts` and `model-client.ts`), so this piece leaves those files alone.
 - Tests query nav buttons by their Chinese accessible names (`工作台`, `对话模式`, `模型设置`, `使用指南`), so those names stay.
 - The build target includes Safari 15, so the CSS avoids `:has()`.
 - Office-host behavior cannot be proven in a browser. Items 1 and 2 also need real-Office acceptance on Windows (WebView2) and Mac.
