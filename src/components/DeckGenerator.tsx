@@ -480,11 +480,17 @@ export function DeckGenerator({
           type="button"
           className="primary"
           disabled={busy || !brief.trim() || !validCount}
+          aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
           onClick={() => void generate()}
         >
           <Sparkles size={17} />
           {draft ? t('重新生成整套 PPT', 'Regenerate deck') : t('生成整套 PPT', 'Generate deck')}
         </button>
+        {!busy && !brief.trim() && (
+          <p id="deck-generate-blocker" className="generate-blocker">
+            {t('先填写演示要求。', 'Enter a presentation brief first.')}
+          </p>
+        )}
       </section>
       {draft && current && usedContext && (
         <section className="ppt-result draft-preview" aria-label={t('整稿预览', 'Deck preview')}>

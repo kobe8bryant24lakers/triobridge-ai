@@ -230,7 +230,7 @@ The system stack resolves to the platform UI font, with Segoe UI and Noto Sans S
 
 The desktop shell has a maximum width of 1260px, a 212px navigation column, and 32px vertical outer margins. At widths of at least 1100px, horizontal margins are at least 24px. Main content uses 33px by 34px padding. The work area splits input and preview into `1fr / 0.96fr` columns with a 28px gap.
 
-At 1099px and below the shell fills the viewport, loses its outer border and rounding, and uses a 180px navigation column; content gutters become 24px. At 850px and below the workspace stacks input above preview. At 600px and below navigation moves above the content, host buttons form a row, utility navigation becomes underlined tabs, and content gutters become 18px. The CSS body minimum is 280px. Settings remain a single column with a 620px maximum width.
+At 1099px and below the shell fills the viewport, loses its outer border and rounding, and uses a 180px navigation column; content gutters become 24px. At 850px and below the workspace stacks input above preview. At 600px and below navigation moves above the content as one row of text-only underlined tabs that never wraps; below roughly 300px it scrolls sideways inside its own box. Inside Office (`.office-shell`) the whole header is that single row, followed by the language toggle (≤ 64px tall). The brand is hidden there because the Office title bar already names the add-in. The browser demo keeps a brand row and a row of host buttons above the tabs (≤ 160px). Content gutters become 18px. The CSS body minimum is 280px. Settings remain a single column with a 620px maximum width.
 
 Task options stay in two columns. Long result text and target labels wrap. Confirmation comparisons stack at 600px; each text region scrolls independently and remains keyboard-focusable. The modal itself is bounded by the viewport and can scroll.
 
@@ -258,7 +258,7 @@ Model connection starts with a provider selector and API key. Presets fill the s
 
 ### Navigation
 
-Host buttons pair an icon with a name. The active host uses deep green with white content and a trailing chevron on desktop; selected disabled host buttons retain full opacity. Utility navigation uses a pale green active fill on desktop and an accent underline in narrow panes. Existing disabled and hover treatments remain distinct from selection.
+In the browser demo, host buttons pair an icon with a name. The active host uses deep green with white content and a trailing chevron on desktop. Inside Office the host is fixed, so a non-interactive current-app label (accent-soft fill, icon and name) replaces the buttons. Utility navigation shows short labels (工作台 / 对话 / 设置 / 指南; Workbench / Chat / Settings / Guide). Each button's accessible name keeps the full page name, which contains the visible label. It uses a pale green active fill on desktop and an accent underline in narrow panes. The language control is a toggle with the 文A icon that names the target language (English / 中文), so a reader of either language can find it. Existing disabled and hover treatments remain distinct from selection.
 
 ### Task choices and status
 

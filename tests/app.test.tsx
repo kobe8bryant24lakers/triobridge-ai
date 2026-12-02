@@ -11,10 +11,10 @@ describe('workflow boundaries', () => {
   it('does not auto-read or generate when the app is opened', async () => {
     render(<App />);
     expect(screen.getByLabelText('参考内容')).toHaveValue('');
-    expect(screen.getByRole('button', { name: /生成演示预览/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
     expect((screen.getByLabelText('参考内容') as HTMLTextAreaElement).value).toContain('本季度');
-    expect(screen.getByRole('button', { name: /生成演示预览/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: '生成预览' })).toBeEnabled();
   });
   it('does not silently use a demo model inside Office', () => {
     const bridge: HostBridge = {
@@ -62,7 +62,7 @@ describe('workflow boundaries', () => {
       </StrictMode>,
     );
     await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
-    await userEvent.click(screen.getByRole('button', { name: '生成演示预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
     expect(await screen.findByText('固定演示样例 · 未调用 AI')).toBeInTheDocument();
   });
   it('disposes a tracked source when reading finishes after unmount', async () => {
@@ -104,7 +104,7 @@ describe('workflow boundaries', () => {
       />,
     );
     await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
-    await userEvent.click(screen.getByRole('button', { name: '生成演示预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
     await screen.findByText('固定演示样例 · 未调用 AI');
     await userEvent.click(screen.getByRole('button', { name: '插入到光标处' }));
     unmount();

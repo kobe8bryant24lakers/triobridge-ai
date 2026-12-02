@@ -57,6 +57,14 @@ afterEach(() => {
 });
 
 describe('read-only conversation', () => {
+  it('keeps focus in the chat input after clicking Send', async () => {
+    reply.mockResolvedValueOnce('回答。');
+    renderConversation();
+    await send('第一个问题');
+    expect(screen.getByLabelText('你的问题')).toHaveFocus();
+    expect(await screen.findByText('回答。')).toBeInTheDocument();
+  });
+
   it('sends prior questions and answers for follow-ups, and clears their context on request', async () => {
     reply
       .mockResolvedValueOnce('先确定受众和汇报目标。')

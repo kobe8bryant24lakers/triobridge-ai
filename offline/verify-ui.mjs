@@ -77,13 +77,15 @@ try {
         await page
           .getByRole('heading', { name: 'Excel Workspace', exact: true })
           .waitFor({ timeout: 20000 });
-        const selector = page.getByRole('combobox', { name: 'Interface language' });
-        assert.equal(await selector.inputValue(), 'en');
-        await selector.selectOption('zh-CN');
+        // The shared preference arrives from Word; the toggle names the language it switches to.
+        const toggle = page.getByRole('button', { name: /Switch interface language/ });
+        assert.equal(await page.evaluate(() => document.documentElement.lang), 'en');
+        assert.match(await toggle.innerText(), /中文/);
+        await toggle.click();
         await page.waitForFunction(
           () =>
             document.documentElement.lang === 'zh-CN' &&
-            !document.querySelector('.language-control select').disabled,
+            !document.querySelector('.language-toggle').disabled,
         );
       }
       await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 20000 });
@@ -192,11 +194,9 @@ try {
         );
       }
       if (testModel && host === 'word') {
-        await page.getByRole('combobox', { name: /Interface language/ }).selectOption('en');
+        await page.getByRole('button', { name: /Switch interface language/ }).click();
         await page.getByRole('button', { name: 'Back to workspace' }).waitFor();
-        await page.waitForFunction(
-          () => !document.querySelector('.language-control select').disabled,
-        );
+        await page.waitForFunction(() => !document.querySelector('.language-toggle').disabled);
         const language = await page.evaluate(
           async () =>
             (await window.trioWorkbench.model(crypto.randomUUID(), 'state', '{}')).body.uiLanguage,
