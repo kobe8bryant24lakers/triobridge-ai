@@ -11,6 +11,18 @@ import * as capability from '../src/core/local-capability';
 import { setUiLanguage } from '../src/i18n';
 import type { ModelProfile, SharedModelProfile } from '../src/core/types';
 
+describe('assistant guidance about the interface', () => {
+  it('names the navigation labels and language button people actually see', () => {
+    const question: ConversationTurn[] = [{ role: 'user', content: '怎么切换页面？' }];
+    const [zh] = buildConversationMessages(question, 'word', 'zh-CN');
+    expect(zh.content).toContain('「工作台」「对话」「设置」「指南」');
+    expect(zh.content).toContain('文A');
+    const [en] = buildConversationMessages(question, 'word', 'en');
+    expect(en.content).toContain('Workbench, Chat, Settings, and Guide');
+    expect(en.content).toContain('文A');
+  });
+});
+
 const profile: ModelProfile = {
   ...emptyProfile(),
   name: 'Conversation model',
