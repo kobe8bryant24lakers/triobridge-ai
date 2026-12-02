@@ -529,12 +529,12 @@ export function Workbench({
                   )}
           </p>
         </div>
-        <span className="connection-badge">
-          <span />
-          {bridge.mode === 'demo'
-            ? t('浏览器演示', 'Browser demo')
-            : t('已连接 Office', 'Connected to Office')}
-        </span>
+        {bridge.mode === 'office' && (
+          <span className="connection-badge">
+            <span />
+            {t('已连接 Office', 'Connected to Office')}
+          </span>
+        )}
       </div>
       <div className="model-strip">
         <div className="model-select">
@@ -576,8 +576,8 @@ export function Workbench({
           <ShieldCheck size={16} />
           {isDemoModel
             ? t(
-                '当前使用示例内容与固定输出，体验流程无需连接模型。',
-                'Explore the workflow with sample content and fixed responses.',
+                '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
+                'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
               )
             : t(
                 '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
@@ -850,9 +850,7 @@ export function Workbench({
                 )}
                 {busy === 'generating'
                   ? t('正在生成…', 'Generating…')
-                  : isDemoModel
-                    ? t('生成演示预览', 'Generate Demo Preview')
-                    : t('生成预览', 'Generate Preview')}
+                  : t('生成预览', 'Generate Preview')}
                 {!busy && <ArrowRight size={17} />}
               </button>
               {busy === 'generating' && (
@@ -862,18 +860,15 @@ export function Workbench({
                 </button>
               )}
             </div>
-            <p className="privacy-note">
-              <ShieldCheck size={14} />
-              {isDemoModel
-                ? t(
-                    '演示模式不会向模型发送内容，也不会修改 Office 文件。',
-                    'The demo model does not send content to a model service or change Office files.',
-                  )
-                : t(
-                    '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
-                    'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
-                  )}
-            </p>
+            {!isDemoModel && (
+              <p className="privacy-note">
+                <ShieldCheck size={14} />
+                {t(
+                  '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
+                  'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
+                )}
+              </p>
+            )}
           </section>
           <section
             ref={outputRef}

@@ -224,14 +224,14 @@ export default function App({ officeBridge }: Props) {
                   ? t('对话模式', 'Chat')
                   : `${HOST_NAMES[host]} / ${t('工作台', 'Workbench')}`}
           </span>
-          <span>
-            <Monitor size={14} />
-            {nativeWorkbench()
-              ? t('本机工作台', 'Desktop workbench')
-              : officeBridge
-                ? t('Office 加载项', 'Office add-in')
-                : t('交互演示', 'Interactive demo')}
-          </span>
+          {officeBridge && (
+            <span>
+              <Monitor size={14} aria-hidden="true" />
+              {nativeWorkbench()
+                ? t('本机工作台', 'Desktop workbench')
+                : t('Office 加载项', 'Office add-in')}
+            </span>
+          )}
         </header>
         <main id="main" className="main-content">
           {languageSaveFailed && (

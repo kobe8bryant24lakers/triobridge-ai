@@ -8,7 +8,7 @@ test('Word structured report: inspect, edit paragraphs and tables, review readab
   await page.getByRole('button', { name: '读取示例选区' }).click();
   await page.getByRole('button', { name: '结构化报告', exact: true }).click();
   await page.getByLabel('具体要求').fill('生成分节验收报告，保留所有指标和待办表格');
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.report-preview section')).toHaveCount(6);
   await expect(page.locator('.report-preview table')).toHaveCount(2);
   await page.getByRole('button', { name: '编辑', exact: true }).click();
@@ -33,7 +33,7 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
   await page.getByRole('button', { name: '创建数据表', exact: true }).click();
   await page.getByLabel('具体要求').fill('48 行运营数据，差额与差额率用公式');
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.result-summary')).toHaveText('48 行数据 · 8 列 · 96 个公式');
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByRole('button', { name: 'D2 1200', exact: true }).click();
@@ -69,7 +69,7 @@ test('PowerPoint twelve-page outline can be reordered and repaired without JSON'
   await page.getByRole('button', { name: '文案与大纲', exact: true }).click();
   await page.getByLabel('示例文档').selectOption('complex');
   await page.getByLabel('具体要求').fill('12 页验收汇报');
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.slide-outline > li')).toHaveCount(12);
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(page.getByRole('button', { name: '添加一页（12 / 12）' })).toBeDisabled();
@@ -95,7 +95,7 @@ test('settings and help preserve drafts; changing requirements retains a visibly
   await page.goto('/');
   await page.getByRole('button', { name: '读取示例选区' }).click();
   const source = await page.getByLabel('参考内容').inputValue();
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
   const result = await page.locator('.result-text').textContent();
   await page.getByRole('button', { name: '模型设置', exact: true }).click();
@@ -108,7 +108,7 @@ test('settings and help preserve drafts; changing requirements retains a visibly
   await expect(page.getByText('旧预览', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '替换已读取选区' })).toBeDisabled();
   await expect(page.locator('.result-text')).toHaveText(result!);
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
   await expect(page.locator('.result-text')).toHaveText(result!);
@@ -125,9 +125,9 @@ test('oversized paste is retained and clearing the result never removes its edit
   await page.getByLabel('参考内容').fill(large);
   await expect(page.getByLabel('参考内容')).toHaveValue(large);
   await expect(page.getByRole('alert')).toContainText('内容已完整保留');
-  await expect(page.getByRole('button', { name: '生成演示预览' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: '生成预览', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: '读取示例选区' }).click();
-  await page.getByRole('button', { name: '生成演示预览' }).click();
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await page.getByRole('button', { name: '编辑', exact: true }).click();
   await page.getByLabel('编辑结果').fill('');
   await expect(page.getByLabel('编辑结果')).toBeVisible();
@@ -193,7 +193,7 @@ for (const width of [320, 360, 768, 1280]) {
     await page.getByRole('button', { name: 'Excel', exact: true }).click();
     await page.getByRole('button', { name: '创建数据表', exact: true }).click();
     await page.getByLabel('具体要求').fill('创建复杂数据表');
-    await page.getByRole('button', { name: '生成演示预览' }).click();
+    await page.getByRole('button', { name: '生成预览', exact: true }).click();
     await expect(page.locator('.table-preview tbody tr')).toHaveCount(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,

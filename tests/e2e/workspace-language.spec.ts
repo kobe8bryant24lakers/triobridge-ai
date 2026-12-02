@@ -24,7 +24,7 @@ for (const host of ['word', 'excel', 'powerpoint'] as const) {
         .getByLabel(/Requirements/)
         .first()
         .fill(host === 'excel' ? 'Sum B2:B4' : 'Create a quarterly review outline');
-    await page.getByRole('button', { name: 'Generate Demo Preview' }).click();
+    await page.getByRole('button', { name: 'Generate Preview', exact: true }).click();
     const result = page.getByRole('region', { name: 'Result content' });
     await expect(result).toContainText(
       host === 'word' ? 'This quarter' : host === 'excel' ? '=SUM(B2:B4)' : 'Quarterly review',

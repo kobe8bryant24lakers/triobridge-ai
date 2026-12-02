@@ -63,4 +63,21 @@ describe('app shell', () => {
     await user.click(toggle());
     expect(document.documentElement.lang).toBe('zh-CN');
   });
+
+  it('states demo mode once on the workbench', () => {
+    render(<App />);
+    expect(screen.queryByText('浏览器演示')).not.toBeInTheDocument();
+    expect(screen.queryByText('交互演示')).not.toBeInTheDocument();
+    expect(screen.queryByText(/演示模式不会向模型发送内容/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/演示模式：/)).toHaveLength(1);
+    expect(screen.getByRole('button', { name: '生成预览' })).toBeInTheDocument();
+  });
+
+  it('keeps the demo result provenance', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '读取示例选区' }));
+    await user.click(screen.getByRole('button', { name: '生成预览' }));
+    expect(await screen.findByText('固定演示样例 · 未调用 AI')).toBeInTheDocument();
+  });
 });
