@@ -184,7 +184,7 @@ export function Conversation({
   return (
     <section className="conversation" aria-label={t('对话工作区', 'Conversation workspace')}>
       <div className="page-heading">
-        <h1>{t('对话模式', 'Conversation')}</h1>
+        <h1>{t('对话模式', 'Chat')}</h1>
         <p>
           {t(
             '了解插件用法、梳理 PPT 思路，或聊聊其他问题。',
