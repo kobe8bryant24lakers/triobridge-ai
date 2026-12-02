@@ -125,6 +125,8 @@ export function Conversation({
       retry ? items.map((item) => (item.id === id ? pending : item)) : [...items, pending],
     );
     if (!retry) setDraft('');
+    // Send is swapped for Stop while answering; keep focus where the next question is typed.
+    input.current?.focus();
     try {
       const answer = await replyToConversation(model, history, host, controller.signal);
       if (request.current !== controller) return;

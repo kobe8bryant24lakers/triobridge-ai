@@ -161,6 +161,8 @@ export function Workbench({
   const activePlan = useRef<WritePlan | undefined>(undefined);
   const writeTrigger = useRef<HTMLElement | null>(null);
   const outputRef = useRef<HTMLElement>(null);
+  const generateButton = useRef<HTMLButtonElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
   const disposed = useRef(false);
   const active = Boolean(busy) || Boolean(plan) || switchingModel || presentationBusy;
   const sharedUnavailable =
@@ -309,6 +311,7 @@ export function Workbench({
     if (continuing && (!hasResult || outdated || editing || !followUp.trim())) return;
     operation.current = true;
     setNotice(undefined);
+    let succeeded = false;
     try {
       const baseMessages = buildMessages(
         task,
@@ -332,6 +335,8 @@ export function Workbench({
       const controller = new AbortController();
       request.current = controller;
       setBusy('generating');
+      // The pressed control is disabled while generating; keep keyboard focus on something usable.
+      requestAnimationFrame(() => (continuing ? outputRef : stopButton).current?.focus());
       const text = isDemoModel
         ? continuing
           ? result
@@ -377,6 +382,7 @@ export function Workbench({
             ),
         });
       setTimeout(() => outputRef.current?.focus(), 0);
+      succeeded = true;
     } catch (error) {
       if (!disposed.current)
         setNotice({
@@ -387,6 +393,8 @@ export function Workbench({
       if (!disposed.current) setBusy('');
       operation.current = false;
       request.current = null;
+      if (!succeeded && !disposed.current)
+        requestAnimationFrame(() => (continuing ? outputRef : generateButton).current?.focus());
     }
   }
   async function prepare(kind: WriteKind, trigger: HTMLElement) {
@@ -871,6 +879,7 @@ export function Workbench({
             )}
             <div className="generate-row">
               <button
+                ref={generateButton}
                 className="primary generate-button"
                 onClick={() => void generate()}
                 disabled={active || Boolean(generateBlocker)}
@@ -887,7 +896,11 @@ export function Workbench({
                 {!busy && <ArrowRight size={17} />}
               </button>
               {busy === 'generating' && (
-                <button className="secondary" onClick={() => request.current?.abort()}>
+                <button
+                  ref={stopButton}
+                  className="secondary"
+                  onClick={() => request.current?.abort()}
+                >
                   <Square size={14} />
                   {t('停止', 'Stop')}
                 </button>
