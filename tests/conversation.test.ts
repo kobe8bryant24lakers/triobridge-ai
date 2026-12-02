@@ -21,6 +21,16 @@ describe('assistant guidance about the interface', () => {
     expect(en.content).toContain('Workbench, Chat, Settings, and Guide');
     expect(en.content).toContain('文A');
   });
+
+  it('knows that a deck can be planned slide by slide before it is built', () => {
+    const question: ConversationTurn[] = [{ role: 'user', content: '怎样做出好的 PPT？' }];
+    const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
+    expect(zh.content).toContain('「规划页面」');
+    expect(zh.content).toContain('「按规划生成整套 PPT」');
+    const [en] = buildConversationMessages(question, 'powerpoint', 'en');
+    expect(en.content).toContain('Plan slides');
+    expect(en.content).toContain('Build deck from plan');
+  });
 });
 
 const profile: ModelProfile = {
