@@ -9,6 +9,7 @@ import {
   ChevronRight,
   Download,
   FilePenLine,
+  ListOrdered,
   Presentation,
   Sparkles,
   Trash2,
@@ -42,7 +43,17 @@ import { ThemeDesigner } from './ThemeDesigner';
 import { DeckReview } from './DeckReview';
 import { DraftLayout } from './DraftLayout';
 import { SlideRefinement } from './SlideRefinement';
+import { SlidePlan } from './SlidePlan';
 import { themeFonts } from '../presentation/design-themes';
+import {
+  applyPlan,
+  demoDeckFromPlan,
+  demoPlan,
+  parsePlan,
+  planDeckMessages,
+  planMessages,
+  type DeckPlan,
+} from '../presentation/plan';
 
 function demoDeck(count: number): DeckContent {
   const pages: DeckSlide[] = [
@@ -134,6 +145,18 @@ export function DeckGenerator({
     [page, setPage] = useState(0),
     [confirmAppend, setConfirmAppend] = useState<false | 'end' | PresentationInsertTarget>(false),
     [appended, setAppended] = useState<false | 'done' | 'check'>(false);
+  const [plan, setPlan] = useState<DeckPlan>(),
+    [planStamp, setPlanStamp] = useState(''),
+    [previousPlan, setPreviousPlan] = useState<DeckPlan>(),
+    [planOpen, setPlanOpen] = useState(false);
+  const planHeading = useRef<HTMLHeadingElement>(null);
+  const focusPlan = useRef(false);
+  useEffect(() => {
+    if (plan && focusPlan.current) {
+      planHeading.current?.focus();
+      focusPlan.current = false;
+    }
+  }, [plan]);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const slidePicker = useRef<HTMLSelectElement>(null);
   const deliveryHeading = useRef<HTMLHeadingElement>(null);
@@ -202,6 +225,25 @@ export function DeckGenerator({
     setAppended(false);
     setConfirmAppend(false);
   }
+  // Shared by one-step generation and building from a plan.
+  function acceptDeck(result: DeckContent) {
+    focusGeneratedPreview.current = true;
+    setPlanOpen(false);
+    setDraft(result);
+    setUsedContext(context);
+    setStamp(fingerprint);
+    setPage(0);
+    setAppended(false);
+    setConfirmAppend(false);
+    setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
+    setFollowUp('');
+    notify(
+      t(
+        `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
+        `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
+      ),
+    );
+  }
   async function generate() {
     await run(
       t('根据素材生成整套 PPT', 'Generating a deck from files'),
@@ -214,22 +256,52 @@ export function DeckGenerator({
             'presentation-deck',
           );
         if (signal.aborted) return;
-        const result = parseDeck(raw, context, count);
-        focusGeneratedPreview.current = true;
-        setDraft(result);
-        setUsedContext(context);
-        setStamp(fingerprint);
-        setPage(0);
-        setAppended(false);
-        setConfirmAppend(false);
-        setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
-        setFollowUp('');
+        acceptDeck(parseDeck(raw, context, count));
+      },
+      true,
+    );
+  }
+  async function makePlan() {
+    await run(
+      t('规划页面', 'Planning slides'),
+      async (signal) => {
+        const raw = await request(
+          planMessages(context, brief, count),
+          signal,
+          JSON.stringify(demoPlan(count)),
+          'presentation-deck',
+        );
+        if (signal.aborted) return;
+        const result = parsePlan(raw, context, count);
+        focusPlan.current = true;
+        setPreviousPlan(plan);
+        setPlan(result);
+        setPlanStamp(fingerprint);
+        setPlanOpen(true);
         notify(
           t(
-            `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
-            `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
+            `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
+            `Planned ${englishCount(result.slides.length, 'slide')}. Check each takeaway, layout and set of points, then build the deck.`,
           ),
         );
+      },
+      true,
+    );
+  }
+  async function buildFromPlan() {
+    if (!plan) return;
+    const confirmed = plan;
+    await run(
+      t('按规划生成整套 PPT', 'Building the deck from the plan'),
+      async (signal) => {
+        const raw = await request(
+          planDeckMessages(context, brief, confirmed),
+          signal,
+          JSON.stringify(demoDeckFromPlan(confirmed, context)),
+          'presentation-deck',
+        );
+        if (signal.aborted) return;
+        acceptDeck(applyPlan(parseDeck(raw, context, confirmed.slides.length), confirmed));
       },
       true,
     );
@@ -371,6 +443,23 @@ export function DeckGenerator({
     );
   }
   const current = draft?.slides[page];
+  const slidePlan = plan && (
+    <SlidePlan
+      plan={plan}
+      context={context}
+      busy={busy}
+      outdated={planStamp !== fingerprint}
+      canRestore={Boolean(previousPlan)}
+      onChange={setPlan}
+      onBuild={() => void buildFromPlan()}
+      onReplan={() => void makePlan()}
+      onRestore={() => {
+        setPlan(previousPlan);
+        setPreviousPlan(undefined);
+      }}
+      headingRef={planHeading}
+    />
+  );
   return (
     <div className="ppt-flow">
       <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
@@ -476,22 +565,56 @@ export function DeckGenerator({
             '. Review the sources and edit each slide after generation.',
           )}
         </p>
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || !brief.trim() || !validCount}
-          aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
-          onClick={() => void generate()}
-        >
-          <Sparkles size={17} />
-          {draft ? t('重新生成整套 PPT', 'Regenerate deck') : t('生成整套 PPT', 'Generate deck')}
-        </button>
+        <div className="button-row">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !brief.trim() || !validCount}
+            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+            onClick={() => void makePlan()}
+          >
+            <ListOrdered size={17} aria-hidden="true" />
+            {t('规划页面', 'Plan slides')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !brief.trim() || !validCount}
+            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+            onClick={() => void generate()}
+          >
+            <Sparkles size={17} />
+            {draft ? t('重新生成整套 PPT', 'Regenerate deck') : t('生成整套 PPT', 'Generate deck')}
+          </button>
+        </div>
         {!busy && !brief.trim() && (
           <p id="deck-generate-blocker" className="generate-blocker">
             {t('先填写演示要求。', 'Enter a presentation brief first.')}
           </p>
         )}
+        <p className="field-help">
+          {t(
+            '先规划可以逐页确认结论、版式和数据，再生成整稿；也可以直接生成。规划和生成都会发送所选素材。',
+            'Plan first to confirm each slide’s takeaway, layout and data before the deck is written, or generate it directly. Planning and building both send the selected sources.',
+          )}
+        </p>
       </section>
+      {plan && !draft && slidePlan}
+      {plan && draft && (
+        <details
+          className="slide-plan-details"
+          open={planOpen}
+          onToggle={(event) => setPlanOpen(event.currentTarget.open)}
+        >
+          <summary>
+            {t(
+              `页面规划（${plan.slides.length} 页）`,
+              `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
+            )}
+          </summary>
+          {slidePlan}
+        </details>
+      )}
       {draft && current && usedContext && (
         <section className="ppt-result draft-preview" aria-label={t('整稿预览', 'Deck preview')}>
           <div className="section-heading">
