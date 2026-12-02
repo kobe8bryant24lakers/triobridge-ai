@@ -35,8 +35,27 @@
   background: var(--surface);
 }
 
-.slide-plan-card .ppt-field-grid {
+.slide-plan-card label {
   margin: 0;
+}
+
+/* Layout and data on the left, points on the right when the workspace is wide enough. */
+.slide-plan-card-body {
+  display: grid;
+  gap: 10px;
+}
+
+.slide-plan-fields {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+@container (min-width: 560px) {
+  .slide-plan-card-body {
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+    align-items: start;
+  }
 }
 
 .slide-plan-card-head {

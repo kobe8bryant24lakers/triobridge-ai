@@ -598,23 +598,24 @@ export function DeckGenerator({
             'Plan first to confirm each slide’s takeaway, layout and data before the deck is written, or generate it directly. Planning and building both send the selected sources.',
           )}
         </p>
+        {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
+        {plan && draft && (
+          <details
+            className="slide-plan-details"
+            open={planOpen}
+            onToggle={(event) => setPlanOpen(event.currentTarget.open)}
+          >
+            <summary>
+              {t(
+                `页面规划（${plan.slides.length} 页）`,
+                `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
+              )}
+            </summary>
+            {slidePlan}
+          </details>
+        )}
       </section>
       {plan && !draft && slidePlan}
-      {plan && draft && (
-        <details
-          className="slide-plan-details"
-          open={planOpen}
-          onToggle={(event) => setPlanOpen(event.currentTarget.open)}
-        >
-          <summary>
-            {t(
-              `页面规划（${plan.slides.length} 页）`,
-              `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
-            )}
-          </summary>
-          {slidePlan}
-        </details>
-      )}
       {draft && current && usedContext && (
         <section className="ppt-result draft-preview" aria-label={t('整稿预览', 'Deck preview')}>
           <div className="section-heading">

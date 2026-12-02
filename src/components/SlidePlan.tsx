@@ -175,78 +175,86 @@ export function SlidePlan({
                   </button>
                 </div>
               </div>
+              {/* The card heading names the slide; each control's full name includes it too. */}
               <label>
-                {t(`第 ${n} 页结论`, `Slide ${n} takeaway`)}
+                {t('结论', 'Takeaway')}
                 <input
                   id={`slide-plan-title-${index}`}
+                  aria-label={t(`第 ${n} 页结论`, `Slide ${n} takeaway`)}
                   value={slide.title}
                   disabled={busy}
                   onChange={(e) => update(index, { title: e.target.value })}
                 />
               </label>
-              <div className="ppt-field-grid">
+              <div className="slide-plan-card-body">
+                <div className="slide-plan-fields">
+                  <label>
+                    {t('版式', 'Layout')}
+                    <select
+                      aria-label={t(`第 ${n} 页版式`, `Slide ${n} layout`)}
+                      value={slide.layout}
+                      disabled={busy}
+                      onChange={(e) => changeLayout(index, e.target.value as SlideLayout)}
+                    >
+                      {options.map((layout) => (
+                        <option key={layout} value={layout}>
+                          {LAYOUT_LABELS[layout]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {tables && (
+                    <label>
+                      {t('数据', 'Data')}
+                      <select
+                        aria-label={t(`第 ${n} 页数据`, `Slide ${n} data`)}
+                        value={slide.tableId ?? ''}
+                        disabled={busy}
+                        onChange={(e) => update(index, { tableId: e.target.value })}
+                      >
+                        {!tables.some((table) => table.id === slide.tableId) && (
+                          <option value="">{t('请选择数据表', 'Choose a table')}</option>
+                        )}
+                        {tables.map((table) => (
+                          <option key={table.id} value={table.id}>
+                            {tableLabel(table.id)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {slide.layout === 'image' && (
+                    <label>
+                      {t('图片', 'Image')}
+                      <select
+                        aria-label={t(`第 ${n} 页图片`, `Slide ${n} image`)}
+                        value={slide.imageId ?? ''}
+                        disabled={busy}
+                        onChange={(e) => update(index, { imageId: e.target.value })}
+                      >
+                        {!support.image.some((image) => image.id === slide.imageId) && (
+                          <option value="">{t('请选择图片', 'Choose an image')}</option>
+                        )}
+                        {support.image.map((image) => (
+                          <option key={image.id} value={image.id}>
+                            {image.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </div>
                 <label>
-                  {t(`第 ${n} 页版式`, `Slide ${n} layout`)}
-                  <select
-                    value={slide.layout}
+                  {t('要点（每行一条）', 'Points (one per line)')}
+                  <textarea
+                    aria-label={t(`第 ${n} 页要点（每行一条）`, `Slide ${n} points (one per line)`)}
+                    rows={2}
+                    value={slide.points.join('\n')}
                     disabled={busy}
-                    onChange={(e) => changeLayout(index, e.target.value as SlideLayout)}
-                  >
-                    {options.map((layout) => (
-                      <option key={layout} value={layout}>
-                        {LAYOUT_LABELS[layout]}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(e) => update(index, { points: e.target.value.split('\n') })}
+                  />
                 </label>
-                {tables && (
-                  <label>
-                    {t(`第 ${n} 页数据`, `Slide ${n} data`)}
-                    <select
-                      value={slide.tableId ?? ''}
-                      disabled={busy}
-                      onChange={(e) => update(index, { tableId: e.target.value })}
-                    >
-                      {!tables.some((table) => table.id === slide.tableId) && (
-                        <option value="">{t('请选择数据表', 'Choose a table')}</option>
-                      )}
-                      {tables.map((table) => (
-                        <option key={table.id} value={table.id}>
-                          {tableLabel(table.id)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
-                {slide.layout === 'image' && (
-                  <label>
-                    {t(`第 ${n} 页图片`, `Slide ${n} image`)}
-                    <select
-                      value={slide.imageId ?? ''}
-                      disabled={busy}
-                      onChange={(e) => update(index, { imageId: e.target.value })}
-                    >
-                      {!support.image.some((image) => image.id === slide.imageId) && (
-                        <option value="">{t('请选择图片', 'Choose an image')}</option>
-                      )}
-                      {support.image.map((image) => (
-                        <option key={image.id} value={image.id}>
-                          {image.name}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                )}
               </div>
-              <label>
-                {t(`第 ${n} 页要点（每行一条）`, `Slide ${n} points (one per line)`)}
-                <textarea
-                  rows={3}
-                  value={slide.points.join('\n')}
-                  disabled={busy}
-                  onChange={(e) => update(index, { points: e.target.value.split('\n') })}
-                />
-              </label>
             </li>
           );
         })}
