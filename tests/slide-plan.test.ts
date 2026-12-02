@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
-import { parseDeck } from '../src/presentation/content';
+import { afterEach, describe, expect, it } from 'vitest';
+import { deckMessages, deckSystem, parseDeck } from '../src/presentation/content';
+import { setUiLanguage } from '../src/i18n';
+import type { ChatMessage } from '../src/core/types';
 import {
   applyPlan,
   cleanPlan,
   demoDeckFromPlan,
   layoutSupport,
   parsePlan,
+  planDeckMessages,
+  planMessages,
   planProblems,
   supportedLayouts,
   type DeckPlan,
@@ -239,5 +243,45 @@ describe('building from a plan', () => {
     expect(applyPlan(parsed, everyLayout).slides.map((s) => s.layout)).toEqual(
       everyLayout.slides.map((s) => s.layout),
     );
+  });
+});
+
+describe('plan prompts', () => {
+  afterEach(() => setUiLanguage('zh-CN'));
+  const request = (messages: ChatMessage[]) => {
+    const user = messages.find((m) => m.role === 'user')!;
+    const content = typeof user.content === 'string' ? user.content : '';
+    return JSON.parse(content).request;
+  };
+  const system = (messages: ChatMessage[]) => messages.find((m) => m.role === 'system')!.content;
+
+  it('asks for takeaway titles and lists the supported bindings', () => {
+    const messages = planMessages(context, '季度复盘', 3);
+    expect(system(messages)).toContain('一句话结论');
+    expect(system(messages)).toContain('layoutSupport');
+    expect(request(messages)).toMatchObject({
+      pages: 3,
+      layoutSupport: { chartTables: ['t1'], tableTables: ['t1', 't2'], images: ['img'] },
+    });
+  });
+
+  it('sends the confirmed plan when building', () => {
+    const plan = parsePlan(raw(threeSlides), context, 3);
+    const messages = planDeckMessages(context, '季度复盘', plan);
+    expect(request(messages).plan.slides[1].tableId).toBe('t1');
+    expect(request(messages).pages).toBe(3);
+    expect(system(messages)).toContain(deckSystem(3));
+    expect(system(messages)).toContain('规划');
+  });
+
+  it('leaves the one-step deck prompt unchanged', () => {
+    expect(String(system(deckMessages(context, '季度复盘', 3))).startsWith(deckSystem(3))).toBe(
+      true,
+    );
+  });
+
+  it('asks for takeaways in English', () => {
+    setUiLanguage('en');
+    expect(system(planMessages(context, 'Quarterly review', 3))).toContain('takeaway');
   });
 });
