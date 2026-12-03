@@ -210,6 +210,21 @@ describe('template themes in 素材生成', () => {
     expect(screen.getByLabelText('页面比例')).not.toBeDisabled();
   });
 
+  it("leaves the deck background to the template's layouts while they are used", async () => {
+    setup();
+    choose(await template('公司模板.potx', { art: true }));
+    const include = await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    const background = screen.getByRole('group', { name: '整稿默认背景' });
+    expect(background).toBeDisabled();
+    expect(
+      within(background).getByText(
+        '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
+      ),
+    ).toBeInTheDocument();
+    await userEvent.click(include);
+    expect(background).not.toBeDisabled();
+  });
+
   it('says how to insert into an open deck whose slide size differs from the template', async () => {
     const access = createDemoPresentation(vi.fn());
     const { notify } = setup({

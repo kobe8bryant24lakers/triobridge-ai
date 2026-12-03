@@ -8,7 +8,7 @@
   - Content slides use the template's Title Only layout (else Title and Content, else its first layout), and the cover and closing slides its Title Slide layout.
   - Content stays inside the template's title and body area, clear of its art. Covers put the title and subtitle where the Title Slide puts them, in its text colours.
   - The preview draws the template's backgrounds, pictures, shapes and lines. Art a browser cannot draw, such as EMF pictures, appears only in the exported file.
-  - With the switch on, the slide size is the template's. Turn it off for colours and fonts only, as before.
+  - With the switch on, the slide size and deck background come from the template; a single slide can still get its own background. Turn it off for colours and fonts only, as before.
   - The template is remembered on this device with its art. If it cannot be stored, **Use last template** restores colours and fonts and asks for the file again.
   - Inserting into the open presentation keeps the source formatting, so PowerPoint may add the template's master as a second master. The open presentation must have the template's slide size; otherwise turn the switch off to insert, or download the deck.
 - **Decks in your company template's colours and fonts.**
@@ -56,7 +56,7 @@
   - 内容页使用模板的「仅标题」版式（没有时用「标题和内容」，再没有时用第一个版式），封面和结束页使用「标题幻灯片」版式。
   - 内容放在模板的标题和正文区域内，避开模板图形。封面的标题和副标题放在标题幻灯片的对应位置，并使用其文字颜色。
   - 预览会绘制模板的背景、图片、形状和线条。浏览器无法绘制的图形（如 EMF 图片）只出现在导出文件中。
-  - 开启时页面尺寸与模板一致；关闭后只沿用颜色和字体，与之前相同。
+  - 开启时页面尺寸和整稿背景来自模板，单页仍可另选背景；关闭后只沿用颜色和字体，与之前相同。
   - 模板连同图形记在本机。无法保存时，「使用上次的模板」只恢复颜色和字体，并提示重新选择模板文件。
   - 插入当前演示稿时保留源格式，PowerPoint 可能会把模板的母版作为第二个母版加入。当前演示稿的页面尺寸须与模板一致，否则请关闭该选项后再插入，或下载整稿。
 - **按公司模板的颜色和字体生成整稿。**

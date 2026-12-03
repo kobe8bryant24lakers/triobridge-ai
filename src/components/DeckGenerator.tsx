@@ -813,8 +813,17 @@ export function DeckGenerator({
               />
             </label>
           </div>
-          <fieldset disabled={busy} className="ppt-tool-fields">
+          {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
+          <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
             <legend>{t('整稿默认背景', 'Deck background')}</legend>
+            {art && (
+              <p className="field-help">
+                {t(
+                  '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
+                  'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
+                )}
+              </p>
+            )}
             <BackgroundPicker
               fill={theme.fill || { kind: 'solid', color: theme.background }}
               context={localPictures.withPictures(context)}
