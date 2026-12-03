@@ -1,6 +1,6 @@
 # Balanced PowerPoint slide layouts (piece 3a)
 
-Date: 2026-12-02 · Status: awaiting approval · Size: project (full design)
+Date: 2026-12-02 · Status: approved · Size: project (full design)
 
 ## Intent
 
