@@ -241,15 +241,6 @@ export function layoutSlide(
   };
   if (page.layout === 'cover' || page.layout === 'closing') {
     rect(0, 0, 0.36, 1, color(theme.accent));
-    tx(
-      page.layout === 'cover' ? String(index + 1).padStart(2, '0') : 'END',
-      0.055,
-      0.68,
-      0.25,
-      0.16,
-      68,
-      { color: color(onAccent), bold: true },
-    );
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
   } else {

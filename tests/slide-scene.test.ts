@@ -31,7 +31,15 @@ beforeAll(() => setUiLanguage('zh-CN'));
 
 describe('slide scenes', () => {
   it("lays out each layout with today's elements", () => {
-    expect(kinds(find('cover'))).toEqual(['rect', 'text', 'text', 'text', 'text', 'text']);
+    for (const layout of ['cover', 'closing']) {
+      // The accent band, title, subtitle, sources and page number; no “01” or “END”.
+      expect(kinds(find(layout))).toEqual(['rect', 'text', 'text', 'text', 'text']);
+      const texts = scene(find(layout))
+        .elements.filter(isText)
+        .map((e) => e.text);
+      expect(texts).not.toContain('01');
+      expect(texts).not.toContain('END');
+    }
     const [band] = scene(find('cover')).elements;
     expect(band.box.x).toBe(0);
     expect(band.box.w).toBeCloseTo(0.36 * (960 / 72));
