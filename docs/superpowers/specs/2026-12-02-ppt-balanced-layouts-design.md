@@ -128,3 +128,23 @@ The 42-character rule becomes `titleFit(title).lines > 2 at 24 pt`.
 - The exact ranges and spacing ratios within the stated bounds.
 - The connector line weight and the card corner styling (pptxgenjs rect vs roundRect).
 - The gallery's visual layout.
+
+## Changes during implementation (2026-12-03)
+
+These decisions differ from the approved text above. Each was made while building, and each is its own commit.
+
+- **Overflow guard.** It does not use a recorded count. It compares the new layout with a frozen copy of today's layout (`tests/e2e/fixtures/legacy-slide-scene.ts`) drawn in the same browser:
+  - It counts whole shrink-to-fit steps per element name (title, content, footer), so one roomier box cannot hide a more squeezed one.
+  - It also runs with a wide font forced on slide text.
+  - Why: CI runs on Ubuntu with other fonts, Chromium and WebKit already disagreed on macOS, and fractional pixel sizes at 4:3 rounded when read back.
+- **Order.** Two-line titles landed after lists, cards and steps. Taking height from today's fixed-size content made that content shrink more. The new layouts size their text to the space left.
+- **Paired lists and two-column slides.** They are centered as a block rather than pinned to the top, and both columns still start on the same line. Top-pinned short columns left the lower half of the slide empty while every other layout centers its content.
+- **Two-line titles.**
+  - A mostly-CJK two-line title gets the narrowest box that keeps it on two lines, so the lines come out about equally long. Otherwise a 26–30 character takeaway left one or two characters on the second line.
+  - Titles with more Latin text keep the full width, because Latin glyph widths vary by a quarter or more between fonts.
+- **Estimates.**
+  - Line counts are estimated word by word for Latin text, per character for CJK text, and with spaces at 0.28 em. Lists, cards, steps and titles share this estimate.
+  - Cards and steps try every size with the 20% margin, then without it. Stacked-step gaps close from 3% to 1% of the page before any text shrinks.
+- **Points with line breaks.** These become one bullet per line, as the export writes them, so the preview, the export and a working copy agree.
+- **Bullet colour.** pptxgenjs cannot colour bullets, so `renderDeck` adds `a:buClr` (the accent) after it writes each slide with a list.
+- **Remaining smaller text.** Four parse-limit stress slides end 1–2 pt smaller than today's preview: Chinese stacked steps under a two-line title, English 4:3 bullets and columns, and English metrics. Today's sizes fit there only through the preview's shrink-to-fit, which PowerPoint does not apply on open.
