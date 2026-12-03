@@ -2,8 +2,14 @@ import { useState } from 'react';
 import { PanelsTopLeft } from 'lucide-react';
 import { t } from '../i18n';
 import { arrangementName, suggestedArrangement } from '../presentation/layout-optimization';
-import { SlidePreview } from './PresentationPreview';
-import type { DeckContent, MaterialContext, PresentationTheme } from '../presentation/types';
+import { SlideCanvas } from './SlideCanvas';
+import { WIDE } from '../presentation/render';
+import type {
+  DeckContent,
+  MaterialContext,
+  PageSize,
+  PresentationTheme,
+} from '../presentation/types';
 export function DraftLayout({
   deck,
   currentPage = 0,
@@ -11,9 +17,11 @@ export function DraftLayout({
   onApply,
   context,
   theme,
+  size = WIDE,
 }: {
   context: MaterialContext;
   theme: PresentationTheme;
+  size?: PageSize;
   deck: DeckContent;
   currentPage?: number;
   busy: boolean;
@@ -111,10 +119,14 @@ export function DraftLayout({
                   ))}
                 </select>
               </label>
-              <SlidePreview
+              <SlideCanvas
                 page={{ ...deck.slides[previewSlide.i], arrangement: previewSlide.layout }}
+                index={previewSlide.i}
+                total={deck.slides.length}
                 context={context}
                 theme={theme}
+                size={size}
+                label={t('重排后的页面', 'Slide after reflow')}
               />
             </>
           )}

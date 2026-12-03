@@ -41,6 +41,14 @@ describe('slide canvas', () => {
     expect(screen.getByRole('figure', { name: '第 4 页预览' })).toBeInTheDocument();
   });
 
+  it('exposes the slide title as a heading only when asked', () => {
+    const { unmount } = render(canvas(twoColumn, { titleHeading: true }));
+    expect(screen.getByRole('heading', { name: '服务改进已见效', level: 3 })).toBeInTheDocument();
+    unmount();
+    render(canvas(twoColumn));
+    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
+  });
+
   it('adds no text nodes when decorative', () => {
     const { container } = render(canvas(twoColumn, { decorative: true }));
     expect(container.textContent).toBe('');

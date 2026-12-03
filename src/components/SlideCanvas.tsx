@@ -22,6 +22,8 @@ interface Props {
   label?: string;
   /** Lists the reasons the export would refuse this slide under the drawing. */
   showProblems?: boolean;
+  /** Exposes the slide title as a heading, for the one large preview a page shows. */
+  titleHeading?: boolean;
 }
 
 const px = (inches: number) => inches * 72;
@@ -36,10 +38,12 @@ function Words({ text, decorative }: { text: string; decorative?: boolean }) {
 function Element({
   element: e,
   decorative,
+  titleHeading,
   theme,
 }: {
   element: SceneElement;
   decorative?: boolean;
+  titleHeading?: boolean;
   theme: PresentationTheme;
 }) {
   const box: CSSProperties = {
@@ -54,6 +58,9 @@ function Element({
         <div
           className="slide-canvas-text"
           data-size={e.fontSize}
+          {...(titleHeading &&
+            !decorative &&
+            e.name === 'TrioBridge Title' && { role: 'heading', 'aria-level': 3 })}
           style={{
             ...box,
             fontSize: e.fontSize,
@@ -154,6 +161,7 @@ function SlideCanvasView({
   decorative,
   label,
   showProblems,
+  titleHeading,
 }: Props) {
   const scene = useMemo(
     () => layoutSlide(page, index, total, context, theme, size),
@@ -214,7 +222,13 @@ function SlideCanvasView({
           }}
         >
           {scene.elements.map((element, i) => (
-            <Element key={i} element={element} decorative={decorative} theme={theme} />
+            <Element
+              key={i}
+              element={element}
+              decorative={decorative}
+              titleHeading={titleHeading}
+              theme={theme}
+            />
           ))}
         </div>
         {scene.problems.length > 0 && (

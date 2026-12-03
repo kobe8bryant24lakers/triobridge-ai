@@ -12,6 +12,79 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
+/* Whole-deck thumbnails: a sideways strip in narrow panes, a grid when there is room. */
+.deck-thumbnails {
+  position: relative;
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  padding: 2px 2px 6px;
+  overflow-x: auto;
+  list-style: none;
+  scroll-snap-type: x proximity;
+}
+
+.deck-thumbnails li {
+  flex: 0 0 118px;
+  scroll-snap-align: center;
+}
+
+@container (min-width: 760px) {
+  .deck-thumbnails {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
+    overflow: visible;
+  }
+}
+
+.deck-thumbnail {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.deck-thumbnail:hover:not(:disabled) {
+  border-color: var(--line);
+}
+
+.deck-thumbnail[aria-current='true'] {
+  border-color: var(--accent);
+}
+
+.deck-thumbnail .slide-canvas {
+  border-radius: 7px;
+}
+
+.deck-thumbnail-number {
+  position: absolute;
+  bottom: 4px;
+  left: 4px;
+  min-width: 18px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgb(255 255 255 / 0.92);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+
+.deck-preview {
+  margin: 12px 0 6px;
+}
+
+.slide-tools {
+  margin-top: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--canvas);
+}
+
 .slide-plan {
   margin-top: 24px;
   padding-top: 20px;
