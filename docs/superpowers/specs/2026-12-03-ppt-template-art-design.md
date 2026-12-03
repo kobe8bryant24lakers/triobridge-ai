@@ -155,3 +155,11 @@ Cover and closing slides with `frame.cover` are laid out as follows:
 
 - Fallbacks when a template has no usable placeholders: use the full page, as 3b does.
 - How the switch and hints are worded and placed in 字体与主题.
+
+## Changes during implementation
+
+- **Cover text colours.** The visual check showed dark cover text on the fixture's dark title-slide picture: the layout code cannot see a picture background. `frame.cover` gains `titleColor` and `subtitleColor`, read from the Title Slide's placeholders (their list style or sample text), else from the master's title and body text styles, through the layout's colour map override (`clrMapOvr`), which dark title slides often use. The subtitle and footers follow the subtitle colour, else the title's.
+- **A slide's own background is kept.** Generated slides write no default fill inside a template, but a background the user chose for one slide is still written on that slide.
+- **Empty subtitles.** On a template cover, an empty subtitle writes no text box.
+- **Fixture pictures.** The fixture's logo and cover pictures are generated solid PNGs, so every reader decodes them.
+- **Package rules.** The structural checker tolerates content-type overrides for missing parts, which `pptxgenjs` writes for every deck and PowerPoint accepts.
