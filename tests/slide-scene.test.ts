@@ -342,6 +342,17 @@ describe('process steps', () => {
       }
   });
 
+  it('keeps dense steps readable before letting them shrink', () => {
+    // Under a one-line title, five 80-character steps fit at 16 pt by estimate once the row
+    // gaps and the 20% margin give way; with both kept, they would drop to 15 pt and shrink.
+    const dense = { ...stressDecks.zh.slides[7], title: '五步落实' };
+    const { elements } = layoutSlide(dense, 7, 13, renderContext, DEFAULT_THEME, WIDE);
+    const details = elements
+      .filter(isText)
+      .filter((e) => dense.steps!.some((step) => step.detail === e.text));
+    expect(Math.min(...details.map((e) => e.fontSize))).toBeGreaterThanOrEqual(16);
+  });
+
   it('sizes stacked steps to their content and centers them as a block', () => {
     const stacked = slides.find((s) => s.arrangement === 'stackSteps')!;
     for (const page of [stacked, stressDecks.zh.slides[7], stressDecks.en.slides[7]])

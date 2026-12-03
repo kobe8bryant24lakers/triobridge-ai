@@ -275,6 +275,24 @@ export function layoutSlide(
       },
     });
   };
+  /**
+   * Picks the largest pair of sizes (stepping down together to their minimums) whose layout fits
+   * with line spacing plus a 20% margin (factor 1.44); failing that, with line spacing alone
+   * (1.2), before anything is left to shrink-to-fit.
+   */
+  const fitSizes = (
+    [a, b]: [number, number],
+    [minA, minB]: [number, number],
+    fits: (pair: [number, number], factor: number) => boolean,
+  ) => {
+    const pairs: [number, number][] = [];
+    for (let k = 0; a - k > minA || b - k > minB; k++)
+      pairs.push([Math.max(minA, a - k), Math.max(minB, b - k)]);
+    pairs.push([minA, minB]);
+    for (const factor of [1.44, 1.2])
+      for (const pair of pairs) if (fits(pair, factor)) return { pair, factor };
+    return { pair: pairs[pairs.length - 1], factor: 1.2 };
+  };
   const problem = (text: string, box: SceneBox) => {
     problems.push(text);
     elements.push({ kind: 'placeholder', box, text });
@@ -371,32 +389,37 @@ export function layoutSlide(
         const cw = 0.89 / n - 0.025,
           inner = cw - 2 * padX,
           innerPt = inner * size.width;
-        /** Estimated height of a block of text, as a fraction of the page, with a 20% margin. */
-        const block = (values: string[], design: number) =>
+        /** Estimated height of a block of text as a fraction of the page (see `fitSizes`). */
+        const block = (values: string[], design: number, factor: number) =>
           Math.max(
             0,
             ...values
               .filter(Boolean)
-              .map((value) => lineCount(value, design * scale, innerPt) * design * scale * 1.44),
+              .map((value) => lineCount(value, design * scale, innerPt) * design * scale * factor),
           ) / size.height;
         const values = items.map((item) =>
           Math.min(n > 3 ? 40 : 50, innerPt / scale / Math.max(1, textUnits(item.value))),
         );
         const labels = items.map((item) => item.label),
-          details = items.map((item) => item.detail);
-        const valueBlock = (Math.max(...values) * scale * 1.44) / size.height;
-        const room = bottom - top - 2 * pad - valueBlock - gap;
-        let labelSize = 23,
-          detailSize = 17;
-        const needed = () =>
-          block(labels, labelSize) + (details.some(Boolean) ? gap + block(details, detailSize) : 0);
-        while (needed() > room && (labelSize > 20 || detailSize > 15)) {
-          labelSize = Math.max(20, labelSize - 1);
-          detailSize = Math.max(15, detailSize - 1);
-        }
-        const labelBlock = Math.min(block(labels, labelSize), room);
-        const detailBlock = details.some(Boolean)
-          ? Math.max(0, Math.min(block(details, detailSize), room - labelBlock - gap))
+          details = items.map((item) => item.detail),
+          hasDetails = details.some(Boolean);
+        const valueAt = (factor: number) => (Math.max(...values) * scale * factor) / size.height;
+        const roomAt = (factor: number) => bottom - top - 2 * pad - valueAt(factor) - gap;
+        const {
+          pair: [labelSize, detailSize],
+          factor,
+        } = fitSizes(
+          [23, 17],
+          [20, 15],
+          ([label, detail], f) =>
+            block(labels, label, f) + (hasDetails ? gap + block(details, detail, f) : 0) <=
+            roomAt(f),
+        );
+        const valueBlock = valueAt(factor),
+          room = roomAt(factor);
+        const labelBlock = Math.min(block(labels, labelSize, factor), room);
+        const detailBlock = hasDetails
+          ? Math.max(0, Math.min(block(details, detailSize, factor), room - labelBlock - gap))
           : 0;
         const card =
           2 * pad + valueBlock + gap + labelBlock + (detailBlock ? gap + detailBlock : 0);
@@ -430,38 +453,39 @@ export function layoutSlide(
         if (!n) break;
         const top = 0.25 + shift,
           area = 0.85 - top;
-        /** Estimated height of a text block, as a fraction of the page, with a 20% margin. */
-        const block = (value: string, design: number, width: number) =>
+        /** Estimated height of a text block as a fraction of the page (see `fitSizes`). */
+        const block = (value: string, design: number, width: number, factor: number) =>
           value
-            ? (lineCount(value, design * scale, width * size.width) * design * scale * 1.44) /
+            ? (lineCount(value, design * scale, width * size.width) * design * scale * factor) /
               size.height
             : 0;
         if (page.arrangement === 'stackSteps') {
-          // Rows of number, title and detail, each as tall as its content.
-          const gap = 0.03,
-            number = (22 * scale * 1.44) / size.height;
-          let titleSize = 21,
-            detailSize = 18;
-          const rowsAt = () =>
+          // Rows of number, title and detail, each as tall as its content. Gaps between rows
+          // close from 3% to 1% of the page before the text gets smaller.
+          const rowsAt = ([title, detail]: [number, number], factor: number) =>
             items.map((item) =>
               Math.max(
-                number,
-                block(item.title, titleSize, 0.29),
-                block(item.detail, detailSize, 0.49),
+                (22 * scale * factor) / size.height,
+                block(item.title, title, 0.29, factor),
+                block(item.detail, detail, 0.49, factor),
               ),
             );
-          const total = (rows: number[]) => rows.reduce((a, b) => a + b, 0) + (n - 1) * gap;
-          let rows = rowsAt();
-          while (total(rows) > area && (titleSize > 18 || detailSize > 15)) {
-            titleSize = Math.max(18, titleSize - 1);
-            detailSize = Math.max(15, detailSize - 1);
-            rows = rowsAt();
-          }
-          if (total(rows) > area) {
-            const fit = (area - (n - 1) * gap) / rows.reduce((a, b) => a + b, 0);
+          const sum = (rows: number[]) => rows.reduce((a, b) => a + b, 0);
+          const {
+            pair: [titleSize, detailSize],
+            factor,
+          } = fitSizes(
+            [21, 18],
+            [18, 15],
+            (pair, f) => sum(rowsAt(pair, f)) + (n - 1) * 0.01 <= area,
+          );
+          let rows = rowsAt([titleSize, detailSize], factor);
+          if (sum(rows) + (n - 1) * 0.01 > area) {
+            const fit = (area - (n - 1) * 0.01) / sum(rows);
             rows = rows.map((row) => row * fit);
           }
-          let y = top + (area - total(rows)) / 2;
+          const gap = n > 1 ? Math.min(0.03, Math.max(0.01, (area - sum(rows)) / (n - 1))) : 0;
+          let y = top + (area - sum(rows) - (n - 1) * gap) / 2;
           items.forEach((item, i) => {
             tx(String(i + 1), 0.06, y, 0.055, rows[i], 22, {
               bold: true,
@@ -480,19 +504,21 @@ export function layoutSlide(
           circle = (0.44 * scale) / h,
           gap = 0.02,
           inner = 0.01;
-        let titleSize = 22,
-          detailSize = 17;
-        const titles = () => Math.max(...items.map((item) => block(item.title, titleSize, cw)));
-        const details = () => Math.max(...items.map((item) => block(item.detail, detailSize, cw)));
-        const group = () => circle + gap + titles() + (details() ? inner + details() : 0);
-        while (group() > area && (titleSize > 18 || detailSize > 15)) {
-          titleSize = Math.max(18, titleSize - 1);
-          detailSize = Math.max(15, detailSize - 1);
-        }
-        const titleBlock = Math.min(titles(), area - circle - gap);
+        const titles = (design: number, factor: number) =>
+          Math.max(...items.map((item) => block(item.title, design, cw, factor)));
+        const details = (design: number, factor: number) =>
+          Math.max(...items.map((item) => block(item.detail, design, cw, factor)));
+        const {
+          pair: [titleSize, detailSize],
+          factor,
+        } = fitSizes([22, 17], [18, 15], ([title, detail], f) => {
+          const rest = details(detail, f);
+          return circle + gap + titles(title, f) + (rest ? inner + rest : 0) <= area;
+        });
+        const titleBlock = Math.min(titles(titleSize, factor), area - circle - gap);
         const detailBlock = Math.max(
           0,
-          Math.min(details(), area - circle - gap - titleBlock - inner),
+          Math.min(details(detailSize, factor), area - circle - gap - titleBlock - inner),
         );
         const height = circle + gap + titleBlock + (detailBlock ? inner + detailBlock : 0);
         const y = top + (area - height) / 2,
