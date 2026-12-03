@@ -1,6 +1,6 @@
 # PowerPoint deck preview and simpler finishing (piece 2b)
 
-Date: 2026-12-02 · Status: awaiting approval · Size: project (full design)
+Date: 2026-12-02 · Status: approved by the user · Size: project (full design)
 
 ## Intent
 
