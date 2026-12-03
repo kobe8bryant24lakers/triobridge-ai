@@ -175,3 +175,24 @@
   border-top: 1px solid var(--line);
   padding-top: 16px;
 }
+
+/* A company template's colours and fonts, chosen in 字体与主题. */
+.template-theme {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 4px;
+}
+
+.template-theme .button-row {
+  margin: 0;
+}
+
+.template-theme-status {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.template-theme .field-help {
+  margin: 0;
+}

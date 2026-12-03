@@ -1,0 +1,139 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { DeckGenerator } from '../src/components/DeckGenerator';
+import type { PresentationRuntime } from '../src/components/presentation-runtime';
+import { createDemoPresentation } from '../src/office/presentation-demo';
+import type { PresentationAccess } from '../src/presentation/types';
+import { setUiLanguage } from '../src/i18n';
+import { templateBytes, type TemplateFixture } from './template-fixture';
+
+const slides = ['季度复盘', '下一步'].map((title) => ({
+  title,
+  layout: 'bullets',
+  bullets: ['响应更快'],
+  notes: '讲稿',
+  sources: [],
+}));
+function setup(access: PresentationAccess = createDemoPresentation(vi.fn())) {
+  const notify = vi.fn();
+  const runtime: PresentationRuntime = {
+    context: { materials: [], includeImages: false },
+    access,
+    busy: false,
+    demo: false,
+    modelStamp: 'model',
+    request: vi.fn().mockResolvedValue(JSON.stringify({ title: '复盘', slides })),
+    notify,
+    // Like the app, a failed step becomes a notice instead of an exception.
+    run: async (_label, work) => {
+      try {
+        await work(new AbortController().signal);
+      } catch (error) {
+        notify((error as Error).message);
+      }
+    },
+  };
+  const view = render(<DeckGenerator {...runtime} />);
+  return { notify, view };
+}
+const template = async (name = '公司模板.potx', options?: TemplateFixture) =>
+  new File([await templateBytes(options)], name);
+const input = () =>
+  screen.getByLabelText(/选择模板文件|Choose a template file/) as HTMLInputElement;
+const choose = (file: File) => fireEvent.change(input(), { target: { files: [file] } });
+async function generate() {
+  fireEvent.change(screen.getByRole('textbox', { name: /演示要求|Presentation brief/ }), {
+    target: { value: '复盘' },
+  });
+  fireEvent.change(screen.getByLabelText(/生成页数|Number of slides/), { target: { value: '2' } });
+  await userEvent.click(screen.getByRole('button', { name: /生成整套 PPT|Generate deck/ }));
+  return within(await screen.findByRole('region', { name: /整稿预览|Deck preview/ }));
+}
+
+beforeEach(() => localStorage.clear());
+afterEach(() => setUiLanguage('zh-CN'));
+
+describe('template themes in 素材生成', () => {
+  it("applies a template file's colours and fonts to the deck", async () => {
+    setup();
+    choose(await template());
+    expect(await screen.findByText('正在使用模板：公司模板（16:9）')).toBeInTheDocument();
+    expect(input().value).toBe('');
+    expect(screen.getByLabelText('字体')).toHaveValue('Source Sans 3');
+    const preview = await generate();
+    const stage = preview.getByRole('figure', { name: '第 1 页预览' });
+    expect(stage.innerHTML).toContain('思源黑体');
+    expect(stage.innerHTML).toMatch(/rgb\(200, 16, 46\)|#C8102E/i);
+  });
+
+  it('restores the default theme and size', async () => {
+    setup();
+    choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
+    await screen.findByText(/正在使用模板：宽屏/);
+    await userEvent.click(screen.getByRole('button', { name: '改回默认主题' }));
+    expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('字体')).toHaveValue('Aptos');
+    expect(screen.getByLabelText('页面比例')).toHaveValue('wide');
+    expect(screen.queryByRole('option', { name: /模板尺寸/ })).not.toBeInTheDocument();
+  });
+
+  it('offers the last template again after a reload', async () => {
+    const { view } = setup();
+    choose(await template());
+    await screen.findByText(/正在使用模板/);
+    view.unmount();
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
+    expect(screen.getByText('正在使用模板：公司模板（16:9）')).toBeInTheDocument();
+    expect(screen.getByLabelText('字体')).toHaveValue('Source Sans 3');
+  });
+
+  it('adds the template size when it is not 16:9 or 4:3', async () => {
+    setup();
+    choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
+    expect(await screen.findByText('正在使用模板：宽屏（10 × 6.25 英寸）')).toBeInTheDocument();
+    expect(screen.getByLabelText('页面比例')).toHaveValue('template');
+    expect(screen.getByRole('option', { name: '模板尺寸（10 × 6.25 英寸）' })).toBeInTheDocument();
+    const preview = await generate();
+    expect(preview.getByRole('figure', { name: '第 1 页预览' }).style.aspectRatio).toBe(
+      '720 / 450',
+    );
+  });
+
+  it('leaves everything unchanged for a file that is not a presentation', async () => {
+    const { notify } = setup();
+    choose(new File(['hello'], 'notes.pptx'));
+    await vi.waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(expect.stringMatching('不是 PowerPoint 演示稿或模板')),
+    );
+    expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText('字体')).toHaveValue('Aptos');
+  });
+
+  it('reads the open presentation when PowerPoint can export it', async () => {
+    const demo = createDemoPresentation(vi.fn());
+    const bytes = await templateBytes();
+    setup({
+      ...demo,
+      capabilities: { ...demo.capabilities, backup: true },
+      backup: async () => new Blob([bytes]),
+    });
+    await userEvent.click(screen.getByRole('button', { name: '使用当前演示稿' }));
+    expect(await screen.findByText('正在使用模板：当前演示稿（16:9）')).toBeInTheDocument();
+  });
+
+  it('hides the open-presentation choice when PowerPoint cannot export it', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: '使用当前演示稿' })).not.toBeInTheDocument();
+  });
+
+  it('speaks English', async () => {
+    setUiLanguage('en');
+    setup();
+    expect(screen.getByRole('button', { name: 'Use a template file…' })).toBeInTheDocument();
+    choose(await template());
+    expect(await screen.findByText('Using template: 公司模板 (16:9)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Restore default theme' })).toBeInTheDocument();
+  });
+});
