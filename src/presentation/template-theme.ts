@@ -15,7 +15,7 @@ export interface TemplateTheme {
 const MAIN_TYPES = ['presentation', 'template', 'slideshow'].map(
   (kind) => `application/vnd.openxmlformats-officedocument.presentationml.${kind}.main+xml`,
 );
-const notTemplate = () =>
+export const notTemplate = () =>
   Error(
     t(
       '这不是 PowerPoint 演示稿或模板（.pptx、.potx）。',
@@ -95,6 +95,51 @@ function luminance(color: string, el: Element) {
   );
 }
 
+/** The main part and first slide master of a presentation or template package. */
+export function presentationParts(pkg: OfficePackage) {
+  if (!pkg.has('_rels/.rels') || !pkg.has('[Content_Types].xml')) throw notTemplate();
+  const rel = pkg.rels('').find((r) => r.getAttribute('Type') === R + '/officeDocument');
+  const main = rel ? pkg.target('', rel.getAttribute('Id')) : undefined;
+  if (!main || !pkg.has(main) || !MAIN_TYPES.includes(pkg.contentType(main) || ''))
+    throw notTemplate();
+  const masterId = nodes(pkg.doc(main), P, 'sldMasterId')[0];
+  const master = masterId ? pkg.target(main, masterId.getAttributeNS(R, 'id')) : undefined;
+  if (!master || !pkg.has(master)) throw noTheme();
+  return { main, master };
+}
+
+/**
+ * Resolves DrawingML colours against a master's theme: sRGB, system and scheme colours (through the
+ * master's colour map) with luminance adjustments. Undefined when the master has no colour scheme.
+ */
+export function colorResolver(pkg: OfficePackage, master: string) {
+  const themeRel = pkg.rels(master).find((r) => r.getAttribute('Type') === R + '/theme');
+  const themePart = themeRel ? pkg.target(master, themeRel.getAttribute('Id')) : undefined;
+  if (!themePart || !pkg.has(themePart)) return undefined;
+  const scheme = nodes(pkg.doc(themePart), A, 'clrScheme')[0];
+  if (!scheme) return undefined;
+  const slot = (key: string) => {
+    const value = child(scheme, A, key)?.firstElementChild;
+    return hex(value?.getAttribute(value.localName === 'sysClr' ? 'lastClr' : 'val'));
+  };
+  const map = nodes(pkg.doc(master), P, 'clrMap')[0];
+  const standard: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
+  const mapped = (key: string) => map?.getAttribute(key) || standard[key] || key;
+  const resolve = (el?: Element | null): string | undefined => {
+    if (!el) return;
+    const base =
+      el.localName === 'srgbClr'
+        ? hex(el.getAttribute('val'))
+        : el.localName === 'sysClr'
+          ? hex(el.getAttribute('lastClr'))
+          : el.localName === 'schemeClr'
+            ? slot(mapped(el.getAttribute('val') || ''))
+            : undefined;
+    return base && luminance(base, el);
+  };
+  return { slot, mapped, resolve, themePart };
+}
+
 /**
  * Reads a template's theme: background and text colours through the master's colour map, the six
  * accents, heading and body fonts with their East Asian fonts, the master background and the slide
@@ -114,45 +159,13 @@ export async function readTemplateTheme(
     if (error instanceof Error && /路径|解压|path|expanded/i.test(error.message)) throw error;
     throw notTemplate();
   }
-  if (!pkg.has('_rels/.rels') || !pkg.has('[Content_Types].xml')) throw notTemplate();
-  const rel = pkg.rels('').find((r) => r.getAttribute('Type') === R + '/officeDocument');
-  const main = rel ? pkg.target('', rel.getAttribute('Id')) : undefined;
-  if (!main || !pkg.has(main) || !MAIN_TYPES.includes(pkg.contentType(main) || ''))
-    throw notTemplate();
+  const { main, master } = presentationParts(pkg);
   const presentation = pkg.doc(main);
-  const masterId = nodes(presentation, P, 'sldMasterId')[0];
-  const master = masterId ? pkg.target(main, masterId.getAttributeNS(R, 'id')) : undefined;
-  const themeRel =
-    master && pkg.has(master)
-      ? pkg.rels(master).find((r) => r.getAttribute('Type') === R + '/theme')
-      : undefined;
-  const themePart =
-    master && themeRel ? pkg.target(master, themeRel.getAttribute('Id')) : undefined;
-  if (!master || !themePart || !pkg.has(themePart)) throw noTheme();
+  const colors = colorResolver(pkg, master);
+  if (!colors) throw noTheme();
+  const { slot, mapped, resolve, themePart } = colors;
   const themeDoc = pkg.doc(themePart),
     masterDoc = pkg.doc(master);
-  const scheme = nodes(themeDoc, A, 'clrScheme')[0];
-  if (!scheme) throw noTheme();
-
-  const slot = (key: string) => {
-    const value = child(scheme, A, key)?.firstElementChild;
-    return hex(value?.getAttribute(value.localName === 'sysClr' ? 'lastClr' : 'val'));
-  };
-  const map = nodes(masterDoc, P, 'clrMap')[0];
-  const standard: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
-  const mapped = (key: string) => map?.getAttribute(key) || standard[key] || key;
-  const resolve = (el?: Element | null): string | undefined => {
-    if (!el) return;
-    const base =
-      el.localName === 'srgbClr'
-        ? hex(el.getAttribute('val'))
-        : el.localName === 'sysClr'
-          ? hex(el.getAttribute('lastClr'))
-          : el.localName === 'schemeClr'
-            ? slot(mapped(el.getAttribute('val') || ''))
-            : undefined;
-    return base && luminance(base, el);
-  };
 
   const bg = child(nodes(masterDoc, P, 'cSld')[0], P, 'bg');
   const bgPr = child(bg, P, 'bgPr');
