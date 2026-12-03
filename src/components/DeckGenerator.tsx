@@ -288,7 +288,18 @@ export function DeckGenerator({
   function readOpenPresentation() {
     if (!access?.capabilities.backup) return;
     void run(t('读取当前演示稿主题', 'Reading the open presentation’s theme'), async () => {
-      const file = await access.backup();
+      let file: Blob;
+      try {
+        file = await access.backup();
+      } catch {
+        // The export's own messages are written for backups; explain it for templates instead.
+        throw Error(
+          t(
+            '无法读取当前演示稿。请先保存，或另存为 .pptx 后用「使用模板文件…」选择它。',
+            'Couldn’t read the open presentation. Save it first, or save a copy as .pptx and choose it with “Use a template file…”.',
+          ),
+        );
+      }
       applyTemplate(await readTemplateTheme(file, t('当前演示稿', 'Open presentation'), theme));
     });
   }

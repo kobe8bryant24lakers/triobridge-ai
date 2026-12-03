@@ -123,6 +123,43 @@ describe('template themes in 素材生成', () => {
     expect(await screen.findByText('正在使用模板：当前演示稿（16:9）')).toBeInTheDocument();
   });
 
+  it('explains a failed read of the open presentation in the UI language', async () => {
+    for (const language of ['zh-CN', 'en'] as const) {
+      setUiLanguage(language);
+      const demo = createDemoPresentation(vi.fn());
+      const { notify, view } = setup({
+        ...demo,
+        capabilities: { ...demo.capabilities, backup: true },
+        backup: () => Promise.reject(new Error('当前 Office 无法导出原稿，请使用“另存为”备份。')),
+      });
+      await userEvent.click(
+        screen.getByRole('button', { name: /使用当前演示稿|Use the open presentation/ }),
+      );
+      await vi.waitFor(() =>
+        expect(notify).toHaveBeenCalledWith(
+          language === 'en'
+            ? expect.stringContaining('Couldn’t read the open presentation')
+            : expect.stringContaining('无法读取当前演示稿'),
+        ),
+      );
+      expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('备份'));
+      expect(screen.queryByText(/正在使用模板|Using template/)).not.toBeInTheDocument();
+      expect(screen.getByLabelText(/^字体$|^Font$/)).toHaveValue('Aptos');
+      view.unmount();
+    }
+  });
+
+  it('drops the template label when the theme designer applies another theme', async () => {
+    setup();
+    choose(await template());
+    await screen.findByText(/正在使用模板/);
+    await generate();
+    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('radio', { name: /夜间讲堂/ }));
+    await userEvent.click(screen.getByRole('button', { name: '更新生成预览' }));
+    expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
+  });
+
   it('hides the open-presentation choice when PowerPoint cannot export it', () => {
     setup();
     expect(screen.queryByRole('button', { name: '使用当前演示稿' })).not.toBeInTheDocument();
