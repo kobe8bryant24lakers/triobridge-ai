@@ -48,6 +48,17 @@ describe('template art', () => {
     expectBox(frame.cover!.subtitle!, fraction(TEMPLATE_ART.coverSubtitle));
   });
 
+  it("takes cover text colours from the title slide's placeholders", async () => {
+    const { frame } = (await read({ art: true }))!;
+    expect(frame.cover).toMatchObject({ titleColor: '#FFFFFF', subtitleColor: '#FFFFFF' });
+  });
+
+  it("reads cover text colours through the title slide's own colour map", async () => {
+    // No colours in the placeholders: the master's text styles (tx1) on an inverted map.
+    const { frame } = (await read({ art: true, coverColorMap: true }))!;
+    expect(frame.cover).toMatchObject({ titleColor: '#FFFFFF', subtitleColor: '#FFFFFF' });
+  });
+
   it('collects pictures, shapes and backgrounds to draw in the preview', async () => {
     const { art } = (await read({ art: true }))!;
     // Placeholders and the EMF mark are not drawn.

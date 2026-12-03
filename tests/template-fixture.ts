@@ -33,6 +33,11 @@ export interface TemplateFixture {
    * and an EMF mark; a Title Slide layout with a picture background and a Title Only layout.
    */
   art?: true;
+  /**
+   * With art: the Title Slide inverts the colour map (as dark title slides often do) instead of
+   * giving its placeholders white text.
+   */
+  coverColorMap?: true;
   /** Gives the template's own sample slide notes and a section list. */
   sample?: true;
   /** false removes the notes master and every notes slide. */
@@ -104,9 +109,15 @@ const placeholder = (
   name: string,
   ph: string,
   box?: { x: number; y: number; w: number; h: number },
+  /** A scheme colour the placeholder's text uses, as a layout over a dark picture sets. */
+  textColor?: string,
 ) =>
   `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
-  `<p:spPr>${box ? xfrm(box) : ''}</p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>`;
+  `<p:spPr>${box ? xfrm(box) : ''}</p:spPr><p:txBody><a:bodyPr/>${
+    textColor
+      ? `<a:lstStyle><a:lvl1pPr><a:defRPr><a:solidFill><a:schemeClr val="${textColor}"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>`
+      : '<a:lstStyle/>'
+  }<a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>`;
 const TREE_START =
   '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>';
 const MASTER_ART =
@@ -116,7 +127,26 @@ const MASTER_ART =
   '<p:pic><p:nvPicPr><p:cNvPr id="5" name="Logo picture"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2438400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:grpSp>' +
   `<p:sp><p:nvSpPr><p:cNvPr id="6" name="Footer band"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(TEMPLATE_ART.band)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent2"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>` +
   '<p:pic><p:nvPicPr><p:cNvPr id="7" name="Vector mark"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdEmf"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="152400" y="6477000"/><a:ext cx="304800" cy="304800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
-const TITLE_SLIDE = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="title" preserve="1"><p:cSld name="Title Slide"><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rIdCover"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>${TREE_START}${placeholder(2, 'Title 1', '<p:ph type="ctrTitle"/>', TEMPLATE_ART.coverTitle)}${placeholder(3, 'Subtitle 2', '<p:ph type="subTitle" idx="1"/>', TEMPLATE_ART.coverSubtitle)}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+const INVERTED_MAP =
+  'bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"';
+/** White text on a dark picture: in the placeholders, or by inverting the colour map. */
+const titleSlide = (inverted: boolean) =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="title" preserve="1"><p:cSld name="Title Slide"><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rIdCover"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>${TREE_START}` +
+  placeholder(
+    2,
+    'Title 1',
+    '<p:ph type="ctrTitle"/>',
+    TEMPLATE_ART.coverTitle,
+    inverted ? undefined : 'bg1',
+  ) +
+  placeholder(
+    3,
+    'Subtitle 2',
+    '<p:ph type="subTitle" idx="1"/>',
+    TEMPLATE_ART.coverSubtitle,
+    inverted ? undefined : 'bg1',
+  ) +
+  `</p:spTree></p:cSld><p:clrMapOvr>${inverted ? `<a:overrideClrMapping ${INVERTED_MAP}/>` : '<a:masterClrMapping/>'}</p:clrMapOvr></p:sldLayout>`;
 const TITLE_ONLY = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="titleOnly" preserve="1"><p:cSld name="Title Only">${TREE_START}${placeholder(2, 'Title 1', '<p:ph type="title"/>')}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
 const layoutRels = (extra = '') =>
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideMaster" Target="../slideMasters/slideMaster1.xml"/>${extra}</Relationships>`;
@@ -209,7 +239,9 @@ export async function templateBytes(
         '<p:sldLayoutId id="2147483650" r:id="rIdL2"/></p:sldLayoutIdLst>',
       ),
     );
-    files['ppt/slideLayouts/slideLayout1.xml'] = strToU8(TITLE_SLIDE);
+    files['ppt/slideLayouts/slideLayout1.xml'] = strToU8(
+      titleSlide(Boolean(options.coverColorMap)),
+    );
     files['ppt/slideLayouts/_rels/slideLayout1.xml.rels'] = strToU8(
       layoutRels(`<Relationship Id="rIdCover" Type="${REL}/image" Target="../media/cover.png"/>`),
     );

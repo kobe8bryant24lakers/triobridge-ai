@@ -574,6 +574,10 @@ describe('template frames', () => {
       expect(title.fontSize).toBeGreaterThanOrEqual(28);
       expect(title.fontSize).toBeLessThanOrEqual(40);
       expect(within(subtitle.box, inches(template.frame.cover!.subtitle!))).toBe(true);
+      // The title slide's own text colours, so text stays readable on its picture.
+      expect([title.color, subtitle.color]).toEqual(['FFFFFF', 'FFFFFF']);
+      for (const footer of elements.filter(isText).filter((e) => e.name === 'TrioBridge Footer'))
+        expect(footer.color).toBe('FFFFFF');
       for (const text of elements.filter(isText))
         for (const art of template.art.cover.elements)
           expect(overlaps(text.box, art.box), text.text).toBe(false);

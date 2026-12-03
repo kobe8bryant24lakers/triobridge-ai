@@ -38,10 +38,13 @@ export interface ArtSlide {
     | { kind: 'picture'; data: string };
   elements: ArtElement[];
 }
-/** Where generated content goes: the template's title and body area, and its title slide. */
+/**
+ * Where generated content goes: the template's title and body area, and its title slide with the
+ * text colours it shows there ('#RRGGBB').
+ */
 export interface TemplateFrame {
   content: Box;
-  cover?: { title: Box; subtitle?: Box };
+  cover?: { title: Box; subtitle?: Box; titleColor?: string; subtitleColor?: string };
 }
 /** A template to build decks inside: the template without its slides, plus what to draw. */
 export interface TemplateArt {
@@ -83,18 +86,17 @@ const inches = (b: Emu): SceneBox => ({ x: b.x / EMU, y: b.y / EMU, w: b.w / EMU
 const isPlaceholder = (shape: Element) =>
   Boolean(shape.firstElementChild && nodes(shape.firstElementChild, P, 'ph').length);
 
-/** Placeholder boxes of a master or layout, by placeholder type (obj when the type is absent). */
+/** A shape's placeholder type (obj when the type is absent); undefined when it is no placeholder. */
+function placeholderType(sp: Element) {
+  const ph = child(child(child(sp, P, 'nvSpPr'), P, 'nvPr'), P, 'ph');
+  return ph && (ph.getAttribute('type') || 'obj');
+}
+
+/** Placeholder boxes of a master or layout, by placeholder type. */
 function placeholders(doc: Document) {
   return nodes(doc, P, 'sp').flatMap((sp) => {
-    const ph = child(child(child(sp, P, 'nvSpPr'), P, 'nvPr'), P, 'ph');
-    return ph
-      ? [
-          {
-            type: ph.getAttribute('type') || 'obj',
-            box: xfrmBox(child(child(sp, P, 'spPr'), A, 'xfrm')),
-          },
-        ]
-      : [];
+    const type = placeholderType(sp);
+    return type ? [{ type, box: xfrmBox(child(child(sp, P, 'spPr'), A, 'xfrm')) }] : [];
   });
 }
 
@@ -332,12 +334,39 @@ export async function readTemplateArt(file: Blob): Promise<TemplateArt | undefin
     : { x: 0, y: 0, w: cx, h: cy };
   const coverTitle = box(cover.path, 'ctrTitle', 'title');
   const coverSubtitle = box(cover.path, 'subTitle');
+  const coverColors = colorResolver(pkg, master, cover.path) ?? colors;
+  /**
+   * The text colour the title slide shows in a placeholder: the layout placeholder's own (its list
+   * style or its sample text), else the master's text style, through the layout's colour map.
+   */
+  const textColor = (types: string[], style: 'titleStyle' | 'bodyStyle') => {
+    const shapes = nodes(pkg.doc(cover.path), P, 'sp');
+    const shape = types
+      .map((type) => shapes.find((sp) => placeholderType(sp) === type))
+      .find(Boolean);
+    const body = child(shape, P, 'txBody');
+    const level = (list?: Element) => child(child(list, A, 'lvl1pPr'), A, 'defRPr');
+    const sources = [
+      level(child(body, A, 'lstStyle')),
+      ...(body ? [...nodes(body, A, 'rPr'), ...nodes(body, A, 'endParaRPr')] : []),
+      level(nodes(masterDoc, P, style)[0]),
+    ];
+    for (const props of sources) {
+      const value = coverColors.resolve(child(props, A, 'solidFill')?.firstElementChild);
+      if (value) return value;
+    }
+  };
+  // Without a subtitle placeholder, the subtitle under the title takes the title's colour.
+  const titleColor = textColor(['ctrTitle', 'title'], 'titleStyle'),
+    subtitleColor = coverSubtitle && textColor(['subTitle'], 'bodyStyle');
   const frame: TemplateFrame = {
     content: fraction(union),
     ...(coverTitle && {
       cover: {
         title: fraction(coverTitle),
         ...(coverSubtitle && { subtitle: fraction(coverSubtitle) }),
+        ...(titleColor && { titleColor }),
+        ...(subtitleColor && { subtitleColor }),
       },
     }),
   };

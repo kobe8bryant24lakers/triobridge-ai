@@ -40,7 +40,9 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
     !theme.font.trim() ||
     fonts.some((f) => f !== undefined && (!f.trim() || f.length > 80)) ||
     !colors.every((s) => /^#[A-F\d]{6}$/i.test(s)) ||
-    (theme.titleInk !== undefined && !/^#[A-F\d]{6}$/i.test(theme.titleInk)) ||
+    [theme.titleInk, theme.frame?.cover?.titleColor, theme.frame?.cover?.subtitleColor].some(
+      (s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s),
+    ) ||
     !frameBoxes(theme).every(
       (b) =>
         [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&

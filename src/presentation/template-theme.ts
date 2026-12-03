@@ -110,9 +110,10 @@ export function presentationParts(pkg: OfficePackage) {
 
 /**
  * Resolves DrawingML colours against a master's theme: sRGB, system and scheme colours (through the
- * master's colour map) with luminance adjustments. Undefined when the master has no colour scheme.
+ * master's colour map, or `layout`'s override of it) with luminance adjustments. Undefined when the
+ * master has no colour scheme.
  */
-export function colorResolver(pkg: OfficePackage, master: string) {
+export function colorResolver(pkg: OfficePackage, master: string, layout?: string) {
   const themeRel = pkg.rels(master).find((r) => r.getAttribute('Type') === R + '/theme');
   const themePart = themeRel ? pkg.target(master, themeRel.getAttribute('Id')) : undefined;
   if (!themePart || !pkg.has(themePart)) return undefined;
@@ -122,7 +123,10 @@ export function colorResolver(pkg: OfficePackage, master: string) {
     const value = child(scheme, A, key)?.firstElementChild;
     return hex(value?.getAttribute(value.localName === 'sysClr' ? 'lastClr' : 'val'));
   };
-  const map = nodes(pkg.doc(master), P, 'clrMap')[0];
+  // A layout may remap background and text colours, as dark title slides often do.
+  const map =
+    (layout && nodes(pkg.doc(layout), A, 'overrideClrMapping')[0]) ||
+    nodes(pkg.doc(master), P, 'clrMap')[0];
   const standard: Record<string, string> = { bg1: 'lt1', tx1: 'dk1', bg2: 'lt2', tx2: 'dk2' };
   const mapped = (key: string) => map?.getAttribute(key) || standard[key] || key;
   const resolve = (el?: Element | null): string | undefined => {

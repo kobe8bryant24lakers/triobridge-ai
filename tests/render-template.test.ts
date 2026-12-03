@@ -72,6 +72,18 @@ describe('decks built on a template theme', () => {
       ).rejects.toThrow('演示稿主题无效');
   });
 
+  it('reject a cover text colour that is not hex', async () => {
+    const content = { x: 0, y: 0, w: 1, h: 1 },
+      title = { x: 0.1, y: 0.2, w: 0.8, h: 0.3 };
+    for (const cover of [
+      { title, titleColor: 'white' },
+      { title, subtitleColor: '#FFF' },
+    ])
+      await expect(
+        renderDeck(renderDeckFixture, renderContext, { ...theme, frame: { content, cover } }, WIDE),
+      ).rejects.toThrow('演示稿主题无效');
+  });
+
   it('reject a palette colour that is not hex', async () => {
     await expect(
       renderDeck(renderDeckFixture, renderContext, { ...theme, palette: ['red'] }, WIDE),
