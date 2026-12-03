@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { PencilLine } from 'lucide-react';
 import { t } from '../i18n';
 import { json, list, object, text } from '../presentation/validation';
+import { fieldLimits } from '../presentation/content';
 import type { DeckSlide } from '../presentation/types';
 import type { PresentationRuntime } from './presentation-runtime';
 
 function editableText(page: DeckSlide) {
+  const limits = fieldLimits(page.layout);
   const items: {
     id: string;
     label: string;
@@ -29,7 +31,7 @@ function editableText(page: DeckSlide) {
     s.subtitle = v;
   });
   page.bullets?.forEach((v, i) =>
-    add('b' + i, t('要点 ', 'Bullet ') + (i + 1), v, 130, (s, v) => {
+    add('b' + i, t('要点 ', 'Bullet ') + (i + 1), v, limits.bullet, (s, v) => {
       s.bullets![i] = v;
     }),
   );
@@ -42,7 +44,7 @@ function editableText(page: DeckSlide) {
         'c' + i + '-' + j,
         t('栏要点 ', 'Column bullet ') + (i + 1) + '.' + (j + 1),
         v,
-        100,
+        limits.columnBullet,
         (s, v) => {
           s.columns![i].bullets[j] = v;
         },
