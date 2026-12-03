@@ -26,6 +26,8 @@ export interface TemplateFixture {
   theme?: false;
   /** Keeps pptxgenjs's own Office colour scheme (system colours for dark 1 and light 1). */
   officeColors?: true;
+  /** The scheme colour of the master's title style, in place of tx1. */
+  titleColor?: string;
 }
 
 export const TEMPLATE_COLORS: Record<Slot, string> = {
@@ -80,6 +82,13 @@ export async function templateBytes(
   const master = 'ppt/slideMasters/slideMaster1.xml';
   if (options.background)
     edit(master, (xml) => xml.replace(/<p:cSld([^>]*)>/, `<p:cSld$1>${options.background}`));
+  if (options.titleColor)
+    edit(master, (xml) =>
+      xml.replace(
+        /(<p:titleStyle>[\s\S]*?<a:defRPr[^>]*><a:solidFill>)<a:schemeClr val="tx1"\/>/,
+        `$1<a:schemeClr val="${options.titleColor}"/>`,
+      ),
+    );
   if (options.clrMap)
     edit(master, (xml) => xml.replace(/<p:clrMap[^>]*\/>/, `<p:clrMap ${options.clrMap}/>`));
   const size = options.size ?? { cx: 12192000, cy: 6858000 };

@@ -187,6 +187,10 @@ export async function readTemplateTheme(
   };
   const major = fonts('majorFont'),
     minor = fonts('minorFont');
+  const titleStyle = nodes(nodes(masterDoc, P, 'titleStyle')[0] ?? masterDoc, A, 'lvl1pPr')[0];
+  const titleInk = resolve(
+    child(child(titleStyle, A, 'defRPr'), A, 'solidFill')?.firstElementChild,
+  );
   const palette = ['accent3', 'accent4', 'accent5', 'accent6']
     .map(slot)
     .filter((c): c is string => Boolean(c));
@@ -198,7 +202,13 @@ export async function readTemplateTheme(
     ? { width, height }
     : undefined;
 
-  const { fill: _fill, fontEa: _ea, headingFontEa: _headingEa, ...rest } = current;
+  const {
+    fill: _fill,
+    fontEa: _ea,
+    headingFontEa: _headingEa,
+    titleInk: _titleInk,
+    ...rest
+  } = current;
   const theme: PresentationTheme = {
     ...rest,
     background,
@@ -211,6 +221,7 @@ export async function readTemplateTheme(
     ...(minor.ea ? { fontEa: minor.ea } : {}),
     ...(major.ea ? { headingFontEa: major.ea } : {}),
     ...(gradient ? { fill: gradient } : {}),
+    ...(titleInk ? { titleInk } : {}),
   };
   return { name, theme, ...(size ? { size } : {}) };
 }

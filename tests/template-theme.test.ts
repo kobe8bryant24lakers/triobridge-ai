@@ -27,6 +27,11 @@ describe('template themes', () => {
     expect(size).toEqual({ width: 960, height: 540 });
   });
 
+  it("reads the master's title colour", async () => {
+    expect((await read()).theme.titleInk).toBe('#1F2937');
+    expect((await read({ titleColor: 'accent1' })).theme.titleInk).toBe('#C8102E');
+  });
+
   it('reads system colours as Office themes define them', async () => {
     const { theme } = await read({ officeColors: true });
     expect(theme).toMatchObject({ background: '#FFFFFF', ink: '#000000', accent: '#4472C4' });

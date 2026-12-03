@@ -92,6 +92,8 @@ export interface PresentationTheme {
   /** East Asian fonts for text that contains CJK characters (from a template). */
   fontEa?: string;
   headingFontEa?: string;
+  /** Title text colour (a template's title style); otherwise titles follow the theme. */
+  titleInk?: string;
 }
 export interface PageSize {
   width: number;

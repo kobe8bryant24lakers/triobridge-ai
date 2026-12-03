@@ -9,6 +9,7 @@ import {
   type SceneElement,
 } from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
+import { chartPalette, readableOn } from '../src/presentation/design-themes';
 import { parseDeck } from '../src/presentation/content';
 import { setUiLanguage, type UiLanguage } from '../src/i18n';
 import type { DeckContent, DeckSlide, MaterialContext } from '../src/presentation/types';
@@ -460,5 +461,65 @@ describe('two-line titles', () => {
             rule.box.y - 1e-9,
           );
     }
+  });
+});
+
+describe('template themes', () => {
+  const template = {
+    ...DEFAULT_THEME,
+    font: 'Source Sans 3',
+    fontEa: '微软雅黑',
+    headingFont: 'Montserrat',
+    headingFontEa: '思源黑体',
+    titleInk: '#1F2937',
+  };
+  const texts = (page: DeckSlide, theme = template) =>
+    layoutSlide(page, 1, 12, renderContext, theme, WIDE).elements.filter(isText);
+
+  it('uses the East Asian font for text with CJK and the Latin font otherwise', () => {
+    const chinese = find('bullets');
+    expect(texts(chinese)[0].fontFace).toBe('思源黑体');
+    expect(texts(chinese).find((e) => e.list)!.fontFace).toBe('微软雅黑');
+    setUiLanguage('en');
+    const english = texts({
+      ...chinese,
+      title: 'Response time is the biggest gain',
+      bullets: ['Response time fell to 8 hours', 'A new guide went live'],
+      sources: [],
+    });
+    setUiLanguage('zh-CN');
+    expect(english[0].fontFace).toBe('Montserrat');
+    expect(english.find((e) => e.list)!.fontFace).toBe('Source Sans 3');
+    expect(english.filter((e) => e.name === 'TrioBridge Footer').map((e) => e.fontFace)).toEqual([
+      'Source Sans 3',
+      'Source Sans 3',
+    ]);
+    const table = layoutSlide(find('table'), 9, 12, renderContext, template, WIDE).elements.find(
+      (e) => e.kind === 'table',
+    );
+    expect(table?.kind === 'table' && table.font).toBe('微软雅黑');
+  });
+
+  it("colours titles with the template's title colour, kept readable", () => {
+    expect(texts(find('bullets'))[0].color).toBe('1F2937');
+    const light = texts(find('bullets'), { ...template, titleInk: '#FFE066' });
+    expect(light[0].color).toBe(readableOn(DEFAULT_THEME.background, '#FFE066').slice(1));
+  });
+
+  it('puts the template palette after the accent and second colour in charts', () => {
+    const palette = ['#A1A1A1', '#B2B2B2', '#C3C3C3', '#D4D4D4'];
+    expect(chartPalette({ ...DEFAULT_THEME, secondary: '#111111', palette })).toEqual([
+      '#28604A',
+      '#111111',
+      ...palette,
+    ]);
+    expect(chartPalette(DEFAULT_THEME)).toEqual([
+      '#28604A',
+      '#6F94A8',
+      '#C59B53',
+      '#937A9B',
+      '#9AAB75',
+      '#C88176',
+    ]);
   });
 });

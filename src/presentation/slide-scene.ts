@@ -66,6 +66,9 @@ export interface SlideScene {
 }
 
 export const color = (s: string) => s.replace(/^#/, '');
+/** True for text with CJK ideographs, kana, hangul or full-width forms. */
+export const hasCjk = (text: string) =>
+  /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(text);
 export const textUnits = (value: string) =>
   [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
 
@@ -219,6 +222,10 @@ export function layoutSlide(
   const accentText = readableOn(theme.background, theme.accent);
   const onAccent = readableOn(theme.accent, '#FFFFFF');
   const tables = allTables(context);
+  /** A template's East Asian font for text with CJK, else the theme's Latin font. */
+  const face = (value: string, heading: boolean) =>
+    (hasCjk(value) && (heading ? theme.headingFontEa || theme.fontEa : theme.fontEa)) ||
+    (heading ? theme.headingFont || theme.font : theme.font);
   const name = t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
   const tx = (
     value: string,
@@ -235,8 +242,16 @@ export function layoutSlide(
       text: value,
       box: { x: x * w, y: y * h, w: width * w, h: height * h },
       fontSize: fontSize * scale,
-      fontFace: heading ? theme.headingFont || theme.font : theme.font,
-      color: options.color ?? color(heading && theme.headingFont ? accentText : theme.ink),
+      fontFace: face(value, heading),
+      color:
+        options.color ??
+        color(
+          heading && theme.titleInk
+            ? readableOn(theme.background, theme.titleInk)
+            : heading && theme.headingFont
+              ? accentText
+              : theme.ink,
+        ),
       valign: options.valign ?? 'middle',
       name:
         y >= 0.88 || fontSize <= 12
@@ -274,7 +289,7 @@ export function layoutSlide(
       text: values.join('\n'),
       box: { x: x * w, y: y * h, w: width * w, h: height * h },
       fontSize,
-      fontFace: theme.font,
+      fontFace: face(values.join(''), false),
       color: color(theme.ink),
       valign,
       name: 'TrioBridge Content',
@@ -684,7 +699,7 @@ export function layoutSlide(
           fontSize: tableFont,
           colW: Array(table.headers.length).fill((0.89 * w) / table.headers.length),
           rowH: heights.map((value) => value / 72),
-          font: theme.font,
+          font: face([table.headers, ...table.rows].flat().join(''), false),
           ink: color(theme.ink),
           headerFill: color(theme.accent),
           headerInk: color(onAccent),
