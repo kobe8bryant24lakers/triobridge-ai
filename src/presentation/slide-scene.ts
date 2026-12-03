@@ -122,6 +122,24 @@ export function fitList(
   return min;
 }
 
+/**
+ * Sizes a content-slide title: 30 pt when it fits one line, otherwise the largest size from 30
+ * down to 24 pt that fits two lines. `overflow` marks a title that needs more than two lines even
+ * at 24 pt; it keeps a two-line box and relies on shrink-to-fit. Sizes are design points, before
+ * the page scale, and lines are estimated against 90% of the width.
+ */
+export function titleFit(
+  title: string,
+  widthPt: number,
+  scale = 1,
+): { fontSize: number; lines: 1 | 2; overflow: boolean } {
+  const lines = (size: number) => lineCount(title, size * scale, 0.9 * widthPt);
+  if (lines(30) === 1) return { fontSize: 30, lines: 1, overflow: false };
+  for (let size = 30; size >= 24; size--)
+    if (lines(size) <= 2) return { fontSize: size, lines: 2, overflow: false };
+  return { fontSize: 24, lines: 2, overflow: true };
+}
+
 /** Mixes `amount` (0–1) of colour `a` into colour `b`. Takes #RRGGBB or RRGGBB; returns RRGGBB. */
 export function tint(a: string, b: string, amount: number) {
   const rgb = (value: string) =>
@@ -244,10 +262,15 @@ export function layoutSlide(
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
   } else {
-    tx(page.title, 0.055, 0.06, 0.89, 0.115, 30, { bold: true });
+    // A takeaway that needs two lines gets a taller title box. The rule and the content move
+    // down by `shift`, which is exactly 0 for a one-line title, and content bottoms stay put.
+    const fit = titleFit(page.title, 0.89 * size.width, scale);
+    const titleHeight = fit.lines === 1 ? 0.115 : (2.4 * fit.fontSize * scale) / 72 / h + 0.02;
+    const shift = fit.lines === 1 ? 0 : 0.06 + titleHeight + 0.025 - 0.2;
+    tx(page.title, 0.055, 0.06, 0.89, titleHeight, fit.fontSize, { bold: true, heading: true });
     elements.push({
       kind: 'line',
-      box: { x: 0.055 * w, y: 0.2 * h, w: 0.89 * w, h: 0 },
+      box: { x: 0.055 * w, y: (0.2 + shift) * h, w: 0.89 * w, h: 0 },
       color: color(theme.accent),
       width: 1.2,
     });
@@ -261,27 +284,38 @@ export function layoutSlide(
             items.slice(Math.ceil(items.length / 2)),
           ];
           const design = listSize(
-            halves.map((half): [string[], number, number] => [half, 0.415, 0.56]),
+            halves.map((half): [string[], number, number] => [half, 0.415, 0.56 - shift]),
             18,
             24,
           );
-          list(halves[0], 0.065, 0.27, 0.415, 0.56, design, 'top');
-          list(halves[1], 0.525, 0.27, 0.415, 0.56, design, 'top');
+          list(halves[0], 0.065, 0.27 + shift, 0.415, 0.56 - shift, design, 'top');
+          list(halves[1], 0.525, 0.27 + shift, 0.415, 0.56 - shift, design, 'top');
         } else
-          list(items, 0.065, 0.27, 0.86, 0.56, listSize([[items, 0.86, 0.56]], 20, 28), 'middle');
+          list(
+            items,
+            0.065,
+            0.27 + shift,
+            0.86,
+            0.56 - shift,
+            listSize([[items, 0.86, 0.56 - shift]], 20, 28),
+            'middle',
+          );
         break;
       }
       case 'twoColumn': {
         const columns = page.columns ?? [];
         const design = listSize(
-          columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43]),
+          columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43 - shift]),
           18,
           24,
         );
         columns.forEach((col, i) => {
           const x = 0.055 + i * 0.46;
-          tx(col.heading, x, 0.27, 0.42, 0.09, 24, { color: color(accentText), bold: true });
-          list(col.bullets, x, 0.4, 0.41, 0.43, design, 'top');
+          tx(col.heading, x, 0.27 + shift, 0.42, 0.09, 24, {
+            color: color(accentText),
+            bold: true,
+          });
+          list(col.bullets, x, 0.4 + shift, 0.41, 0.43 - shift, design, 'top');
         });
         break;
       }
@@ -291,7 +325,7 @@ export function layoutSlide(
         const items = page.metrics ?? [],
           n = items.length;
         if (!n) break;
-        const top = 0.25,
+        const top = 0.25 + shift,
           bottom = 0.85,
           pad = 0.03,
           padX = 0.015,
@@ -356,7 +390,7 @@ export function layoutSlide(
         const items = page.steps ?? [],
           n = items.length;
         if (!n) break;
-        const top = 0.25,
+        const top = 0.25 + shift,
           area = 0.85 - top;
         /** Estimated height of a text block, as a fraction of the page, with a 20% margin. */
         const block = (value: string, design: number, width: number) =>
@@ -459,9 +493,9 @@ export function layoutSlide(
         const material = context.materials.find((m) => m.id === page.imageId);
         const box = {
           x: (page.arrangement === 'imageRight' && page.bullets?.length ? 0.42 : 0.055) * w,
-          y: 0.25 * h,
+          y: (0.25 + shift) * h,
           w: (page.bullets?.length ? 0.52 : 0.89) * w,
-          h: 0.59 * h,
+          h: (0.59 - shift) * h,
         };
         if (material?.image) {
           const image = material.image;
@@ -486,17 +520,17 @@ export function layoutSlide(
           list(
             page.bullets,
             page.arrangement === 'imageRight' ? 0.055 : 0.62,
-            0.27,
+            0.27 + shift,
             0.32,
-            0.56,
-            listSize([[page.bullets, 0.32, 0.56]], 18, 24),
+            0.56 - shift,
+            listSize([[page.bullets, 0.32, 0.56 - shift]], 18, 24),
             'middle',
           );
         break;
       }
       case 'chart': {
         const c = page.chart,
-          area = { x: 0.065 * w, y: 0.25 * h, w: 0.87 * w, h: 0.59 * h };
+          area = { x: 0.065 * w, y: (0.25 + shift) * h, w: 0.87 * w, h: (0.59 - shift) * h };
         const table = c && tables.find((x) => x.id === c.tableId);
         if (!c || !table) {
           problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), area);
@@ -517,14 +551,14 @@ export function layoutSlide(
         }
         elements.push({ kind: 'chart', box: area, data, type: c.type, unit: c.unit });
         if (c.unit)
-          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205, 0.24, 0.035, 11, {
+          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
             align: 'right',
           });
         break;
       }
       case 'table': {
         const table = tables.find((x) => x.id === page.tableId);
-        const box = { x: 0.055 * w, y: 0.26 * h, w: 0.89 * w, h: 0.57 * h };
+        const box = { x: 0.055 * w, y: (0.26 + shift) * h, w: 0.89 * w, h: (0.57 - shift) * h };
         if (!table) {
           problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), box);
           break;
@@ -550,11 +584,14 @@ export function layoutSlide(
           );
         let tableFont = Math.max(12, 17 * scale),
           heights = rowHeights(tableFont);
-        while (tableFont > 12 && heights.reduce((a, b) => a + b, 0) > 0.57 * size.height) {
+        while (
+          tableFont > 12 &&
+          heights.reduce((a, b) => a + b, 0) > (0.57 - shift) * size.height
+        ) {
           tableFont = Math.max(12, tableFont - 1);
           heights = rowHeights(tableFont);
         }
-        if (heights.reduce((a, b) => a + b, 0) > 0.57 * size.height)
+        if (heights.reduce((a, b) => a + b, 0) > (0.57 - shift) * size.height)
           problems.push(
             t(
               `第 ${index + 1} 页表格文字过密，无法保持 12 磅以上字号。请精简素材表格或改为文字总结后重新生成。`,

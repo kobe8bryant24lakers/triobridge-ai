@@ -4,6 +4,7 @@ import {
   layoutSlide,
   lineCount,
   tint,
+  titleFit,
   type SceneElement,
 } from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
@@ -320,5 +321,62 @@ describe('process steps', () => {
         if (page === stacked)
           for (const row of rows) expect(row.bottom - row.top).toBeLessThan((0.6 / n) * h * 0.88);
       }
+  });
+});
+
+describe('two-line titles', () => {
+  const W = 960 / 72,
+    H = 540 / 72;
+  const zh = (length: number) => '客户响应提速是本季度最大的进展'.repeat(8).slice(0, length);
+  const withTitle = (layout: string, title: string) => ({ ...find(layout), title });
+
+  it('fits a takeaway in two lines from 30 down to 24 pt', () => {
+    expect(titleFit('三项指标向好', 0.89 * 960)).toEqual({
+      fontSize: 30,
+      lines: 1,
+      overflow: false,
+    });
+    expect(titleFit(zh(40), 0.89 * 960)).toMatchObject({ fontSize: 30, lines: 2 });
+    expect(titleFit(zh(64), 0.89 * 960)).toEqual({ fontSize: 24, lines: 2, overflow: false });
+    expect(titleFit(zh(64), 0.89 * 720, 0.75)).toEqual({ fontSize: 24, lines: 2, overflow: false });
+    expect(titleFit(zh(76), 0.89 * 960)).toMatchObject({ fontSize: 24, overflow: true });
+  });
+
+  it("keeps a one-line title's geometry", () => {
+    const [title, rule, chart] = scene(find('chart')).elements;
+    expect(title.box.y).toBeCloseTo(0.06 * H, 9);
+    expect(title.box.h).toBeCloseTo(0.115 * H, 9);
+    expect(rule.box.y).toBeCloseTo(0.2 * H, 9);
+    expect(chart.box.y).toBeCloseTo(0.25 * H, 9);
+  });
+
+  it('gives a two-line takeaway a taller title box and moves the content below it', () => {
+    const [title, rule, chart] = scene(withTitle('chart', zh(40))).elements;
+    expect(title.kind === 'text' && title.name).toBe('TrioBridge Title');
+    expect(title.kind === 'text' && title.fontSize).toBe(30);
+    expect(title.box.h).toBeGreaterThan(0.115 * H);
+    expect(rule.box.y).toBeCloseTo(title.box.y + title.box.h + 0.025 * H, 9);
+    const shift = rule.box.y / H - 0.2;
+    expect(shift).toBeGreaterThan(0);
+    expect(chart.box.y).toBeCloseTo((0.25 + shift) * H, 9);
+    expect(chart.box.y + chart.box.h).toBeCloseTo(0.84 * H, 9);
+    expect(title.box.w).toBeCloseTo(0.89 * W, 9);
+  });
+
+  it('keeps the longest takeaway a title at 24 pt with content under the rule', () => {
+    for (const page of slides.filter((s) => s.layout !== 'cover' && s.layout !== 'closing')) {
+      const { elements } = scene({ ...page, title: zh(64) });
+      const [title, rule] = elements;
+      expect(title.kind === 'text' && [title.name, title.fontSize]).toEqual([
+        'TrioBridge Title',
+        24,
+      ]);
+      expect(rule.kind).toBe('line');
+      for (const element of elements.slice(2))
+        if (element.kind !== 'text' || element.name !== 'TrioBridge Footer')
+          expect(element.box.y, `${page.title} ${element.kind}`).toBeGreaterThanOrEqual(
+            rule.box.y - 1e-9,
+          );
+    }
   });
 });
