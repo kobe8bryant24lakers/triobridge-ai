@@ -40,26 +40,128 @@ function files(base64: string): Record<string, string> {
 const fingerprint = (xml: string) =>
   `sha256:${createHash('sha256').update(xml).digest('hex')} ${xml.length}`;
 
-beforeAll(() => setUiLanguage('zh-CN'));
+// Layout work may change slide geometry, but never these: the chart, table and image-only slides
+// (one-line titles), charts, notes and embedded sheets. Unlike the snapshot, this map is never
+// regenerated with -u.
+const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
+  wide: {
+    'ppt/charts/chart#.xml':
+      'sha256:fbae91142ac50ed5ab9dcc538dfcac92a086a4add31d5e1c0b3f575c1f2c7a7f 7098',
+    'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
+      'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
+    'ppt/notesSlides/notesSlide1.xml':
+      'sha256:22ba277b9f873d1d4e7541fe9638ea08ef160e6f458a9debea725ea29effc5eb 1639',
+    'ppt/notesSlides/notesSlide2.xml':
+      'sha256:0193342e474bf3aa7048d384e2b3a4c652930b56b2211c3042cb9b21cc076f4f 1634',
+    'ppt/notesSlides/notesSlide3.xml':
+      'sha256:037debae40ce5e7c77ad401db273bfd399edaf00f127b06f3a86fb52563240e3 1637',
+    'ppt/notesSlides/notesSlide4.xml':
+      'sha256:7f405019af1ef0048f4cd6c1ef47ab86b5b89fa85ad8b622e46fe85e22b19b26 1637',
+    'ppt/notesSlides/notesSlide5.xml':
+      'sha256:1fe8e3572519a52836e4211dcacbb59b47196f6e5327a3d0f429b55f13b2ed4a 1637',
+    'ppt/notesSlides/notesSlide6.xml':
+      'sha256:aac7c0dc916a5374c74b78b35b4b2b4d712a78dfb3328a51958a63939721d910 1637',
+    'ppt/notesSlides/notesSlide7.xml':
+      'sha256:41963cc659a84710b3180942957cf5b0a635865bdd5fffc4acedab8cb9576a8d 1637',
+    'ppt/notesSlides/notesSlide8.xml':
+      'sha256:0e2a8bc212151b437f316993e6718797f2b60e0a5f32afd534457ae25b1eee32 1634',
+    'ppt/notesSlides/notesSlide9.xml':
+      'sha256:b3e41ad19c4bff8ad76d3949fc091292d99cbee68d292732dcc5aed1d959a2be 1633',
+    'ppt/notesSlides/notesSlide10.xml':
+      'sha256:61a4e8c74fb1eae4408bc6032d3b91fe0dbe8ed3e106712a7ead1491e718eec2 1635',
+    'ppt/notesSlides/notesSlide11.xml':
+      'sha256:e3ced2875214e054314502e8411fe5540e54d2605dbea9a5982e76475868cda0 1634',
+    'ppt/notesSlides/notesSlide12.xml':
+      'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
+    'ppt/slides/slide8.xml':
+      'sha256:ccc9995fd8f2450059784e816a4d4bfc9181779fff894f90a951dc030421882d 5004',
+    'ppt/slides/slide10.xml':
+      'sha256:4cd608f7de6b0533983d52aa45e89f5e1996c887bbcddebaa35bbf510e123add 19058',
+    'ppt/slides/slide11.xml':
+      'sha256:91e32789c97dd84f2b03d499dc7e4c4fd3a1c982666f02f8d3829f903db2c837 4051',
+  },
+  standard: {
+    'ppt/charts/chart#.xml':
+      'sha256:b31e96021c62999aebfd8aebd0cc2340f6c57fca850deef74d67ead875501e4e 7098',
+    'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
+      'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
+    'ppt/notesSlides/notesSlide1.xml':
+      'sha256:22ba277b9f873d1d4e7541fe9638ea08ef160e6f458a9debea725ea29effc5eb 1639',
+    'ppt/notesSlides/notesSlide2.xml':
+      'sha256:0193342e474bf3aa7048d384e2b3a4c652930b56b2211c3042cb9b21cc076f4f 1634',
+    'ppt/notesSlides/notesSlide3.xml':
+      'sha256:037debae40ce5e7c77ad401db273bfd399edaf00f127b06f3a86fb52563240e3 1637',
+    'ppt/notesSlides/notesSlide4.xml':
+      'sha256:7f405019af1ef0048f4cd6c1ef47ab86b5b89fa85ad8b622e46fe85e22b19b26 1637',
+    'ppt/notesSlides/notesSlide5.xml':
+      'sha256:1fe8e3572519a52836e4211dcacbb59b47196f6e5327a3d0f429b55f13b2ed4a 1637',
+    'ppt/notesSlides/notesSlide6.xml':
+      'sha256:aac7c0dc916a5374c74b78b35b4b2b4d712a78dfb3328a51958a63939721d910 1637',
+    'ppt/notesSlides/notesSlide7.xml':
+      'sha256:41963cc659a84710b3180942957cf5b0a635865bdd5fffc4acedab8cb9576a8d 1637',
+    'ppt/notesSlides/notesSlide8.xml':
+      'sha256:0e2a8bc212151b437f316993e6718797f2b60e0a5f32afd534457ae25b1eee32 1634',
+    'ppt/notesSlides/notesSlide9.xml':
+      'sha256:b3e41ad19c4bff8ad76d3949fc091292d99cbee68d292732dcc5aed1d959a2be 1633',
+    'ppt/notesSlides/notesSlide10.xml':
+      'sha256:61a4e8c74fb1eae4408bc6032d3b91fe0dbe8ed3e106712a7ead1491e718eec2 1635',
+    'ppt/notesSlides/notesSlide11.xml':
+      'sha256:e3ced2875214e054314502e8411fe5540e54d2605dbea9a5982e76475868cda0 1634',
+    'ppt/notesSlides/notesSlide12.xml':
+      'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
+    'ppt/slides/slide8.xml':
+      'sha256:9559e94ecf4caae59c537ae7292e99667e9d5a9e42e331ec24476e7c5486d9e7 4732',
+    'ppt/slides/slide10.xml':
+      'sha256:e615865698a9f769f265b8985b77928db51655e704664708ee40e0224f86ec2a 18892',
+    'ppt/slides/slide11.xml':
+      'sha256:ac4d77022411cde2fb2644bb4a2c29f5c7280f22676fb0aab2976cb8f130a6a5 3870',
+  },
+};
 
-describe('exported PPTX', () => {
-  it('stays byte-for-byte the same for every layout, arrangement, size and theme', async () => {
-    const result: Record<string, Record<string, string>> = {};
+type Rendered = { stable: boolean; files: Record<string, string> };
+let rendering: Promise<Record<string, Rendered>> | undefined;
+/** Renders every config twice, once per test file. */
+const renderAll = () =>
+  (rendering ??= (async () => {
+    const out: Record<string, Rendered> = {};
     for (const [name, { theme, size }] of Object.entries(renderConfigs)) {
       const first = files(await renderDeck(renderDeckFixture, renderContext, theme, size));
       const second = files(await renderDeck(renderDeckFixture, renderContext, theme, size));
-      expect(second).toEqual(first);
       if (process.env.DUMP_RENDER)
         for (const [path, xml] of Object.entries(first)) {
           const target = join(process.env.DUMP_RENDER, name, path);
           mkdirSync(dirname(target), { recursive: true });
           writeFileSync(target, xml);
         }
-      result[name] = Object.fromEntries(
-        Object.entries(first).map(([path, xml]) => [path, fingerprint(xml)]),
-      );
+      out[name] = {
+        stable: JSON.stringify(first) === JSON.stringify(second),
+        files: Object.fromEntries(
+          Object.entries(first).map(([path, xml]) => [path, fingerprint(xml)]),
+        ),
+      };
     }
+    return out;
+  })());
+
+beforeAll(() => setUiLanguage('zh-CN'));
+
+describe('exported PPTX', () => {
+  it('stays byte-for-byte the same for every layout, arrangement, size and theme', async () => {
+    const rendered = await renderAll();
+    const result = Object.fromEntries(
+      Object.entries(rendered).map(([name, { stable, files }]) => {
+        expect(stable, `${name} renders the same twice`).toBe(true);
+        return [name, files];
+      }),
+    );
     expect(Object.keys(result.wide).filter((p) => p.startsWith('ppt/slides/'))).toHaveLength(12);
     expect(result).toMatchSnapshot();
+  });
+
+  it('charts, tables, notes and sheets never change', async () => {
+    const rendered = await renderAll();
+    for (const [name, frozen] of Object.entries(FROZEN))
+      for (const [path, value] of Object.entries(frozen))
+        expect(rendered[name].files[path], `${name} ${path}`).toBe(value);
   });
 });

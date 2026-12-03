@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { layoutSlide, type SceneElement } from '../presentation/slide-scene';
+import { layoutSlide, type SceneElement, type SlideScene } from '../presentation/slide-scene';
 import type {
   DeckSlide,
   MaterialContext,
@@ -146,15 +146,10 @@ function Element({
   }
 }
 
-/**
- * Draws a generated slide from the same scene the PPTX export uses. The stage is laid out at
- * the slide's point size and scaled to the available width, so text wraps as it would at full
- * size. Fonts come from the browser and auto-shrink is approximated.
- */
-function SlideCanvasView({
+/** Draws a laid-out scene. `SlideCanvas` lays the slide out first; tests can pass any scene. */
+export function SceneCanvas({
+  scene,
   page,
-  index,
-  total,
   context,
   theme,
   size,
@@ -162,11 +157,7 @@ function SlideCanvasView({
   label,
   showProblems,
   titleHeading,
-}: Props) {
-  const scene = useMemo(
-    () => layoutSlide(page, index, total, context, theme, size),
-    [page, index, total, context, theme, size],
-  );
+}: Omit<Props, 'index' | 'total'> & { scene: SlideScene }) {
   const frame = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -246,6 +237,20 @@ function SlideCanvasView({
       )}
     </>
   );
+}
+
+/**
+ * Draws a generated slide from the same scene the PPTX export uses. The stage is laid out at
+ * the slide's point size and scaled to the available width, so text wraps as it would at full
+ * size. Fonts come from the browser and auto-shrink is approximated.
+ */
+function SlideCanvasView(props: Props) {
+  const { page, index, total, context, theme, size } = props;
+  const scene = useMemo(
+    () => layoutSlide(page, index, total, context, theme, size),
+    [page, index, total, context, theme, size],
+  );
+  return <SceneCanvas {...props} scene={scene} />;
 }
 
 export const SlideCanvas = memo(SlideCanvasView);
