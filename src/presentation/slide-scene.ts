@@ -111,15 +111,24 @@ export function fitList(
   max: number,
   scale = 1,
 ) {
-  const height = (size: number) =>
+  for (let design = max; design > min; design--)
+    if (listHeight(values, widthPt, design * scale) <= 0.9 * heightPt) return design;
+  return min;
+}
+
+/**
+ * Estimated height in points of a bullet list at `fontSize` points in a box `widthPt` wide: its
+ * lines at 1.2 line spacing, the bullet indent taken from the width, and half the font size
+ * between items.
+ */
+export function listHeight(values: string[], widthPt: number, fontSize: number) {
+  return (
     values.reduce(
-      (sum, value) => sum + lineCount(value, size, widthPt - 0.9 * size) * size * 1.2,
+      (sum, value) => sum + lineCount(value, fontSize, widthPt - 0.9 * fontSize) * fontSize * 1.2,
       0,
     ) +
-    Math.max(0, values.length - 1) * 0.5 * size;
-  for (let design = max; design > min; design--)
-    if (height(design * scale) <= 0.9 * heightPt) return design;
-  return min;
+    Math.max(0, values.length - 1) * 0.5 * fontSize
+  );
 }
 
 /**
@@ -288,8 +297,14 @@ export function layoutSlide(
             18,
             24,
           );
-          list(halves[0], 0.065, 0.27 + shift, 0.415, 0.56 - shift, design, 'top');
-          list(halves[1], 0.525, 0.27 + shift, 0.415, 0.56 - shift, design, 'top');
+          // The pair is centered as a block on its taller list; both start on the same line.
+          const tallest =
+            Math.max(
+              ...halves.map((half) => listHeight(half, 0.415 * size.width, design * scale)),
+            ) / size.height;
+          const y = 0.27 + shift + Math.max(0, (0.56 - shift - tallest) / 2);
+          list(halves[0], 0.065, y, 0.415, 0.83 - y, design, 'top');
+          list(halves[1], 0.525, y, 0.415, 0.83 - y, design, 'top');
         } else
           list(
             items,
@@ -309,13 +324,19 @@ export function layoutSlide(
           18,
           24,
         );
+        // Headings and lists are centered together on the taller column.
+        const block =
+          0.13 +
+          Math.max(
+            0,
+            ...columns.map((col) => listHeight(col.bullets, 0.41 * size.width, design * scale)),
+          ) /
+            size.height;
+        const y = 0.27 + shift + Math.max(0, (0.56 - shift - block) / 2);
         columns.forEach((col, i) => {
           const x = 0.055 + i * 0.46;
-          tx(col.heading, x, 0.27 + shift, 0.42, 0.09, 24, {
-            color: color(accentText),
-            bold: true,
-          });
-          list(col.bullets, x, 0.4 + shift, 0.41, 0.43 - shift, design, 'top');
+          tx(col.heading, x, y, 0.42, 0.09, 24, { color: color(accentText), bold: true });
+          list(col.bullets, x, y + 0.13, 0.41, 0.83 - y - 0.13, design, 'top');
         });
         break;
       }

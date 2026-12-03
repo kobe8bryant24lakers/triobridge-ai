@@ -3,6 +3,7 @@ import {
   fitList,
   layoutSlide,
   lineCount,
+  listHeight,
   tint,
   titleFit,
   type SceneElement,
@@ -160,6 +161,48 @@ describe('lists', () => {
     headings.forEach((heading, i) =>
       expect(columns[i].box.y).toBeGreaterThanOrEqual(heading.box.y + heading.box.h),
     );
+  });
+
+  it('centers paired lists as one block with their rows aligned at the top', () => {
+    const page = slides.find((s) => s.arrangement === 'bulletsInColumns')!;
+    for (const size of [WIDE, STANDARD]) {
+      const h = size.height / 72;
+      const { elements } = layoutSlide(page, 2, 12, renderContext, DEFAULT_THEME, size);
+      const rule = elements.find((e) => e.kind === 'line')!;
+      const [left, right] = elements.filter(isText).filter((e) => e.list);
+      expect(left.box.y).toBe(right.box.y);
+      const top = rule.box.y + 0.07 * h,
+        bottom = 0.83 * h;
+      const tallest =
+        Math.max(...[left, right].map((e) => listHeight(e.list!.items, e.box.w * 72, e.fontSize))) /
+        72;
+      expect(Math.abs(left.box.y - top - (bottom - top - tallest) / 2) * 72).toBeLessThanOrEqual(
+        0.5,
+      );
+      expect(left.box.y + left.box.h).toBeCloseTo(bottom, 9);
+    }
+  });
+
+  it('centers two columns, headings and lists together', () => {
+    const page = find('twoColumn');
+    for (const size of [WIDE, STANDARD]) {
+      const h = size.height / 72;
+      const { elements } = layoutSlide(page, 3, 12, renderContext, DEFAULT_THEME, size);
+      const rule = elements.find((e) => e.kind === 'line')!;
+      const texts = elements.filter(isText);
+      const headings = texts.filter((e) => e.text === '现状' || e.text === '下一步');
+      const columns = texts.filter((e) => e.list);
+      expect(headings[0].box.y).toBe(headings[1].box.y);
+      columns.forEach((list) => expect(list.box.y).toBeCloseTo(headings[0].box.y + 0.13 * h, 9));
+      const top = rule.box.y + 0.07 * h,
+        bottom = 0.83 * h;
+      const block =
+        0.13 * h +
+        Math.max(...columns.map((e) => listHeight(e.list!.items, e.box.w * 72, e.fontSize))) / 72;
+      expect(
+        Math.abs(headings[0].box.y - top - (bottom - top - block) / 2) * 72,
+      ).toBeLessThanOrEqual(0.5);
+    }
   });
 
   it('centers the bullets beside an image', () => {
