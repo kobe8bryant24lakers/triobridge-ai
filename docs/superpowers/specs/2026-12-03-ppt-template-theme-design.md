@@ -131,3 +131,14 @@ The entry point is `readTemplateTheme(file: Blob, name: string, current: Present
 
 - The exact wording of the help text.
 - How the template controls are arranged within 字体与主题.
+
+## Changes during implementation (2026-12-03)
+
+- **Title colour.** The reader also takes the title colour from the master's title style (`titleInk`), and titles use it, kept readable.
+  - This wasn't in the approved text.
+  - Without it, every template theme coloured its titles with the accent, because the scene does that whenever a heading font is set. Company templates usually title in dark text.
+- **No East Asian font.** When the template has no East Asian font, Chinese text uses the template's Latin font, and Office substitutes a Chinese font. It does not keep the previous theme's Chinese font.
+  - The message that asked for approval said missing pieces keep "the current choice".
+  - Keeping an earlier template's Chinese font would mix two templates.
+- **Reading the open presentation can fail.** For example, an unsaved deck or the Mac offline entry. The export's own messages are about backups and Chinese only, so they are replaced with a bilingual message that suggests saving first or choosing a saved `.pptx`.
+
