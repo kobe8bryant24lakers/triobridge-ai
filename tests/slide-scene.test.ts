@@ -1,5 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { fitList, layoutSlide, type SceneElement } from '../src/presentation/slide-scene';
+import {
+  fitList,
+  layoutSlide,
+  lineCount,
+  type SceneElement,
+} from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
 import { parseDeck } from '../src/presentation/content';
 import { setUiLanguage, type UiLanguage } from '../src/i18n';
@@ -160,5 +165,19 @@ describe('lists', () => {
     expect(fitList(long, ...area, 20, 28)).toBeLessThan(fitList(short, ...area, 20, 28));
     expect(fitList(long, ...area, 20, 28)).toBeGreaterThanOrEqual(20);
     expect(fitList(long, 0.86 * 720, 0.56 * 540, 20, 28, 0.75)).toBeGreaterThanOrEqual(20);
+  });
+});
+
+describe('line estimate', () => {
+  it('breaks Chinese anywhere and fills each line', () => {
+    expect(lineCount('文'.repeat(64), 24, 0.9 * 854.4)).toBe(2);
+    expect(lineCount('文'.repeat(71), 24, 854.4)).toBe(3);
+    expect(lineCount('第一行\n第二行', 20, 400)).toBe(2);
+  });
+
+  it('moves English words to the next line whole', () => {
+    expect(lineCount('Customer response time f', 23, 400)).toBe(1);
+    expect(lineCount('Customer response time f', 23, 160.8)).toBe(3);
+    expect(lineCount('x'.repeat(30), 10, 100)).toBe(2);
   });
 });

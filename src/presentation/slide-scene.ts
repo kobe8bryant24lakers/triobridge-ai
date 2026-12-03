@@ -69,6 +69,35 @@ export const color = (s: string) => s.replace(/^#/, '');
 export const textUnits = (value: string) =>
   [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
 
+const TOKENS = /[^\x00-\x7F]|[\x21-\x7E]+[\t ]*|[\t ]+/g;
+/**
+ * Estimates how many lines `value` takes at `size` points in a box `widthPt` wide, wrapping as a
+ * text box does: CJK characters break anywhere, Latin words move to the next line whole, and a
+ * word longer than a line breaks inside. Widths come from `textUnits`.
+ */
+export function lineCount(value: string, size: number, widthPt: number) {
+  const room = widthPt / size;
+  let lines = 0;
+  for (const paragraph of value.split('\n')) {
+    lines++;
+    let used = 0;
+    for (const token of paragraph.match(TOKENS) ?? []) {
+      const visible = textUnits(token.trimEnd()),
+        full = textUnits(token);
+      if (used > 0 && used + visible > room) {
+        lines++;
+        used = 0;
+      }
+      if (visible > room) {
+        const whole = Math.ceil(visible / room) - 1;
+        lines += whole;
+        used = visible - whole * room + (full - visible);
+      } else used += full;
+    }
+  }
+  return lines;
+}
+
 /**
  * The largest list size from `max` down to `min` design points whose estimated height fits 90% of
  * the box. Lines are estimated per item against the width left of the bullet indent; items are
@@ -84,9 +113,7 @@ export function fitList(
 ) {
   const height = (size: number) =>
     values.reduce(
-      (sum, value) =>
-        sum +
-        Math.max(1, Math.ceil((textUnits(value) * size) / (widthPt - 0.9 * size))) * size * 1.2,
+      (sum, value) => sum + lineCount(value, size, widthPt - 0.9 * size) * size * 1.2,
       0,
     ) +
     Math.max(0, values.length - 1) * 0.5 * size;
