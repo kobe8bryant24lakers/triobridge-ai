@@ -177,6 +177,13 @@ export function tint(a: string, b: string, amount: number) {
     .toUpperCase();
 }
 
+/**
+ * The bullets of a list. A point with a line break becomes one bullet per line, as PowerPoint
+ * shows it, so the preview and the export agree; blank lines are dropped.
+ */
+const points = (values: string[]) =>
+  values.flatMap((value) => value.split(/\r?\n/)).filter((value) => value.trim());
+
 type TextOptions = {
   /** Marks the slide title; otherwise text of 28 pt or more in the top half counts as one. */
   heading?: boolean;
@@ -320,7 +327,7 @@ export function layoutSlide(
     });
     switch (page.layout) {
       case 'bullets': {
-        const items = page.bullets ?? [];
+        const items = points(page.bullets ?? []);
         if (page.arrangement === 'bulletsInColumns') {
           // Paired lists start at the top and share one size, so their rows line up.
           const halves = [
@@ -353,7 +360,10 @@ export function layoutSlide(
         break;
       }
       case 'twoColumn': {
-        const columns = page.columns ?? [];
+        const columns = (page.columns ?? []).map((col) => ({
+          ...col,
+          bullets: points(col.bullets),
+        }));
         const design = listSize(
           columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43 - shift]),
           18,
@@ -582,12 +592,12 @@ export function layoutSlide(
           );
         if (page.bullets?.length)
           list(
-            page.bullets,
+            points(page.bullets),
             page.arrangement === 'imageRight' ? 0.055 : 0.62,
             0.27 + shift,
             0.32,
             0.56 - shift,
-            listSize([[page.bullets, 0.32, 0.56 - shift]], 18, 24),
+            listSize([[points(page.bullets), 0.32, 0.56 - shift]], 18, 24),
             'middle',
           );
         break;

@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
-import { renderDeck } from '../src/presentation/render';
+import { DEFAULT_THEME, WIDE, renderDeck } from '../src/presentation/render';
+import { layoutSlide } from '../src/presentation/slide-scene';
 import { PptxWorkingCopy } from '../src/presentation/pptx-editor';
 import { A, P, bytes64 } from '../src/presentation/package-xml';
 import { setUiLanguage } from '../src/i18n';
@@ -57,5 +58,22 @@ describe('exported lists', () => {
     const items = paragraphs(listShape(saved));
     expect(items.map(words)).toEqual(['甲', '乙', '丙', '丁']);
     for (const p of items) expect(p.getElementsByTagNameNS(A, 'buChar')).toHaveLength(1);
+  });
+
+  it('draws and exports a point with a line break as the same bullets', async () => {
+    const deck = structuredClone(renderDeckFixture);
+    deck.slides[1].bullets = ['响应时间缩短到 8 小时\n满意度 88%', '新版入门指南上线'];
+    const exported = paragraphs(listShape(bytes64(await renderDeck(deck, renderContext)))).map(
+      words,
+    );
+    const drawn = layoutSlide(
+      deck.slides[1],
+      1,
+      12,
+      renderContext,
+      DEFAULT_THEME,
+      WIDE,
+    ).elements.flatMap((e) => (e.kind === 'text' && e.list ? e.list.items : []));
+    expect(drawn).toEqual(exported);
   });
 });
