@@ -360,36 +360,107 @@ export function layoutSlide(
         break;
       }
       case 'process': {
-        const items = page.steps ?? [];
+        // Steps size their text to its content (stepping down together until it fits) and sit
+        // centered in the content area as one group.
+        const items = page.steps ?? [],
+          n = items.length;
+        if (!n) break;
+        const top = 0.25,
+          area = 0.85 - top;
+        /** Estimated height of a text block, as a fraction of the page, with a 20% margin. */
+        const block = (value: string, design: number, width: number) =>
+          value
+            ? (lineCount(value, design * scale, width * size.width) * design * scale * 1.44) /
+              size.height
+            : 0;
         if (page.arrangement === 'stackSteps') {
-          const height = 0.6 / items.length;
+          // Rows of number, title and detail, each as tall as its content.
+          const gap = 0.03,
+            number = (22 * scale * 1.44) / size.height;
+          let titleSize = 21,
+            detailSize = 18;
+          const rowsAt = () =>
+            items.map((item) =>
+              Math.max(
+                number,
+                block(item.title, titleSize, 0.29),
+                block(item.detail, detailSize, 0.49),
+              ),
+            );
+          const total = (rows: number[]) => rows.reduce((a, b) => a + b, 0) + (n - 1) * gap;
+          let rows = rowsAt();
+          while (total(rows) > area && (titleSize > 18 || detailSize > 15)) {
+            titleSize = Math.max(18, titleSize - 1);
+            detailSize = Math.max(15, detailSize - 1);
+            rows = rowsAt();
+          }
+          if (total(rows) > area) {
+            const fit = (area - (n - 1) * gap) / rows.reduce((a, b) => a + b, 0);
+            rows = rows.map((row) => row * fit);
+          }
+          let y = top + (area - total(rows)) / 2;
           items.forEach((item, i) => {
-            const y = 0.235 + i * height;
-            tx(String(i + 1), 0.06, y, 0.055, height * 0.88, 22, {
+            tx(String(i + 1), 0.06, y, 0.055, rows[i], 22, {
               bold: true,
               color: color(accentText),
+              valign: 'top',
             });
-            tx(item.title, 0.135, y, 0.29, height * 0.88, 21, { bold: true });
-            tx(item.detail, 0.445, y, 0.49, height * 0.88, 18);
+            tx(item.title, 0.135, y, 0.29, rows[i], titleSize, { bold: true, valign: 'top' });
+            tx(item.detail, 0.445, y, 0.49, rows[i], detailSize, { valign: 'top' });
+            y += rows[i] + gap;
           });
           break;
         }
-        const n = items.length;
+        // Numbered circles on a connector, each step's title and detail directly beneath.
+        const column = 0.89 / n,
+          cw = column - 0.02,
+          circle = (0.44 * scale) / h,
+          gap = 0.02,
+          inner = 0.01;
+        let titleSize = 22,
+          detailSize = 17;
+        const titles = () => Math.max(...items.map((item) => block(item.title, titleSize, cw)));
+        const details = () => Math.max(...items.map((item) => block(item.detail, detailSize, cw)));
+        const group = () => circle + gap + titles() + (details() ? inner + details() : 0);
+        while (group() > area && (titleSize > 18 || detailSize > 15)) {
+          titleSize = Math.max(18, titleSize - 1);
+          detailSize = Math.max(15, detailSize - 1);
+        }
+        const titleBlock = Math.min(titles(), area - circle - gap);
+        const detailBlock = Math.max(
+          0,
+          Math.min(details(), area - circle - gap - titleBlock - inner),
+        );
+        const height = circle + gap + titleBlock + (detailBlock ? inner + detailBlock : 0);
+        const y = top + (area - height) / 2,
+          radius = 0.22 * scale;
+        if (n > 1)
+          elements.push({
+            kind: 'line',
+            box: { x: 0.055 * w + radius, y: y * h + radius, w: (n - 1) * column * w, h: 0 },
+            color: color(theme.accent),
+            width: 1.5,
+          });
         items.forEach((item, i) => {
-          const x = 0.055 + i * (0.89 / n),
-            cw = 0.89 / n - 0.02;
+          const x = 0.055 + i * column;
           elements.push({
             kind: 'ellipse',
-            box: { x: x * w, y: 0.29 * h, w: 0.44 * scale, h: 0.44 * scale },
+            box: { x: x * w, y: y * h, w: 0.44 * scale, h: 0.44 * scale },
             fill: color(theme.accent),
           });
-          tx(String(i + 1), x, 0.29, (0.44 * scale) / w, (0.44 * scale) / h, 18, {
+          tx(String(i + 1), x, y, (0.44 * scale) / w, circle, 18, {
             align: 'center',
             color: color(onAccent),
             bold: true,
           });
-          tx(item.title, x, 0.43, cw, 0.12, 22, { bold: true });
-          tx(item.detail, x, 0.6, cw, 0.22, 17, { valign: 'top' });
+          tx(item.title, x, y + circle + gap, cw, titleBlock, titleSize, {
+            bold: true,
+            valign: 'top',
+          });
+          if (item.detail && detailBlock)
+            tx(item.detail, x, y + circle + gap + titleBlock + inner, cw, detailBlock, detailSize, {
+              valign: 'top',
+            });
         });
         break;
       }

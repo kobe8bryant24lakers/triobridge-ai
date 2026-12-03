@@ -244,3 +244,73 @@ describe('metric cards', () => {
     }
   });
 });
+
+describe('process steps', () => {
+  const sizes = [WIDE, STANDARD];
+  const center = (box: SceneElement['box']) => ({ x: box.x + box.w / 2, y: box.y + box.h / 2 });
+  const stepTexts = (page: DeckSlide, elements: SceneElement[]) =>
+    elements
+      .filter(isText)
+      .filter((e) => page.steps!.some((step) => step.title === e.text || step.detail === e.text));
+
+  it('connects the numbered circles and centers the steps as a group', () => {
+    for (const page of [find('process'), stressDecks.zh.slides[6], stressDecks.en.slides[6]])
+      for (const size of sizes) {
+        const h = size.height / 72;
+        const { elements } = layoutSlide(page, 5, 12, renderContext, DEFAULT_THEME, size);
+        const [rule, connector] = elements.filter((e) => e.kind === 'line');
+        const circles = elements.filter((e) => e.kind === 'ellipse');
+        expect(circles).toHaveLength(page.steps!.length);
+        expect(elements.indexOf(connector)).toBeLessThan(elements.indexOf(circles[0]));
+        expect(connector.box.x).toBeCloseTo(center(circles[0].box).x, 9);
+        expect(connector.box.x + connector.box.w).toBeCloseTo(
+          center(circles[circles.length - 1].box).x,
+          9,
+        );
+        expect(connector.box.y).toBeCloseTo(center(circles[0].box).y, 9);
+        const texts = stepTexts(page, elements);
+        page.steps!.forEach((step, i) => {
+          const title = texts.find((e) => e.text === step.title)!;
+          const below = title.box.y - (circles[i].box.y + circles[i].box.h);
+          expect(below).toBeGreaterThanOrEqual(-1e-9);
+          expect(below).toBeLessThanOrEqual(0.03 * h);
+        });
+        const top = circles[0].box.y,
+          bottom = Math.max(...texts.map((e) => e.box.y + e.box.h));
+        const areaTop = rule.box.y / h + 0.05;
+        expect(bottom).toBeLessThanOrEqual(0.85 * h + 1e-9);
+        expect(Math.abs((top + bottom) / 2 - ((areaTop + 0.85) / 2) * h) * 72).toBeLessThanOrEqual(
+          0.5,
+        );
+      }
+  });
+
+  it('sizes stacked steps to their content and centers them as a block', () => {
+    const stacked = slides.find((s) => s.arrangement === 'stackSteps')!;
+    for (const page of [stacked, stressDecks.zh.slides[7], stressDecks.en.slides[7]])
+      for (const size of sizes) {
+        const h = size.height / 72,
+          n = page.steps!.length;
+        const { elements } = layoutSlide(page, 6, 12, renderContext, DEFAULT_THEME, size);
+        const rule = elements.find((e) => e.kind === 'line')!;
+        const texts = elements.filter(isText);
+        const rows = page.steps!.map((step, i) => {
+          const parts = [
+            texts.find((e) => e.text === String(i + 1))!,
+            texts.find((e) => e.text === step.title)!,
+            texts.find((e) => e.text === step.detail)!,
+          ];
+          return {
+            top: Math.min(...parts.map((e) => e.box.y)),
+            bottom: Math.max(...parts.map((e) => e.box.y + e.box.h)),
+          };
+        });
+        rows.slice(1).forEach((row, i) => expect(row.top).toBeGreaterThanOrEqual(rows[i].bottom));
+        const areaTop = rule.box.y / h + 0.05;
+        const middle = (rows[0].top + rows[rows.length - 1].bottom) / 2;
+        expect(Math.abs(middle - ((areaTop + 0.85) / 2) * h) * 72).toBeLessThanOrEqual(0.5);
+        if (page === stacked)
+          for (const row of rows) expect(row.bottom - row.top).toBeLessThan((0.6 / n) * h * 0.88);
+      }
+  });
+});
