@@ -51,8 +51,9 @@ describe('new slide types: parsing', () => {
     const agenda = (bullets: string[]) => () => parse({ title: '内容', layout: 'agenda', bullets });
     expect(agenda(['只有一项'])).toThrow();
     expect(agenda(Array.from({ length: 7 }, (_, i) => `第${i}部分`))).toThrow();
-    expect(agenda(['背景', '甲'.repeat(51)])).toThrow();
-    expect(agenda(Array.from({ length: 6 }, () => '甲'.repeat(50)))).not.toThrow();
+    // Short enough for six rows at a readable size under a two-line title.
+    expect(agenda(['背景', '甲'.repeat(31)])).toThrow();
+    expect(agenda(Array.from({ length: 6 }, () => '甲'.repeat(30)))).not.toThrow();
     const compare =
       (columns: unknown, extra: Record<string, unknown> = {}) =>
       () =>
@@ -60,8 +61,10 @@ describe('new slide types: parsing', () => {
     expect(compare(options(1))).toThrow();
     expect(compare(options(4))).toThrow();
     expect(compare(options(2, 4))).toThrow();
-    expect(compare(options(2, 1, 51))).toThrow();
-    expect(compare(options(3, 3, 50))).not.toThrow();
+    // Short enough for three cards of three points each.
+    expect(compare(options(2, 1, 31))).toThrow();
+    expect(compare([{ heading: '甲'.repeat(21), bullets: ['一'] }, ...options(1)])).toThrow();
+    expect(compare(options(3, 3, 30))).not.toThrow();
     for (const recommended of [2, -1, 0.5, '1'])
       expect(compare(options(2), { recommended }), String(recommended)).toThrow();
   });
@@ -75,15 +78,17 @@ describe('new slide types: parsing', () => {
   });
 
   it('gives each new layout its limits for editing and refinement', () => {
-    expect(fieldLimits('agenda')).toMatchObject({ bullet: 50, bullets: 6 });
+    expect(fieldLimits('agenda')).toMatchObject({ bullet: 30, bullets: 6 });
     expect(fieldLimits('comparison')).toMatchObject({
-      columnBullet: 50,
+      heading: 20,
+      columnBullet: 30,
       columnBullets: 3,
       columns: 3,
     });
     expect(fieldLimits('bullets')).toEqual({
       bullet: 130,
       bullets: 5,
+      heading: 32,
       columnBullet: 100,
       columnBullets: 4,
       columns: 2,

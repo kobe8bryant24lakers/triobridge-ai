@@ -36,7 +36,7 @@ function editableText(page: DeckSlide) {
     }),
   );
   page.columns?.forEach((c, i) => {
-    add('h' + i, t('栏标题 ', 'Column heading ') + (i + 1), c.heading, 32, (s, v) => {
+    add('h' + i, t('栏标题 ', 'Column heading ') + (i + 1), c.heading, limits.heading, (s, v) => {
       s.columns![i].heading = v;
     });
     c.bullets.forEach((v, j) =>
