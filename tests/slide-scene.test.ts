@@ -368,21 +368,41 @@ describe('process steps', () => {
 });
 
 describe('two-line titles', () => {
-  const W = 960 / 72,
-    H = 540 / 72;
+  const H = 540 / 72;
   const zh = (length: number) => '客户响应提速是本季度最大的进展'.repeat(8).slice(0, length);
   const withTitle = (layout: string, title: string) => ({ ...find(layout), title });
 
   it('fits a takeaway in two lines from 30 down to 24 pt', () => {
-    expect(titleFit('三项指标向好', 0.89 * 960)).toEqual({
+    expect(titleFit('三项指标向好', 0.89 * 960)).toMatchObject({
       fontSize: 30,
       lines: 1,
       overflow: false,
     });
     expect(titleFit(zh(40), 0.89 * 960)).toMatchObject({ fontSize: 30, lines: 2 });
-    expect(titleFit(zh(64), 0.89 * 960)).toEqual({ fontSize: 24, lines: 2, overflow: false });
-    expect(titleFit(zh(64), 0.89 * 720, 0.75)).toEqual({ fontSize: 24, lines: 2, overflow: false });
+    expect(titleFit(zh(64), 0.89 * 960)).toMatchObject({
+      fontSize: 24,
+      lines: 2,
+      overflow: false,
+    });
+    expect(titleFit(zh(64), 0.89 * 720, 0.75)).toMatchObject({
+      fontSize: 24,
+      lines: 2,
+      overflow: false,
+    });
     expect(titleFit(zh(76), 0.89 * 960)).toMatchObject({ fontSize: 24, overflow: true });
+  });
+
+  it('balances a two-line takeaway across both lines', () => {
+    const title = zh(30);
+    const fit = titleFit(title, 0.89 * 960);
+    expect(fit).toMatchObject({ fontSize: 30, lines: 2 });
+    expect(fit.width).toBeLessThan(0.89 * 960 * 0.7);
+    expect(lineCount(title, 30, 0.9 * fit.width)).toBe(2);
+    expect(lineCount(title, 30, 0.9 * fit.width * 0.97)).toBeGreaterThan(2);
+    expect(titleFit('三项指标向好', 0.89 * 960).width).toBe(0.89 * 960);
+    expect(titleFit(zh(76), 0.89 * 960).width).toBe(0.89 * 960);
+    const [box] = scene(withTitle('chart', title)).elements;
+    expect(box.box.w * 72).toBeCloseTo(fit.width, 6);
   });
 
   it("keeps a one-line title's geometry", () => {
@@ -403,7 +423,7 @@ describe('two-line titles', () => {
     expect(shift).toBeGreaterThan(0);
     expect(chart.box.y).toBeCloseTo((0.25 + shift) * H, 9);
     expect(chart.box.y + chart.box.h).toBeCloseTo(0.84 * H, 9);
-    expect(title.box.w).toBeCloseTo(0.89 * W, 9);
+    expect(title.box.w * 72).toBeCloseTo(titleFit(zh(40), 0.89 * 960).width, 6);
   });
 
   it('keeps the longest takeaway a title at 24 pt with content under the rule', () => {

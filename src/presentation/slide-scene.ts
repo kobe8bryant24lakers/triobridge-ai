@@ -136,17 +136,29 @@ export function listHeight(values: string[], widthPt: number, fontSize: number) 
  * down to 24 pt that fits two lines. `overflow` marks a title that needs more than two lines even
  * at 24 pt; it keeps a two-line box and relies on shrink-to-fit. Sizes are design points, before
  * the page scale, and lines are estimated against 90% of the width.
+ *
+ * `width` (points) is the box width. A two-line title gets the narrowest width that still holds
+ * it in two lines, so both lines come out about equally long instead of leaving a word or two on
+ * the second line.
  */
 export function titleFit(
   title: string,
   widthPt: number,
   scale = 1,
-): { fontSize: number; lines: 1 | 2; overflow: boolean } {
-  const lines = (size: number) => lineCount(title, size * scale, 0.9 * widthPt);
-  if (lines(30) === 1) return { fontSize: 30, lines: 1, overflow: false };
+): { fontSize: number; lines: 1 | 2; overflow: boolean; width: number } {
+  const lines = (size: number, width = widthPt) => lineCount(title, size * scale, 0.9 * width);
+  if (lines(30) === 1) return { fontSize: 30, lines: 1, overflow: false, width: widthPt };
   for (let size = 30; size >= 24; size--)
-    if (lines(size) <= 2) return { fontSize: size, lines: 2, overflow: false };
-  return { fontSize: 24, lines: 2, overflow: true };
+    if (lines(size) <= 2) {
+      let [narrow, wide] = [widthPt / 2, widthPt];
+      while (wide - narrow > 0.5) {
+        const middle = (narrow + wide) / 2;
+        if (lines(size, middle) <= 2) wide = middle;
+        else narrow = middle;
+      }
+      return { fontSize: size, lines: 2, overflow: false, width: wide };
+    }
+  return { fontSize: 24, lines: 2, overflow: true, width: widthPt };
 }
 
 /** Mixes `amount` (0–1) of colour `a` into colour `b`. Takes #RRGGBB or RRGGBB; returns RRGGBB. */
@@ -276,7 +288,11 @@ export function layoutSlide(
     const fit = titleFit(page.title, 0.89 * size.width, scale);
     const titleHeight = fit.lines === 1 ? 0.115 : (2.4 * fit.fontSize * scale) / 72 / h + 0.02;
     const shift = fit.lines === 1 ? 0 : 0.06 + titleHeight + 0.025 - 0.2;
-    tx(page.title, 0.055, 0.06, 0.89, titleHeight, fit.fontSize, { bold: true, heading: true });
+    const titleWidth = fit.lines === 1 ? 0.89 : fit.width / size.width;
+    tx(page.title, 0.055, 0.06, titleWidth, titleHeight, fit.fontSize, {
+      bold: true,
+      heading: true,
+    });
     elements.push({
       kind: 'line',
       box: { x: 0.055 * w, y: (0.2 + shift) * h, w: 0.89 * w, h: 0 },
