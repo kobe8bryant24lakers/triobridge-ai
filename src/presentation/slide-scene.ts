@@ -122,7 +122,24 @@ export function fitList(
   return min;
 }
 
+/** Mixes `amount` (0–1) of colour `a` into colour `b`. Takes #RRGGBB or RRGGBB; returns RRGGBB. */
+export function tint(a: string, b: string, amount: number) {
+  const rgb = (value: string) =>
+    [0, 2, 4].map((i) => parseInt(value.replace(/^#/, '').slice(i, i + 2), 16));
+  const [from, to] = [rgb(a), rgb(b)];
+  return from
+    .map((v, i) =>
+      Math.round(v * amount + to[i] * (1 - amount))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')
+    .toUpperCase();
+}
+
 type TextOptions = {
+  /** Marks the slide title; otherwise text of 28 pt or more in the top half counts as one. */
+  heading?: boolean;
   color?: string;
   bold?: boolean;
   valign?: 'top' | 'middle';
@@ -161,7 +178,7 @@ export function layoutSlide(
     fontSize = 22,
     options: TextOptions = {},
   ) => {
-    const heading = fontSize >= 28 && y < 0.5;
+    const heading = options.heading ?? (fontSize >= 28 && y < 0.5);
     elements.push({
       kind: 'text',
       text: value,
@@ -278,22 +295,67 @@ export function layoutSlide(
         break;
       }
       case 'metrics': {
+        // Each metric sits on a tinted card. Cards share one height and one inner layout, so
+        // values, labels and details line up across the row, and the row is centered.
         const items = page.metrics ?? [],
           n = items.length;
+        if (!n) break;
+        const top = 0.25,
+          bottom = 0.85,
+          pad = 0.03,
+          padX = 0.015,
+          gap = 0.02;
+        const cw = 0.89 / n - 0.025,
+          inner = cw - 2 * padX,
+          innerPt = inner * size.width;
+        /** Estimated height of a block of text, as a fraction of the page, with a 20% margin. */
+        const block = (values: string[], design: number) =>
+          Math.max(
+            0,
+            ...values
+              .filter(Boolean)
+              .map((value) => lineCount(value, design * scale, innerPt) * design * scale * 1.44),
+          ) / size.height;
+        const values = items.map((item) =>
+          Math.min(n > 3 ? 40 : 50, innerPt / scale / Math.max(1, textUnits(item.value))),
+        );
+        const labels = items.map((item) => item.label),
+          details = items.map((item) => item.detail);
+        const valueBlock = (Math.max(...values) * scale * 1.44) / size.height;
+        const room = bottom - top - 2 * pad - valueBlock - gap;
+        let labelSize = 23,
+          detailSize = 17;
+        const needed = () =>
+          block(labels, labelSize) + (details.some(Boolean) ? gap + block(details, detailSize) : 0);
+        while (needed() > room && (labelSize > 20 || detailSize > 15)) {
+          labelSize = Math.max(20, labelSize - 1);
+          detailSize = Math.max(15, detailSize - 1);
+        }
+        const labelBlock = Math.min(block(labels, labelSize), room);
+        const detailBlock = details.some(Boolean)
+          ? Math.max(0, Math.min(block(details, detailSize), room - labelBlock - gap))
+          : 0;
+        const card =
+          2 * pad + valueBlock + gap + labelBlock + (detailBlock ? gap + detailBlock : 0);
+        const y = top + (bottom - top - card) / 2;
         items.forEach((item, i) => {
-          const x = 0.055 + i * (0.89 / n),
-            cw = 0.89 / n - 0.025;
-          tx(
-            item.value,
-            x,
-            0.3,
-            cw,
-            0.22,
-            Math.min(n > 3 ? 40 : 50, (cw * w * 72) / scale / Math.max(1, textUnits(item.value))),
-            { color: color(accentText), bold: true, wrap: false },
-          );
-          tx(item.label, x, 0.55, cw, 0.1, 23, { bold: true });
-          tx(item.detail, x, 0.69, cw, 0.16, 17, { valign: 'top' });
+          const x = 0.055 + i * (0.89 / n);
+          rect(x, y, cw, card, tint(theme.accent, theme.background, 0.08));
+          tx(item.value, x + padX, y + pad, inner, valueBlock, values[i], {
+            color: color(accentText),
+            bold: true,
+            wrap: false,
+            heading: values[i] >= 28,
+          });
+          const labelTop = y + pad + valueBlock + gap;
+          tx(item.label, x + padX, labelTop, inner, labelBlock, labelSize, {
+            bold: true,
+            valign: 'top',
+          });
+          if (item.detail && detailBlock)
+            tx(item.detail, x + padX, labelTop + labelBlock + gap, inner, detailBlock, detailSize, {
+              valign: 'top',
+            });
         });
         break;
       }

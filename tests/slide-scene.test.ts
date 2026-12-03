@@ -3,6 +3,7 @@ import {
   fitList,
   layoutSlide,
   lineCount,
+  tint,
   type SceneElement,
 } from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
@@ -179,5 +180,67 @@ describe('line estimate', () => {
     expect(lineCount('Customer response time f', 23, 400)).toBe(1);
     expect(lineCount('Customer response time f', 23, 160.8)).toBe(3);
     expect(lineCount('x'.repeat(30), 10, 100)).toBe(2);
+  });
+});
+
+describe('metric cards', () => {
+  const metricSlides = [
+    find('metrics'),
+    stressDecks.zh.slides[4],
+    stressDecks.zh.slides[5],
+    stressDecks.en.slides[4],
+  ];
+  const within = (inner: SceneElement['box'], outer: SceneElement['box']) =>
+    inner.x >= outer.x - 1e-9 &&
+    inner.x + inner.w <= outer.x + outer.w + 1e-9 &&
+    inner.y >= outer.y - 1e-9 &&
+    inner.y + inner.h <= outer.y + outer.h + 1e-9;
+
+  it('mixes a share of one colour into another', () => {
+    expect(tint('#000000', '#FFFFFF', 0.5)).toBe('808080');
+    expect(tint('28604A', 'FAFCF9', 0)).toBe('FAFCF9');
+  });
+
+  it('puts each metric on a tinted card of one shared height, centered as a row', () => {
+    for (const page of metricSlides)
+      for (const size of [WIDE, STANDARD]) {
+        const h = size.height / 72;
+        const { elements } = layoutSlide(page, 4, 12, renderContext, DEFAULT_THEME, size);
+        const rule = elements.find((e) => e.kind === 'line')!;
+        const cards = elements.filter((e) => e.kind === 'rect');
+        expect(cards).toHaveLength(page.metrics!.length);
+        for (const card of cards) {
+          expect(card.kind === 'rect' && card.fill).toBe(
+            tint(DEFAULT_THEME.accent, DEFAULT_THEME.background, 0.08),
+          );
+          expect(card.box.h).toBeCloseTo(cards[0].box.h, 9);
+          expect(card.box.y).toBeCloseTo(cards[0].box.y, 9);
+        }
+        const top = rule.box.y / h + 0.05;
+        expect(cards[0].box.y).toBeGreaterThanOrEqual(top * h - 1e-9);
+        expect(cards[0].box.y + cards[0].box.h).toBeLessThanOrEqual(0.85 * h + 1e-9);
+        const middle = cards[0].box.y + cards[0].box.h / 2;
+        expect(Math.abs(middle - ((top + 0.85) / 2) * h) * 72).toBeLessThanOrEqual(0.5);
+      }
+  });
+
+  it('stacks value, label and detail inside their card', () => {
+    for (const page of metricSlides) {
+      const { elements } = layoutSlide(page, 4, 12, renderContext, DEFAULT_THEME, WIDE);
+      const cards = elements.filter((e) => e.kind === 'rect');
+      const texts = elements.filter(isText).slice(1, -2); // without the title and the footer
+      page.metrics!.forEach((metric, i) => {
+        const inside = texts.filter((e) => within(e.box, cards[i].box));
+        expect(inside.map((e) => e.text)).toEqual(
+          [metric.value, metric.label, metric.detail].filter(Boolean),
+        );
+        inside
+          .slice(1)
+          .forEach((e, j) =>
+            expect(e.box.y).toBeGreaterThanOrEqual(inside[j].box.y + inside[j].box.h - 1e-9),
+          );
+      });
+      expect(texts.every((e) => cards.some((card) => within(e.box, card.box)))).toBe(true);
+    }
   });
 });
