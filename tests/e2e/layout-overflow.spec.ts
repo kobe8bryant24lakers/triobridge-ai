@@ -18,8 +18,30 @@ interface Measure {
 }
 const mostSteps = (m: Measure) => Math.max(0, ...Object.values(m.steps));
 
-for (const lang of ['zh', 'en'] as const)
-  test(`current slide layouts shrink no more text than before (${lang})`, async ({ page }) => {
+// Each language runs with the slide fonts and again with a wide font forced on all slide text:
+// Latin widths vary by a quarter or more between fonts, and CI's Linux fonts are wide. Verdana is
+// on macOS and Windows; elsewhere the wide default sans takes its place.
+const runs = [
+  { lang: 'zh', font: '' },
+  { lang: 'en', font: '' },
+  { lang: 'zh', font: 'Verdana' },
+  { lang: 'en', font: 'Verdana' },
+] as const;
+
+for (const { lang, font } of runs)
+  test(`current slide layouts shrink no more text than before (${lang}${font && `, ${font}`})`, async ({
+    page,
+  }) => {
+    if (font)
+      await page.addInitScript((family) => {
+        // Added once parsing ends, before the harness script draws the slides.
+        document.addEventListener('readystatechange', () => {
+          if (document.readyState !== 'interactive') return;
+          const style = document.createElement('style');
+          style.textContent = `.slide-canvas-text, .slide-canvas-text * { font-family: ${family}, sans-serif !important; }`;
+          document.head.append(style);
+        });
+      }, font);
     await page.goto(`${HARNESS}?lang=${lang}`);
     await expect(page.locator('[data-layout]').first()).toBeVisible();
     await page.evaluate(() => document.fonts.ready);

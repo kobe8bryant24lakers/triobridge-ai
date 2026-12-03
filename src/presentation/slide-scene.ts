@@ -138,9 +138,10 @@ export function listHeight(values: string[], widthPt: number, fontSize: number) 
  * at 24 pt; it keeps a two-line box and relies on shrink-to-fit. Sizes are design points, before
  * the page scale, and lines are estimated against 90% of the width.
  *
- * `width` (points) is the box width. A two-line title gets the narrowest width that still holds
- * it in two lines, so both lines come out about equally long instead of leaving a word or two on
- * the second line.
+ * `width` (points) is the box width. A mostly-CJK two-line title gets the narrowest width that
+ * still holds it in two lines, so both lines come out about equally long instead of leaving a
+ * character or two on the second line. CJK glyphs are one em wide in every font, but Latin widths
+ * vary by a quarter or more between fonts, so titles with more Latin text keep the full width.
  */
 export function titleFit(
   title: string,
@@ -151,6 +152,9 @@ export function titleFit(
   if (lines(30) === 1) return { fontSize: 30, lines: 1, overflow: false, width: widthPt };
   for (let size = 30; size >= 24; size--)
     if (lines(size) <= 2) {
+      const latin = textUnits([...title].filter((c) => c <= '\x7F').join(''));
+      if (latin > 0.3 * textUnits(title))
+        return { fontSize: size, lines: 2, overflow: false, width: widthPt };
       let [narrow, wide] = [widthPt / 2, widthPt];
       while (wide - narrow > 0.5) {
         const middle = (narrow + wide) / 2;

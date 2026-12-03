@@ -416,6 +416,9 @@ describe('two-line titles', () => {
     expect(lineCount(title, 30, 0.9 * fit.width)).toBe(2);
     expect(lineCount(title, 30, 0.9 * fit.width * 0.97)).toBeGreaterThan(2);
     expect(titleFit('三项指标向好', 0.89 * 960).width).toBe(0.89 * 960);
+    // Latin glyph widths vary widely between fonts, so English titles keep the full width.
+    const english = 'Response time fell from two days to eight hours after the team rebuilt intake';
+    expect(titleFit(english, 0.89 * 960)).toMatchObject({ lines: 2, width: 0.89 * 960 });
     expect(titleFit(zh(76), 0.89 * 960).width).toBe(0.89 * 960);
     const [box] = scene(withTitle('chart', title)).elements;
     expect(box.box.w * 72).toBeCloseTo(fit.width, 6);
