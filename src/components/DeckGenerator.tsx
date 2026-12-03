@@ -519,6 +519,14 @@ export function DeckGenerator({
               'The slide size could not be confirmed. Download the deck and import it in PowerPoint.',
             ),
           );
+        // A deck built inside the template has the template's size, which this deck must share.
+        if (art && insertTarget?.size && !sameSize(insertTarget.size, art.size))
+          throw new Error(
+            t(
+              '当前演示稿的页面尺寸与模板不同。要插入，请取消勾选「带入徽标和背景」；也可以下载整稿。',
+              'The open presentation’s slide size differs from the template’s. To insert, untick “Include logos and backgrounds”, or download the deck.',
+            ),
+          );
         const base64 = await renderDeck(
           draft,
           localPictures.withPictures(usedContext),

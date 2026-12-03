@@ -197,6 +197,26 @@ describe('template themes in 素材生成', () => {
     expect(screen.getByLabelText('页面比例')).not.toBeDisabled();
   });
 
+  it('says how to insert into an open deck whose slide size differs from the template', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const { notify } = setup({
+      ...access,
+      prepareInsert: vi
+        .fn()
+        .mockResolvedValue({ slideIds: ['a'], size: { width: 720, height: 540 } }),
+    });
+    choose(await template('公司模板.potx', { art: true }));
+    await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    await generate();
+    await userEvent.click(screen.getByRole('button', { name: '插入当前演示稿末尾' }));
+    await userEvent.click(screen.getByRole('button', { name: '确认插入 2 页' }));
+    await vi.waitFor(() =>
+      expect(notify).toHaveBeenCalledWith(
+        '当前演示稿的页面尺寸与模板不同。要插入，请取消勾选「带入徽标和背景」；也可以下载整稿。',
+      ),
+    );
+  });
+
   it('offers no art switch for a template without art', async () => {
     setup();
     choose(await template());
