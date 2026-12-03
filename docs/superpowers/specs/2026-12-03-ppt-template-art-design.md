@@ -163,3 +163,5 @@ Cover and closing slides with `frame.cover` are laid out as follows:
 - **Empty subtitles.** On a template cover, an empty subtitle writes no text box.
 - **Fixture pictures.** The fixture's logo and cover pictures are generated solid PNGs, so every reader decodes them.
 - **Package rules.** The structural checker tolerates content-type overrides for missing parts, which `pptxgenjs` writes for every deck and PowerPoint accepts.
+- **Inserting into a deck of another size.** With art included, inserting into an open presentation whose slide size differs from the template's is refused, and the notice says to turn the switch off to insert, or to download the deck.
+- **Remembered art is tied to its template.** The stored template and the remembered theme share an id. Art stored under another template's id (for example, when the last template's art failed to store) is never restored; only colours and fonts return, with the notice.

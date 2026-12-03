@@ -6,6 +6,12 @@ const DATABASE = 'triobridge-templates',
   STORE = 'templates',
   KEY = 'last';
 
+/** A stored template and the id its remembered theme carries, which ties the two together. */
+export interface StoredTemplate {
+  id: string;
+  bytes: Uint8Array<ArrayBuffer>;
+}
+
 function open(): Promise<IDBDatabase | undefined> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(undefined);
   return new Promise((resolve) => {
@@ -20,14 +26,14 @@ function open(): Promise<IDBDatabase | undefined> {
   });
 }
 
-/** Stores the template's bytes; resolves whether it was stored. */
-export async function saveTemplateFile(bytes: Uint8Array): Promise<boolean> {
+/** Stores the template in place of the last one; resolves whether it was stored. */
+export async function saveTemplateFile(value: StoredTemplate): Promise<boolean> {
   const db = await open();
   if (!db) return false;
   return new Promise((resolve) => {
     try {
       const transaction = db.transaction(STORE, 'readwrite');
-      transaction.objectStore(STORE).put(bytes, KEY);
+      transaction.objectStore(STORE).put({ id: value.id, bytes: value.bytes }, KEY);
       transaction.oncomplete = () => resolve(true);
       transaction.onerror = transaction.onabort = () => resolve(false);
     } catch {
@@ -38,15 +44,21 @@ export async function saveTemplateFile(bytes: Uint8Array): Promise<boolean> {
   });
 }
 
-/** The stored template's bytes, if any. */
-export async function loadTemplateFile(): Promise<Uint8Array<ArrayBuffer> | undefined> {
+/** The stored template, if any. */
+export async function loadTemplateFile(): Promise<StoredTemplate | undefined> {
   const db = await open();
   if (!db) return undefined;
   return new Promise((resolve) => {
     try {
       const request = db.transaction(STORE, 'readonly').objectStore(STORE).get(KEY);
-      request.onsuccess = () =>
-        resolve(request.result instanceof Uint8Array ? new Uint8Array(request.result) : undefined);
+      request.onsuccess = () => {
+        const value = request.result;
+        resolve(
+          typeof value?.id === 'string' && value.bytes instanceof Uint8Array
+            ? { id: value.id, bytes: new Uint8Array(value.bytes) }
+            : undefined,
+        );
+      };
       request.onerror = () => resolve(undefined);
     } catch {
       resolve(undefined);

@@ -8,12 +8,22 @@ import type { PresentationAccess } from '../src/presentation/types';
 import { setUiLanguage } from '../src/i18n';
 import { templateBytes, type TemplateFixture } from './template-fixture';
 import { renderDeck } from '../src/presentation/render';
+import { saveTemplateFile } from '../src/presentation/template-store';
 
 // Spy on exports and skip the browser download.
 vi.mock('../src/presentation/render', async (original) => {
   const actual = await original<typeof import('../src/presentation/render')>();
   return { ...actual, renderDeck: vi.fn(actual.renderDeck), downloadPresentation: vi.fn() };
 });
+// jsdom has no IndexedDB: a one-slot store like the real one, which keeps the last save.
+const store = vi.hoisted(() => ({ slot: undefined as unknown }));
+vi.mock('../src/presentation/template-store', () => ({
+  saveTemplateFile: vi.fn(async (value: unknown) => {
+    store.slot = value;
+    return true;
+  }),
+  loadTemplateFile: vi.fn(async () => store.slot),
+}));
 
 const slides = ['季度复盘', '下一步'].map((title) => ({
   title,
@@ -58,7 +68,10 @@ async function generate() {
   return within(await screen.findByRole('region', { name: /整稿预览|Deck preview/ }));
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  store.slot = undefined;
+});
 afterEach(() => setUiLanguage('zh-CN'));
 
 describe('template themes in 素材生成', () => {
@@ -215,6 +228,34 @@ describe('template themes in 素材生成', () => {
         '当前演示稿的页面尺寸与模板不同。要插入，请取消勾选「带入徽标和背景」；也可以下载整稿。',
       ),
     );
+  });
+
+  it('brings back the last template with its logos and backgrounds after a reload', async () => {
+    const { view } = setup();
+    choose(await template('公司模板.potx', { art: true }));
+    await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    view.unmount();
+    setup();
+    await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
+    expect(await screen.findByRole('checkbox', { name: /带入徽标和背景/ })).toBeChecked();
+  });
+
+  it("never brings back another template's logos when the last one's were not stored", async () => {
+    const { view } = setup();
+    choose(await template('品牌甲.potx', { art: true }));
+    await screen.findByText(/正在使用模板：品牌甲/);
+    // The second template's art fails to store, so the store still holds the first one's.
+    vi.mocked(saveTemplateFile).mockResolvedValueOnce(false);
+    choose(await template('品牌乙.potx', { art: true }));
+    await screen.findByText(/正在使用模板：品牌乙/);
+    view.unmount();
+    const { notify } = setup();
+    await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：品牌乙' }));
+    await screen.findByText(/正在使用模板：品牌乙/);
+    expect(notify).toHaveBeenCalledWith(
+      '已恢复模板的颜色和字体。要带入徽标和背景，请重新选择模板文件。',
+    );
+    expect(screen.queryByRole('checkbox', { name: /带入徽标和背景/ })).not.toBeInTheDocument();
   });
 
   it('offers no art switch for a template without art', async () => {

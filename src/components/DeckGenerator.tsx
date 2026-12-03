@@ -133,8 +133,11 @@ function demoDeck(count: number): DeckContent {
 }
 const TEMPLATE_KEY = 'triobridge.presentation.template-theme.v1';
 const isHex = (value: unknown) => typeof value === 'string' && /^#[0-9A-F]{6}$/i.test(value);
-/** A remembered template; `art` marks one whose logos and backgrounds were stored too. */
-type RememberedTemplate = TemplateTheme & { art?: boolean };
+/**
+ * A remembered template. `art` is the id its logos and backgrounds were stored under, so only
+ * this template's art comes back with it.
+ */
+type RememberedTemplate = TemplateTheme & { art?: string };
 /** The last template theme used on this device, if storage has a usable one. */
 function loadTemplate(): RememberedTemplate | undefined {
   try {
@@ -286,7 +289,8 @@ export function DeckGenerator({
     setAppended(false);
     setConfirmAppend(false);
   }
-  function applyTemplate(value: TemplateTheme, withArt?: TemplateArt) {
+  /** Applies a template; `storedId` names art restored from the store, which is not saved again. */
+  function applyTemplate(value: RememberedTemplate, withArt?: TemplateArt, storedId?: string) {
     updateTheme(value.theme);
     setTemplate({ name: value.name, size: value.size });
     setTemplateArt(withArt);
@@ -299,10 +303,12 @@ export function DeckGenerator({
             ? 'standard'
             : 'template',
       );
-    const remembered = { ...value, ...(withArt && { art: true }) };
+    const id =
+      withArt && (storedId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    const remembered: RememberedTemplate = { ...value, ...(id && { art: id }) };
     setLastTemplate(remembered);
     rememberTemplate(remembered);
-    if (withArt) void saveTemplateFile(withArt.bytes);
+    if (withArt && id && !storedId) void saveTemplateFile({ id, bytes: withArt.bytes });
   }
   /** Reads a template's theme and, when it has any, its layouts and art. */
   async function readTemplate(file: Blob, name: string) {
@@ -319,9 +325,13 @@ export function DeckGenerator({
   }
   function applyLastTemplate(value: RememberedTemplate) {
     void run(t('读取上次的模板', 'Loading the last template'), async () => {
-      const bytes = value.art ? await loadTemplateFile() : undefined;
-      const withArt = bytes && (await readTemplateArt(new Blob([bytes])).catch(() => undefined));
-      applyTemplate(value, withArt);
+      // Only art stored under this template's id is its own; another template's never returns.
+      const stored = value.art ? await loadTemplateFile() : undefined;
+      const withArt =
+        stored && stored.id === value.art
+          ? await readTemplateArt(new Blob([stored.bytes])).catch(() => undefined)
+          : undefined;
+      applyTemplate(value, withArt, withArt && stored?.id);
       if (value.art && !withArt)
         notify(
           t(

@@ -10,7 +10,7 @@
   - The preview draws the template's backgrounds, pictures, shapes and lines. Art a browser cannot draw, such as EMF pictures, appears only in the exported file.
   - With the switch on, the slide size is the template's. Turn it off for colours and fonts only, as before.
   - The template is remembered on this device with its art. If it cannot be stored, **Use last template** restores colours and fonts and asks for the file again.
-  - Inserting into the open presentation keeps the source formatting, so PowerPoint may add the template's master as a second master.
+  - Inserting into the open presentation keeps the source formatting, so PowerPoint may add the template's master as a second master. The open presentation must have the template's slide size; otherwise turn the switch off to insert, or download the deck.
 - **Decks in your company template's colours and fonts.**
   - In 素材生成 → **Font and theme**, **Use a template file…** reads a `.pptx` or `.potx`. Inside PowerPoint, **Use the open presentation** reads the open deck.
   - The deck takes the template's background and text colours, title colour, accent and second colour, and chart colours (accents 3–6).
@@ -58,7 +58,7 @@
   - 预览会绘制模板的背景、图片、形状和线条。浏览器无法绘制的图形（如 EMF 图片）只出现在导出文件中。
   - 开启时页面尺寸与模板一致；关闭后只沿用颜色和字体，与之前相同。
   - 模板连同图形记在本机。无法保存时，「使用上次的模板」只恢复颜色和字体，并提示重新选择模板文件。
-  - 插入当前演示稿时保留源格式，PowerPoint 可能会把模板的母版作为第二个母版加入。
+  - 插入当前演示稿时保留源格式，PowerPoint 可能会把模板的母版作为第二个母版加入。当前演示稿的页面尺寸须与模板一致，否则请关闭该选项后再插入，或下载整稿。
 - **按公司模板的颜色和字体生成整稿。**
   - 在「素材生成」的「字体与主题」中，「使用模板文件…」读取 `.pptx` 或 `.potx` 模板；在 PowerPoint 中，「使用当前演示稿」读取当前稿。
   - 整稿使用模板的背景色、正文颜色、标题颜色、主强调色和第二颜色，图表依次使用模板的强调色 3–6。
