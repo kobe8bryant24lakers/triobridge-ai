@@ -70,9 +70,31 @@ function Element({
             textAlign: e.align ?? 'left',
             justifyContent: e.valign === 'top' ? 'flex-start' : 'center',
             whiteSpace: e.wrap === false ? 'nowrap' : 'pre-wrap',
+            ...(e.list && ({ '--slide-bullet': hex(e.list.color) } as CSSProperties)),
           }}
         >
-          <Words text={e.text} decorative={decorative} />
+          {e.list ? (
+            // Spacing is in em, so it shrinks with the text, as PowerPoint's auto-fit does.
+            <ul
+              className="slide-canvas-list"
+              style={{ paddingLeft: `${e.list.indent / e.fontSize}em` }}
+            >
+              {e.list.items.map((item, i) => (
+                <li
+                  key={i}
+                  style={
+                    i < e.list!.items.length - 1
+                      ? { marginBottom: `${e.list!.space / e.fontSize}em` }
+                      : undefined
+                  }
+                >
+                  <Words text={item} decorative={decorative} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Words text={e.text} decorative={decorative} />
+          )}
         </div>
       );
     case 'rect':

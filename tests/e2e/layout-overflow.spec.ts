@@ -10,10 +10,13 @@ interface Measure {
   size: string;
   slide: string;
   boxes: number;
-  /** The smallest rendered ÷ intended font size per element name; 1 means nothing shrank. */
-  worst: Record<string, number>;
+  /**
+   * The most shrink steps any box of each element name took. The canvas shrinks overflowing text
+   * in steps of 0.9×; counting steps avoids the rounding of fractional pixel sizes.
+   */
+  steps: Record<string, number>;
 }
-const smallest = (m: Measure) => Math.min(1, ...Object.values(m.worst));
+const mostSteps = (m: Measure) => Math.max(0, ...Object.values(m.steps));
 
 for (const lang of ['zh', 'en'] as const)
   test(`current slide layouts shrink no more text than before (${lang})`, async ({ page }) => {
@@ -26,10 +29,11 @@ for (const lang of ['zh', 'en'] as const)
         const names = data.names!.split(',');
         const nodes = [...section.querySelectorAll<HTMLElement>('.slide-canvas-text')];
         if (nodes.length !== names.length) throw Error(`${data.deck} ${data.slide}: box count`);
-        const worst: Record<string, number> = {};
+        const steps: Record<string, number> = {};
         nodes.forEach((node, i) => {
           const ratio = parseFloat(node.style.fontSize) / Number(node.dataset.size);
-          worst[names[i]] = Math.min(worst[names[i]] ?? 1, ratio);
+          const taken = Math.round(Math.log(ratio) / Math.log(0.9));
+          steps[names[i]] = Math.max(steps[names[i]] ?? 0, taken);
         });
         return {
           layout: data.layout!,
@@ -37,7 +41,7 @@ for (const lang of ['zh', 'en'] as const)
           size: data.size!,
           slide: data.slide!,
           boxes: nodes.length,
-          worst,
+          steps,
         };
       }),
     );
@@ -51,18 +55,18 @@ for (const lang of ['zh', 'en'] as const)
     // Titles, content and footers are compared separately, so a roomier title cannot hide a
     // more squeezed list on the same slide.
     const squeezed = after.flatMap((m) =>
-      Object.entries(m.worst)
-        .filter(([name, ratio]) => ratio < (before.get(where(m))!.worst[name] ?? 1) - 1e-6)
+      Object.entries(m.steps)
+        .filter(([name, taken]) => taken > (before.get(where(m))!.steps[name] ?? 0))
         .map(
-          ([name, ratio]) =>
-            `${where(m)} ${name}: ${ratio.toFixed(2)} < ${(before.get(where(m))!.worst[name] ?? 1).toFixed(2)}`,
+          ([name, taken]) =>
+            `${where(m)} ${name}: ${taken} shrink steps, ${before.get(where(m))!.steps[name] ?? 0} before`,
         ),
     );
     expect(squeezed, 'text that shrinks more than before').toEqual([]);
     for (const group of new Set(after.map((m) => `${m.deck} ${m.size}`))) {
       const shrunk = (layout: string) =>
         measures.filter(
-          (m) => m.layout === layout && `${m.deck} ${m.size}` === group && smallest(m) < 1 - 1e-6,
+          (m) => m.layout === layout && `${m.deck} ${m.size}` === group && mostSteps(m) > 0,
         ).length;
       console.log(`${group}: shrunk slides ${shrunk('legacy')} before, ${shrunk('current')} now`);
       expect(shrunk('current'), `${group} shrunk slides`).toBeLessThanOrEqual(shrunk('legacy'));

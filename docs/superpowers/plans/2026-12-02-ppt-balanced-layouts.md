@@ -82,6 +82,8 @@
 
 ### Task 2: Two-line takeaway titles and the review check
 
+> **Execution order: 1, 3, 4, 5, 6, 2, 7.** Two-line titles take height from the content area. On today's fixed-size content, that made the overflow comparison fail on four stress slides. The layouts from Tasks 3–5 fit their text to the area, so this task runs after them and every commit stays green.
+
 **Files:** `src/presentation/slide-scene.ts`, `src/components/DeckReview.tsx`, `tests/slide-scene.test.ts`, `tests/deck-review.test.ts` (new).
 
 **Interfaces:** produces `titleFit(title: string, widthPt: number, scale = 1): { fontSize: number; lines: 1 | 2; overflow: boolean }`. `fontSize` is in design points (24–30, before `scale`). A title fits `lines` when `ceil(textUnits × fontSize × scale ÷ (0.9 × widthPt)) ≤ lines`.

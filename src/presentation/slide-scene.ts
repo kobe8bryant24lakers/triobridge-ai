@@ -32,6 +32,11 @@ export type SceneElement =
       valign: 'top' | 'middle';
       wrap?: false;
       name: 'TrioBridge Title' | 'TrioBridge Content' | 'TrioBridge Footer';
+      /**
+       * A bullet list: one paragraph per item, and `text` is the items joined by newlines.
+       * `indent` and `space` (after each item but the last) are in points; `color` is RRGGBB.
+       */
+      list?: { items: string[]; indent: number; space: number; color: string };
     }
   | { kind: 'rect' | 'ellipse'; box: SceneBox; fill: string }
   | { kind: 'line'; box: SceneBox; color: string; width: number }
@@ -63,6 +68,32 @@ export interface SlideScene {
 export const color = (s: string) => s.replace(/^#/, '');
 export const textUnits = (value: string) =>
   [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
+
+/**
+ * The largest list size from `max` down to `min` design points whose estimated height fits 90% of
+ * the box. Lines are estimated per item against the width left of the bullet indent; items are
+ * spaced by half the font size. Returns `min` when nothing fits, leaving the rest to shrink-to-fit.
+ */
+export function fitList(
+  values: string[],
+  widthPt: number,
+  heightPt: number,
+  min: number,
+  max: number,
+  scale = 1,
+) {
+  const height = (size: number) =>
+    values.reduce(
+      (sum, value) =>
+        sum +
+        Math.max(1, Math.ceil((textUnits(value) * size) / (widthPt - 0.9 * size))) * size * 1.2,
+      0,
+    ) +
+    Math.max(0, values.length - 1) * 0.5 * size;
+  for (let design = max; design > min; design--)
+    if (height(design * scale) <= 0.9 * heightPt) return design;
+  return min;
+}
 
 type TextOptions = {
   color?: string;
@@ -125,22 +156,39 @@ export function layoutSlide(
   };
   const rect = (x: number, y: number, width: number, height: number, fill: string) =>
     elements.push({ kind: 'rect', box: { x: x * w, y: y * h, w: width * w, h: height * h }, fill });
-  const bullets = (
+  /** The design size that fits every list in its own box (paired lists share one size). */
+  const listSize = (lists: [string[], number, number][], min: number, max: number) =>
+    Math.min(
+      ...lists.map(([values, width, height]) =>
+        fitList(values, width * size.width, height * size.height, min, max, scale),
+      ),
+    );
+  const list = (
     values: string[],
     x: number,
     y: number,
     width: number,
     height: number,
-    font = 22,
+    design: number,
+    valign: 'top' | 'middle',
   ) => {
-    const gap = height / Math.max(1, values.length);
-    values.forEach((value, i) => {
-      elements.push({
-        kind: 'ellipse',
-        box: { x: x * w, y: (y + gap * i + 0.015) * h, w: 0.065 * scale, h: 0.065 * scale },
-        fill: color(theme.accent),
-      });
-      tx(value, x + 0.02, y + gap * i, width - 0.02, gap - 0.02, font, { valign: 'top' });
+    if (!values.length) return;
+    const fontSize = design * scale;
+    elements.push({
+      kind: 'text',
+      text: values.join('\n'),
+      box: { x: x * w, y: y * h, w: width * w, h: height * h },
+      fontSize,
+      fontFace: theme.font,
+      color: color(theme.ink),
+      valign,
+      name: 'TrioBridge Content',
+      list: {
+        items: values,
+        indent: Math.round(0.9 * fontSize),
+        space: Math.round(0.5 * fontSize),
+        color: color(theme.accent),
+      },
     });
   };
   const problem = (text: string, box: SceneBox) => {
@@ -172,19 +220,36 @@ export function layoutSlide(
       case 'bullets': {
         const items = page.bullets ?? [];
         if (page.arrangement === 'bulletsInColumns') {
-          const split = Math.ceil(items.length / 2);
-          bullets(items.slice(0, split), 0.065, 0.27, 0.415, 0.56, 22);
-          bullets(items.slice(split), 0.525, 0.27, 0.415, 0.56, 22);
-        } else bullets(items, 0.065, 0.27, 0.86, 0.56, 25);
+          // Paired lists start at the top and share one size, so their rows line up.
+          const halves = [
+            items.slice(0, Math.ceil(items.length / 2)),
+            items.slice(Math.ceil(items.length / 2)),
+          ];
+          const design = listSize(
+            halves.map((half): [string[], number, number] => [half, 0.415, 0.56]),
+            18,
+            24,
+          );
+          list(halves[0], 0.065, 0.27, 0.415, 0.56, design, 'top');
+          list(halves[1], 0.525, 0.27, 0.415, 0.56, design, 'top');
+        } else
+          list(items, 0.065, 0.27, 0.86, 0.56, listSize([[items, 0.86, 0.56]], 20, 28), 'middle');
         break;
       }
-      case 'twoColumn':
-        (page.columns ?? []).forEach((col, i) => {
+      case 'twoColumn': {
+        const columns = page.columns ?? [];
+        const design = listSize(
+          columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43]),
+          18,
+          24,
+        );
+        columns.forEach((col, i) => {
           const x = 0.055 + i * 0.46;
           tx(col.heading, x, 0.27, 0.42, 0.09, 24, { color: color(accentText), bold: true });
-          bullets(col.bullets, x, 0.4, 0.41, 0.43, 21);
+          list(col.bullets, x, 0.4, 0.41, 0.43, design, 'top');
         });
         break;
+      }
       case 'metrics': {
         const items = page.metrics ?? [],
           n = items.length;
@@ -267,13 +332,14 @@ export function layoutSlide(
             box,
           );
         if (page.bullets?.length)
-          bullets(
+          list(
             page.bullets,
             page.arrangement === 'imageRight' ? 0.055 : 0.62,
             0.27,
             0.32,
             0.56,
-            21,
+            listSize([[page.bullets, 0.32, 0.56]], 18, 24),
+            'middle',
           );
         break;
       }

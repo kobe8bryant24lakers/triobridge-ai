@@ -1,5 +1,5 @@
 import { beforeAll, describe, expect, it } from 'vitest';
-import { layoutSlide, type SceneElement } from '../src/presentation/slide-scene';
+import { fitList, layoutSlide, type SceneElement } from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
 import { parseDeck } from '../src/presentation/content';
 import { setUiLanguage, type UiLanguage } from '../src/i18n';
@@ -71,7 +71,7 @@ describe('slide scenes', () => {
     };
     const result = scene(crowded);
     expect(result.problems).toEqual([]);
-    expect(result.elements.filter((element) => element.kind === 'ellipse')).toHaveLength(6);
+    expect(result.elements.filter(isText).find((e) => e.list)?.list?.items).toHaveLength(6);
   });
 
   it('no text boxes overlap and all end above the footer', () => {
@@ -110,5 +110,55 @@ describe('slide scenes', () => {
     }
     setUiLanguage('zh-CN');
     expect(problems).toEqual([]);
+  });
+});
+
+describe('lists', () => {
+  const lists = (page: DeckSlide, size = WIDE) =>
+    layoutSlide(page, 1, 12, renderContext, DEFAULT_THEME, size)
+      .elements.filter(isText)
+      .filter((e) => e.list);
+
+  it('lays out bullets as one list in the middle of its area, with accent bullets', () => {
+    const page = find('bullets');
+    const [list, ...others] = lists(page);
+    expect(others).toEqual([]);
+    expect(list.list).toMatchObject({ items: page.bullets, color: '28604A' });
+    expect(list.text).toBe(page.bullets!.join('\n'));
+    expect([list.valign, list.name]).toEqual(['middle', 'TrioBridge Content']);
+    expect(list.list!.space).toBe(Math.round(0.5 * list.fontSize));
+    expect(list.list!.indent).toBe(Math.round(0.9 * list.fontSize));
+    expect(kinds(page)).not.toContain('ellipse');
+  });
+
+  it('pairs column lists at the top with one font size', () => {
+    for (const page of [stressDecks.zh.slides[2], stressDecks.zh.slides[3]]) {
+      const found = lists(page);
+      expect(found.map((e) => e.valign)).toEqual(['top', 'top']);
+      expect(found[0].fontSize).toBe(found[1].fontSize);
+    }
+    const two = layoutSlide(find('twoColumn'), 1, 12, renderContext, DEFAULT_THEME, WIDE);
+    const headings = two.elements
+      .filter(isText)
+      .filter((e) => e.text === '现状' || e.text === '下一步');
+    const columns = two.elements.filter(isText).filter((e) => e.list);
+    headings.forEach((heading, i) =>
+      expect(columns[i].box.y).toBeGreaterThanOrEqual(heading.box.y + heading.box.h),
+    );
+  });
+
+  it('centers the bullets beside an image', () => {
+    const page = slides.find((s) => s.layout === 'image' && s.bullets?.length)!;
+    expect(lists(page).map((e) => e.valign)).toEqual(['middle']);
+  });
+
+  it('sizes a list to its content within its range', () => {
+    const area = [0.86 * 960, 0.56 * 540] as const;
+    expect(fitList(['响应时间缩短到 8 小时'], ...area, 20, 28)).toBe(28);
+    const long = stressDecks.zh.slides[1].bullets!;
+    const short = ['响应时间缩短到 8 小时', '新版入门指南上线'];
+    expect(fitList(long, ...area, 20, 28)).toBeLessThan(fitList(short, ...area, 20, 28));
+    expect(fitList(long, ...area, 20, 28)).toBeGreaterThanOrEqual(20);
+    expect(fitList(long, 0.86 * 720, 0.56 * 540, 20, 28, 0.75)).toBeGreaterThanOrEqual(20);
   });
 });
