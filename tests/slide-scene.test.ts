@@ -233,6 +233,11 @@ describe('line estimate', () => {
     expect(lineCount('Customer response time f', 23, 160.8)).toBe(3);
     expect(lineCount('x'.repeat(30), 10, 100)).toBe(2);
   });
+
+  it('counts a space as half a letter', () => {
+    // Eight words of 2.24 em with 0.28 em spaces need 19.88 em: one line of 20 em.
+    expect(lineCount('word '.repeat(8).trim(), 10, 200)).toBe(1);
+  });
 });
 
 describe('metric cards', () => {

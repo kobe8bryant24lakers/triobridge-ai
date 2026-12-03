@@ -73,7 +73,7 @@ const TOKENS = /[^\x00-\x7F]|[\x21-\x7E]+[\t ]*|[\t ]+/g;
 /**
  * Estimates how many lines `value` takes at `size` points in a box `widthPt` wide, wrapping as a
  * text box does: CJK characters break anywhere, Latin words move to the next line whole, and a
- * word longer than a line breaks inside. Widths come from `textUnits`.
+ * word longer than a line breaks inside. Widths come from `textUnits`, with spaces at 0.28 em.
  */
 export function lineCount(value: string, size: number, widthPt: number) {
   const room = widthPt / size;
@@ -82,8 +82,9 @@ export function lineCount(value: string, size: number, widthPt: number) {
     lines++;
     let used = 0;
     for (const token of paragraph.match(TOKENS) ?? []) {
+      // A space is about half as wide as a letter.
       const visible = textUnits(token.trimEnd()),
-        full = textUnits(token);
+        full = visible + 0.28 * (token.length - token.trimEnd().length);
       if (used > 0 && used + visible > room) {
         lines++;
         used = 0;
