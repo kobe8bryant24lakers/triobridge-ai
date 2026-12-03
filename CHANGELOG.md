@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Balanced PowerPoint slides.**
+  - Bullets are real PowerPoint bullet lists: one text box per list, with accent-coloured bullets, sized to fit and centered. Paired lists and two-column slides are centered as a block, with their rows aligned.
+  - Metrics sit on tinted cards of one height, centered as a row.
+  - Process steps sit on a connector line, with each title and detail beneath its circle. Stacked steps size each row to its content.
+  - A takeaway title that needs two lines gets two lines of about equal length, at 30 down to 24 pt, and the content moves down to make room. **Review deck** now flags only titles that would still run past two lines.
+  - The cover no longer shows “01”, and the closing slide no longer shows “END”.
+  - Text sizes come from estimates that wrap English at word boundaries. Cards and steps give up spacing before their text shrinks.
+  - Charts, tables, image-only slides, speaker notes and embedded chart data are unchanged.
 - **PowerPoint deck preview.**
   - The preview now draws slides from the same layout as the exported PPTX: text, shapes, charts, tables, images, footers and backgrounds. Fonts and automatic text shrinking still follow PowerPoint.
   - Every slide appears as a thumbnail you can select. Slides the export would refuse, such as a table too dense to read or a removed picture, are marked with the reason.
@@ -26,6 +34,14 @@
 
 ### 简体中文
 
+- **PPT 页面排版更均衡。**
+  - 要点改为真正的 PowerPoint 项目符号列表：每组要点一个文本框，项目符号使用主题色，字号按内容自动选择，并在版面中居中。双栏要点和左右分栏页作为一个整体居中，两栏行首对齐。
+  - 指标放在等高的浅色卡片上，整行居中。
+  - 流程步骤由连接线串起编号圆点，每步的标题和说明紧贴圆点下方；纵向步骤按内容决定每行高度。
+  - 需要两行的结论标题按 30 到 24 磅分成长度相近的两行，内容区随之下移。「检查成稿」只提示在 24 磅下仍超过两行的标题。
+  - 封面不再显示「01」，结束页不再显示「END」。
+  - 字号估算按英文单词换行；卡片和步骤会先收紧间距，再缩小文字。
+  - 图表、表格、纯图片页、演讲备注和图表内嵌数据不变。
 - **PPT 整稿预览。**
   - 预览改为按导出 PPTX 的同一版式绘制页面，包括文字、形状、图表、表格、图片、页脚和背景。字体和自动缩小仍以 PowerPoint 为准。
   - 所有页面以缩略图列出，点一下即可切换。导出会拒绝的页面（如表格过密、图片已移除）会标出原因。
