@@ -25,6 +25,12 @@ export const DEFAULT_THEME: PresentationTheme = {
 export const WIDE: PageSize = { width: 960, height: 540 };
 export const STANDARD: PageSize = { width: 720, height: 540 };
 const color = (s: string) => s.replace(/^#/, '');
+const frameBoxes = ({ frame }: PresentationTheme) =>
+  frame
+    ? [frame.content, frame.cover?.title, frame.cover?.subtitle].filter(
+        (b): b is NonNullable<typeof b> => Boolean(b),
+      )
+    : [];
 function validateTheme(theme: PresentationTheme, size: PageSize) {
   const fonts = [theme.font, theme.headingFont, theme.fontEa, theme.headingFontEa];
   const colors = [theme.accent, theme.ink, theme.background, ...(theme.palette ?? [])];
@@ -32,7 +38,15 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
     !theme.font.trim() ||
     fonts.some((f) => f !== undefined && (!f.trim() || f.length > 80)) ||
     !colors.every((s) => /^#[A-F\d]{6}$/i.test(s)) ||
-    (theme.titleInk !== undefined && !/^#[A-F\d]{6}$/i.test(theme.titleInk))
+    (theme.titleInk !== undefined && !/^#[A-F\d]{6}$/i.test(theme.titleInk)) ||
+    !frameBoxes(theme).every(
+      (b) =>
+        [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&
+        b.w > 0 &&
+        b.h > 0 &&
+        b.x + b.w <= 1 + 1e-9 &&
+        b.y + b.h <= 1 + 1e-9,
+    )
   )
     throw new Error(t('演示稿主题无效。', 'Invalid presentation theme.'));
   if (![size.width, size.height].every((n) => Number.isFinite(n) && n >= 200 && n <= 4000))

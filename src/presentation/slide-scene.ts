@@ -214,6 +214,42 @@ export function layoutSlide(
   theme: PresentationTheme,
   size: PageSize,
 ): SlideScene {
+  const frame = theme.frame;
+  if (!frame) return layoutOnPage(page, index, total, context, theme, size);
+  const content = frame.content;
+  if ((page.layout === 'cover' || page.layout === 'closing') && frame.cover)
+    return layoutOnPage(page, index, total, context, theme, size, {
+      ...frame.cover,
+      footer: content.y + content.h - 0.045,
+    });
+  // Inside a template, content slides are laid out on a page the size of the template's title
+  // and body area, then moved onto it, clear of the template's own art.
+  const scene = layoutOnPage(page, index, total, context, theme, {
+    width: content.w * size.width,
+    height: content.h * size.height,
+  });
+  const dx = (content.x * size.width) / 72,
+    dy = (content.y * size.height) / 72;
+  return {
+    ...scene,
+    elements: scene.elements.map((e) => ({
+      ...e,
+      box: { ...e.box, x: e.box.x + dx, y: e.box.y + dy },
+    })),
+  };
+}
+
+type Fraction = { x: number; y: number; w: number; h: number };
+function layoutOnPage(
+  page: DeckSlide,
+  index: number,
+  total: number,
+  context: MaterialContext,
+  theme: PresentationTheme,
+  size: PageSize,
+  /** A template's title slide: where the title and subtitle go, and the footer's top. */
+  templateCover?: { title: Fraction; subtitle?: Fraction; footer: number },
+): SlideScene {
   const elements: SceneElement[] = [];
   const problems: string[] = [];
   const w = size.width / 72,
@@ -323,7 +359,42 @@ export function layoutSlide(
     problems.push(text);
     elements.push({ kind: 'placeholder', box, text });
   };
-  if (page.layout === 'cover' || page.layout === 'closing') {
+  if (templateCover) {
+    // The template's title slide draws its own art; text goes in its placeholders.
+    const fit = (value: string, b: Fraction, max: number, min: number) => {
+      let design = max;
+      while (
+        design > min &&
+        lineCount(value, design * scale, 0.9 * b.w * size.width) * design * scale * 1.2 >
+          0.9 * b.h * size.height
+      )
+        design--;
+      return design;
+    };
+    const { title } = templateCover;
+    tx(page.title, title.x, title.y, title.w, title.h, fit(page.title, title, 40, 28), {
+      bold: true,
+      heading: true,
+    });
+    const subtitle = templateCover.subtitle ?? {
+      x: title.x,
+      y: title.y + title.h + 0.03,
+      w: title.w,
+      h: 0.15,
+    };
+    if (page.subtitle)
+      tx(
+        page.subtitle,
+        subtitle.x,
+        subtitle.y,
+        subtitle.w,
+        subtitle.h,
+        fit(page.subtitle, subtitle, 22, 16),
+        {
+          valign: 'top',
+        },
+      );
+  } else if (page.layout === 'cover' || page.layout === 'closing') {
     rect(0, 0, 0.36, 1, color(theme.accent));
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
@@ -716,14 +787,30 @@ export function layoutSlide(
     sourceNames.length
       ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
       : t('请核对内容与数据', 'Verify the content and data'),
-    page.layout === 'cover' || page.layout === 'closing' ? 0.42 : 0.055,
-    0.925,
-    page.layout === 'cover' || page.layout === 'closing' ? 0.43 : 0.79,
+    templateCover
+      ? templateCover.title.x
+      : page.layout === 'cover' || page.layout === 'closing'
+        ? 0.42
+        : 0.055,
+    templateCover ? templateCover.footer : 0.925,
+    templateCover
+      ? templateCover.title.w - 0.1
+      : page.layout === 'cover' || page.layout === 'closing'
+        ? 0.43
+        : 0.79,
     0.035,
     9,
     { color: color(readableOn(theme.background, '#647569')) },
   );
-  tx(`${index + 1} / ${total}`, 0.86, 0.925, 0.085, 0.035, 10, { align: 'right' });
+  tx(
+    `${index + 1} / ${total}`,
+    templateCover ? templateCover.title.x + templateCover.title.w - 0.085 : 0.86,
+    templateCover ? templateCover.footer : 0.925,
+    0.085,
+    0.035,
+    10,
+    { align: 'right' },
+  );
   return {
     elements,
     problems,
