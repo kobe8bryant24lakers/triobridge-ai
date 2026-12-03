@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Decks in your company template's colours and fonts.**
+  - In 素材生成 → **Font and theme**, **Use a template file…** reads a `.pptx` or `.potx`. Inside PowerPoint, **Use the open presentation** reads the open deck.
+  - The deck takes the template's background and text colours, title colour, accent and second colour, and chart colours (accents 3–6).
+  - Heading and body fonts follow the template. Text with Chinese uses the template's Chinese font, and other text its Latin font.
+  - The page size follows the template; sizes other than 16:9 or 4:3 appear as a template-size choice.
+  - The template is read on this device and never sent to a model. Logos and background pictures are not carried over.
+  - The last template is remembered on this device, and **Restore default theme** returns to the default.
 - **Balanced PowerPoint slides.**
   - Bullets are real PowerPoint bullet lists: one text box per list, with accent-coloured bullets, sized to fit and centered. Paired lists and two-column slides are centered as a block, with their rows aligned.
   - Metrics sit on tinted cards of one height, centered as a row.
@@ -34,6 +41,13 @@
 
 ### 简体中文
 
+- **按公司模板的颜色和字体生成整稿。**
+  - 在「素材生成」的「字体与主题」中，「使用模板文件…」读取 `.pptx` 或 `.potx` 模板；在 PowerPoint 中，「使用当前演示稿」读取当前稿。
+  - 整稿使用模板的背景色、正文颜色、标题颜色、主强调色和第二颜色，图表依次使用模板的强调色 3–6。
+  - 标题和正文字体沿用模板。含中文的文字使用模板的中文字体，其余文字使用西文字体。
+  - 页面尺寸沿用模板；不是 16:9 或 4:3 时，「页面比例」会多出「模板尺寸」。
+  - 模板只在本机读取，不发送给模型。徽标和背景图片不会带入。
+  - 上次使用的模板会记在本机，「改回默认主题」可恢复默认。
 - **PPT 页面排版更均衡。**
   - 要点改为真正的 PowerPoint 项目符号列表：每组要点一个文本框，项目符号使用主题色，字号按内容自动选择，并在版面中居中。双栏要点和左右分栏页作为一个整体居中，两栏行首对齐。
   - 指标放在等高的浅色卡片上，整行居中。
