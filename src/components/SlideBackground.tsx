@@ -34,7 +34,7 @@ export function useBackgroundPictures(run: PresentationRuntime['run']) {
       true,
     );
   };
-  return { withPictures, pick };
+  return { withPictures, pick, pictures };
 }
 export function fillStyle(
   fill: SlideBackground | undefined,

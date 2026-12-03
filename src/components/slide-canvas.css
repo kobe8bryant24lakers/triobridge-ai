@@ -1,0 +1,98 @@
+/* A slide drawn at its point size, scaled to the available width. */
+.slide-canvas {
+  position: relative;
+  width: 100%;
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+.slide-canvas-stage {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+  transform-origin: 0 0;
+}
+
+.slide-canvas-stage > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.slide-canvas-text {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.slide-canvas [data-text]::before {
+  content: attr(data-text);
+}
+
+.slide-canvas-chart .chart-preview {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  margin: 0;
+}
+
+.slide-canvas-chart .chart-preview svg {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+}
+
+.slide-canvas-table table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.slide-canvas-table th,
+.slide-canvas-table td {
+  padding: 5px;
+  border: 0.5px solid #dde5de;
+  text-align: left;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+
+.slide-canvas-placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  border: 3px dashed #b07a1c;
+  background: #fff8e8;
+  color: #70551a;
+  font-size: 20px;
+  text-align: center;
+}
+
+.slide-canvas-problem {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff8e8;
+  color: #70551a;
+  border: 1px solid #b07a1c;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.slide-canvas-problems {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  color: #70551a;
+  font-size: 12px;
+}

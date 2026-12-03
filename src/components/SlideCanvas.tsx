@@ -1,0 +1,237 @@
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { layoutSlide, type SceneElement } from '../presentation/slide-scene';
+import type {
+  DeckSlide,
+  MaterialContext,
+  PageSize,
+  PresentationTheme,
+} from '../presentation/types';
+import { ChartPreview } from './PresentationPreview';
+import { fillStyle } from './SlideBackground';
+import './slide-canvas.css';
+
+interface Props {
+  page: DeckSlide;
+  index: number;
+  total: number;
+  context: MaterialContext;
+  theme: PresentationTheme;
+  size: PageSize;
+  /** Thumbnails: hidden from assistive technology and drawn without text nodes. */
+  decorative?: boolean;
+  label?: string;
+  /** Lists the reasons the export would refuse this slide under the drawing. */
+  showProblems?: boolean;
+}
+
+const px = (inches: number) => inches * 72;
+const hex = (value: string) => (value.startsWith('#') ? value : '#' + value);
+const MAX_SHRINK_STEPS = 10;
+
+/** Text in a thumbnail is drawn from an attribute, so it never duplicates page text. */
+function Words({ text, decorative }: { text: string; decorative?: boolean }) {
+  return decorative ? <span data-text={text} /> : <span>{text}</span>;
+}
+
+function Element({
+  element: e,
+  decorative,
+  theme,
+}: {
+  element: SceneElement;
+  decorative?: boolean;
+  theme: PresentationTheme;
+}) {
+  const box: CSSProperties = {
+    left: px(e.box.x),
+    top: px(e.box.y),
+    width: px(e.box.w),
+    height: px(e.box.h),
+  };
+  switch (e.kind) {
+    case 'text':
+      return (
+        <div
+          className="slide-canvas-text"
+          data-size={e.fontSize}
+          style={{
+            ...box,
+            fontSize: e.fontSize,
+            fontFamily: `"${e.fontFace}", system-ui, sans-serif`,
+            color: hex(e.color),
+            fontWeight: e.bold ? 700 : 400,
+            textAlign: e.align ?? 'left',
+            justifyContent: e.valign === 'top' ? 'flex-start' : 'center',
+            whiteSpace: e.wrap === false ? 'nowrap' : 'pre-wrap',
+          }}
+        >
+          <Words text={e.text} decorative={decorative} />
+        </div>
+      );
+    case 'rect':
+    case 'ellipse':
+      return (
+        <div
+          style={{
+            ...box,
+            background: hex(e.fill),
+            borderRadius: e.kind === 'ellipse' ? '50%' : 0,
+          }}
+        />
+      );
+    case 'line':
+      return <div style={{ ...box, height: 0, borderTop: `${e.width}px solid ${hex(e.color)}` }} />;
+    case 'image':
+      return (
+        <img src={e.data} alt={decorative ? '' : e.alt} style={{ ...box, objectFit: 'fill' }} />
+      );
+    case 'chart':
+      return (
+        <div className="slide-canvas-chart" style={box}>
+          <ChartPreview data={e.data} kind={e.type} unit={e.unit} theme={theme} />
+        </div>
+      );
+    case 'table':
+      return (
+        <div className="slide-canvas-table" style={box}>
+          <table
+            style={{
+              fontSize: e.fontSize,
+              fontFamily: `"${e.font}", system-ui, sans-serif`,
+              color: hex(e.ink),
+              background: hex(e.bodyFill),
+            }}
+          >
+            <colgroup>
+              {e.colW.map((width, i) => (
+                <col key={i} style={{ width: px(width) }} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr style={{ height: px(e.rowH[0]) }}>
+                {e.headers.map((header, i) => (
+                  <th key={i} style={{ background: hex(e.headerFill), color: hex(e.headerInk) }}>
+                    <Words text={header} decorative={decorative} />
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {e.rows.map((row, r) => (
+                <tr key={r} style={{ height: px(e.rowH[r + 1]) }}>
+                  {row.map((cell, c) => (
+                    <td key={c}>
+                      <Words text={cell} decorative={decorative} />
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case 'placeholder':
+      return (
+        <div className="slide-canvas-placeholder" style={box}>
+          <Words text={e.text} decorative={decorative} />
+        </div>
+      );
+  }
+}
+
+/**
+ * Draws a generated slide from the same scene the PPTX export uses. The stage is laid out at
+ * the slide's point size and scaled to the available width, so text wraps as it would at full
+ * size. Fonts come from the browser and auto-shrink is approximated.
+ */
+function SlideCanvasView({
+  page,
+  index,
+  total,
+  context,
+  theme,
+  size,
+  decorative,
+  label,
+  showProblems,
+}: Props) {
+  const scene = useMemo(
+    () => layoutSlide(page, index, total, context, theme, size),
+    [page, index, total, context, theme, size],
+  );
+  const frame = useRef<HTMLElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(1);
+  useLayoutEffect(() => {
+    const element = frame.current;
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const update = () => {
+      if (element.clientWidth) setScale(element.clientWidth / size.width);
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [size.width]);
+  // Approximates PowerPoint's shrink-on-overflow. Unscaled layout sizes are not affected by the
+  // transform; boxes without a layout height (tests) are skipped.
+  useLayoutEffect(() => {
+    stage.current?.querySelectorAll<HTMLElement>('.slide-canvas-text').forEach((node) => {
+      const base = Number(node.dataset.size);
+      node.style.fontSize = `${base}px`;
+      for (
+        let step = 1;
+        step <= MAX_SHRINK_STEPS &&
+        node.clientHeight > 0 &&
+        node.scrollHeight > node.clientHeight + 1;
+        step++
+      )
+        node.style.fontSize = `${base * 0.9 ** step}px`;
+    });
+  }, [scene]);
+  const image = (id: string) => context.materials.find((m) => m.id === id)?.image?.data;
+  return (
+    <>
+      <figure
+        ref={frame}
+        className="slide-canvas"
+        aria-label={decorative ? undefined : label}
+        aria-hidden={decorative ? true : undefined}
+        style={{ aspectRatio: `${size.width} / ${size.height}` }}
+      >
+        <div
+          ref={stage}
+          className="slide-canvas-stage"
+          style={{
+            width: size.width,
+            height: size.height,
+            transform: `scale(${scale})`,
+            backgroundColor: theme.background,
+            ...fillStyle(
+              page.background ?? theme.fill ?? { kind: 'solid', color: theme.background },
+              image,
+            ),
+          }}
+        >
+          {scene.elements.map((element, i) => (
+            <Element key={i} element={element} decorative={decorative} theme={theme} />
+          ))}
+        </div>
+        {scene.problems.length > 0 && (
+          <span className="slide-canvas-problem" title={scene.problems.join('\n')}>
+            !
+          </span>
+        )}
+      </figure>
+      {showProblems && scene.problems.length > 0 && (
+        <ul className="slide-canvas-problems">
+          {scene.problems.map((problem) => (
+            <li key={problem}>{problem}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+export const SlideCanvas = memo(SlideCanvasView);
