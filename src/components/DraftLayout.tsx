@@ -3,6 +3,7 @@ import { PanelsTopLeft } from 'lucide-react';
 import { t } from '../i18n';
 import { arrangementName, suggestedArrangement } from '../presentation/layout-optimization';
 import { SlideCanvas } from './SlideCanvas';
+import type { ArtSlide } from '../presentation/template-art';
 import { WIDE } from '../presentation/render';
 import type {
   DeckContent,
@@ -18,10 +19,13 @@ export function DraftLayout({
   context,
   theme,
   size = WIDE,
+  art,
 }: {
   context: MaterialContext;
   theme: PresentationTheme;
   size?: PageSize;
+  /** A template's art for content and cover slides, drawn under the reflowed slide. */
+  art?: { content: ArtSlide; cover: ArtSlide };
   deck: DeckContent;
   currentPage?: number;
   busy: boolean;
@@ -127,6 +131,12 @@ export function DraftLayout({
                 theme={theme}
                 size={size}
                 label={t('重排后的页面', 'Slide after reflow')}
+                art={
+                  art &&
+                  (['cover', 'closing'].includes(deck.slides[previewSlide.i].layout)
+                    ? art.cover
+                    : art.content)
+                }
               />
             </>
           )}

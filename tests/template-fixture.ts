@@ -1,5 +1,5 @@
 import PptxGenJS from 'pptxgenjs';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate';
 
 // Builds a company-template file from a pptxgenjs deck by editing its theme, master and
 // presentation parts as text, so it runs in Vitest (jsdom) and in Playwright (Node).
@@ -50,12 +50,49 @@ export const TEMPLATE_ART = {
   coverTitle: { x: 1524000, y: 1122363, w: 9144000, h: 2387600 },
   coverSubtitle: { x: 1524000, y: 3602038, w: 9144000, h: 1655762 },
 };
-// Two 1×1 PNGs and a few bytes standing in for an EMF.
-const RED_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
-const BLUE_PNG =
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
-const bytes = (base64: string) => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+/** A solid-colour PNG, so the art is visible in previews and screenshots. */
+function solidPng(width: number, height: number, rgb: [number, number, number]) {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (data: Uint8Array) => {
+    let c = 0xffffffff;
+    for (const byte of data) c = table[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(strToU8(type), 4);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const hv = new DataView(header.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = new Uint8Array(height * (1 + width * 3));
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) rows.set(rgb, y * (1 + width * 3) + 1 + x * 3);
+  const parts = [
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', zlibSync(rows)),
+    chunk('IEND', new Uint8Array()),
+  ];
+  const png = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    png.set(part, at);
+    at += part.length;
+  }
+  return png;
+}
 
 const NS =
   'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
@@ -154,8 +191,8 @@ export async function templateBytes(
       xml.replace('presentationml.presentation.main+xml', 'presentationml.template.main+xml'),
     );
   if (options.art) {
-    files['ppt/media/logo.png'] = bytes(RED_PNG);
-    files['ppt/media/cover.png'] = bytes(BLUE_PNG);
+    files['ppt/media/logo.png'] = solidPng(80, 30, [200, 16, 46]);
+    files['ppt/media/cover.png'] = solidPng(16, 9, [15, 76, 129]);
     files['ppt/media/mark.emf'] = strToU8('EMF stand-in');
     edit(master, (xml) => xml.replace('</p:spTree>', MASTER_ART + '</p:spTree>'));
     edit('ppt/slideMasters/_rels/slideMaster1.xml.rels', (xml) =>

@@ -7,6 +7,13 @@ import { createDemoPresentation } from '../src/office/presentation-demo';
 import type { PresentationAccess } from '../src/presentation/types';
 import { setUiLanguage } from '../src/i18n';
 import { templateBytes, type TemplateFixture } from './template-fixture';
+import { renderDeck } from '../src/presentation/render';
+
+// Spy on exports and skip the browser download.
+vi.mock('../src/presentation/render', async (original) => {
+  const actual = await original<typeof import('../src/presentation/render')>();
+  return { ...actual, renderDeck: vi.fn(actual.renderDeck), downloadPresentation: vi.fn() };
+});
 
 const slides = ['季度复盘', '下一步'].map((title) => ({
   title,
@@ -163,6 +170,38 @@ describe('template themes in 素材生成', () => {
   it('hides the open-presentation choice when PowerPoint cannot export it', () => {
     setup();
     expect(screen.queryByRole('button', { name: '使用当前演示稿' })).not.toBeInTheDocument();
+  });
+
+  it("includes a template's logos and backgrounds by default and locks the page size", async () => {
+    setup();
+    choose(await template('公司模板.potx', { art: true }));
+    const include = await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    expect(include).toBeChecked();
+    expect(screen.getByLabelText('页面比例')).toBeDisabled();
+    expect(screen.getByText('使用模板版式时页面尺寸与模板一致。')).toBeInTheDocument();
+    const preview = await generate();
+    const figure = preview.getByRole('figure', { name: '第 1 页预览' });
+    expect(figure.querySelector('.slide-canvas-art img')).not.toBeNull();
+    await userEvent.click(preview.getByRole('button', { name: '下载完整 PPT' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(renderDeck)).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ frame: expect.anything() }),
+        { width: 960, height: 540 },
+        expect.objectContaining({ layouts: expect.anything() }),
+      ),
+    );
+    await userEvent.click(include);
+    expect(figure.querySelector('.slide-canvas-art')).toBeNull();
+    expect(screen.getByLabelText('页面比例')).not.toBeDisabled();
+  });
+
+  it('offers no art switch for a template without art', async () => {
+    setup();
+    choose(await template());
+    await screen.findByText(/正在使用模板/);
+    expect(screen.queryByRole('checkbox', { name: /带入徽标和背景/ })).not.toBeInTheDocument();
   });
 
   it('speaks English', async () => {

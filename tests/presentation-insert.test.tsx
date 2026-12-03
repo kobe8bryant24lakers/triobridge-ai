@@ -119,6 +119,7 @@ describe('append generated PowerPoint pages independently of selection', () => {
       f.props.context,
       expect.any(Object),
       f.target.size,
+      undefined, // no template art
     );
     expect(f.access.insert).toHaveBeenCalledWith('rendered-pptx', 8, f.target);
     expect(vi.mocked(f.access.insert).mock.calls[0][2]).toBe(f.target);
