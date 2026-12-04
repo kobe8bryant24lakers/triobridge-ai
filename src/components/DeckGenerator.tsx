@@ -1,7 +1,7 @@
 import './deck-generator.css';
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -31,7 +31,7 @@ import {
   WIDE,
 } from '../presentation/render';
 import { BackgroundPicker, useBackgroundPictures } from './SlideBackground';
-import { SlidePreview } from './PresentationPreview';
+import { SlideCanvas } from './SlideCanvas';
 import type { PresentationRuntime } from './presentation-runtime';
 import {
   appendEditingTurn,
@@ -159,7 +159,7 @@ export function DeckGenerator({
   }, [plan]);
   const previewHeading = useRef<HTMLHeadingElement>(null);
   const slidePicker = useRef<HTMLSelectElement>(null);
-  const deliveryHeading = useRef<HTMLHeadingElement>(null);
+  const thumbStrip = useRef<HTMLOListElement>(null);
   const focusGeneratedPreview = useRef(false);
   useEffect(() => {
     if (draft && focusGeneratedPreview.current) {
@@ -443,6 +443,19 @@ export function DeckGenerator({
     );
   }
   const current = draft?.slides[page];
+  // One stable context per draft, so unchanged slide canvases skip re-drawing while editing.
+  const previewContext = useMemo(
+    () => usedContext && localPictures.withPictures(usedContext),
+    [usedContext, localPictures.pictures],
+  );
+  const previewSize = ratio === 'wide' ? WIDE : STANDARD;
+  // Keep the selected thumbnail in view by scrolling the strip only, never the page.
+  useEffect(() => {
+    const strip = thumbStrip.current;
+    const selected = strip?.querySelector<HTMLElement>('[aria-current="true"]');
+    if (strip && selected && strip.scrollWidth > strip.clientWidth)
+      strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
+  }, [page, draft]);
   const slidePlan = plan && (
     <SlidePlan
       plan={plan}
@@ -625,14 +638,6 @@ export function DeckGenerator({
             <span>
               {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
             </span>
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => deliveryHeading.current?.focus()}
-            >
-              {t('下载与使用', 'Use or download')}
-              <ArrowDown size={14} aria-hidden="true" />
-            </button>
           </div>
           {outdated && (
             <p className="notice warning" role="status">
@@ -651,6 +656,37 @@ export function DeckGenerator({
               onChange={(e) => setDraft({ ...draft, title: e.target.value })}
             />
           </label>
+          <ol
+            ref={thumbStrip}
+            className="deck-thumbnails"
+            aria-label={t('幻灯片缩略图', 'Slide thumbnails')}
+          >
+            {draft.slides.map((slide, i) => (
+              <li key={i}>
+                <button
+                  type="button"
+                  className="deck-thumbnail"
+                  aria-label={t(`第 ${i + 1} 页：${slide.title}`, `Slide ${i + 1}: ${slide.title}`)}
+                  aria-current={i === page ? 'true' : undefined}
+                  disabled={busy}
+                  onClick={() => setPage(i)}
+                >
+                  <SlideCanvas
+                    page={slide}
+                    index={i}
+                    total={draft.slides.length}
+                    context={previewContext!}
+                    theme={theme}
+                    size={previewSize}
+                    decorative
+                  />
+                  <span className="deck-thumbnail-number" aria-hidden="true">
+                    {i + 1}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ol>
           <div className="page-picker">
             <label>
               {t('预览页面', 'Preview slide')}
@@ -690,24 +726,143 @@ export function DeckGenerator({
               </button>
             </div>
           </div>
-          <SlidePreview
-            page={current}
-            context={localPictures.withPictures(usedContext)}
-            theme={theme}
-          />
+          <div className="deck-preview">
+            <SlideCanvas
+              page={current}
+              index={page}
+              total={draft.slides.length}
+              context={previewContext!}
+              theme={theme}
+              size={previewSize}
+              label={t(`第 ${page + 1} 页预览`, `Slide ${page + 1} preview`)}
+              showProblems
+              titleHeading
+            />
+          </div>
           <p className="field-help">
             {t(
-              '内容与版式概览；最终排版请在 PowerPoint 中核对。来源：',
-              'Check the final layout in PowerPoint. Sources: ',
+              '预览按导出版式绘制；字体和自动缩小以 PowerPoint 为准。',
+              'Drawn from the export layout. Fonts and automatic text shrinking follow PowerPoint.',
             )}
+          </p>
+          <p className="field-help">
+            {t('来源：', 'Sources: ')}
             {current.sources
               .map((id) => usedContext.materials.find((m) => m.id === id)?.name)
               .join(t('、', ', ')) ||
               t('未引用素材，需核实事实', 'No sources cited. Verify the facts.')}
           </p>
-          <section aria-labelledby="draft-slide-tools-heading">
+          <h3 className="draft-delivery-heading">{t('使用这份草稿', 'Use this draft')}</h3>
+          <p className="field-help">
+            {t('下载 PPTX 可保存当前预览。', 'Download the PPTX to save this preview.')}
+            {onEditCopy &&
+              t(
+                ' 在工作副本中可逐项调整页面对象。',
+                ' Open a working copy to edit individual slide objects.',
+              )}
+          </p>
+          <div className="button-row ppt-export">
+            {onEditCopy && (
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy || outdated}
+                onClick={() => void exportTo('edit')}
+              >
+                <FilePenLine size={17} />
+                {t('在工作副本中继续编辑', 'Continue editing in a working copy')}
+              </button>
+            )}
+            <button
+              className="primary"
+              disabled={busy || outdated}
+              onClick={() => void exportTo('download')}
+            >
+              <Download size={17} />
+              {t('下载完整 PPT', 'Download full deck')}
+            </button>
+            {access?.capabilities.create && (
+              <button
+                className="secondary"
+                disabled={busy || outdated}
+                onClick={() => void exportTo('open')}
+              >
+                <Presentation size={17} />
+                {t('在 PowerPoint 中打开', 'Open in PowerPoint')}
+              </button>
+            )}
+            {access?.capabilities.insert && access.capabilities.selected && (
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || outdated || Boolean(appended)}
+                onClick={() => void selectInsertionPoint()}
+              >
+                {t('插入到选中页后', 'Insert after selected slide')}
+              </button>
+            )}
+            {access?.capabilities.insert && (
+              <button
+                className="secondary"
+                disabled={busy || outdated || Boolean(appended)}
+                onClick={() => setConfirmAppend('end')}
+              >
+                {t('插入当前演示稿末尾', 'Append to current deck')}
+              </button>
+            )}
+          </div>
+          {appended === 'check' && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || outdated}
+              onClick={() => setAppended(false)}
+            >
+              {t(
+                '已检查现有页面，重新选择插入位置',
+                'I checked the slides. Choose an insertion point again',
+              )}
+            </button>
+          )}
+          {!access?.capabilities.insert && (
+            <p className="field-help">
+              {t(
+                '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
+                'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
+              )}
+            </p>
+          )}
+          {confirmAppend && !outdated && (
+            <div className="ppt-confirm">
+              <p>
+                {anchorPage
+                  ? t(
+                      `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
+                      `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
+                    )
+                  : t(
+                      `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
+                      `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
+                    )}
+              </p>
+              <div className="button-row">
+                <button className="primary" disabled={busy} onClick={() => void exportTo('append')}>
+                  {t('确认插入 ', 'Confirm insertion of ')}
+                  {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => setConfirmAppend(false)}
+                >
+                  {t('返回预览', 'Back to preview')}
+                </button>
+              </div>
+            </div>
+          )}
+          <section className="slide-tools" aria-labelledby="draft-slide-tools-heading">
             <h3 id="draft-slide-tools-heading">
-              {t(`编辑第 ${page + 1} 页`, `Edit slide ${page + 1}`)}
+              {t(`修改第 ${page + 1} 页`, `Edit slide ${page + 1}`)}
             </h3>
             <p className="field-help">
               {t(
@@ -1000,6 +1155,7 @@ export function DeckGenerator({
               />
               <DraftLayout
                 currentPage={page}
+                size={previewSize}
                 context={localPictures.withPictures(usedContext)}
                 theme={theme}
                 deck={draft}
@@ -1026,116 +1182,6 @@ export function DeckGenerator({
               stale={outdated}
             />
           </section>
-          <h3 ref={deliveryHeading} tabIndex={-1} className="draft-delivery-heading">
-            {t('使用这份草稿', 'Use this draft')}
-          </h3>
-          <p className="field-help">
-            {t('下载 PPTX 可保存当前预览。', 'Download the PPTX to save this preview.')}
-            {onEditCopy &&
-              t(
-                ' 在工作副本中可逐项调整页面对象。',
-                ' Open a working copy to edit individual slide objects.',
-              )}
-          </p>
-          <div className="button-row ppt-export">
-            {onEditCopy && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy || outdated}
-                onClick={() => void exportTo('edit')}
-              >
-                <FilePenLine size={17} />
-                {t('在工作副本中继续编辑', 'Continue editing in a working copy')}
-              </button>
-            )}
-            <button
-              className="primary"
-              disabled={busy || outdated}
-              onClick={() => void exportTo('download')}
-            >
-              <Download size={17} />
-              {t('下载完整 PPT', 'Download full deck')}
-            </button>
-            {access?.capabilities.create && (
-              <button
-                className="secondary"
-                disabled={busy || outdated}
-                onClick={() => void exportTo('open')}
-              >
-                <Presentation size={17} />
-                {t('在 PowerPoint 中打开', 'Open in PowerPoint')}
-              </button>
-            )}
-            {access?.capabilities.insert && access.capabilities.selected && (
-              <button
-                type="button"
-                className="primary"
-                disabled={busy || outdated || Boolean(appended)}
-                onClick={() => void selectInsertionPoint()}
-              >
-                {t('插入到选中页后', 'Insert after selected slide')}
-              </button>
-            )}
-            {access?.capabilities.insert && (
-              <button
-                className="secondary"
-                disabled={busy || outdated || Boolean(appended)}
-                onClick={() => setConfirmAppend('end')}
-              >
-                {t('插入当前演示稿末尾', 'Append to current deck')}
-              </button>
-            )}
-          </div>
-          {appended === 'check' && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || outdated}
-              onClick={() => setAppended(false)}
-            >
-              {t(
-                '已检查现有页面，重新选择插入位置',
-                'I checked the slides. Choose an insertion point again',
-              )}
-            </button>
-          )}
-          {!access?.capabilities.insert && (
-            <p className="field-help">
-              {t(
-                '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
-                'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
-              )}
-            </p>
-          )}
-          {confirmAppend && !outdated && (
-            <div className="ppt-confirm">
-              <p>
-                {anchorPage
-                  ? t(
-                      `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
-                      `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
-                    )
-                  : t(
-                      `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
-                      `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
-                    )}
-              </p>
-              <div className="button-row">
-                <button className="primary" disabled={busy} onClick={() => void exportTo('append')}>
-                  {t('确认插入 ', 'Confirm insertion of ')}
-                  {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
-                </button>
-                <button
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => setConfirmAppend(false)}
-                >
-                  {t('返回预览', 'Back to preview')}
-                </button>
-              </div>
-            </div>
-          )}
         </section>
       )}
     </div>

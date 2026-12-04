@@ -1,17 +1,8 @@
-import { chartPalette, readableOn } from '../presentation/design-themes';
-import type { CSSProperties } from 'react';
-import { fillStyle } from './SlideBackground';
+import { chartPalette } from '../presentation/design-themes';
 import { englishCount } from './presentation-runtime';
 import { t, getUiLanguage } from '../i18n';
-import type {
-  ChartData,
-  ChartKind,
-  DeckSlide,
-  MaterialContext,
-  PresentationTheme,
-} from '../presentation/types';
-import { allTables, LAYOUT_LABELS } from '../presentation/content';
-import { CHART_LABELS, chartData } from '../presentation/charts';
+import type { ChartData, ChartKind, PresentationTheme } from '../presentation/types';
+import { CHART_LABELS } from '../presentation/charts';
 
 export function ChartPreview({
   data,
@@ -250,125 +241,5 @@ export function ChartPreview({
             ))}
       </figcaption>
     </figure>
-  );
-}
-export function SlidePreview({
-  page,
-  context,
-  theme,
-}: {
-  page: DeckSlide;
-  context: MaterialContext;
-  theme?: PresentationTheme;
-}) {
-  const table = allTables(context).find((t) => t.id === (page.chart?.tableId || page.tableId));
-  return (
-    <div
-      className={['slide-preview', 'layout-' + page.layout, page.arrangement]
-        .filter(Boolean)
-        .join(' ')}
-      style={
-        {
-          '--slide-accent': theme ? readableOn(theme.background, theme.accent) : undefined,
-          '--slide-ink': theme?.ink,
-          '--slide-heading': theme?.headingFont,
-          '--slide-heading-color': theme?.headingFont
-            ? readableOn(theme.background, theme.accent)
-            : undefined,
-          '--slide-header-fill': theme?.accent,
-          '--slide-header-ink': theme ? readableOn(theme.accent, '#FFFFFF') : undefined,
-          fontFamily: theme?.font,
-          color: theme?.ink,
-          ...fillStyle(
-            page.background ||
-              theme?.fill ||
-              (theme ? { kind: 'solid', color: theme.background } : undefined),
-            (id) => context.materials.find((m) => m.id === id)?.image?.data,
-          ),
-        } as CSSProperties
-      }
-    >
-      <h3>{page.title}</h3>
-      <span className="slide-layout-name">{LAYOUT_LABELS[page.layout]}</span>
-      {page.subtitle && <p>{page.subtitle}</p>}
-      {page.layout === 'image' && (
-        <img
-          src={context.materials.find((m) => m.id === page.imageId)?.image?.data}
-          alt={context.materials.find((m) => m.id === page.imageId)?.name || ''}
-        />
-      )}
-      {page.bullets?.length ? (
-        <ul>
-          {page.bullets.map((b, i) => (
-            <li key={i}>{b}</li>
-          ))}
-        </ul>
-      ) : null}
-      {page.columns && (
-        <div className="slide-columns">
-          {page.columns.map((c, i) => (
-            <div key={i}>
-              <h4>{c.heading}</h4>
-              <ul>
-                {c.bullets.map((b, n) => (
-                  <li key={n}>{b}</li>
-                ))}
-              </ul>
-            </div>
-          ))}
-        </div>
-      )}
-      {page.metrics && (
-        <dl className="slide-metrics">
-          {page.metrics.map((m, i) => (
-            <div key={i}>
-              <dt>{m.label}</dt>
-              <dd>{m.value}</dd>
-              <p>{m.detail}</p>
-            </div>
-          ))}
-        </dl>
-      )}
-      {page.steps && (
-        <ol className="slide-steps">
-          {page.steps.map((s, i) => (
-            <li key={i}>
-              <strong>{s.title}</strong>
-              <p>{s.detail}</p>
-            </li>
-          ))}
-        </ol>
-      )}
-      {page.chart && table && (
-        <ChartPreview
-          theme={theme}
-          kind={page.chart.type}
-          unit={page.chart.unit}
-          data={chartData(table, page.chart.category, page.chart.series, page.chart.type)}
-        />
-      )}
-      {page.tableId && table && (
-        <div className="table-scroll">
-          <table>
-            <thead>
-              <tr>
-                {table.headers.map((h, i) => (
-                  <th key={i}>{h}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {table.rows.map((row, i) => (
-                <tr key={i}>
-                  {row.map((c, j) => (
-                    <td key={j}>{String(c ?? '')}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </div>
   );
 }

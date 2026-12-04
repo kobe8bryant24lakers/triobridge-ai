@@ -223,7 +223,7 @@ test('narrow Office pane keeps workflows and previews reachable without horizont
   await page.getByLabel('演示要求', { exact: true }).fill('季度工作汇报');
   await page.getByRole('button', { name: '生成整套 PPT', exact: true }).click();
   await page.getByRole('combobox', { name: '预览页面', exact: true }).selectOption('1');
-  await expect(page.locator('.slide-columns')).toBeVisible();
+  await expect(page.locator('.deck-preview .slide-canvas')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole('button', { name: '编辑现有', exact: true }).click();
   await page.getByRole('button', { name: '读取页面与对象', exact: true }).click();

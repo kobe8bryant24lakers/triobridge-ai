@@ -1,0 +1,389 @@
+import { t } from '../i18n';
+import { allTables } from './content';
+import { chartData } from './charts';
+import { readableOn } from './design-themes';
+import type {
+  ChartData,
+  ChartKind,
+  DeckSlide,
+  MaterialContext,
+  PageSize,
+  PresentationTheme,
+} from './types';
+
+/** Geometry in inches, exactly as handed to pptxgenjs. */
+export interface SceneBox {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+export type SceneElement =
+  | {
+      kind: 'text';
+      text: string;
+      box: SceneBox;
+      fontSize: number;
+      fontFace: string;
+      /** RRGGBB without '#', as pptxgenjs expects. */
+      color: string;
+      bold?: boolean;
+      align?: 'left' | 'center' | 'right';
+      valign: 'top' | 'middle';
+      wrap?: false;
+      name: 'TrioBridge Title' | 'TrioBridge Content' | 'TrioBridge Footer';
+    }
+  | { kind: 'rect' | 'ellipse'; box: SceneBox; fill: string }
+  | { kind: 'line'; box: SceneBox; color: string; width: number }
+  | { kind: 'image'; box: SceneBox; data: string; alt: string }
+  | { kind: 'chart'; box: SceneBox; data: ChartData; type: ChartKind; unit?: string }
+  | {
+      kind: 'table';
+      box: SceneBox;
+      headers: string[];
+      rows: string[][];
+      fontSize: number;
+      colW: number[];
+      rowH: number[];
+      font: string;
+      ink: string;
+      headerFill: string;
+      headerInk: string;
+      bodyFill: string;
+    }
+  /** Preview only: stands in for content the export would refuse. Never exported. */
+  | { kind: 'placeholder'; box: SceneBox; text: string };
+export interface SlideScene {
+  elements: SceneElement[];
+  notes: string;
+  /** Reasons the export would refuse this slide; the preview still draws it. */
+  problems: string[];
+}
+
+export const color = (s: string) => s.replace(/^#/, '');
+export const textUnits = (value: string) =>
+  [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
+
+type TextOptions = {
+  color?: string;
+  bold?: boolean;
+  valign?: 'top' | 'middle';
+  align?: 'left' | 'center' | 'right';
+  wrap?: false;
+};
+
+/**
+ * Lays out one slide as an ordered list of elements (the order is the z-order). The export and
+ * the workbench preview both draw from this, so the preview cannot drift from the PPTX. It never
+ * throws: content the export would refuse is reported in `problems` and still drawn.
+ */
+export function layoutSlide(
+  page: DeckSlide,
+  index: number,
+  total: number,
+  context: MaterialContext,
+  theme: PresentationTheme,
+  size: PageSize,
+): SlideScene {
+  const elements: SceneElement[] = [];
+  const problems: string[] = [];
+  const w = size.width / 72,
+    h = size.height / 72,
+    scale = Math.min(w / 13.333, h / 7.5);
+  const accentText = readableOn(theme.background, theme.accent);
+  const onAccent = readableOn(theme.accent, '#FFFFFF');
+  const tables = allTables(context);
+  const name = t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
+  const tx = (
+    value: string,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    fontSize = 22,
+    options: TextOptions = {},
+  ) => {
+    const heading = fontSize >= 28 && y < 0.5;
+    elements.push({
+      kind: 'text',
+      text: value,
+      box: { x: x * w, y: y * h, w: width * w, h: height * h },
+      fontSize: fontSize * scale,
+      fontFace: heading ? theme.headingFont || theme.font : theme.font,
+      color: options.color ?? color(heading && theme.headingFont ? accentText : theme.ink),
+      valign: options.valign ?? 'middle',
+      name:
+        y >= 0.88 || fontSize <= 12
+          ? 'TrioBridge Footer'
+          : heading
+            ? 'TrioBridge Title'
+            : 'TrioBridge Content',
+      ...(options.bold && { bold: true }),
+      ...(options.align && { align: options.align }),
+      ...(options.wrap === false && { wrap: false as const }),
+    });
+  };
+  const rect = (x: number, y: number, width: number, height: number, fill: string) =>
+    elements.push({ kind: 'rect', box: { x: x * w, y: y * h, w: width * w, h: height * h }, fill });
+  const bullets = (
+    values: string[],
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    font = 22,
+  ) => {
+    const gap = height / Math.max(1, values.length);
+    values.forEach((value, i) => {
+      elements.push({
+        kind: 'ellipse',
+        box: { x: x * w, y: (y + gap * i + 0.015) * h, w: 0.065 * scale, h: 0.065 * scale },
+        fill: color(theme.accent),
+      });
+      tx(value, x + 0.02, y + gap * i, width - 0.02, gap - 0.02, font, { valign: 'top' });
+    });
+  };
+  const problem = (text: string, box: SceneBox) => {
+    problems.push(text);
+    elements.push({ kind: 'placeholder', box, text });
+  };
+  if (page.layout === 'cover' || page.layout === 'closing') {
+    rect(0, 0, 0.36, 1, color(theme.accent));
+    tx(
+      page.layout === 'cover' ? String(index + 1).padStart(2, '0') : 'END',
+      0.055,
+      0.68,
+      0.25,
+      0.16,
+      68,
+      { color: color(onAccent), bold: true },
+    );
+    tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
+    tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
+  } else {
+    tx(page.title, 0.055, 0.06, 0.89, 0.115, 30, { bold: true });
+    elements.push({
+      kind: 'line',
+      box: { x: 0.055 * w, y: 0.2 * h, w: 0.89 * w, h: 0 },
+      color: color(theme.accent),
+      width: 1.2,
+    });
+    switch (page.layout) {
+      case 'bullets': {
+        const items = page.bullets ?? [];
+        if (page.arrangement === 'bulletsInColumns') {
+          const split = Math.ceil(items.length / 2);
+          bullets(items.slice(0, split), 0.065, 0.27, 0.415, 0.56, 22);
+          bullets(items.slice(split), 0.525, 0.27, 0.415, 0.56, 22);
+        } else bullets(items, 0.065, 0.27, 0.86, 0.56, 25);
+        break;
+      }
+      case 'twoColumn':
+        (page.columns ?? []).forEach((col, i) => {
+          const x = 0.055 + i * 0.46;
+          tx(col.heading, x, 0.27, 0.42, 0.09, 24, { color: color(accentText), bold: true });
+          bullets(col.bullets, x, 0.4, 0.41, 0.43, 21);
+        });
+        break;
+      case 'metrics': {
+        const items = page.metrics ?? [],
+          n = items.length;
+        items.forEach((item, i) => {
+          const x = 0.055 + i * (0.89 / n),
+            cw = 0.89 / n - 0.025;
+          tx(
+            item.value,
+            x,
+            0.3,
+            cw,
+            0.22,
+            Math.min(n > 3 ? 40 : 50, (cw * w * 72) / scale / Math.max(1, textUnits(item.value))),
+            { color: color(accentText), bold: true, wrap: false },
+          );
+          tx(item.label, x, 0.55, cw, 0.1, 23, { bold: true });
+          tx(item.detail, x, 0.69, cw, 0.16, 17, { valign: 'top' });
+        });
+        break;
+      }
+      case 'process': {
+        const items = page.steps ?? [];
+        if (page.arrangement === 'stackSteps') {
+          const height = 0.6 / items.length;
+          items.forEach((item, i) => {
+            const y = 0.235 + i * height;
+            tx(String(i + 1), 0.06, y, 0.055, height * 0.88, 22, {
+              bold: true,
+              color: color(accentText),
+            });
+            tx(item.title, 0.135, y, 0.29, height * 0.88, 21, { bold: true });
+            tx(item.detail, 0.445, y, 0.49, height * 0.88, 18);
+          });
+          break;
+        }
+        const n = items.length;
+        items.forEach((item, i) => {
+          const x = 0.055 + i * (0.89 / n),
+            cw = 0.89 / n - 0.02;
+          elements.push({
+            kind: 'ellipse',
+            box: { x: x * w, y: 0.29 * h, w: 0.44 * scale, h: 0.44 * scale },
+            fill: color(theme.accent),
+          });
+          tx(String(i + 1), x, 0.29, (0.44 * scale) / w, (0.44 * scale) / h, 18, {
+            align: 'center',
+            color: color(onAccent),
+            bold: true,
+          });
+          tx(item.title, x, 0.43, cw, 0.12, 22, { bold: true });
+          tx(item.detail, x, 0.6, cw, 0.22, 17, { valign: 'top' });
+        });
+        break;
+      }
+      case 'image': {
+        const material = context.materials.find((m) => m.id === page.imageId);
+        const box = {
+          x: (page.arrangement === 'imageRight' && page.bullets?.length ? 0.42 : 0.055) * w,
+          y: 0.25 * h,
+          w: (page.bullets?.length ? 0.52 : 0.89) * w,
+          h: 0.59 * h,
+        };
+        if (material?.image) {
+          const image = material.image;
+          const ratio = Math.min(box.w / image.width, box.h / image.height);
+          const iw = image.width * ratio,
+            ih = image.height * ratio;
+          elements.push({
+            kind: 'image',
+            box: { x: box.x + (box.w - iw) / 2, y: box.y + (box.h - ih) / 2, w: iw, h: ih },
+            data: image.data,
+            alt: material.name,
+          });
+        } else
+          problem(
+            t(
+              `${name}的图片已不可用，请重新选择。`,
+              `${name}’s image is no longer available. Choose it again.`,
+            ),
+            box,
+          );
+        if (page.bullets?.length)
+          bullets(
+            page.bullets,
+            page.arrangement === 'imageRight' ? 0.055 : 0.62,
+            0.27,
+            0.32,
+            0.56,
+            21,
+          );
+        break;
+      }
+      case 'chart': {
+        const c = page.chart,
+          area = { x: 0.065 * w, y: 0.25 * h, w: 0.87 * w, h: 0.59 * h };
+        const table = c && tables.find((x) => x.id === c.tableId);
+        if (!c || !table) {
+          problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), area);
+          break;
+        }
+        let data: ChartData;
+        try {
+          data = chartData(table, c.category, c.series, c.type);
+        } catch (error) {
+          problem(
+            t(
+              `${name}的图表数据无法绘制：${(error as Error).message}`,
+              `${name}’s chart can’t be drawn: ${(error as Error).message}`,
+            ),
+            area,
+          );
+          break;
+        }
+        elements.push({ kind: 'chart', box: area, data, type: c.type, unit: c.unit });
+        if (c.unit)
+          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205, 0.24, 0.035, 11, {
+            align: 'right',
+          });
+        break;
+      }
+      case 'table': {
+        const table = tables.find((x) => x.id === page.tableId);
+        const box = { x: 0.055 * w, y: 0.26 * h, w: 0.89 * w, h: 0.57 * h };
+        if (!table) {
+          problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), box);
+          break;
+        }
+        const cellWidth = (0.89 * size.width) / table.headers.length - 12;
+        const rows = [table.headers, ...table.rows];
+        const rowHeights = (font: number) =>
+          rows.map(
+            (row) =>
+              Math.max(
+                ...row.map((v) =>
+                  String(v ?? '')
+                    .split('\n')
+                    .reduce(
+                      (n, line) => n + Math.max(1, Math.ceil((textUnits(line) * font) / cellWidth)),
+                      0,
+                    ),
+                ),
+              ) *
+                font *
+                1.3 +
+              12,
+          );
+        let tableFont = Math.max(12, 17 * scale),
+          heights = rowHeights(tableFont);
+        while (tableFont > 12 && heights.reduce((a, b) => a + b, 0) > 0.57 * size.height) {
+          tableFont = Math.max(12, tableFont - 1);
+          heights = rowHeights(tableFont);
+        }
+        if (heights.reduce((a, b) => a + b, 0) > 0.57 * size.height)
+          problems.push(
+            t(
+              `第 ${index + 1} 页表格文字过密，无法保持 12 磅以上字号。请精简素材表格或改为文字总结后重新生成。`,
+              `The table on slide ${index + 1} is too dense to maintain 12 pt text. Simplify the table or request a summary and generate again.`,
+            ),
+          );
+        elements.push({
+          kind: 'table',
+          box,
+          headers: table.headers,
+          rows: table.rows.map((row) => row.map((v) => String(v ?? ''))),
+          fontSize: tableFont,
+          colW: Array(table.headers.length).fill((0.89 * w) / table.headers.length),
+          rowH: heights.map((value) => value / 72),
+          font: theme.font,
+          ink: color(theme.ink),
+          headerFill: color(theme.accent),
+          headerInk: color(onAccent),
+          bodyFill: theme.headingFont ? color(theme.background) : 'FFFFFF',
+        });
+        break;
+      }
+    }
+  }
+  const sourceNames = page.sources
+    .map((id) => context.materials.find((m) => m.id === id)?.name)
+    .filter(Boolean);
+  tx(
+    sourceNames.length
+      ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
+      : t('请核对内容与数据', 'Verify the content and data'),
+    page.layout === 'cover' || page.layout === 'closing' ? 0.42 : 0.055,
+    0.925,
+    page.layout === 'cover' || page.layout === 'closing' ? 0.43 : 0.79,
+    0.035,
+    9,
+    { color: color(readableOn(theme.background, '#647569')) },
+  );
+  tx(`${index + 1} / ${total}`, 0.86, 0.925, 0.085, 0.035, 10, { align: 'right' });
+  return {
+    elements,
+    problems,
+    notes: t(
+      `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
+      `${page.notes}
+Sources: ${sourceNames.join('; ') || 'No sources cited. Verify the facts.'}`,
+    ),
+  };
+}

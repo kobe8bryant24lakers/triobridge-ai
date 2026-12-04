@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **PowerPoint deck preview.**
+  - The preview now draws slides from the same layout as the exported PPTX: text, shapes, charts, tables, images, footers and backgrounds. Fonts and automatic text shrinking still follow PowerPoint.
+  - Every slide appears as a thumbnail you can select. Slides the export would refuse, such as a table too dense to read or a removed picture, are marked with the reason.
+  - Download and insert buttons sit directly under the preview, and the per-slide tools are grouped under **Edit slide N**.
+  - Layout optimization shows the actual reflowed slide.
+  - The exported file is unchanged.
 - PowerPoint 素材生成 can plan slides before writing the deck. **Plan slides** proposes one card per slide: the takeaway the audience should remember, a layout, the table or image it uses and up to four points.
   - Edit any card, reorder, add or remove slides. Layouts are limited to what your selected files support.
   - **Build deck from plan** follows the plan exactly, keeping your titles word for word. A reply that departs from the plan is rejected with the slide named, and your plan and earlier deck are kept.
@@ -20,6 +26,12 @@
 
 ### 简体中文
 
+- **PPT 整稿预览。**
+  - 预览改为按导出 PPTX 的同一版式绘制页面，包括文字、形状、图表、表格、图片、页脚和背景。字体和自动缩小仍以 PowerPoint 为准。
+  - 所有页面以缩略图列出，点一下即可切换。导出会拒绝的页面（如表格过密、图片已移除）会标出原因。
+  - 下载和插入按钮移到预览正下方，单页工具集中在「修改第 N 页」。
+  - 「优化布局」直接显示重排后的页面。
+  - 导出的文件不变。
 - PPT「素材生成」可以先规划页面再生成整稿。「规划页面」为每页给出一张卡片：要让听众记住的一句话结论、版式、要用的表格或图片，以及最多 4 条要点。
   - 可以修改任意卡片，调整页序，添加或删除页面。版式只列出所选素材支持的选项。
   - 「按规划生成整套 PPT」严格按规划生成，页标题沿用你写的原文。模型偏离规划时会指出是哪一页，并保留规划和之前的初稿。

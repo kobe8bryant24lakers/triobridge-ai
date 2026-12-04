@@ -59,7 +59,9 @@ test('a deck built from uploaded sources can finish after the model timeout and 
   });
   const preview = page.getByRole('region', { name: '整稿预览' });
   await expect(preview.getByLabel('文件标题')).toHaveValue(deck.title);
-  await expect(preview.getByRole('paragraph').filter({ hasText: '24 participants' })).toBeVisible();
+  await expect(preview.getByRole('figure', { name: '第 1 页预览' })).toContainText(
+    '24 participants',
+  );
 
   const retry = await generate('重新生成整套 PPT');
   await page.getByRole('button', { name: '停止', exact: true }).click();
