@@ -129,4 +129,8 @@ This piece reuses the PowerPoint side's file reading and plan pattern for report
 - **CSV tables are named by their file.** A CSV's table carries the file's name, so "file · table" would repeat it; `reportTableName` gives the file alone, in the card and the prompt.
 - **Layout from the visual check.** In the report pane the picker drops its second rule under the file list, and the outline opens with a rule of its own under 结果预览.
 - **The privacy note** names checked files when a report sends them.
+- **No sources without files.** Allowing `sources` in report JSON would also let a model cite sources in a report made without files, such as "国家统计局 2025". That would look like a verified citation. Sources the model writes are dropped when no files were used, for one-go reports and refinements alike. Output that doesn't parse is kept as it is, to be repaired as before.
+- **Source names up to 1,000 characters,** not 200. Files picked from a folder are named by their path, which can be long.
+- **References in Word are numbered paragraphs** ("1. name"), not an `<ol>`. The report's own numbered items are written the same way, so Word never continues another list's numbering.
+- **The outline folds once a report is built,** as the slide plan does. Otherwise, in a narrow pane every card sat between the requirement and the report.
 

@@ -81,7 +81,7 @@ export function parseReport(raw: string): ReportContent {
     if (!result.paragraphs.length && !result.bullets.length && !result.table)
       throw new Error(`${label}需要正文、要点或表格。`);
     if (section.sources !== undefined)
-      result.sources = texts(section.sources, 40, 200, `${label}来源`);
+      result.sources = texts(section.sources, 40, 1000, `${label}来源`);
     return result;
   });
   return { title, sections };
@@ -186,6 +186,31 @@ export function reportSourceLabels(report: ReportContent): {
   return chinese
     ? { prefix: '来源：', separator: '、', references: '参考资料' }
     : { prefix: 'Sources: ', separator: ', ', references: 'References' };
+}
+/**
+ * A report made without files has nothing to cite, so sources a model wrote would read as
+ * citations. Drops them; output that does not parse stays as it is, to be repaired.
+ */
+export function dropReportSources(raw: string): string {
+  let report: ReportContent;
+  try {
+    report = parseReport(raw);
+  } catch {
+    return raw;
+  }
+  if (!report.sections.some((section) => section.sources)) return raw;
+  return JSON.stringify(
+    {
+      ...report,
+      sections: report.sections.map((section) => {
+        const next = { ...section };
+        delete next.sources;
+        return next;
+      }),
+    },
+    null,
+    2,
+  );
 }
 /** Every file the report cites, once, in order of first use. */
 export function reportReferences(report: ReportContent): string[] {
@@ -300,11 +325,14 @@ export function reportToHtml(report: ReportContent): string {
     })
     .join('')}${
     reportReferences(report).length
-      ? `<h2 style="font-size:16pt;color:#000;${keepNext}">${escapeHtml(reportSourceLabels(report).references)}</h2><ol>${reportReferences(
+      ? `<h2 style="font-size:16pt;color:#000;${keepNext}">${escapeHtml(reportSourceLabels(report).references)}</h2>${reportReferences(
           report,
         )
-          .map((name) => `<li style="${paragraphStyle}">${escapeHtml(name)}</li>`)
-          .join('')}</ol>`
+          .map(
+            (name, index) =>
+              `<p style="${paragraphStyle}margin:2pt 0;">${index + 1}. ${escapeHtml(name)}</p>`,
+          )
+          .join('')}`
       : ''
   }</body></html>`;
 }

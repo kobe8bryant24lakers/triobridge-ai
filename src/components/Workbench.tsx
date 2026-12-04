@@ -52,7 +52,13 @@ import { demoComplete } from '../office/demo';
 import { ConfirmWrite } from './ConfirmWrite';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
-import { parseReport, parseTable, reportToText, tableToText } from '../core/structured-output';
+import {
+  dropReportSources,
+  parseReport,
+  parseTable,
+  reportToText,
+  tableToText,
+} from '../core/structured-output';
 import { ReportPreview, TablePreview } from './StructuredPreview';
 import { ReportEditor } from './ReportEditor';
 import { TableEditor } from './TableEditor';
@@ -537,6 +543,8 @@ export function Workbench({
         let built = parseReport(text);
         if (fromPlan && !continuing) built = applyReportPlan(built, fromPlan, files);
         output = JSON.stringify(citeReportSources(built, files), null, 2);
+      } else if (task.output === 'document' && !(isDemoModel && continuing)) {
+        output = dropReportSources(text);
       }
       setResult(output);
       setFormulaTarget(target);

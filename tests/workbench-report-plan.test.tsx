@@ -83,6 +83,24 @@ describe('reports from files', () => {
     expect(within(result()).getByRole('heading', { name: '参考资料' })).toBeInTheDocument();
   });
 
+  it('shows no sources for a report made without files, refinements included', async () => {
+    const claimed = report([
+      { heading: '收入', paragraphs: ['九月收入 1840 万。'], sources: ['国家统计局 2025'] },
+    ]);
+    reply.mockResolvedValueOnce(claimed).mockResolvedValueOnce(claimed);
+    setup();
+    await chooseReport();
+    require();
+    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await waitFor(() => expect(result()).toHaveTextContent('九月收入 1840 万。'));
+    expect(result()).not.toHaveTextContent(/来源|参考资料/);
+    fireEvent.change(screen.getByLabelText('继续调整'), { target: { value: '注明数据来源' } });
+    await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(result()).toHaveTextContent('九月收入 1840 万。'));
+    expect(result()).not.toHaveTextContent(/来源|参考资料/);
+  });
+
   it('outlines, edits and builds the report from the outline', async () => {
     reply
       .mockResolvedValueOnce(

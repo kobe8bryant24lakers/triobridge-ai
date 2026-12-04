@@ -4,6 +4,7 @@ import {
   hasExplicitListNumbers,
   parseReport,
   parseTable,
+  dropReportSources,
   reportToHtml,
   reportToText,
   tableMatrix,
@@ -295,6 +296,19 @@ describe('report sources', () => {
     const empty = JSON.parse(cited());
     empty.sections[0].sources = [''];
     expect(() => parseReport(JSON.stringify(empty))).toThrow();
+    // A folder-picked file is named by its path, which can be long.
+    const deep = JSON.parse(cited());
+    deep.sections[0].sources = [`${'资料/'.repeat(100)}纪要.docx`];
+    expect(parseReport(JSON.stringify(deep)).sections[0].sources![0]).toHaveLength(307);
+  });
+
+  it('drops sources from a report made without files, and keeps unreadable output as it is', () => {
+    const dropped = parseReport(dropReportSources(cited()));
+    expect(dropped.sections.every((section) => !section.sources)).toBe(true);
+    expect(dropped.sections[0].paragraphs).toEqual(['九月收入 1840 万。']);
+    const plain = JSON.stringify({ title: 't', sections: [{ heading: 'h', paragraphs: ['p'] }] });
+    expect(dropReportSources(plain)).toBe(plain);
+    expect(dropReportSources('{not json')).toBe('{not json');
   });
 
   it("adds source lines and references in the report's language", () => {
@@ -325,9 +339,11 @@ describe('report sources', () => {
     expect(html).toMatch(
       /<p style="[^"]*font-size:9pt;color:#595959;[^"]*">来源：季度数据\.xlsx、会议纪要\.docx<\/p>/,
     );
+    // Numbered as text, like the report's numbered items, so Word never continues another list.
     expect(html).toMatch(
-      />参考资料<\/h2><ol>(<li[^>]*>季度数据\.xlsx<\/li>)(<li[^>]*>会议纪要\.docx<\/li>)<\/ol>/,
+      />参考资料<\/h2><p style="[^"]*">1\. 季度数据\.xlsx<\/p><p style="[^"]*">2\. 会议纪要\.docx<\/p>/,
     );
+    expect(html).not.toContain('<ol');
     const odd = JSON.parse(cited());
     odd.sections[1].sources = ['a<b>&c.md'];
     expect(reportToHtml(parseReport(JSON.stringify(odd)))).toContain('a&lt;b&gt;&amp;c.md');
