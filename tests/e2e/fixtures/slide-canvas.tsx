@@ -3,7 +3,7 @@ import { SceneCanvas } from '../../../src/components/SlideCanvas';
 import { setUiLanguage } from '../../../src/i18n';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../../../src/presentation/render';
 import { layoutSlide, sectionNumber } from '../../../src/presentation/slide-scene';
-import type { DeckContent } from '../../../src/presentation/types';
+import type { DeckContent, PresentationTheme } from '../../../src/presentation/types';
 import { renderContext, renderDeckFixture } from '../../render-fixture';
 import { stressDecks, stressNewTypes } from '../../render-stress-fixture';
 import { legacyLayoutSlide } from './legacy-slide-scene';
@@ -22,6 +22,25 @@ const sizes = { wide: WIDE, standard: STANDARD };
 const newTypes: Record<string, DeckContent> = english
   ? { 'new-en': stressNewTypes.en }
   : { 'new-zh': stressNewTypes.zh };
+// The bold and minimal styles redraw covers, closing and section slides and the 3c-1 types; each
+// is drawn in both styles too.
+const language = english ? 'en' : 'zh';
+const styledSlides = [
+  ...stressDecks[language].slides.filter((s) => s.layout === 'cover' || s.layout === 'closing'),
+  ...stressNewTypes[language].slides,
+];
+const newDecks: [string, DeckContent, PresentationTheme][] = [
+  ...Object.entries(newTypes).map(([deck, content]): [string, DeckContent, PresentationTheme] => [
+    deck,
+    content,
+    DEFAULT_THEME,
+  ]),
+  ...(['bold', 'minimal'] as const).map((style): [string, DeckContent, PresentationTheme] => [
+    `style-${style}-${language}`,
+    { title: '', slides: styledSlides },
+    { ...DEFAULT_THEME, style },
+  ]),
+];
 
 createRoot(document.getElementById('root')!).render(
   <main style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 360px)', gap: 12 }}>
@@ -62,7 +81,7 @@ createRoot(document.getElementById('root')!).render(
         ),
       ),
     )}
-    {Object.entries(newTypes).flatMap(([deck, content]) =>
+    {newDecks.flatMap(([deck, content, theme]) =>
       Object.entries(sizes).flatMap(([sizeName, size]) =>
         content.slides.map((page, index) => {
           const scene = layoutSlide(
@@ -70,7 +89,7 @@ createRoot(document.getElementById('root')!).render(
             index,
             content.slides.length,
             renderContext,
-            DEFAULT_THEME,
+            theme,
             size,
             sectionNumber(content.slides, index),
           );
@@ -88,7 +107,7 @@ createRoot(document.getElementById('root')!).render(
                 scene={scene}
                 page={page}
                 context={renderContext}
-                theme={DEFAULT_THEME}
+                theme={theme}
                 size={size}
                 label={`${deck} ${sizeName} ${index + 1} new`}
               />

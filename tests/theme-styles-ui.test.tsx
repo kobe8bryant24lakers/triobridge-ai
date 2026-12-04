@@ -1,0 +1,132 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ThemeDesigner } from '../src/components/ThemeDesigner';
+import { DeckGenerator } from '../src/components/DeckGenerator';
+import { createDemoPresentation } from '../src/office/presentation-demo';
+import { renderDeck } from '../src/presentation/render';
+import { templateBytes } from './template-fixture';
+import type { PresentationRuntime } from '../src/components/presentation-runtime';
+import { builtInThemes } from '../src/presentation/design-themes';
+import { setUiLanguage } from '../src/i18n';
+
+// Spy on exports and skip the browser download.
+vi.mock('../src/presentation/render', async (original) => {
+  const actual = await original<typeof import('../src/presentation/render')>();
+  return { ...actual, renderDeck: vi.fn(actual.renderDeck), downloadPresentation: vi.fn() };
+});
+
+// Choosing classic, bold and minimal deck styles (piece 3c-2).
+beforeEach(() => {
+  setUiLanguage('zh-CN');
+  localStorage.clear();
+});
+
+const slides = [
+  { title: '季度复盘', layout: 'cover', subtitle: '经营团队', notes: '开场', sources: [] },
+  { title: '响应更快', layout: 'bullets', bullets: ['八小时内回复'], notes: '', sources: [] },
+];
+function setup() {
+  const runtime: PresentationRuntime = {
+    context: { materials: [], includeImages: false },
+    access: createDemoPresentation(vi.fn()),
+    busy: false,
+    demo: false,
+    modelStamp: 'model',
+    request: vi.fn().mockResolvedValue(JSON.stringify({ title: '复盘', slides })),
+    notify: vi.fn(),
+    run: async (_label, work) => work(new AbortController().signal),
+  };
+  return render(<DeckGenerator {...runtime} />);
+}
+async function generate() {
+  fireEvent.change(screen.getByLabelText('演示要求'), { target: { value: '季度复盘' } });
+  fireEvent.change(screen.getByLabelText('生成页数'), { target: { value: '2' } });
+  await userEvent.click(screen.getByRole('button', { name: '生成整套 PPT' }));
+  return within(await screen.findByRole('region', { name: '整稿预览' }));
+}
+/** The first drawn element of the cover in the main preview. */
+const coverBackdrop = (preview: ReturnType<typeof within>) =>
+  (preview.getByRole('figure', { name: '第 1 页预览' }) as HTMLElement).querySelector(
+    '.slide-canvas-stage > div',
+  ) as HTMLElement;
+const chooseTemplate = async (name: string) => {
+  fireEvent.change(screen.getByLabelText('选择模板文件'), {
+    target: { files: [new File([await templateBytes({})], name)] },
+  });
+  await screen.findByText(new RegExp('正在使用模板：' + name.replace(/\.potx$/, '')));
+};
+
+describe('deck styles in quick themes', () => {
+  it("names each theme's style on its card and asks the model for one", async () => {
+    const request = vi.fn(async () => JSON.stringify({ themes: builtInThemes() }));
+    const runtime: PresentationRuntime = {
+      busy: false,
+      demo: false,
+      notify: vi.fn(),
+      run: async (_label, work) => work(new AbortController().signal),
+      request,
+      context: { materials: [], includeImages: false },
+      modelStamp: 'x',
+    };
+    render(<ThemeDesigner runtime={runtime} samples={[{ title: '季度复盘' }]} onApply={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    const card = (name: string) => screen.getByRole('radio', { name }).closest('label')!;
+    expect(card('蓝色简报').textContent).toContain('经典');
+    expect(card('夜间讲堂').textContent).toContain('醒目');
+    expect(card('纸本阅读').textContent).toContain('简约');
+    await userEvent.type(screen.getByLabelText('风格要求'), '稳重');
+    await userEvent.click(screen.getByRole('button', { name: '按描述生成三套' }));
+    const system = (request.mock.calls[0] as unknown[][])[0] as { content: string }[];
+    expect(system[0].content).toContain('style');
+  });
+});
+
+describe('choosing a deck style in 字体与主题', () => {
+  it('redraws the cover in the chosen style', async () => {
+    setup();
+    const preview = await generate();
+    expect(parseFloat(coverBackdrop(preview).style.width)).toBeCloseTo(345.6, 3); // the classic band
+    await userEvent.click(screen.getByRole('radio', { name: '醒目' }));
+    expect(parseFloat(coverBackdrop(preview).style.width)).toBeCloseTo(960, 3); // the whole slide
+    await userEvent.click(screen.getByRole('radio', { name: '经典' }));
+    expect(parseFloat(coverBackdrop(preview).style.width)).toBeCloseTo(345.6, 3);
+  });
+
+  it("takes a quick theme's style", async () => {
+    setup();
+    await generate();
+    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('radio', { name: '夜间讲堂' }));
+    await userEvent.click(screen.getByRole('button', { name: '更新生成预览' }));
+    expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
+  });
+
+  it('keeps the chosen style when a template is picked or used again', async () => {
+    const { unmount } = setup();
+    await userEvent.click(screen.getByRole('radio', { name: '简约' }));
+    await chooseTemplate('公司模板.potx');
+    expect(screen.getByRole('radio', { name: '简约' })).toBeChecked();
+    unmount();
+    setup();
+    await userEvent.click(screen.getByRole('radio', { name: '醒目' }));
+    await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
+    expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
+  });
+
+  it('exports in the chosen style', async () => {
+    setup();
+    const preview = await generate();
+    await userEvent.click(screen.getByRole('radio', { name: '简约' }));
+    await userEvent.click(preview.getByRole('button', { name: '下载完整 PPT' }));
+    await vi.waitFor(() =>
+      expect(vi.mocked(renderDeck)).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ style: 'minimal' }),
+        expect.anything(),
+        undefined,
+      ),
+    );
+  });
+});

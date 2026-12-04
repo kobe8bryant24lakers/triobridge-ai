@@ -304,6 +304,21 @@ function layoutOnPage(
   // The template's layout colours its own text (e.g. white on a dark picture); the subtitle and
   // footers follow the subtitle's colour, else the title's.
   const coverInk = templateLayout && (templateLayout.subtitleColor ?? templateLayout.titleColor);
+  const style = theme.style ?? 'classic';
+  // Bold fills covers, closing and section slides with the accent, unless the slide has its own
+  // background or sits in a company template, whose layouts draw these slides.
+  const filled =
+    style === 'bold' &&
+    !theme.frame &&
+    !page.background &&
+    (page.layout === 'cover' || page.layout === 'closing' || page.layout === 'section');
+  const footerInk = filled ? onAccent : coverInk;
+  /** Card tints: metric cards, and comparison cards plain and recommended. */
+  const tints = {
+    classic: { card: 0.08, option: 0.07, chosen: 0.18 },
+    bold: { card: 0.16, option: 0.12, chosen: 0.28 },
+    minimal: { card: 0.04, option: 0.035, chosen: 0.12 },
+  }[style];
   const tx = (
     value: string,
     x: number,
@@ -469,24 +484,40 @@ function layoutOnPage(
         ...(coverInk && { color: color(coverInk) }),
       });
     }
-  } else if (page.layout === 'cover' || page.layout === 'closing') {
+  } else if ((page.layout === 'cover' || page.layout === 'closing') && style === 'classic') {
     rect(0, 0, 0.36, 1, color(theme.accent));
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
-  } else if (page.layout === 'statement' || page.layout === 'section') {
-    // One message, or a section's name, in large type: a statement under a short accent bar, a
-    // section under its number. The subtitle sits beneath in a quieter ink. The block is
-    // centered between the top margin and the footer.
+  } else if (
+    page.layout === 'statement' ||
+    page.layout === 'section' ||
+    page.layout === 'cover' ||
+    page.layout === 'closing'
+  ) {
+    // One message, a section's name, or (in bold and minimal styles) a cover's title in large
+    // type: under a short accent bar, or under the section's number. The subtitle sits beneath
+    // in a quieter ink. The block is centered between the top margin and the footer. In bold,
+    // covers and section slides are filled with the accent and their text is readable on it.
     const x = 0.1,
       width = 0.8,
       top = 0.1,
       bottom = 0.86;
-    const statement = page.layout === 'statement';
-    const label = !statement && section ? String(section).padStart(2, '0') : '';
-    const lead = statement ? 0.012 : label ? (60 * scale * 1.2) / size.height : 0;
-    const leadGap = lead ? (statement ? 0.04 : 0.02) : 0;
-    const titleRoom = statement ? 0.46 : 0.36;
-    const titleSize = fitText(page.title, width, titleRoom, statement ? 44 : 40, 28);
+    const sectionSlide = page.layout === 'section';
+    if (filled) rect(0, 0, 1, 1, color(theme.accent));
+    const ink = filled ? color(onAccent) : undefined;
+    const label = sectionSlide && section ? String(section).padStart(2, '0') : '';
+    const numberSize = style === 'minimal' ? 32 : 60;
+    // A bar for statements and covers (a hairline in minimal), the number for sections.
+    const lead = !sectionSlide
+      ? style === 'minimal' && page.layout !== 'statement'
+        ? 0.006
+        : 0.012
+      : label
+        ? (numberSize * scale * 1.2) / size.height
+        : 0;
+    const leadGap = lead ? (sectionSlide ? 0.02 : 0.04) : 0;
+    const titleRoom = sectionSlide ? 0.36 : 0.46;
+    const titleSize = fitText(page.title, width, titleRoom, sectionSlide ? 40 : 44, 28);
     const titleBox = Math.min(titleRoom, textHeight(page.title, width, titleSize) / 0.9);
     const subtitle = page.subtitle?.trim() ? page.subtitle : '';
     const subtitleSize = subtitle ? fitText(subtitle, width, 0.2, 22, 16) : 0;
@@ -495,12 +526,12 @@ function layoutOnPage(
       : 0;
     const block = lead + leadGap + titleBox + (subtitle ? 0.03 + subtitleBox : 0);
     let y = top + Math.max(0, (bottom - top - block) / 2);
-    if (statement) rect(x, y, 0.07, lead, color(theme.accent));
+    if (!sectionSlide) rect(x, y, 0.07, lead, ink ?? color(theme.accent));
     else if (label)
-      tx(label, x, y, 0.3, lead, 60, {
+      tx(label, x, y, 0.3, lead, numberSize, {
         bold: true,
         heading: false,
-        color: color(accentText),
+        color: ink ?? color(accentText),
         valign: 'top',
         wrap: false,
       });
@@ -509,11 +540,12 @@ function layoutOnPage(
       bold: true,
       heading: true,
       valign: 'top',
+      ...(ink && { color: ink }),
     });
     if (subtitle)
       tx(subtitle, x, y + titleBox + 0.03, width, subtitleBox, subtitleSize, {
         valign: 'top',
-        color: mutedInk,
+        color: ink ?? mutedInk,
       });
   } else {
     // A takeaway that needs two lines gets a taller title box. The rule and the content move
@@ -526,12 +558,15 @@ function layoutOnPage(
       bold: true,
       heading: true,
     });
-    elements.push({
-      kind: 'line',
-      box: { x: 0.055 * w, y: (0.2 + shift) * h, w: 0.89 * w, h: 0 },
-      color: color(theme.accent),
-      width: 1.2,
-    });
+    // The title's mark: a thin full-width rule (classic), a short thick bar (bold) or nothing.
+    if (style === 'classic')
+      elements.push({
+        kind: 'line',
+        box: { x: 0.055 * w, y: (0.2 + shift) * h, w: 0.89 * w, h: 0 },
+        color: color(theme.accent),
+        width: 1.2,
+      });
+    else if (style === 'bold') rect(0.055, 0.2 + shift - 0.006, 0.07, 0.012, color(theme.accent));
     switch (page.layout) {
       case 'bullets': {
         const items = points(page.bullets ?? []);
@@ -653,7 +688,13 @@ function layoutOnPage(
         options.forEach((option, i) => {
           const x = 0.055 + i * (cw + gapX),
             chosen = page.recommended === i;
-          rect(x, y, cw, card, tint(theme.accent, theme.background, chosen ? 0.18 : 0.07));
+          rect(
+            x,
+            y,
+            cw,
+            card,
+            tint(theme.accent, theme.background, chosen ? tints.chosen : tints.option),
+          );
           tx(option.heading, x + padX, y + padTop, inner, headingBox, headingSize, {
             bold: true,
             heading: false,
@@ -763,7 +804,7 @@ function layoutOnPage(
         const y = top + (bottom - top - card) / 2;
         items.forEach((item, i) => {
           const x = 0.055 + i * (0.89 / n);
-          rect(x, y, cw, card, tint(theme.accent, theme.background, 0.08));
+          rect(x, y, cw, card, tint(theme.accent, theme.background, tints.card));
           tx(item.value, x + padX, y + pad, inner, valueBlock, values[i], {
             color: color(accentText),
             bold: true,
@@ -1017,6 +1058,26 @@ function layoutOnPage(
       }
     }
   }
+  // Footers line up with the slide's text: a template's title, the classic cover's text beside its
+  // band, the large-type block (statements, sections, bold and minimal covers) or the margin.
+  const classicCover =
+    (page.layout === 'cover' || page.layout === 'closing') && style === 'classic';
+  const largeType =
+    !classicCover && ['cover', 'closing', 'statement', 'section'].includes(page.layout);
+  const footerX = templateLayout
+      ? templateLayout.title.x
+      : classicCover
+        ? 0.42
+        : largeType
+          ? 0.1
+          : 0.055,
+    footerW = templateLayout
+      ? templateLayout.title.w - 0.1
+      : classicCover
+        ? 0.43
+        : largeType
+          ? 0.745
+          : 0.79;
   const sourceNames = page.sources
     .map((id) => context.materials.find((m) => m.id === id)?.name)
     .filter(Boolean);
@@ -1024,20 +1085,12 @@ function layoutOnPage(
     sourceNames.length
       ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
       : t('请核对内容与数据', 'Verify the content and data'),
-    templateLayout
-      ? templateLayout.title.x
-      : page.layout === 'cover' || page.layout === 'closing'
-        ? 0.42
-        : 0.055,
+    footerX,
     templateLayout ? templateLayout.footer : 0.925,
-    templateLayout
-      ? templateLayout.title.w - 0.1
-      : page.layout === 'cover' || page.layout === 'closing'
-        ? 0.43
-        : 0.79,
+    footerW,
     0.035,
     9,
-    { color: color(coverInk ?? readableOn(theme.background, '#647569')) },
+    { color: color(footerInk ?? readableOn(theme.background, '#647569')) },
   );
   tx(
     `${index + 1} / ${total}`,
@@ -1046,7 +1099,7 @@ function layoutOnPage(
     0.085,
     0.035,
     10,
-    { align: 'right', ...(coverInk && { color: color(coverInk) }) },
+    { align: 'right', ...(footerInk && { color: color(footerInk) }) },
   );
   return {
     elements,
