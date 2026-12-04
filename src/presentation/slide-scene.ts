@@ -672,7 +672,8 @@ function layoutOnPage(
           if (chosen) {
             // The tag straddles the card's top edge, clear of the heading below it.
             const tagH = 0.042,
-              tagW = Math.min(inner, ((textUnits(tagLabel) * 13 + 18) * scale) / size.width);
+              // Bold text runs about 15% wider than `textUnits` estimates.
+              tagW = Math.min(inner, ((textUnits(tagLabel) * 13 * 1.2 + 20) * scale) / size.width);
             rect(x + padX, y - tagH / 2, tagW, tagH, color(theme.accent));
             tx(tagLabel, x + padX, y - tagH / 2, tagW, tagH, 13, {
               bold: true,

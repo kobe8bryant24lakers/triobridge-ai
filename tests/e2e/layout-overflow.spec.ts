@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // Compares how much text the current slide layouts shrink to fit with the frozen layout from
 // before the balanced-layout change, both drawn in the same browser by the harness page.
@@ -28,46 +28,51 @@ const runs = [
   { lang: 'en', font: 'Verdana' },
 ] as const;
 
+/** Draws the harness in one language (and font) and measures every slide it shows. */
+async function measureSlides(page: Page, lang: string, font: string): Promise<Measure[]> {
+  if (font)
+    await page.addInitScript((family) => {
+      // Added once parsing ends, before the harness script draws the slides.
+      document.addEventListener('readystatechange', () => {
+        if (document.readyState !== 'interactive') return;
+        const style = document.createElement('style');
+        style.textContent = `.slide-canvas-text, .slide-canvas-text * { font-family: ${family}, sans-serif !important; }`;
+        document.head.append(style);
+      });
+    }, font);
+  await page.goto(`${HARNESS}?lang=${lang}`);
+  await expect(page.locator('[data-layout]').first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  return page.locator('[data-layout]').evaluateAll((sections) =>
+    sections.map((section) => {
+      const data = (section as HTMLElement).dataset;
+      const names = data.names!.split(',');
+      const nodes = [...section.querySelectorAll<HTMLElement>('.slide-canvas-text')];
+      if (nodes.length !== names.length) throw Error(`${data.deck} ${data.slide}: box count`);
+      const steps: Record<string, number> = {};
+      nodes.forEach((node, i) => {
+        const ratio = parseFloat(node.style.fontSize) / Number(node.dataset.size);
+        const taken = Math.round(Math.log(ratio) / Math.log(0.9));
+        steps[names[i]] = Math.max(steps[names[i]] ?? 0, taken);
+      });
+      return {
+        layout: data.layout!,
+        deck: data.deck!,
+        size: data.size!,
+        slide: data.slide!,
+        boxes: nodes.length,
+        steps,
+      };
+    }),
+  );
+}
+const where = (m: Measure) => `${m.deck} ${m.size} slide ${m.slide}`;
+
 for (const { lang, font } of runs)
   test(`current slide layouts shrink no more text than before (${lang}${font && `, ${font}`})`, async ({
     page,
   }) => {
-    if (font)
-      await page.addInitScript((family) => {
-        // Added once parsing ends, before the harness script draws the slides.
-        document.addEventListener('readystatechange', () => {
-          if (document.readyState !== 'interactive') return;
-          const style = document.createElement('style');
-          style.textContent = `.slide-canvas-text, .slide-canvas-text * { font-family: ${family}, sans-serif !important; }`;
-          document.head.append(style);
-        });
-      }, font);
-    await page.goto(`${HARNESS}?lang=${lang}`);
-    await expect(page.locator('[data-layout]').first()).toBeVisible();
-    await page.evaluate(() => document.fonts.ready);
-    const measures: Measure[] = await page.locator('[data-layout]').evaluateAll((sections) =>
-      sections.map((section) => {
-        const data = (section as HTMLElement).dataset;
-        const names = data.names!.split(',');
-        const nodes = [...section.querySelectorAll<HTMLElement>('.slide-canvas-text')];
-        if (nodes.length !== names.length) throw Error(`${data.deck} ${data.slide}: box count`);
-        const steps: Record<string, number> = {};
-        nodes.forEach((node, i) => {
-          const ratio = parseFloat(node.style.fontSize) / Number(node.dataset.size);
-          const taken = Math.round(Math.log(ratio) / Math.log(0.9));
-          steps[names[i]] = Math.max(steps[names[i]] ?? 0, taken);
-        });
-        return {
-          layout: data.layout!,
-          deck: data.deck!,
-          size: data.size!,
-          slide: data.slide!,
-          boxes: nodes.length,
-          steps,
-        };
-      }),
-    );
-    const where = (m: Measure) => `${m.deck} ${m.size} slide ${m.slide}`;
+    const measures = await measureSlides(page, lang, font);
     for (const m of measures)
       expect(m.boxes, `${m.layout} ${where(m)} has text`).toBeGreaterThan(0);
     const before = new Map(measures.filter((m) => m.layout === 'legacy').map((m) => [where(m), m]));
@@ -93,4 +98,20 @@ for (const { lang, font } of runs)
       console.log(`${group}: shrunk slides ${shrunk('legacy')} before, ${shrunk('current')} now`);
       expect(shrunk('current'), `${group} shrunk slides`).toBeLessThanOrEqual(shrunk('legacy'));
     }
+  });
+
+// The new slide types have no earlier layout to compare with: at their parse limits, none of
+// their text may shrink to fit.
+for (const { lang, font } of runs)
+  test(`new slide types fit without shrinking (${lang}${font && `, ${font}`})`, async ({
+    page,
+  }) => {
+    const measures = (await measureSlides(page, lang, font)).filter((m) => m.layout === 'new');
+    expect(measures.length).toBeGreaterThan(0);
+    const shrunk = measures.flatMap((m) =>
+      Object.entries(m.steps)
+        .filter(([, taken]) => taken > 0)
+        .map(([name, taken]) => `${where(m)} ${name}: ${taken} shrink steps`),
+    );
+    expect(shrunk, 'new slide types whose text shrinks').toEqual([]);
   });

@@ -6,6 +6,7 @@ import { readableOn } from '../src/presentation/design-themes';
 import {
   color,
   layoutSlide,
+  textUnits,
   sectionNumber,
   type SceneElement,
 } from '../src/presentation/slide-scene';
@@ -261,11 +262,13 @@ describe('new slide types: layout', () => {
     expect(plain.filter(isText).some((e) => e.text === '推荐')).toBe(false);
     expect(new Set(cardsOf(plain).map((card) => card.fill)).size).toBe(1);
     setUiLanguage('en');
-    expect(
-      lay(page)
-        .filter(isText)
-        .some((e) => e.text === 'Recommended'),
-    ).toBe(true);
+    const english = lay(page)
+      .filter(isText)
+      .find((e) => e.text === 'Recommended')!;
+    // Room for the bold label with some padding, not just its plain width.
+    expect(english.box.w * 72).toBeGreaterThanOrEqual(
+      textUnits('Recommended') * english.fontSize * 1.15 + 12,
+    );
   });
 });
 

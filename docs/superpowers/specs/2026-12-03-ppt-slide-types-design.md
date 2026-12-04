@@ -144,3 +144,13 @@ Within A, the new types reuse the slide fields that exist (`title`, `subtitle`, 
 
 - Exact positions, sizes and spacing within the rules above.
 - The order in which the new layouts are described in the prompts.
+
+## Changes during implementation
+
+- **Shorter limits.** Agenda items take up to 30 characters (not 50). Comparison headings take up to 20 (not 32), and comparison points up to 30 (not 50). At the first limits, six agenda rows or three cards of three points could not fit at 18 pt and 16 pt under a two-line title, which would break goal 5.
+- **The recommended tag** straddles the top edge of the recommended card, so the cards keep their full height.
+- **Section subtitles inside a template.** The subtitle box is only as tall as its text. A Section Header's text placeholder can reach down to the footer line.
+- **The plan's demo builder** (`demoDeckFromPlan`) also builds the four new layouts, so a demo plan card set to one of them builds.
+- **The plan prompt** lets agenda and section titles be short section names. Other plan titles stay one-sentence takeaways.
+- **The slide editor** removes any field set to `undefined`, which is how a cleared recommendation leaves no key in the export.
+- **The reflow preview** (`DraftLayout`) shows only slides with layout variants, so it never shows section slides. It gets section art but no section number.
