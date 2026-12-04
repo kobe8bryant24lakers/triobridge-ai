@@ -113,3 +113,44 @@ function stressDeck(seed: string, unit: string): DeckContent {
 }
 
 export const stressDecks = { zh: stressDeck(ZH, '万元'), en: stressDeck(EN, 'USD thousand') };
+
+/**
+ * The new slide types (statement, agenda, section, comparison) at their parse limits, kept apart
+ * from `stressDecks` because the frozen pre-3a layout cannot draw them.
+ */
+function stressNewTypeDeck(seed: string): DeckContent {
+  const text = (length: number, offset = 0) => sized(seed, length, offset);
+  const option = (i: number) => ({
+    heading: text(20, i * 5),
+    bullets: Array.from({ length: 3 }, (_, j) => text(30, i * 11 + j * 7)),
+  });
+  const slides: DeckSlide[] = [
+    { title: text(64), layout: 'statement', subtitle: text(180, 3), notes: '', sources: [] },
+    {
+      title: text(64, 2),
+      layout: 'agenda',
+      bullets: Array.from({ length: 6 }, (_, i) => text(30, i * 9)),
+      notes: '',
+      sources: [],
+    },
+    { title: text(64, 5), layout: 'section', subtitle: text(180, 7), notes: '', sources: [] },
+    {
+      title: text(64, 9),
+      layout: 'comparison',
+      columns: [0, 1, 2].map(option),
+      recommended: 1,
+      notes: '',
+      sources: [],
+    },
+    {
+      title: text(64, 4),
+      layout: 'comparison',
+      columns: [3, 4].map(option),
+      notes: '',
+      sources: [],
+    },
+  ];
+  return { title: text(100), slides };
+}
+
+export const stressNewTypes = { zh: stressNewTypeDeck(ZH), en: stressNewTypeDeck(EN) };

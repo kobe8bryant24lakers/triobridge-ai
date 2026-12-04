@@ -14,7 +14,7 @@ import { A, P, child, element, nodes, base64, bytes64, OfficePackage, unpack } f
 import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette } from './design-themes';
-import { hasCjk, layoutSlide, type SceneElement } from './slide-scene';
+import { hasCjk, layoutSlide, sectionNumber, type SceneElement } from './slide-scene';
 import { buildInTemplate } from './template-build';
 import type { TemplateArt } from './template-art';
 
@@ -254,7 +254,15 @@ export async function renderDeck(
   const bulletColors = new Map<number, string>();
   for (const [index, page] of deck.slides.entries()) {
     // The scene is shared with the workbench preview; the export refuses what it reports.
-    const scene = layoutSlide(page, index, deck.slides.length, context, theme, size);
+    const scene = layoutSlide(
+      page,
+      index,
+      deck.slides.length,
+      context,
+      theme,
+      size,
+      sectionNumber(deck.slides, index),
+    );
     if (scene.problems.length) throw new Error(scene.problems[0]);
     const s = pptx.addSlide();
     // Inside a template, slides show their layout's background.

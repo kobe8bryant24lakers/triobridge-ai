@@ -1,7 +1,38 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { deckSystem, fieldLimits, LAYOUT_LABELS, parseDeck } from '../src/presentation/content';
 import { setUiLanguage } from '../src/i18n';
+import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
+import { readableOn } from '../src/presentation/design-themes';
+import {
+  color,
+  layoutSlide,
+  sectionNumber,
+  type SceneElement,
+} from '../src/presentation/slide-scene';
+import type { DeckSlide, PageSize } from '../src/presentation/types';
 import { renderContext } from './render-fixture';
+import { stressNewTypes } from './render-stress-fixture';
+
+type TextElement = Extract<SceneElement, { kind: 'text' }>;
+const isText = (element: SceneElement): element is TextElement => element.kind === 'text';
+type Box = SceneElement['box'];
+const overlaps = (a: Box, b: Box) =>
+  Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-6 &&
+  Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1e-6;
+const inside = (inner: Box, outer: Box) =>
+  inner.x >= outer.x - 1e-6 &&
+  inner.y >= outer.y - 1e-6 &&
+  inner.x + inner.w <= outer.x + outer.w + 1e-6 &&
+  inner.y + inner.h <= outer.y + outer.h + 1e-6;
+const pageBox = (size: PageSize): Box => ({ x: 0, y: 0, w: size.width / 72, h: size.height / 72 });
+const lay = (page: DeckSlide, size: PageSize = WIDE, section?: number) =>
+  layoutSlide(page, 1, 8, renderContext, DEFAULT_THEME, size, section).elements;
+const slide = (layout: DeckSlide['layout'], title: string): DeckSlide => ({
+  title,
+  layout,
+  notes: '',
+  sources: [],
+});
 
 // Statement, agenda, section and comparison slides (piece 3c-1).
 const parse = (slide: Record<string, unknown>) =>
@@ -114,5 +145,124 @@ describe('new slide types: parsing', () => {
       for (const word of ['statement', 'agenda', 'section', 'comparison', 'recommended'])
         expect(prompt, `${language} ${word}`).toContain(word);
     }
+  });
+});
+
+describe('new slide types: layout', () => {
+  const accent = color(readableOn(DEFAULT_THEME.background, DEFAULT_THEME.accent));
+
+  it('numbers section slides in deck order, and again after a move', () => {
+    const deck = [
+      slide('cover', '封面'),
+      slide('section', '甲'),
+      slide('bullets', '要点'),
+      slide('section', '乙'),
+    ];
+    expect(deck.map((_, i) => sectionNumber(deck, i))).toEqual([undefined, 1, undefined, 2]);
+    const moved = [deck[0], deck[3], deck[2], deck[1]];
+    expect(Object.fromEntries(moved.map((s, i) => [s.title, sectionNumber(moved, i)]))).toEqual({
+      封面: undefined,
+      乙: 1,
+      要点: undefined,
+      甲: 2,
+    });
+  });
+
+  for (const language of ['zh', 'en'] as const)
+    it(`keeps every new type on the page, with one title and no overlapping text (${language})`, () => {
+      setUiLanguage(language === 'zh' ? 'zh-CN' : 'en');
+      const deck = stressNewTypes[language];
+      // The stress deck sits exactly at the parse limits.
+      expect(() => parseDeck(JSON.stringify(deck), renderContext)).not.toThrow();
+      for (const size of [WIDE, STANDARD])
+        deck.slides.forEach((page, i) => {
+          const where = `${page.layout} ${i} at ${size.width}`;
+          const elements = lay(page, size, page.layout === 'section' ? 1 : undefined);
+          for (const e of elements)
+            expect(inside(e.box, pageBox(size)), `${where} ${e.kind}`).toBe(true);
+          const texts = elements.filter(isText);
+          texts.forEach((a, j) =>
+            texts
+              .slice(j + 1)
+              .forEach((b) =>
+                expect(overlaps(a.box, b.box), `${where}: ${a.text} / ${b.text}`).toBe(false),
+              ),
+          );
+          expect(
+            texts.filter((e) => e.name === 'TrioBridge Title').map((e) => e.text),
+            where,
+          ).toEqual([page.title]);
+          if (page.layout === 'statement' || page.layout === 'section')
+            expect(
+              elements.some((e) => e.kind === 'line'),
+              where,
+            ).toBe(false);
+        });
+    });
+
+  it('shows the section number in the accent colour, never as the title', () => {
+    const page = { ...slide('section', '市场机会'), subtitle: '三个增长点' };
+    const number = lay(page, WIDE, 3)
+      .filter(isText)
+      .find((e) => e.text === '03');
+    expect(number?.color).toBe(accent);
+    expect(number?.name).not.toBe('TrioBridge Title');
+    // Drawn alone, without a number, the slide still draws its name and subtitle.
+    const alone = lay(page).filter(isText);
+    expect(alone.some((e) => /^\d+$/.test(e.text))).toBe(false);
+    expect(alone.map((e) => e.text)).toEqual(expect.arrayContaining(['市场机会', '三个增长点']));
+  });
+
+  it('numbers agenda rows in the accent colour, with every item at one size', () => {
+    const items = ['背景', '现状与问题', '方案', '计划与分工'];
+    const texts = lay({ ...slide('agenda', '今天的内容'), bullets: items }).filter(isText);
+    const numbers = texts.filter((e) => /^\d\d$/.test(e.text));
+    expect(numbers.map((e) => e.text)).toEqual(['01', '02', '03', '04']);
+    for (const number of numbers) {
+      expect(number.color).toBe(accent);
+      expect(number.name).not.toBe('TrioBridge Title');
+    }
+    const rows = texts.filter((e) => items.includes(e.text));
+    expect(rows).toHaveLength(4);
+    expect(new Set(rows.map((e) => e.fontSize)).size).toBe(1);
+  });
+
+  it('draws comparison cards of one height and marks the recommended one', () => {
+    const page: DeckSlide = {
+      ...slide('comparison', '选方案二'),
+      columns: ['自建', '采购', '外包'].map((heading) => ({
+        heading,
+        bullets: ['成本', '周期'],
+      })),
+      recommended: 1,
+    };
+    const cardsOf = (elements: SceneElement[]) =>
+      elements
+        .filter((e): e is Extract<SceneElement, { kind: 'rect' | 'ellipse' }> => e.kind === 'rect')
+        .sort((a, b) => b.box.w * b.box.h - a.box.w * a.box.h)
+        .slice(0, 3)
+        .sort((a, b) => a.box.x - b.box.x);
+    const elements = lay(page);
+    const cards = cardsOf(elements);
+    expect(new Set(cards.map((card) => card.box.h.toFixed(6))).size).toBe(1);
+    expect(cards[0].fill).toBe(cards[2].fill);
+    expect(cards[1].fill).not.toBe(cards[0].fill);
+    const tag = elements.filter(isText).find((e) => e.text === '推荐')!;
+    expect(tag.name).not.toBe('TrioBridge Title');
+    expect(tag.box.x).toBeGreaterThanOrEqual(cards[1].box.x - 1e-6);
+    expect(tag.box.x + tag.box.w).toBeLessThanOrEqual(cards[1].box.x + cards[1].box.w + 1e-6);
+    const lists = elements.filter(isText).filter((e) => e.list);
+    expect(lists).toHaveLength(3);
+    expect(new Set(lists.map((e) => e.fontSize)).size).toBe(1);
+
+    const plain = lay({ ...page, recommended: undefined });
+    expect(plain.filter(isText).some((e) => e.text === '推荐')).toBe(false);
+    expect(new Set(cardsOf(plain).map((card) => card.fill)).size).toBe(1);
+    setUiLanguage('en');
+    expect(
+      lay(page)
+        .filter(isText)
+        .some((e) => e.text === 'Recommended'),
+    ).toBe(true);
   });
 });
