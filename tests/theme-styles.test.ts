@@ -81,6 +81,23 @@ describe('theme styles: drawing', () => {
     expect(title.fontSize).toBeLessThanOrEqual(44);
   });
 
+  it('lines the footer up with the large-type block on bold, minimal, statement and section slides', () => {
+    const section: DeckSlide = { title: '市场机会', layout: 'section', notes: '', sources: [] };
+    const statement: DeckSlide = { title: '客户要快', layout: 'statement', notes: '', sources: [] };
+    const cases: [DeckSlide, DeckStyle | undefined][] = [
+      [find('cover'), 'bold'],
+      [find('closing'), 'minimal'],
+      [section, undefined],
+      [statement, 'bold'],
+    ];
+    for (const [page, style] of cases) {
+      const texts = lay(page, style, WIDE, DEFAULT_THEME, 1).filter(isText);
+      const title = texts.find((e) => e.name === 'TrioBridge Title')!;
+      const footer = texts.find((e) => e.name === 'TrioBridge Footer')!;
+      expect(footer.box.x, `${page.layout} ${style}`).toBeCloseTo(title.box.x, 6);
+    }
+  });
+
   it('draws classic exactly as no style', () => {
     for (const page of renderDeckFixture.slides)
       expect(lay(page, 'classic'), page.layout).toEqual(lay(page));

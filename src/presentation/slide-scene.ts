@@ -1058,6 +1058,26 @@ function layoutOnPage(
       }
     }
   }
+  // Footers line up with the slide's text: a template's title, the classic cover's text beside its
+  // band, the large-type block (statements, sections, bold and minimal covers) or the margin.
+  const classicCover =
+    (page.layout === 'cover' || page.layout === 'closing') && style === 'classic';
+  const largeType =
+    !classicCover && ['cover', 'closing', 'statement', 'section'].includes(page.layout);
+  const footerX = templateLayout
+      ? templateLayout.title.x
+      : classicCover
+        ? 0.42
+        : largeType
+          ? 0.1
+          : 0.055,
+    footerW = templateLayout
+      ? templateLayout.title.w - 0.1
+      : classicCover
+        ? 0.43
+        : largeType
+          ? 0.745
+          : 0.79;
   const sourceNames = page.sources
     .map((id) => context.materials.find((m) => m.id === id)?.name)
     .filter(Boolean);
@@ -1065,17 +1085,9 @@ function layoutOnPage(
     sourceNames.length
       ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
       : t('请核对内容与数据', 'Verify the content and data'),
-    templateLayout
-      ? templateLayout.title.x
-      : page.layout === 'cover' || page.layout === 'closing'
-        ? 0.42
-        : 0.055,
+    footerX,
     templateLayout ? templateLayout.footer : 0.925,
-    templateLayout
-      ? templateLayout.title.w - 0.1
-      : page.layout === 'cover' || page.layout === 'closing'
-        ? 0.43
-        : 0.79,
+    footerW,
     0.035,
     9,
     { color: color(footerInk ?? readableOn(theme.background, '#647569')) },
