@@ -105,3 +105,11 @@ This piece makes the new sheet usable as it lands.
 ## Left to the builder
 
 - Exact wording of the confirmation notes, within the goals.
+
+## Changes during implementation (2026-12-04)
+
+- **No 110pt fallback.** Creating a table already needs ExcelApi 1.2 (on 1.1 the 创建数据表 write isn't offered), so columns are always autofitted.
+- **A summed column refuses text in the editor,** as a dropdown column refuses values outside its list. Otherwise the table would only be rejected when editing finishes.
+- **The demo's confirmation names totals and dropdowns too.** The notes live in `tableFinishNotes`, shared by Excel and the demo.
+- **The layout tests count data rows.** They counted the preview's rows, and the demo table now adds a totals row.
+

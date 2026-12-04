@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **New sheets you can use right away.**
+  - **Create a Table** fits each column to its content and freezes the header row. Long text wraps at a sensible width instead of every column being the same width.
+  - **Totals row, where totals make sense.** The model chooses each column's total (sum, average or count) and leaves prices and rates alone. In Excel it is the table's own totals row, so filtered-out rows aren't counted.
+  - **Dropdowns for status-type columns.** The model lists the allowed values, such as 未开始 / 进行中 / 已完成, and the column gets an in-cell dropdown.
+  - The preview shows the totals row and marks dropdown columns. The table editor can change each column's total and dropdown values. It refuses a cell outside its dropdown, and text in a summed column.
+  - Freezing needs ExcelApi 1.7, the totals row 1.3 and dropdowns 1.8. Older Excel skips them, and the confirmation says so before writing.
 - **Word reports from your files, with an outline.**
   - **Structured Report** has **Source files**, the same picker as PowerPoint's. Word, Excel, PowerPoint, PDF, text and image files are read on this device. Checked files go to the model with your requirements and any text read from Word.
   - **Outline first** proposes a title and up to 12 sections, each with the points it will cover, the files it uses and, optionally, a table from a file.
@@ -85,6 +91,12 @@
 
 ### 简体中文
 
+- **新建的工作表可以直接使用。**
+  - 「创建数据表」按内容调整各列宽度，长文本在合适宽度处换行，不再每列一样宽；表头行会冻结。
+  - 合计行：由模型为每列选择求和、平均或计数，单价、比率等不合计。在 Excel 中使用表格自带的汇总行，筛选掉的行不计入。
+  - 状态类列提供下拉选项：模型列出可选值（如 未开始 / 进行中 / 已完成），该列获得单元格下拉列表。
+  - 预览显示合计行并标出下拉列。表格编辑中可修改每列的合计和下拉选项；填写下拉范围外的值，或在求和列填写文本，会被拒绝。
+  - 冻结首行需要 ExcelApi 1.7，合计行需要 1.3，下拉选项需要 1.8；更早的 Excel 会跳过这些步骤，并在写入前的确认中说明。
 - **Word 报告可依据文件生成，并先列提纲。**
   - 「结构化报告」新增「参考文件」，与 PPT 的素材选择相同。Word、Excel、PPT、PDF、文本和图片在本机读取，勾选的文件会连同要求和读取的 Word 文字一起发给模型。
   - 「先列提纲」给出报告标题和最多 12 节，每节包含要写的要点、依据的文件，并可选用文件中的表格。

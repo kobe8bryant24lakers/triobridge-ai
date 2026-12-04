@@ -245,8 +245,7 @@ export function optionsProblem(values: string[]): string | undefined {
 }
 /** What a new sheet adds beyond its cells, for the confirmation: totalled and dropdown columns. */
 export function tableFinishNotes(table: TableContent): string[] {
-  const named = (list?: unknown[]) =>
-    table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));
+  const named = (list?: unknown[]) => table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));
   return [
     ...(table.totals
       ? [t(`合计行：${named(table.totals)}。`, `Totals row: ${named(table.totals)}.`)]
