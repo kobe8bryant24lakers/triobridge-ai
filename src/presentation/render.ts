@@ -15,6 +15,8 @@ import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette } from './design-themes';
 import { hasCjk, layoutSlide, type SceneElement } from './slide-scene';
+import { buildInTemplate } from './template-build';
+import type { TemplateArt } from './template-art';
 
 export const DEFAULT_THEME: PresentationTheme = {
   font: 'Aptos',
@@ -25,6 +27,12 @@ export const DEFAULT_THEME: PresentationTheme = {
 export const WIDE: PageSize = { width: 960, height: 540 };
 export const STANDARD: PageSize = { width: 720, height: 540 };
 const color = (s: string) => s.replace(/^#/, '');
+const frameBoxes = ({ frame }: PresentationTheme) =>
+  frame
+    ? [frame.content, frame.cover?.title, frame.cover?.subtitle].filter(
+        (b): b is NonNullable<typeof b> => Boolean(b),
+      )
+    : [];
 function validateTheme(theme: PresentationTheme, size: PageSize) {
   const fonts = [theme.font, theme.headingFont, theme.fontEa, theme.headingFontEa];
   const colors = [theme.accent, theme.ink, theme.background, ...(theme.palette ?? [])];
@@ -32,7 +40,17 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
     !theme.font.trim() ||
     fonts.some((f) => f !== undefined && (!f.trim() || f.length > 80)) ||
     !colors.every((s) => /^#[A-F\d]{6}$/i.test(s)) ||
-    (theme.titleInk !== undefined && !/^#[A-F\d]{6}$/i.test(theme.titleInk))
+    [theme.titleInk, theme.frame?.cover?.titleColor, theme.frame?.cover?.subtitleColor].some(
+      (s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s),
+    ) ||
+    !frameBoxes(theme).every(
+      (b) =>
+        [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&
+        b.w > 0 &&
+        b.h > 0 &&
+        b.x + b.w <= 1 + 1e-9 &&
+        b.y + b.h <= 1 + 1e-9,
+    )
   )
     throw new Error(t('演示稿主题无效。', 'Invalid presentation theme.'));
   if (![size.width, size.height].every((n) => Number.isFinite(n) && n >= 200 && n <= 4000))
@@ -213,8 +231,12 @@ export async function renderDeck(
   context: MaterialContext,
   theme: PresentationTheme = DEFAULT_THEME,
   size: PageSize = WIDE,
+  /** Builds the deck inside this template, whose layouts and art the slides then use. */
+  art?: TemplateArt,
 ): Promise<string> {
   validateTheme(theme, size);
+  if (art && (art.size.width !== size.width || art.size.height !== size.height))
+    throw new Error(t('页面尺寸与模板不一致。', 'The slide size does not match the template.'));
   const deck = parseDeck(JSON.stringify(input), context);
   const { default: Constructor } = await import('pptxgenjs');
   const pptx = new Constructor();
@@ -235,7 +257,8 @@ export async function renderDeck(
     const scene = layoutSlide(page, index, deck.slides.length, context, theme, size);
     if (scene.problems.length) throw new Error(scene.problems[0]);
     const s = pptx.addSlide();
-    s.background = { color: color(theme.background) };
+    // Inside a template, slides show their layout's background.
+    if (!art) s.background = { color: color(theme.background) };
     for (const element of scene.elements) {
       drawElement(pptx, s, element, theme, chartSources);
       if (element.kind === 'text' && element.list) bulletColors.set(index, element.list.color);
@@ -246,8 +269,15 @@ export async function renderDeck(
     (await pptx.write({ outputType: 'base64', compression: true })) as string,
     chartSources,
   );
-  if (!theme.fill && !deck.slides.some((page) => page.background) && !bulletColors.size)
-    return rendered;
+  // Cover and closing slides use the template's title slide layout.
+  const covers = deck.slides.flatMap((page, index) =>
+    page.layout === 'cover' || page.layout === 'closing' ? [index] : [],
+  );
+  const finish = (output: string) => (art ? buildInTemplate(output, art, covers) : output);
+  // A template brings its own master background; only per-slide backgrounds are written.
+  const deckFill = art ? undefined : theme.fill;
+  if (!deckFill && !deck.slides.some((page) => page.background) && !bulletColors.size)
+    return finish(rendered);
   const pkg = new OfficePackage(unpack(bytes64(rendered)));
   for (const [index, fill] of bulletColors)
     colorBullets(pkg, `ppt/slides/slide${index + 1}.xml`, fill);
@@ -255,18 +285,18 @@ export async function renderDeck(
     context.materials.filter((m) => m.image).map((m) => [m.id, m.image!.data]),
   );
   const cache = new Map<string, string>();
-  if (theme.fill) {
+  if (deckFill) {
     const master = 'ppt/slideMasters/slideMaster1.xml';
-    writeBackground(pkg, master, parseFill(theme.fill), images, cache);
+    writeBackground(pkg, master, parseFill(deckFill), images, cache);
     for (const path of pkg.paths().filter((p) => /^ppt\/slideLayouts\/[^/]+\.xml$/.test(p)))
       child(nodes(pkg.edit(path), P, 'cSld')[0], P, 'bg')?.remove();
   }
   deck.slides.forEach((page, index) => {
-    const fill = page.background ?? theme.fill;
+    const fill = page.background ?? deckFill;
     if (fill)
       writeBackground(pkg, `ppt/slides/slide${index + 1}.xml`, parseFill(fill), images, cache);
   });
-  return base64(pkg.pack());
+  return finish(base64(pkg.pack()));
 }
 export function downloadBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob),

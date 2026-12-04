@@ -6,6 +6,7 @@ import type {
   PageSize,
   PresentationTheme,
 } from '../presentation/types';
+import type { ArtSlide } from '../presentation/template-art';
 import { ChartPreview } from './PresentationPreview';
 import { fillStyle } from './SlideBackground';
 import './slide-canvas.css';
@@ -24,6 +25,8 @@ interface Props {
   showProblems?: boolean;
   /** Exposes the slide title as a heading, for the one large preview a page shows. */
   titleHeading?: boolean;
+  /** A template's background and art, drawn under the slide. */
+  art?: ArtSlide;
 }
 
 const px = (inches: number) => inches * 72;
@@ -168,6 +171,54 @@ function Element({
   }
 }
 
+/** Template art: decoration drawn under the slide, never read as slide text. */
+function ArtShape({ element: e }: { element: ArtSlide['elements'][number] }) {
+  const box: CSSProperties = {
+    left: px(e.box.x),
+    top: px(e.box.y),
+    width: px(e.box.w),
+    height: px(e.box.h),
+  };
+  switch (e.kind) {
+    case 'image':
+      return <img src={e.data} alt="" style={{ ...box, objectFit: 'fill' }} />;
+    case 'rect':
+    case 'ellipse':
+      return (
+        <div
+          style={{
+            ...box,
+            background: hex(e.fill),
+            borderRadius: e.kind === 'ellipse' ? '50%' : 0,
+          }}
+        />
+      );
+    case 'line':
+      return <div style={{ ...box, height: 0, borderTop: `${e.width}px solid ${hex(e.color)}` }} />;
+    case 'text':
+      return (
+        <div
+          className="slide-canvas-art-text"
+          style={{
+            ...box,
+            fontSize: e.fontSize,
+            fontFamily: `"${e.fontFace}", system-ui, sans-serif`,
+            color: hex(e.color),
+            fontWeight: e.bold ? 700 : 400,
+          }}
+        >
+          <Words text={e.text} decorative />
+        </div>
+      );
+  }
+}
+const artBackground = (fill: NonNullable<ArtSlide['background']>): CSSProperties =>
+  fill.kind === 'solid'
+    ? { backgroundColor: fill.color }
+    : fill.kind === 'gradient'
+      ? { backgroundImage: `linear-gradient(135deg, ${fill.from}, ${fill.to})` }
+      : { backgroundImage: `url("${fill.data}")`, backgroundSize: '100% 100%' };
+
 /** Draws a laid-out scene. `SlideCanvas` lays the slide out first; tests can pass any scene. */
 export function SceneCanvas({
   scene,
@@ -179,6 +230,7 @@ export function SceneCanvas({
   label,
   showProblems,
   titleHeading,
+  art,
 }: Omit<Props, 'index' | 'total'> & { scene: SlideScene }) {
   const frame = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -228,12 +280,28 @@ export function SceneCanvas({
             height: size.height,
             transform: `scale(${scale})`,
             backgroundColor: theme.background,
-            ...fillStyle(
-              page.background ?? theme.fill ?? { kind: 'solid', color: theme.background },
-              image,
-            ),
+            // A slide's own background wins; inside a template, its layout's background shows.
+            ...(page.background || !art
+              ? fillStyle(
+                  page.background ?? theme.fill ?? { kind: 'solid', color: theme.background },
+                  image,
+                )
+              : art.background
+                ? artBackground(art.background)
+                : {}),
           }}
         >
+          {art && (
+            <div
+              className="slide-canvas-art"
+              aria-hidden="true"
+              style={{ left: 0, top: 0, width: size.width, height: size.height }}
+            >
+              {art.elements.map((element, i) => (
+                <ArtShape key={i} element={element} />
+              ))}
+            </div>
+          )}
           {scene.elements.map((element, i) => (
             <Element
               key={i}

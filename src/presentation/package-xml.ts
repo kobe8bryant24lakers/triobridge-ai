@@ -106,6 +106,12 @@ export class OfficePackage {
   has(path: string) {
     return this.docs.has(path) || Object.prototype.hasOwnProperty.call(this.files, path);
   }
+  /** Removes a part (not its relationships part) from the package. */
+  remove(path: string) {
+    delete this.files[path];
+    this.docs.delete(path);
+    this.dirty.delete(path);
+  }
   rels(path: string) {
     return this.has(relPath(path))
       ? Array.from(this.doc(relPath(path)).documentElement.children)

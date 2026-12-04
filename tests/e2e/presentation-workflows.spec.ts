@@ -304,3 +304,51 @@ test("a company template sets the generated deck's colours and fonts", async ({ 
   );
   await expect(slide.getByRole('heading')).toHaveCSS('font-family', /思源黑体/);
 });
+test("a company template's logos and backgrounds come with the deck, after a reload too", async ({
+  page,
+}) => {
+  const generate = async () => {
+    await page.getByLabel('演示要求', { exact: true }).fill('季度经营复盘');
+    await page.getByRole('button', { name: '生成整套 PPT', exact: true }).click();
+  };
+  const cover = page.getByRole('figure', { name: '第 1 页预览' });
+  const expectArt = async () => {
+    // The title slide's picture background and the master's logo are drawn in the preview.
+    await expect(cover.locator('.slide-canvas-stage')).toHaveCSS(
+      'background-image',
+      /^url\("data:image\/png;base64,/,
+    );
+    await expect(cover.locator('.slide-canvas-art img')).toHaveCount(1);
+  };
+  await page.getByText('字体与主题', { exact: true }).click();
+  await page.getByLabel('选择模板文件').setInputFiles({
+    name: '公司模板.potx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.template',
+    buffer: Buffer.from(await templateBytes({ art: true, template: true })),
+  });
+  await expect(page.getByText('正在使用模板：公司模板（16:9）')).toBeVisible();
+  await expect(page.getByLabel('带入徽标和背景（使用模板版式）')).toBeChecked();
+  await generate();
+  await expectArt();
+
+  // The downloaded deck is built inside the template: covers on Title Slide, the rest on Title Only.
+  const downloadEvent = page.waitForEvent('download');
+  await page.getByRole('button', { name: '下载完整 PPT', exact: true }).click();
+  const files = unzipSync(new Uint8Array(await readFile((await (await downloadEvent).path())!)));
+  const layoutOf = (n: number) =>
+    strFromU8(files[`ppt/slides/_rels/slide${n}.xml.rels`]).match(
+      /Target="\.\.\/slideLayouts\/(slideLayout\d+\.xml)"/,
+    )?.[1];
+  expect([layoutOf(1), layoutOf(2)]).toEqual(['slideLayout1.xml', 'slideLayout2.xml']);
+  expect(files['ppt/media/logo.png']).toBeDefined();
+
+  // The template is remembered with its art.
+  await page.reload();
+  await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
+  await page.getByText('字体与主题', { exact: true }).click();
+  await page.getByRole('button', { name: '使用上次的模板：公司模板', exact: true }).click();
+  await expect(page.getByText('正在使用模板：公司模板（16:9）')).toBeVisible();
+  await expect(page.getByLabel('带入徽标和背景（使用模板版式）')).toBeChecked();
+  await generate();
+  await expectArt();
+});

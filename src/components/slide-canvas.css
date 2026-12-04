@@ -22,6 +22,17 @@
   box-sizing: border-box;
 }
 
+.slide-canvas-art > * {
+  position: absolute;
+  box-sizing: border-box;
+}
+
+.slide-canvas-art-text {
+  overflow: hidden;
+  line-height: 1.2;
+  white-space: pre-wrap;
+}
+
 .slide-canvas-text {
   display: flex;
   flex-direction: column;

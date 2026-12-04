@@ -94,6 +94,20 @@ export interface PresentationTheme {
   headingFontEa?: string;
   /** Title text colour (a template's title style); otherwise titles follow the theme. */
   titleInk?: string;
+  /**
+   * Where content goes when the deck is built inside a template, in fractions of the page: the
+   * template's title and body area, and its title slide's title and subtitle with their text
+   * colours (as the title slide shows them, e.g. white on a dark picture).
+   */
+  frame?: {
+    content: { x: number; y: number; w: number; h: number };
+    cover?: {
+      title: { x: number; y: number; w: number; h: number };
+      subtitle?: { x: number; y: number; w: number; h: number };
+      titleColor?: string;
+      subtitleColor?: string;
+    };
+  };
 }
 export interface PageSize {
   width: number;

@@ -1,5 +1,5 @@
 import PptxGenJS from 'pptxgenjs';
-import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync, zlibSync } from 'fflate';
 
 // Builds a company-template file from a pptxgenjs deck by editing its theme, master and
 // presentation parts as text, so it runs in Vitest (jsdom) and in Playwright (Node).
@@ -28,7 +28,128 @@ export interface TemplateFixture {
   officeColors?: true;
   /** The scheme colour of the master's title style, in place of tx1. */
   titleColor?: string;
+  /**
+   * Master art: title and body placeholders, a grouped logo picture at top right, a footer band
+   * and an EMF mark; a Title Slide layout with a picture background and a Title Only layout.
+   */
+  art?: true;
+  /**
+   * With art: the Title Slide inverts the colour map (as dark title slides often do) instead of
+   * giving its placeholders white text.
+   */
+  coverColorMap?: true;
+  /** Gives the template's own sample slide notes and a section list. */
+  sample?: true;
+  /** false removes the notes master and every notes slide. */
+  notesMaster?: false;
 }
+
+/** EMU per inch. */
+export const EMU = 914400;
+/** Where the fixture's art sits, in EMU: the logo group and the footer band. */
+export const TEMPLATE_ART = {
+  logo: { x: 10668000, y: 152400, w: 1219200, h: 457200 },
+  band: { x: 0, y: 6400800, w: 12192000, h: 457200 },
+  title: { x: 838200, y: 365125, w: 9601200, h: 1325563 },
+  body: { x: 838200, y: 1825625, w: 10515600, h: 4351338 },
+  coverTitle: { x: 1524000, y: 1122363, w: 9144000, h: 2387600 },
+  coverSubtitle: { x: 1524000, y: 3602038, w: 9144000, h: 1655762 },
+};
+/** A solid-colour PNG, so the art is visible in previews and screenshots. */
+function solidPng(width: number, height: number, rgb: [number, number, number]) {
+  const table = Array.from({ length: 256 }, (_, n) => {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    return c >>> 0;
+  });
+  const crc = (data: Uint8Array) => {
+    let c = 0xffffffff;
+    for (const byte of data) c = table[(c ^ byte) & 0xff] ^ (c >>> 8);
+    return (c ^ 0xffffffff) >>> 0;
+  };
+  const chunk = (type: string, data: Uint8Array) => {
+    const out = new Uint8Array(12 + data.length);
+    const view = new DataView(out.buffer);
+    view.setUint32(0, data.length);
+    out.set(strToU8(type), 4);
+    out.set(data, 8);
+    view.setUint32(8 + data.length, crc(out.subarray(4, 8 + data.length)));
+    return out;
+  };
+  const header = new Uint8Array(13);
+  const hv = new DataView(header.buffer);
+  hv.setUint32(0, width);
+  hv.setUint32(4, height);
+  header.set([8, 2, 0, 0, 0], 8);
+  const rows = new Uint8Array(height * (1 + width * 3));
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) rows.set(rgb, y * (1 + width * 3) + 1 + x * 3);
+  const parts = [
+    new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk('IHDR', header),
+    chunk('IDAT', zlibSync(rows)),
+    chunk('IEND', new Uint8Array()),
+  ];
+  const png = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    png.set(part, at);
+    at += part.length;
+  }
+  return png;
+}
+
+const NS =
+  'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main"';
+const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const xfrm = (b: { x: number; y: number; w: number; h: number }) =>
+  `<a:xfrm><a:off x="${b.x}" y="${b.y}"/><a:ext cx="${b.w}" cy="${b.h}"/></a:xfrm>`;
+const placeholder = (
+  id: number,
+  name: string,
+  ph: string,
+  box?: { x: number; y: number; w: number; h: number },
+  /** A scheme colour the placeholder's text uses, as a layout over a dark picture sets. */
+  textColor?: string,
+) =>
+  `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr><a:spLocks noGrp="1"/></p:cNvSpPr><p:nvPr>${ph}</p:nvPr></p:nvSpPr>` +
+  `<p:spPr>${box ? xfrm(box) : ''}</p:spPr><p:txBody><a:bodyPr/>${
+    textColor
+      ? `<a:lstStyle><a:lvl1pPr><a:defRPr><a:solidFill><a:schemeClr val="${textColor}"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>`
+      : '<a:lstStyle/>'
+  }<a:p><a:endParaRPr lang="zh-CN"/></a:p></p:txBody></p:sp>`;
+const TREE_START =
+  '<p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>';
+const MASTER_ART =
+  placeholder(2, 'Title Placeholder 1', '<p:ph type="title"/>', TEMPLATE_ART.title) +
+  placeholder(3, 'Text Placeholder 2', '<p:ph type="body" idx="1"/>', TEMPLATE_ART.body) +
+  `<p:grpSp><p:nvGrpSpPr><p:cNvPr id="4" name="Logo"/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x="${TEMPLATE_ART.logo.x}" y="${TEMPLATE_ART.logo.y}"/><a:ext cx="${TEMPLATE_ART.logo.w}" cy="${TEMPLATE_ART.logo.h}"/><a:chOff x="0" y="0"/><a:chExt cx="2438400" cy="914400"/></a:xfrm></p:grpSpPr>` +
+  '<p:pic><p:nvPicPr><p:cNvPr id="5" name="Logo picture"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdLogo"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="2438400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic></p:grpSp>' +
+  `<p:sp><p:nvSpPr><p:cNvPr id="6" name="Footer band"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(TEMPLATE_ART.band)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent2"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>` +
+  '<p:pic><p:nvPicPr><p:cNvPr id="7" name="Vector mark"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rIdEmf"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="152400" y="6477000"/><a:ext cx="304800" cy="304800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>';
+const INVERTED_MAP =
+  'bg1="dk1" tx1="lt1" bg2="dk2" tx2="lt2" accent1="accent1" accent2="accent2" accent3="accent3" accent4="accent4" accent5="accent5" accent6="accent6" hlink="hlink" folHlink="folHlink"';
+/** White text on a dark picture: in the placeholders, or by inverting the colour map. */
+const titleSlide = (inverted: boolean) =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="title" preserve="1"><p:cSld name="Title Slide"><p:bg><p:bgPr><a:blipFill><a:blip r:embed="rIdCover"/><a:stretch><a:fillRect/></a:stretch></a:blipFill><a:effectLst/></p:bgPr></p:bg>${TREE_START}` +
+  placeholder(
+    2,
+    'Title 1',
+    '<p:ph type="ctrTitle"/>',
+    TEMPLATE_ART.coverTitle,
+    inverted ? undefined : 'bg1',
+  ) +
+  placeholder(
+    3,
+    'Subtitle 2',
+    '<p:ph type="subTitle" idx="1"/>',
+    TEMPLATE_ART.coverSubtitle,
+    inverted ? undefined : 'bg1',
+  ) +
+  `</p:spTree></p:cSld><p:clrMapOvr>${inverted ? `<a:overrideClrMapping ${INVERTED_MAP}/>` : '<a:masterClrMapping/>'}</p:clrMapOvr></p:sldLayout>`;
+const TITLE_ONLY = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="titleOnly" preserve="1"><p:cSld name="Title Only">${TREE_START}${placeholder(2, 'Title 1', '<p:ph type="title"/>')}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+const layoutRels = (extra = '') =>
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideMaster" Target="../slideMasters/slideMaster1.xml"/>${extra}</Relationships>`;
 
 export const TEMPLATE_COLORS: Record<Slot, string> = {
   dk1: '1F2937',
@@ -99,6 +220,68 @@ export async function templateBytes(
     edit('[Content_Types].xml', (xml) =>
       xml.replace('presentationml.presentation.main+xml', 'presentationml.template.main+xml'),
     );
+  if (options.art) {
+    files['ppt/media/logo.png'] = solidPng(80, 30, [200, 16, 46]);
+    files['ppt/media/cover.png'] = solidPng(16, 9, [15, 76, 129]);
+    files['ppt/media/mark.emf'] = strToU8('EMF stand-in');
+    edit(master, (xml) => xml.replace('</p:spTree>', MASTER_ART + '</p:spTree>'));
+    edit('ppt/slideMasters/_rels/slideMaster1.xml.rels', (xml) =>
+      xml.replace(
+        '</Relationships>',
+        `<Relationship Id="rIdL2" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout2.xml"/>` +
+          `<Relationship Id="rIdLogo" Type="${REL}/image" Target="../media/logo.png"/>` +
+          `<Relationship Id="rIdEmf" Type="${REL}/image" Target="../media/mark.emf"/></Relationships>`,
+      ),
+    );
+    edit(master, (xml) =>
+      xml.replace(
+        '</p:sldLayoutIdLst>',
+        '<p:sldLayoutId id="2147483650" r:id="rIdL2"/></p:sldLayoutIdLst>',
+      ),
+    );
+    files['ppt/slideLayouts/slideLayout1.xml'] = strToU8(
+      titleSlide(Boolean(options.coverColorMap)),
+    );
+    files['ppt/slideLayouts/_rels/slideLayout1.xml.rels'] = strToU8(
+      layoutRels(`<Relationship Id="rIdCover" Type="${REL}/image" Target="../media/cover.png"/>`),
+    );
+    files['ppt/slideLayouts/slideLayout2.xml'] = strToU8(TITLE_ONLY);
+    files['ppt/slideLayouts/_rels/slideLayout2.xml.rels'] = strToU8(layoutRels());
+    edit('[Content_Types].xml', (xml) =>
+      xml.replace(
+        '</Types>',
+        '<Default Extension="emf" ContentType="image/x-emf"/><Override PartName="/ppt/slideLayouts/slideLayout2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/></Types>',
+      ),
+    );
+  }
+  if (options.sample) {
+    edit('ppt/notesSlides/notesSlide1.xml', (xml) =>
+      xml.replace(
+        /(<p:ph type="body"[^>]*\/>[\s\S]*?<a:p>)/,
+        '$1<a:r><a:t>模板样例备注</a:t></a:r>',
+      ),
+    );
+    edit('ppt/presentation.xml', (xml) =>
+      xml.replace(
+        '</p:presentation>',
+        '<p:extLst><p:ext uri="{521415D9-36F7-43E2-AB2F-B90AF26B5E84}"><p14:sectionLst xmlns:p14="http://schemas.microsoft.com/office/powerpoint/2010/main"><p14:section name="样例" id="{2B0BC1C6-4B5B-4C47-9C5C-6A3B5A1C2D3E}"><p14:sldIdLst><p14:sldId id="256"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>',
+      ),
+    );
+  }
+  if (options.notesMaster === false) {
+    for (const path of Object.keys(files))
+      if (/^ppt\/(notesMasters|notesSlides)\//.test(path)) delete files[path];
+    edit('ppt/presentation.xml', (xml) =>
+      xml.replace(/<p:notesMasterIdLst>[\s\S]*?<\/p:notesMasterIdLst>/, ''),
+    );
+    for (const rels of ['ppt/_rels/presentation.xml.rels', 'ppt/slides/_rels/slide1.xml.rels'])
+      edit(rels, (xml) =>
+        xml.replace(/<Relationship [^>]*\/(notesMaster|notesSlide)"[^>]*\/>/g, ''),
+      );
+    edit('[Content_Types].xml', (xml) =>
+      xml.replace(/<Override PartName="\/ppt\/(notesMasters|notesSlides)\/[^>]*\/>/g, ''),
+    );
+  }
   if (options.theme === false)
     edit('ppt/slideMasters/_rels/slideMaster1.xml.rels', (xml) =>
       xml.replace(/<Relationship [^>]*relationships\/theme"[^>]*\/>/, ''),

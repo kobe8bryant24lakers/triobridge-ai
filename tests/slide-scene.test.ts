@@ -15,6 +15,8 @@ import { setUiLanguage, type UiLanguage } from '../src/i18n';
 import type { DeckContent, DeckSlide, MaterialContext } from '../src/presentation/types';
 import { renderContext, renderDeckFixture } from './render-fixture';
 import { stressDecks } from './render-stress-fixture';
+import { readTemplateArt, type TemplateArt } from '../src/presentation/template-art';
+import { templateBytes } from './template-fixture';
 
 const slides = renderDeckFixture.slides;
 const scene = (page: DeckSlide, context: MaterialContext = renderContext) =>
@@ -521,5 +523,64 @@ describe('template themes', () => {
       '#9AAB75',
       '#C88176',
     ]);
+  });
+});
+
+describe('template frames', () => {
+  let template: TemplateArt;
+  beforeAll(async () => {
+    template = (await readTemplateArt(new Blob([await templateBytes({ art: true })])))!;
+  });
+  const W = 960 / 72,
+    H = 540 / 72;
+  const inches = (b: { x: number; y: number; w: number; h: number }) => ({
+    x: b.x * W,
+    y: b.y * H,
+    w: b.w * W,
+    h: b.h * H,
+  });
+  const within = (inner: SceneElement['box'], outer: SceneElement['box']) =>
+    inner.x >= outer.x - 1e-6 &&
+    inner.y >= outer.y - 1e-6 &&
+    inner.x + inner.w <= outer.x + outer.w + 1e-6 &&
+    inner.y + inner.h <= outer.y + outer.h + 1e-6;
+  const overlaps = (a: SceneElement['box'], b: SceneElement['box']) =>
+    Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1e-6 &&
+    Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1e-6;
+  const framed = () => ({ ...DEFAULT_THEME, frame: template.frame });
+
+  it("lays content slides out inside the template's title and body area, clear of its art", () => {
+    const frame = inches(template.frame.content);
+    const art = template.art.content.elements.map((e) => e.box);
+    for (const page of slides.filter((s) => s.layout !== 'cover' && s.layout !== 'closing')) {
+      const { elements } = layoutSlide(page, 1, 12, renderContext, framed(), WIDE);
+      for (const e of elements) expect(within(e.box, frame), `${page.title} ${e.kind}`).toBe(true);
+      for (const text of elements.filter(isText))
+        for (const box of art)
+          expect(overlaps(text.box, box), `${page.title} ${text.text}`).toBe(false);
+    }
+  });
+
+  it("puts the cover in the title slide's placeholders, without the accent band", () => {
+    for (const layout of ['cover', 'closing']) {
+      const { elements } = layoutSlide(find(layout), 0, 12, renderContext, framed(), WIDE);
+      expect(elements.some((e) => e.kind === 'rect')).toBe(false);
+      const [title, subtitle] = elements.filter(isText);
+      const titleBox = inches(template.frame.cover!.title);
+      (['x', 'y', 'w', 'h'] as const).forEach((k) =>
+        expect(title.box[k]).toBeCloseTo(titleBox[k], 6),
+      );
+      expect(title.name).toBe('TrioBridge Title');
+      expect(title.fontSize).toBeGreaterThanOrEqual(28);
+      expect(title.fontSize).toBeLessThanOrEqual(40);
+      expect(within(subtitle.box, inches(template.frame.cover!.subtitle!))).toBe(true);
+      // The title slide's own text colours, so text stays readable on its picture.
+      expect([title.color, subtitle.color]).toEqual(['FFFFFF', 'FFFFFF']);
+      for (const footer of elements.filter(isText).filter((e) => e.name === 'TrioBridge Footer'))
+        expect(footer.color).toBe('FFFFFF');
+      for (const text of elements.filter(isText))
+        for (const art of template.art.cover.elements)
+          expect(overlaps(text.box, art.box), text.text).toBe(false);
+    }
   });
 });

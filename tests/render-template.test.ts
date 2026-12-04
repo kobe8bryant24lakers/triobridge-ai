@@ -62,6 +62,28 @@ describe('decks built on a template theme', () => {
     expect(unreadable).toEqual([]);
   });
 
+  it('reject a frame outside the page', async () => {
+    for (const content of [
+      { x: 0, y: 0, w: 0, h: 1 },
+      { x: 0.5, y: 0, w: 2, h: 1 },
+    ])
+      await expect(
+        renderDeck(renderDeckFixture, renderContext, { ...theme, frame: { content } }, WIDE),
+      ).rejects.toThrow('演示稿主题无效');
+  });
+
+  it('reject a cover text colour that is not hex', async () => {
+    const content = { x: 0, y: 0, w: 1, h: 1 },
+      title = { x: 0.1, y: 0.2, w: 0.8, h: 0.3 };
+    for (const cover of [
+      { title, titleColor: 'white' },
+      { title, subtitleColor: '#FFF' },
+    ])
+      await expect(
+        renderDeck(renderDeckFixture, renderContext, { ...theme, frame: { content, cover } }, WIDE),
+      ).rejects.toThrow('演示稿主题无效');
+  });
+
   it('reject a palette colour that is not hex', async () => {
     await expect(
       renderDeck(renderDeckFixture, renderContext, { ...theme, palette: ['red'] }, WIDE),

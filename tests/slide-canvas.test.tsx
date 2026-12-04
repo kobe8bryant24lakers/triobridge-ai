@@ -6,6 +6,7 @@ import { layoutSlide } from '../src/presentation/slide-scene';
 import { DEFAULT_THEME, WIDE } from '../src/presentation/render';
 import { setUiLanguage } from '../src/i18n';
 import type { DeckSlide } from '../src/presentation/types';
+import type { ArtSlide } from '../src/presentation/template-art';
 import { renderContext, renderDeckFixture } from './render-fixture';
 
 // Count layout work so the memoization test can see when a canvas re-draws.
@@ -73,6 +74,31 @@ describe('slide canvas', () => {
     const decorative = render(canvas(bullets, { decorative: true }));
     expect(decorative.container.textContent).toBe('');
     expect(decorative.container.querySelectorAll('li [data-text]')).toHaveLength(3);
+  });
+
+  it("draws a template's background and art under the slide", () => {
+    const art: ArtSlide = {
+      background: { kind: 'picture', data: 'data:image/png;base64,AAAA' },
+      elements: [
+        {
+          kind: 'image',
+          box: { x: 11.7, y: 0.17, w: 1.3, h: 0.5 },
+          data: 'data:image/png;base64,BBBB',
+        },
+        { kind: 'rect', box: { x: 0, y: 7, w: 13.33, h: 0.5 }, fill: '0F4C81' },
+      ],
+    };
+    const { container } = render(canvas(twoColumn, { art }));
+    const layer = container.querySelector('.slide-canvas-art')!;
+    expect(layer).toHaveAttribute('aria-hidden', 'true');
+    expect(layer.querySelector('img')).toHaveAttribute('src', 'data:image/png;base64,BBBB');
+    expect(
+      layer.compareDocumentPosition(container.querySelector('.slide-canvas-text')!) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      (container.querySelector('.slide-canvas-stage') as HTMLElement).style.backgroundImage,
+    ).toContain('data:image/png;base64,AAAA');
   });
 
   it('skips work when nothing changed', () => {

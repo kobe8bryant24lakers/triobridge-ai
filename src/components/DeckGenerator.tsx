@@ -22,6 +22,8 @@ import type {
   PresentationInsertTarget,
 } from '../presentation/types';
 import { readTemplateTheme, type TemplateTheme } from '../presentation/template-theme';
+import { readTemplateArt, type TemplateArt } from '../presentation/template-art';
+import { loadTemplateFile, saveTemplateFile } from '../presentation/template-store';
 import { allTables, deckMessages, parseDeck } from '../presentation/content';
 import { chartData } from '../presentation/charts';
 import {
@@ -131,8 +133,13 @@ function demoDeck(count: number): DeckContent {
 }
 const TEMPLATE_KEY = 'triobridge.presentation.template-theme.v1';
 const isHex = (value: unknown) => typeof value === 'string' && /^#[0-9A-F]{6}$/i.test(value);
+/**
+ * A remembered template. `art` is the id its logos and backgrounds were stored under, so only
+ * this template's art comes back with it.
+ */
+type RememberedTemplate = TemplateTheme & { art?: string };
 /** The last template theme used on this device, if storage has a usable one. */
-function loadTemplate(): TemplateTheme | undefined {
+function loadTemplate(): RememberedTemplate | undefined {
   try {
     const value = JSON.parse(localStorage.getItem(TEMPLATE_KEY) || 'null');
     const theme = value?.theme;
@@ -145,7 +152,7 @@ function loadTemplate(): TemplateTheme | undefined {
     return undefined;
   }
 }
-function rememberTemplate(value: TemplateTheme) {
+function rememberTemplate(value: RememberedTemplate) {
   try {
     localStorage.setItem(TEMPLATE_KEY, JSON.stringify(value));
   } catch {
@@ -179,8 +186,22 @@ export function DeckGenerator({
   const [template, setTemplate] = useState<{ name: string; size?: PageSize }>(),
     [lastTemplate, setLastTemplate] = useState(loadTemplate),
     templateInput = useRef<HTMLInputElement>(null);
-  const deckSize =
-    ratio === 'template' && template?.size ? template.size : ratio === 'standard' ? STANDARD : WIDE;
+  // Its layouts and art, when it has some, and whether to build the deck inside it.
+  const [templateArt, setTemplateArt] = useState<TemplateArt>(),
+    [includeArt, setIncludeArt] = useState(true);
+  const art = includeArt ? templateArt : undefined;
+  const deckTheme = useMemo(() => (art ? { ...theme, frame: art.frame } : theme), [art, theme]);
+  const artFor = (slide: DeckSlide) =>
+    art &&
+    (slide.layout === 'cover' || slide.layout === 'closing' ? art.art.cover : art.art.content);
+  // Inside a template the deck takes the template's size.
+  const deckSize = art
+    ? art.size
+    : ratio === 'template' && template?.size
+      ? template.size
+      : ratio === 'standard'
+        ? STANDARD
+        : WIDE;
   const customSize =
     template?.size && !sameSize(template.size, WIDE) && !sameSize(template.size, STANDARD)
       ? template.size
@@ -246,7 +267,10 @@ export function DeckGenerator({
     });
     setDraft(next);
     updateTheme(nextTheme);
-    if (kind === 'theme') setTemplate(undefined);
+    if (kind === 'theme') {
+      setTemplate(undefined);
+      setTemplateArt(undefined);
+    }
   }
   const [turns, setTurns] = useState<EditingTurn[]>([]),
     [followUp, setFollowUp] = useState('');
@@ -265,9 +289,12 @@ export function DeckGenerator({
     setAppended(false);
     setConfirmAppend(false);
   }
-  function applyTemplate(value: TemplateTheme) {
+  /** Applies a template; `storedId` names art restored from the store, which is not saved again. */
+  function applyTemplate(value: RememberedTemplate, withArt?: TemplateArt, storedId?: string) {
     updateTheme(value.theme);
     setTemplate({ name: value.name, size: value.size });
+    setTemplateArt(withArt);
+    setIncludeArt(true);
     if (value.size)
       setRatio(
         sameSize(value.size, WIDE)
@@ -276,13 +303,42 @@ export function DeckGenerator({
             ? 'standard'
             : 'template',
       );
-    setLastTemplate(value);
-    rememberTemplate(value);
+    const id =
+      withArt && (storedId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`);
+    const remembered: RememberedTemplate = { ...value, ...(id && { art: id }) };
+    setLastTemplate(remembered);
+    rememberTemplate(remembered);
+    if (withArt && id && !storedId) void saveTemplateFile({ id, bytes: withArt.bytes });
+  }
+  /** Reads a template's theme and, when it has any, its layouts and art. */
+  async function readTemplate(file: Blob, name: string) {
+    const [value, withArt] = await Promise.all([
+      readTemplateTheme(file, name, theme),
+      readTemplateArt(file).catch(() => undefined),
+    ]);
+    applyTemplate(value, withArt);
   }
   function readTemplateFile(file: File) {
     void run(t('读取模板主题', 'Reading the template theme'), async () => {
-      const name = file.name.replace(/\.(pptx|potx)$/i, '') || file.name;
-      applyTemplate(await readTemplateTheme(file, name, theme));
+      await readTemplate(file, file.name.replace(/\.(pptx|potx)$/i, '') || file.name);
+    });
+  }
+  function applyLastTemplate(value: RememberedTemplate) {
+    void run(t('读取上次的模板', 'Loading the last template'), async () => {
+      // Only art stored under this template's id is its own; another template's never returns.
+      const stored = value.art ? await loadTemplateFile() : undefined;
+      const withArt =
+        stored && stored.id === value.art
+          ? await readTemplateArt(new Blob([stored.bytes])).catch(() => undefined)
+          : undefined;
+      applyTemplate(value, withArt, withArt && stored?.id);
+      if (value.art && !withArt)
+        notify(
+          t(
+            '已恢复模板的颜色和字体。要带入徽标和背景，请重新选择模板文件。',
+            'Restored the template’s colours and fonts. To include its logos and backgrounds, choose the template file again.',
+          ),
+        );
     });
   }
   function readOpenPresentation() {
@@ -300,12 +356,13 @@ export function DeckGenerator({
           ),
         );
       }
-      applyTemplate(await readTemplateTheme(file, t('当前演示稿', 'Open presentation'), theme));
+      await readTemplate(file, t('当前演示稿', 'Open presentation'));
     });
   }
   function restoreDefaultTheme() {
     updateTheme(DEFAULT_THEME);
     setTemplate(undefined);
+    setTemplateArt(undefined);
     setRatio('wide');
   }
   function updatePage(patch: Partial<DeckSlide>) {
@@ -472,11 +529,20 @@ export function DeckGenerator({
               'The slide size could not be confirmed. Download the deck and import it in PowerPoint.',
             ),
           );
+        // A deck built inside the template has the template's size, which this deck must share.
+        if (art && insertTarget?.size && !sameSize(insertTarget.size, art.size))
+          throw new Error(
+            t(
+              '当前演示稿的页面尺寸与模板不同。要插入，请取消勾选「带入徽标和背景」；也可以下载整稿。',
+              'The open presentation’s slide size differs from the template’s. To insert, untick “Include logos and backgrounds”, or download the deck.',
+            ),
+          );
         const base64 = await renderDeck(
           draft,
           localPictures.withPictures(usedContext),
-          theme,
+          deckTheme,
           insertTarget?.size || deckSize,
+          art,
         );
         if (signal.aborted) return;
         if (target === 'edit' && onEditCopy) {
@@ -603,7 +669,11 @@ export function DeckGenerator({
           </label>
           <label>
             {t('页面比例', 'Aspect ratio')}
-            <select value={ratio} disabled={busy} onChange={(e) => setRatio(e.target.value)}>
+            <select
+              value={ratio}
+              disabled={busy || Boolean(art)}
+              onChange={(e) => setRatio(e.target.value)}
+            >
               <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
               <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
               {customSize && (
@@ -657,7 +727,7 @@ export function DeckGenerator({
                   type="button"
                   className="secondary"
                   disabled={busy}
-                  onClick={() => applyTemplate(lastTemplate)}
+                  onClick={() => applyLastTemplate(lastTemplate)}
                 >
                   {t(
                     `使用上次的模板：${lastTemplate.name}`,
@@ -689,10 +759,32 @@ export function DeckGenerator({
                 if (file) readTemplateFile(file);
               }}
             />
+            {templateArt && (
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={includeArt}
+                  disabled={busy}
+                  onChange={(event) => setIncludeArt(event.target.checked)}
+                />
+                {t(
+                  '带入徽标和背景（使用模板版式）',
+                  'Include logos and backgrounds (use the template layouts)',
+                )}
+              </label>
+            )}
+            {art && (
+              <p className="field-help">
+                {t(
+                  '使用模板版式时页面尺寸与模板一致。',
+                  'With the template layouts, the slide size matches the template.',
+                )}
+              </p>
+            )}
             <p className="field-help">
               {t(
-                '读取模板的颜色、字体和页面尺寸，在本机处理，不发送给模型。徽标和背景图片不会带入。',
-                'Reads the template’s colours, fonts and page size on this device; nothing is sent to a model. Logos and background pictures are not carried over.',
+                '读取模板的颜色、字体、页面尺寸以及徽标和背景等版式图形，在本机处理，不发送给模型。',
+                'Reads the template’s colours, fonts, page size and layout art such as logos and backgrounds on this device; nothing is sent to a model.',
               )}
             </p>
           </div>
@@ -721,8 +813,17 @@ export function DeckGenerator({
               />
             </label>
           </div>
-          <fieldset disabled={busy} className="ppt-tool-fields">
+          {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
+          <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
             <legend>{t('整稿默认背景', 'Deck background')}</legend>
+            {art && (
+              <p className="field-help">
+                {t(
+                  '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
+                  'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
+                )}
+              </p>
+            )}
             <BackgroundPicker
               fill={theme.fill || { kind: 'solid', color: theme.background }}
               context={localPictures.withPictures(context)}
@@ -846,8 +947,9 @@ export function DeckGenerator({
                     index={i}
                     total={draft.slides.length}
                     context={previewContext!}
-                    theme={theme}
+                    theme={deckTheme}
                     size={previewSize}
+                    art={artFor(slide)}
                     decorative
                   />
                   <span className="deck-thumbnail-number" aria-hidden="true">
@@ -902,8 +1004,9 @@ export function DeckGenerator({
               index={page}
               total={draft.slides.length}
               context={previewContext!}
-              theme={theme}
+              theme={deckTheme}
               size={previewSize}
+              art={artFor(current)}
               label={t(`第 ${page + 1} 页预览`, `Slide ${page + 1} preview`)}
               showProblems
               titleHeading
@@ -1327,7 +1430,8 @@ export function DeckGenerator({
                 currentPage={page}
                 size={previewSize}
                 context={localPictures.withPictures(usedContext)}
-                theme={theme}
+                theme={deckTheme}
+                art={art?.art}
                 deck={draft}
                 busy={busy || outdated}
                 onApply={(next) => changeDesign(next, theme, 'layout')}
