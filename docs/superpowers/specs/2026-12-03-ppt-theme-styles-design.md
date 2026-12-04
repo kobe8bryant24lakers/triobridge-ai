@@ -103,3 +103,10 @@ Every generated deck today has one look: a colour band on the cover and a thin r
 ## Left to the builder
 
 - Exact bar sizes, tints and the minimal number size, within the table above.
+
+## Changes during implementation
+
+- **Footers on large-type slides.** The visual check showed bold and minimal cover footers at the classic band offset, so they floated mid-slide. Footers on bold and minimal covers and closing slides, and on statements and sections, now start at the block's left edge.
+- **No fill inside any template frame.** Bold never fills a slide when the deck is built inside a template, even when the template has no title slide or Section Header. The template's layouts own those slides.
+- **Cover lead marks.** Bold and minimal covers keep a short mark over the title: a bar in the readable-on-accent colour (bold), or a hairline (minimal). They reuse the statement and section block, so their fit matches section slides.
+- **One description.** 字体与主题 shows only the chosen style's description, not all three.

@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Deck styles: classic, bold and minimal.**
+  - **Font and theme** offers **Style**:
+    - **Classic** keeps today's look.
+    - **Bold** fills covers, closing and section slides with the accent colour and puts a short thick bar under titles.
+    - **Minimal** drops the bands and the title rule, with more white space.
+  - Card tints follow the style.
+  - Text sits in the same place in every style, so it fits the same way.
+  - The quick themes carry a style each: Blue briefing classic, After dark bold, Paper and ink minimal. Themes the model suggests propose one too, and each theme card names its style.
+  - Picking a company template keeps the chosen style. With the template's logos and backgrounds on, covers and section slides keep the template's own layouts, and the style marks titles and tints cards.
+  - Footers on large-type slides (bold and minimal covers, statements and sections) now line up with their text.
 - **Four new slide types for generated decks.**
   - **Statement:** one key message or a quote in large type, with its source beneath.
   - **Agenda:** the deck's parts as numbered rows, 2–6 items of up to about 30 Chinese or 50 English characters.
@@ -60,6 +70,16 @@
 
 ### 简体中文
 
+- **整稿风格：经典、醒目、简约。**
+  - 「字体与主题」新增「风格」：
+    - 经典：保持现在的样子。
+    - 醒目：封面、结束页和章节页铺满主题色，标题下加粗短条。
+    - 简约：不用色带和标题线，留白更多。
+  - 卡片底色深浅随风格变化。
+  - 各风格中文字位置不变，排版适配不受影响。
+  - 快速换主题的三套主题各带一种风格：蓝色简报为经典，夜间讲堂为醒目，纸本阅读为简约。模型建议的主题也会给出风格，主题卡片会标出风格。
+  - 选择公司模板时保留已选风格。带入徽标和背景时，封面和章节页仍使用模板自己的版式，风格只改变标题标记和卡片底色。
+  - 大字页面（醒目和简约的封面、观点页、章节页）的页脚与正文左对齐。
 - **整稿新增四种页面版式。**
   - **观点：**用大字展示一句最重要的结论或一段引语，下方可注明出处。
   - **目录：**把各部分列成编号行，2–6 项，每项约 30 个汉字或 50 个英文字符以内。
