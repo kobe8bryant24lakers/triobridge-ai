@@ -87,7 +87,7 @@
 - The chat input stays pinned to the bottom while the conversation scrolls, and a long new answer opens at its start. Notices stay visible at the bottom of the pane.
 - Each page keeps its own scroll position, and a page you have not opened yet starts at the top.
 - The browser demo mentions demo mode once per screen.
-- The illustrated user guides (`docs/assets/TrioBridge-AI-User-Guide-*.pptx`) and the Pages screenshots (`docs/assets/office-*.webp`, `docs/assets/workbench.png`) still show the previous header and labels.
+- The Pages homepage lists this release's features, and its workbench screenshot shows the current interface. The illustrated user guides (`docs/assets/TrioBridge-AI-User-Guide-*.pptx`) still show the previous header and labels.
 
 ### 简体中文
 
@@ -176,7 +176,7 @@
 - 对话输入框固定在底部，对话随页面滚动；较长的新回答从开头显示。提示信息固定显示在侧边栏底部。
 - 每个页面记住各自的滚动位置，首次打开的页面从顶部开始。
 - 浏览器演示每屏只提示一次演示模式。
-- 图文使用指南（`docs/assets/TrioBridge-AI-User-Guide-*.pptx`）和 Pages 截图（`docs/assets/office-*.webp`、`docs/assets/workbench.png`）仍是旧版顶部栏和标签。
+- Pages 首页已列出本版功能，工作台截图换成当前界面；图文使用指南（`docs/assets/TrioBridge-AI-User-Guide-*.pptx`）仍是旧版顶部栏和标签。
 
 ## 0.14.0 — 2026-11-29
 
