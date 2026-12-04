@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { t } from '../i18n';
 import type { ReportContent, ReportSection } from '../core/types';
 
@@ -129,6 +130,28 @@ export function ReportEditor({
               </table>
             </div>
           )}
+          {section.sources?.length ? (
+            <div className="report-editor-sources">
+              <span>{t(`第 ${i + 1} 节来源`, `Section ${i + 1} sources`)}</span>
+              <ul>
+                {section.sources.map((name) => (
+                  <li key={name}>
+                    {name}
+                    <button
+                      type="button"
+                      className="icon-button"
+                      aria-label={t(`移除来源 ${name}`, `Remove source ${name}`)}
+                      onClick={() =>
+                        update(i, { sources: section.sources!.filter((item) => item !== name) })
+                      }
+                    >
+                      <X size={14} />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
           <button
             className="text-button"
             disabled={disabled || report.sections.length === 1}

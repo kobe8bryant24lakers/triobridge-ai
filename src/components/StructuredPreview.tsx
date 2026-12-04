@@ -1,8 +1,15 @@
 import { t } from '../i18n';
-import { cellText, hasExplicitListNumbers } from '../core/structured-output';
+import {
+  cellText,
+  hasExplicitListNumbers,
+  reportReferences,
+  reportSourceLabels,
+} from '../core/structured-output';
 import type { ReportContent, TableContent } from '../core/types';
 
 export function ReportPreview({ report }: { report: ReportContent }) {
+  const labels = reportSourceLabels(report);
+  const references = reportReferences(report);
   return (
     <article className="report-preview">
       <h3>{report.title}</h3>
@@ -58,8 +65,24 @@ export function ReportPreview({ report }: { report: ReportContent }) {
               </table>
             </div>
           )}
+          {section.sources?.length ? (
+            <p className="report-sources">
+              {labels.prefix}
+              {section.sources.join(labels.separator)}
+            </p>
+          ) : null}
         </section>
       ))}
+      {references.length > 0 && (
+        <section className="report-references">
+          <h4>{labels.references}</h4>
+          <ol>
+            {references.map((name) => (
+              <li key={name}>{name}</li>
+            ))}
+          </ol>
+        </section>
+      )}
     </article>
   );
 }

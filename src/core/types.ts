@@ -115,6 +115,8 @@ export interface ReportSection {
   paragraphs: string[];
   bullets: string[];
   table?: { headers: string[]; rows: string[][] };
+  /** Names of the files the section draws on, cited under it and in the references. */
+  sources?: string[];
 }
 export interface ReportContent {
   title: string;

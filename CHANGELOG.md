@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Word reports from your files, with an outline.**
+  - **Structured Report** has **Source files**, the same picker as PowerPoint's. Word, Excel, PowerPoint, PDF, text and image files are read on this device. Checked files go to the model with your requirements and any text read from Word.
+  - **Outline first** proposes a title and up to 12 sections, each with the points it will cover, the files it uses and, optionally, a table from a file.
+  - Edit the outline as cards: rename, reword, reorder, add or remove sections, and change files. Then **Build report from outline**. The report keeps the outline's sections, order and headings. **Generate Preview** still writes it in one go.
+  - A section given a table in the outline copies that table from the file, cell for cell, instead of having the model retype it.
+  - Sources are cited. Each section ends with a line such as 来源：季度数据.xlsx、会议纪要.docx, or "Sources: …" in an English report, and the report ends with 参考资料 / References.
+  - Only checked files can be cited. The visual editor can remove a source.
+  - Files over 60,000 characters in total are refused with a clear message. Nothing is truncated.
 - **Formulas for the cell you selected.**
   - **Generate Formula** starts from the cell the formula goes in: select it in Excel, describe the calculation, and generate. The table around the cell is read for you, so the formula refers to your real headers and rows without reading a selection first. For a cell set apart by a blank row or column, such as a total under a gap, the sheet's data is read instead.
   - The result names its target, for example **Formula target: Sheet1!E2 · table A1:D13**. The formula is written there even if you have since selected another cell.
@@ -77,6 +85,14 @@
 
 ### 简体中文
 
+- **Word 报告可依据文件生成，并先列提纲。**
+  - 「结构化报告」新增「参考文件」，与 PPT 的素材选择相同。Word、Excel、PPT、PDF、文本和图片在本机读取，勾选的文件会连同要求和读取的 Word 文字一起发给模型。
+  - 「先列提纲」给出报告标题和最多 12 节，每节包含要写的要点、依据的文件，并可选用文件中的表格。
+  - 提纲以卡片编辑：改标题、改要点、调整顺序、增删章节、更换文件，再「按提纲生成报告」。报告沿用提纲的节数、顺序和标题；「生成预览」仍可一次生成。
+  - 在提纲中选用表格的章节，表格从文件逐格复制，不由模型重新填写。
+  - 注明来源：每节末尾标出「来源：季度数据.xlsx、会议纪要.docx」（英文报告为 Sources: …），报告末尾列出「参考资料」。
+  - 只能引用已勾选的文件，可视化编辑中可移除来源。
+  - 文件合计超过 60,000 字符时会明确提示，不会自动截断。
 - **公式写到你选中的单元格。**
   - 「生成公式」从要放公式的单元格开始：先在 Excel 中选中它，描述计算要求，再生成。生成时会自动读取它周围的表格，公式按真实的表头和行来引用，不必先读取选区。与表格隔着空行或空列的单元格（如隔一行的合计）会改为读取整个工作表的数据。
   - 结果会标出公式目标，例如「公式目标：Sheet1!E2 · 表格 A1:D13」。即使之后选中了别的单元格，公式仍写入这个目标。

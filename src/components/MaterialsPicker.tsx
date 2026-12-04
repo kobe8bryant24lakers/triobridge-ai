@@ -7,6 +7,8 @@ import type { Material, MaterialContext, MaterialIssue } from '../presentation/t
 
 interface Props {
   compact?: boolean;
+  /** Who reads the files: a deck (the default) or a Word report, which words the title and notes. */
+  purpose?: 'deck' | 'report';
   context: MaterialContext;
   onChange: (value: MaterialContext) => void;
   busy: boolean;
@@ -16,7 +18,15 @@ interface Props {
     cancellable?: boolean,
   ) => Promise<void>;
 }
-export function MaterialsPicker({ context, onChange, busy, run, compact = false }: Props) {
+export function MaterialsPicker({
+  context,
+  onChange,
+  busy,
+  run,
+  compact = false,
+  purpose = 'deck',
+}: Props) {
+  const report = purpose === 'report';
   const [materials, setMaterials] = useState<Material[]>([]),
     [issues, setIssues] = useState<MaterialIssue[]>([]),
     [progress, setProgress] = useState('');
@@ -49,7 +59,10 @@ export function MaterialsPicker({ context, onChange, busy, run, compact = false 
   }
   const selected = new Set(context.materials.map((m) => m.id));
   return (
-    <section className="ppt-materials" aria-label={t('素材上下文', 'Source files')}>
+    <section
+      className="ppt-materials"
+      aria-label={report ? t('参考文件', 'Source files') : t('素材上下文', 'Source files')}
+    >
       <div className="section-heading">
         <button
           type="button"
@@ -58,7 +71,7 @@ export function MaterialsPicker({ context, onChange, busy, run, compact = false 
           onClick={() => setOpen(!open)}
         >
           <FolderOpen size={17} />
-          {t('素材上下文 · ', 'Source files · ')}
+          {report ? t('参考文件 · ', 'Source files · ') : t('素材上下文 · ', 'Source files · ')}
           {context.materials.length}
           {t(' 份已选', ' selected')}
         </button>
@@ -216,10 +229,15 @@ export function MaterialsPicker({ context, onChange, busy, run, compact = false 
           )}
           {materials.some((m) => m.image) && !context.includeImages && (
             <p className="field-help">
-              {t(
-                '图片只按名称供模型选用，原图经本机压缩后嵌入 PPT；不会读取图片中的事实。',
-                'Images are identified by filename for layout and compressed locally for the deck. Their content is not analyzed.',
-              )}
+              {report
+                ? t(
+                    '报告不插入图片；只有勾选上方选项时，模型才会读取图片内容。',
+                    'Reports don’t insert pictures. The model reads images only when the option above is checked.',
+                  )
+                : t(
+                    '图片只按名称供模型选用，原图经本机压缩后嵌入 PPT；不会读取图片中的事实。',
+                    'Images are identified by filename for layout and compressed locally for the deck. Their content is not analyzed.',
+                  )}
             </p>
           )}
           {issues.length > 0 && (

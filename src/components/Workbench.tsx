@@ -9,6 +9,7 @@ import {
   Copy,
   FileCheck2,
   FileInput,
+  ListOrdered,
   LoaderCircle,
   Pencil,
   ScanText,
@@ -51,13 +52,33 @@ import { demoComplete } from '../office/demo';
 import { ConfirmWrite } from './ConfirmWrite';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
-import { parseReport, parseTable, reportToText, tableToText } from '../core/structured-output';
+import {
+  dropReportSources,
+  parseReport,
+  parseTable,
+  reportToText,
+  tableToText,
+} from '../core/structured-output';
 import { ReportPreview, TablePreview } from './StructuredPreview';
 import { ReportEditor } from './ReportEditor';
 import { TableEditor } from './TableEditor';
 import { getComplexSamples, type DemoScenario } from '../office/complex-samples';
 import { PresentationWorkspace, type PresentationMode } from './PresentationWorkspace';
 import { EditingConversation } from './EditingConversation';
+import { MaterialsPicker } from './MaterialsPicker';
+import { ReportPlan } from './ReportPlan';
+import {
+  applyReportPlan,
+  citeReportSources,
+  demoReportFromPlan,
+  demoReportPlan,
+  parseReportPlan,
+  reportFromPlanMessages,
+  reportMessages,
+  reportPlanMessages,
+  type ReportPlan as ReportOutline,
+} from '../core/report-plan';
+import type { MaterialContext } from '../presentation/types';
 
 interface Props {
   bridge: HostBridge;
@@ -172,7 +193,16 @@ export function Workbench({
   const [tableDraft, setTableDraft] = useState<TableContent | null>(null);
   const [pendingCell, setPendingCell] = useState(false);
   const editOriginal = useRef({ text: '', written: false });
-  const [busy, setBusy] = useState<'reading' | 'generating' | 'preparing' | 'writing' | ''>('');
+  const [busy, setBusy] = useState<
+    'reading' | 'files' | 'generating' | 'preparing' | 'writing' | ''
+  >('');
+  // A Word report's source files and its outline (piece 4b).
+  const [files, setFiles] = useState<MaterialContext>({ materials: [], includeImages: false });
+  const [reportPlan, setReportPlan] = useState<ReportOutline>();
+  const [previousReportPlan, setPreviousReportPlan] = useState<ReportOutline>();
+  const [reportPlanStamp, setReportPlanStamp] = useState('');
+  const [reportPlanOpen, setReportPlanOpen] = useState(false);
+  const reportPlanHeading = useRef<HTMLHeadingElement>(null);
   const [switchingModel, setSwitchingModel] = useState(false);
   const [notice, setNotice] = useState<{
     text: string | (() => string);
@@ -210,6 +240,27 @@ export function Workbench({
           'Instructions exceed 4,000 characters. Your text is intact. Shorten it before generating.',
         )
       : '';
+  // An outline is outdated once what it was made from changes.
+  const reportFingerprint = JSON.stringify([
+    instruction.trim(),
+    source,
+    files.materials.map((material) => [material.id, material.name]),
+    files.includeImages,
+  ]);
+  const languageName =
+    TRANSLATION_LANGUAGES.find(([id]) => id === language)?.[uiLanguage === 'en' ? 1 : 0] ??
+    language;
+  function checkModel() {
+    if (!model && !isDemoModel)
+      throw new Error(t('请先添加并选择一个模型配置。', 'Add and select a model first.'));
+    if (!isDemoModel && sharedUnavailable)
+      throw new Error(
+        t(
+          '请在模型设置中重新读取共享配置后再生成。',
+          'Reload the shared configuration in Model Settings before generating.',
+        ),
+      );
+  }
   // Formulas go to the cell selected when generating; say so before the user starts.
   const formulaHint = task.output === 'formula' && Boolean(bridge.formulaTarget);
 
@@ -258,6 +309,23 @@ export function Workbench({
       };
   }
   const generateBlocker = findGenerateBlocker();
+  const reportPlanPanel = reportPlan && (
+    <ReportPlan
+      plan={reportPlan}
+      context={files}
+      busy={active}
+      outdated={reportPlanStamp !== reportFingerprint}
+      canRestore={Boolean(previousReportPlan)}
+      onChange={setReportPlan}
+      onBuild={() => void generate(false, reportPlan)}
+      onReplan={() => void makeReportPlan()}
+      onRestore={() => {
+        setReportPlan(previousReportPlan);
+        setPreviousReportPlan(undefined);
+      }}
+      headingRef={reportPlanHeading}
+    />
+  );
   const showBlocker = Boolean(generateBlocker && !busy);
 
   async function chooseModel(id: string) {
@@ -342,7 +410,67 @@ export function Workbench({
       if (!disposed.current) setBusy('');
     }
   }
-  async function generate(continuing = false) {
+  async function runFiles(_label: string, work: (signal: AbortSignal) => Promise<void>) {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy('files');
+    setNotice(undefined);
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      await work(controller.signal);
+    } catch (error) {
+      if (!disposed.current && !controller.signal.aborted)
+        setNotice({ text: officeError(error), error: true });
+    } finally {
+      operation.current = false;
+      request.current = null;
+      if (!disposed.current) setBusy('');
+    }
+  }
+  async function makeReportPlan() {
+    if (operation.current || active || pendingCell) return;
+    operation.current = true;
+    setNotice(undefined);
+    try {
+      // The same checks as generating: a requirement, and source text within its limit.
+      buildMessages(task, source, instruction, languageName);
+      const messages = reportPlanMessages(files, {
+        requirements: instruction.trim(),
+        documentContent: source,
+      });
+      checkModel();
+      const controller = new AbortController();
+      request.current = controller;
+      setBusy('generating');
+      const raw = isDemoModel
+        ? JSON.stringify(demoReportPlan(files))
+        : await complete(model!, messages, controller.signal);
+      if (controller.signal.aborted || disposed.current) return;
+      const next = parseReportPlan(raw, files);
+      setPreviousReportPlan(reportPlan);
+      setReportPlan(next);
+      setReportPlanStamp(reportFingerprint);
+      setReportPlanOpen(true);
+      const count = next.sections.length;
+      setNotice({
+        text: () =>
+          t(
+            `已列出 ${count} 节提纲。检查每节的标题、要点和文件，再按提纲生成报告。`,
+            `Outlined ${count === 1 ? '1 section' : `${count} sections`}. Check each heading, its points and files, then build the report.`,
+          ),
+      });
+      requestAnimationFrame(() => reportPlanHeading.current?.focus());
+    } catch (error) {
+      if (!disposed.current)
+        setNotice({ text: officeError(error), error: !request.current?.signal.aborted });
+    } finally {
+      if (!disposed.current) setBusy('');
+      operation.current = false;
+      request.current = null;
+    }
+  }
+  async function generate(continuing = false, fromPlan?: ReportOutline) {
     if (operation.current || active || pendingCell) return;
     if (continuing && (!hasResult || outdated || editing || !followUp.trim())) return;
     operation.current = true;
@@ -356,25 +484,26 @@ export function Workbench({
         target = await bridge.formulaTarget();
         if (disposed.current) return;
       }
-      const baseMessages = buildMessages(
+      const textMessages = buildMessages(
         task,
         task.output === 'formula' && target ? formulaSource(target, source) : source,
         instruction,
-        TRANSLATION_LANGUAGES.find(([id]) => id === language)?.[uiLanguage === 'en' ? 1 : 0] ??
-          language,
+        languageName,
       );
+      // A Word report with files or an outline goes to the model with the files; refinements
+      // build on the files and requirement, not the outline.
+      const usesFiles =
+        task.output === 'document' && (files.materials.length > 0 || Boolean(fromPlan));
+      const reportRequest = { requirements: instruction.trim(), documentContent: source };
+      const baseMessages = usesFiles
+        ? fromPlan && !continuing
+          ? reportFromPlanMessages(files, reportRequest, fromPlan)
+          : reportMessages(files, reportRequest)
+        : textMessages;
       const messages = continuing
         ? buildEditingFollowUp(baseMessages, editingTurns, result, followUp)
         : baseMessages;
-      if (!model && !isDemoModel)
-        throw new Error(t('请先添加并选择一个模型配置。', 'Add and select a model first.'));
-      if (!isDemoModel && sharedUnavailable)
-        throw new Error(
-          t(
-            '请在模型设置中重新读取共享配置后再生成。',
-            'Reload the shared configuration in Model Settings before generating.',
-          ),
-        );
+      checkModel();
       const controller = new AbortController();
       request.current = controller;
       setBusy('generating');
@@ -387,7 +516,9 @@ export function Workbench({
       const text = isDemoModel
         ? continuing
           ? result
-          : await demoComplete(task, source, instruction, controller.signal, demoScenario)
+          : usesFiles
+            ? JSON.stringify(demoReportFromPlan(fromPlan ?? demoReportPlan(files), files), null, 2)
+            : await demoComplete(task, source, instruction, controller.signal, demoScenario)
         : await complete(model!, messages, controller.signal);
       if (controller.signal.aborted || disposed.current) return;
       // An invalid follow-up must not replace a usable draft or enter its history.
@@ -406,12 +537,23 @@ export function Workbench({
         if (task.output === 'table') parseTable(text);
         if (task.output === 'formula') parseFormula(text);
       }
-      setResult(text);
+      // A report made with files is bound to its outline, if any, and cites checked files only.
+      let output = text;
+      if (usesFiles && !(isDemoModel && continuing)) {
+        let built = parseReport(text);
+        if (fromPlan && !continuing) built = applyReportPlan(built, fromPlan, files);
+        output = JSON.stringify(citeReportSources(built, files), null, 2);
+      } else if (task.output === 'document' && !(isDemoModel && continuing)) {
+        output = dropReportSources(text);
+      }
+      setResult(output);
       setFormulaTarget(target);
+      // Built: the outline folds under the requirement, as the slide plan does.
+      setReportPlanOpen(false);
       setEditingTurns(
         continuing
-          ? appendEditingTurn(editingTurns, result, followUp, text)
-          : [{ instruction: instruction.trim() || task.label, result: text }],
+          ? appendEditingTurn(editingTurns, result, followUp, output)
+          : [{ instruction: instruction.trim() || task.label, result: output }],
       );
       setFollowUp('');
       setOutdated(false);
@@ -773,6 +915,8 @@ export function Workbench({
                   onClick={() => {
                     setTaskId(item.id);
                     setFormulaTarget(undefined);
+                    setReportPlan(undefined);
+                    setPreviousReportPlan(undefined);
                     invalidate(true);
                   }}
                 >
@@ -851,6 +995,20 @@ export function Workbench({
             )}
             {snapshot.current?.warning && (
               <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
+            )}
+            {bridge.host === 'word' && (
+              <div className="report-files" hidden={task.id !== 'report'}>
+                <MaterialsPicker
+                  purpose="report"
+                  context={files}
+                  busy={active}
+                  run={runFiles}
+                  onChange={(next) => {
+                    setFiles(next);
+                    invalidate();
+                  }}
+                />
+              </div>
             )}
             {task.id === 'translate' && (
               <label className="language-field">
@@ -962,6 +1120,18 @@ export function Workbench({
                   : t('生成预览', 'Generate Preview')}
                 {!busy && <ArrowRight size={17} />}
               </button>
+              {task.id === 'report' && busy !== 'generating' && (
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => void makeReportPlan()}
+                  disabled={active || Boolean(generateBlocker)}
+                  aria-describedby={showBlocker ? 'generate-blocker' : undefined}
+                >
+                  <ListOrdered size={17} aria-hidden="true" />
+                  {t('先列提纲', 'Outline first')}
+                </button>
+              )}
               {busy === 'generating' && (
                 <button
                   ref={stopButton}
@@ -989,13 +1159,33 @@ export function Workbench({
                 )}
               </div>
             )}
+            {reportPlan && hasResult && (
+              <details
+                className="report-plan-details"
+                open={reportPlanOpen}
+                onToggle={(event) => setReportPlanOpen(event.currentTarget.open)}
+              >
+                <summary>
+                  {t(
+                    `报告提纲（${reportPlan.sections.length} 节）`,
+                    `Report outline (${reportPlan.sections.length === 1 ? '1 section' : `${reportPlan.sections.length} sections`})`,
+                  )}
+                </summary>
+                {reportPlanPanel}
+              </details>
+            )}
             {!isDemoModel && (
               <p className="privacy-note">
                 <ShieldCheck size={14} />
-                {t(
-                  '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
-                  'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
-                )}
+                {task.id === 'report' && files.materials.length > 0
+                  ? t(
+                      '生成时发送参考内容、要求和勾选的参考文件；继续调整时还会发送当前预览与近期编辑对话。',
+                      'Generation sends the source, instructions and checked files. Follow-ups also send the current preview and recent editing conversation.',
+                    )
+                  : t(
+                      '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
+                      'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
+                    )}
               </p>
             )}
           </section>
@@ -1023,7 +1213,9 @@ export function Workbench({
                 <span className="muted">{t('生成后由你确认', 'Review before writing')}</span>
               )}
             </div>
-            {!hasResult ? (
+            {!hasResult && reportPlan ? (
+              reportPlanPanel
+            ) : !hasResult ? (
               <div className="empty-result">
                 {busy === 'generating' ? (
                   <>
