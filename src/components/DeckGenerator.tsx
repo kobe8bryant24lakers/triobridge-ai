@@ -18,8 +18,10 @@ import type {
   DeckContent,
   DeckSlide,
   MaterialContext,
+  PageSize,
   PresentationInsertTarget,
 } from '../presentation/types';
+import { readTemplateTheme, type TemplateTheme } from '../presentation/template-theme';
 import { allTables, deckMessages, parseDeck } from '../presentation/content';
 import { chartData } from '../presentation/charts';
 import {
@@ -127,6 +129,40 @@ function demoDeck(count: number): DeckContent {
     ),
   };
 }
+const TEMPLATE_KEY = 'triobridge.presentation.template-theme.v1';
+const isHex = (value: unknown) => typeof value === 'string' && /^#[0-9A-F]{6}$/i.test(value);
+/** The last template theme used on this device, if storage has a usable one. */
+function loadTemplate(): TemplateTheme | undefined {
+  try {
+    const value = JSON.parse(localStorage.getItem(TEMPLATE_KEY) || 'null');
+    const theme = value?.theme;
+    return typeof value?.name === 'string' &&
+      typeof theme?.font === 'string' &&
+      [theme.accent, theme.ink, theme.background].every(isHex)
+      ? value
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function rememberTemplate(value: TemplateTheme) {
+  try {
+    localStorage.setItem(TEMPLATE_KEY, JSON.stringify(value));
+  } catch {
+    // Remembering is a convenience; the template still applies.
+  }
+}
+const sameSize = (a: PageSize, b: PageSize) => a.width === b.width && a.height === b.height;
+const inches = (points: number) => String(Math.round((points / 72) * 100) / 100);
+function sizeName(size: PageSize) {
+  if (sameSize(size, WIDE)) return '16:9';
+  if (sameSize(size, STANDARD)) return '4:3';
+  return t(
+    `${inches(size.width)} × ${inches(size.height)} 英寸`,
+    `${inches(size.width)} × ${inches(size.height)} in`,
+  );
+}
+
 export function DeckGenerator({
   onEditCopy,
   ...runtime
@@ -139,6 +175,16 @@ export function DeckGenerator({
     [countInput, setCountInput] = useState('8'),
     [ratio, setRatio] = useState('wide'),
     [theme, setTheme] = useState(DEFAULT_THEME);
+  // The company template whose colours and fonts the deck uses, if any.
+  const [template, setTemplate] = useState<{ name: string; size?: PageSize }>(),
+    [lastTemplate, setLastTemplate] = useState(loadTemplate),
+    templateInput = useRef<HTMLInputElement>(null);
+  const deckSize =
+    ratio === 'template' && template?.size ? template.size : ratio === 'standard' ? STANDARD : WIDE;
+  const customSize =
+    template?.size && !sameSize(template.size, WIDE) && !sameSize(template.size, STANDARD)
+      ? template.size
+      : undefined;
   const [draft, setDraft] = useState<DeckContent>(),
     [usedContext, setUsedContext] = useState<MaterialContext>(),
     [stamp, setStamp] = useState(''),
@@ -200,6 +246,7 @@ export function DeckGenerator({
     });
     setDraft(next);
     updateTheme(nextTheme);
+    if (kind === 'theme') setTemplate(undefined);
   }
   const [turns, setTurns] = useState<EditingTurn[]>([]),
     [followUp, setFollowUp] = useState('');
@@ -217,6 +264,49 @@ export function DeckGenerator({
     setTheme(next);
     setAppended(false);
     setConfirmAppend(false);
+  }
+  function applyTemplate(value: TemplateTheme) {
+    updateTheme(value.theme);
+    setTemplate({ name: value.name, size: value.size });
+    if (value.size)
+      setRatio(
+        sameSize(value.size, WIDE)
+          ? 'wide'
+          : sameSize(value.size, STANDARD)
+            ? 'standard'
+            : 'template',
+      );
+    setLastTemplate(value);
+    rememberTemplate(value);
+  }
+  function readTemplateFile(file: File) {
+    void run(t('读取模板主题', 'Reading the template theme'), async () => {
+      const name = file.name.replace(/\.(pptx|potx)$/i, '') || file.name;
+      applyTemplate(await readTemplateTheme(file, name, theme));
+    });
+  }
+  function readOpenPresentation() {
+    if (!access?.capabilities.backup) return;
+    void run(t('读取当前演示稿主题', 'Reading the open presentation’s theme'), async () => {
+      let file: Blob;
+      try {
+        file = await access.backup();
+      } catch {
+        // The export's own messages are written for backups; explain it for templates instead.
+        throw Error(
+          t(
+            '无法读取当前演示稿。请先保存，或另存为 .pptx 后用「使用模板文件…」选择它。',
+            'Couldn’t read the open presentation. Save it first, or save a copy as .pptx and choose it with “Use a template file…”.',
+          ),
+        );
+      }
+      applyTemplate(await readTemplateTheme(file, t('当前演示稿', 'Open presentation'), theme));
+    });
+  }
+  function restoreDefaultTheme() {
+    updateTheme(DEFAULT_THEME);
+    setTemplate(undefined);
+    setRatio('wide');
   }
   function updatePage(patch: Partial<DeckSlide>) {
     setDraft((d) =>
@@ -386,7 +476,7 @@ export function DeckGenerator({
           draft,
           localPictures.withPictures(usedContext),
           theme,
-          insertTarget?.size || (ratio === 'wide' ? WIDE : STANDARD),
+          insertTarget?.size || deckSize,
         );
         if (signal.aborted) return;
         if (target === 'edit' && onEditCopy) {
@@ -448,7 +538,7 @@ export function DeckGenerator({
     () => usedContext && localPictures.withPictures(usedContext),
     [usedContext, localPictures.pictures],
   );
-  const previewSize = ratio === 'wide' ? WIDE : STANDARD;
+  const previewSize = deckSize;
   // Keep the selected thumbnail in view by scrolling the strip only, never the page.
   useEffect(() => {
     const strip = thumbStrip.current;
@@ -516,6 +606,14 @@ export function DeckGenerator({
             <select value={ratio} disabled={busy} onChange={(e) => setRatio(e.target.value)}>
               <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
               <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
+              {customSize && (
+                <option value="template">
+                  {t(
+                    `模板尺寸（${sizeName(customSize)}）`,
+                    `Template size (${sizeName(customSize)})`,
+                  )}
+                </option>
+              )}
             </select>
           </label>
         </div>
@@ -526,6 +624,78 @@ export function DeckGenerator({
         )}
         <details className="ppt-options">
           <summary>{t('字体与主题', 'Font and theme')}</summary>
+          <div className="template-theme">
+            {template && (
+              <p className="template-theme-status" role="status">
+                {t(
+                  `正在使用模板：${template.name}${template.size ? `（${sizeName(template.size)}）` : ''}`,
+                  `Using template: ${template.name}${template.size ? ` (${sizeName(template.size)})` : ''}`,
+                )}
+              </p>
+            )}
+            <div className="button-row">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => templateInput.current?.click()}
+              >
+                {t('使用模板文件…', 'Use a template file…')}
+              </button>
+              {access?.capabilities.backup && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={readOpenPresentation}
+                >
+                  {t('使用当前演示稿', 'Use the open presentation')}
+                </button>
+              )}
+              {lastTemplate && !template && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => applyTemplate(lastTemplate)}
+                >
+                  {t(
+                    `使用上次的模板：${lastTemplate.name}`,
+                    `Use last template: ${lastTemplate.name}`,
+                  )}
+                </button>
+              )}
+              {template && (
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={restoreDefaultTheme}
+                >
+                  {t('改回默认主题', 'Restore default theme')}
+                </button>
+              )}
+            </div>
+            <input
+              ref={templateInput}
+              type="file"
+              hidden
+              accept=".pptx,.potx"
+              aria-label={t('选择模板文件', 'Choose a template file')}
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                // Reset, so choosing the same file again reads it again.
+                event.target.value = '';
+                if (file) readTemplateFile(file);
+              }}
+            />
+            <p className="field-help">
+              {t(
+                '读取模板的颜色、字体和页面尺寸，在本机处理，不发送给模型。徽标和背景图片不会带入。',
+                'Reads the template’s colours, fonts and page size on this device; nothing is sent to a model. Logos and background pictures are not carried over.',
+              )}
+            </p>
+          </div>
           <div className="ppt-field-grid">
             <label>
               {t('字体', 'Font')}
@@ -534,7 +704,7 @@ export function DeckGenerator({
                 disabled={busy}
                 onChange={(e) => updateTheme({ ...theme, font: e.target.value })}
               >
-                {themeFonts.map((f) => (
+                {[...new Set([...themeFonts, theme.font])].map((f) => (
                   <option key={f} value={f}>
                     {f}
                   </option>

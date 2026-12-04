@@ -49,14 +49,13 @@ export function slideThemeEdits(snapshot: PresentationSnapshot, style: DeckTheme
     ),
   };
 }
+/** Chart colours: the accent, the second colour, then a template's palette or fixed colours. */
 export function chartPalette(theme?: PresentationTheme) {
+  const fixed = ['#C59B53', '#937A9B', '#9AAB75', '#C88176'];
   return [
     theme?.accent || '#28604A',
     theme?.secondary || '#6F94A8',
-    '#C59B53',
-    '#937A9B',
-    '#9AAB75',
-    '#C88176',
+    ...[...(theme?.palette ?? []), ...fixed].slice(0, 4),
   ];
 }
 export function builtInThemes(brand?: string): DeckTheme[] {

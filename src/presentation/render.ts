@@ -14,7 +14,7 @@ import { A, P, child, element, nodes, base64, bytes64, OfficePackage, unpack } f
 import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette } from './design-themes';
-import { layoutSlide, type SceneElement } from './slide-scene';
+import { hasCjk, layoutSlide, type SceneElement } from './slide-scene';
 
 export const DEFAULT_THEME: PresentationTheme = {
   font: 'Aptos',
@@ -26,10 +26,13 @@ export const WIDE: PageSize = { width: 960, height: 540 };
 export const STANDARD: PageSize = { width: 720, height: 540 };
 const color = (s: string) => s.replace(/^#/, '');
 function validateTheme(theme: PresentationTheme, size: PageSize) {
+  const fonts = [theme.font, theme.headingFont, theme.fontEa, theme.headingFontEa];
+  const colors = [theme.accent, theme.ink, theme.background, ...(theme.palette ?? [])];
   if (
     !theme.font.trim() ||
-    theme.font.length > 80 ||
-    ![theme.accent, theme.ink, theme.background].every((s) => /^#[A-F\d]{6}$/i.test(s))
+    fonts.some((f) => f !== undefined && (!f.trim() || f.length > 80)) ||
+    !colors.every((s) => /^#[A-F\d]{6}$/i.test(s)) ||
+    (theme.titleInk !== undefined && !/^#[A-F\d]{6}$/i.test(theme.titleInk))
   )
     throw new Error(t('演示稿主题无效。', 'Invalid presentation theme.'));
   if (![size.width, size.height].every((n) => Number.isFinite(n) && n >= 200 && n <= 4000))
@@ -45,6 +48,9 @@ export function addNativeChart(
   unit = '',
 ) {
   const type = kind === 'column' || kind === 'bar' ? pptx.ChartType.bar : pptx.ChartType[kind];
+  // Axis and legend text uses a template's East Asian font when the labels are CJK.
+  const labels = [...data.categories, ...data.series.map((s) => s.name)].join('');
+  const font = (hasCjk(labels) && theme.fontEa) || theme.font;
   const numberFormat =
     unit === '%'
       ? '0.0%'
@@ -61,9 +67,9 @@ export function addNativeChart(
     })),
     {
       ...area,
-      catAxisLabelFontFace: theme.font,
+      catAxisLabelFontFace: font,
       catAxisLabelFontSize: 11,
-      valAxisLabelFontFace: theme.font,
+      valAxisLabelFontFace: font,
       valAxisLabelFontSize: 11,
       valAxisLabelFormatCode: numberFormat,
       chartColors: chartPalette(theme).map(color),
@@ -73,7 +79,7 @@ export function addNativeChart(
       legendColor: color(theme.ink),
       showLegend: data.series.length > 1 || kind === 'pie' || kind === 'doughnut',
       legendPos: 'b',
-      legendFontFace: theme.font,
+      legendFontFace: font,
       legendFontSize: 11,
       showTitle: false,
       showPercent: kind === 'pie' || kind === 'doughnut',

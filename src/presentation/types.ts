@@ -87,6 +87,13 @@ export interface PresentationTheme {
   ink: string;
   background: string;
   fill?: BackgroundFill;
+  /** Chart colours after the accent and secondary colour (a template's accents 3–6). */
+  palette?: string[];
+  /** East Asian fonts for text that contains CJK characters (from a template). */
+  fontEa?: string;
+  headingFontEa?: string;
+  /** Title text colour (a template's title style); otherwise titles follow the theme. */
+  titleInk?: string;
 }
 export interface PageSize {
   width: number;

@@ -2,6 +2,7 @@ import { test, expect } from '@playwright/test';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
+import { templateBytes } from '../template-fixture';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -284,4 +285,22 @@ test('background instructions can name the whole deck from the selected-slide en
   await expect(preview.locator('.change-row').nth(1)).toContainText('#17365D');
   await preview.getByRole('checkbox', { name: '第 2 页 · 页面背景' }).uncheck();
   await expect(preview.getByText('已选 2 项改动，涉及第 1、3 页。')).toBeVisible();
+});
+test("a company template sets the generated deck's colours and fonts", async ({ page }) => {
+  await page.getByText('字体与主题', { exact: true }).click();
+  await page.getByLabel('选择模板文件').setInputFiles({
+    name: '公司模板.potx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.template',
+    buffer: Buffer.from(await templateBytes({ template: true })),
+  });
+  await expect(page.getByText('正在使用模板：公司模板（16:9）')).toBeVisible();
+  await page.getByLabel('演示要求', { exact: true }).fill('季度经营复盘');
+  await page.getByRole('button', { name: '生成整套 PPT', exact: true }).click();
+  const slide = page.getByRole('figure', { name: '第 1 页预览' });
+  // The cover's accent band and its Chinese title follow the template.
+  await expect(slide.locator('.slide-canvas-stage > div').first()).toHaveCSS(
+    'background-color',
+    'rgb(200, 16, 46)',
+  );
+  await expect(slide.getByRole('heading')).toHaveCSS('font-family', /思源黑体/);
 });
