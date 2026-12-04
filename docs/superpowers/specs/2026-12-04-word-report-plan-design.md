@@ -119,3 +119,14 @@ This piece reuses the PowerPoint side's file reading and plan pattern for report
 ## Left to the builder
 
 - Exact wording of hints and problems, within the goals.
+
+## Changes during implementation (2026-12-04)
+
+- **The picker stays mounted in Word.** Outside the report task it is hidden rather than removed, so read files and their checkboxes survive switching tasks. A remounted picker would forget its list while the checked files still went to the model.
+- **File reading has its own busy state,** so 读取选区 doesn't spin while files are read. Errors from reading, such as too many files, go to the notice.
+- **Reports keep the normal model timeout.** The deck's purpose only lifts timeouts and is validated as a presentation purpose; a very long report from large files can be given more time in Model Settings.
+- **One file over 60,000 characters** is refused when it is read, as for decks. The report's limit message therefore covers files that only exceed the limit together.
+- **CSV tables are named by their file.** A CSV's table carries the file's name, so "file · table" would repeat it; `reportTableName` gives the file alone, in the card and the prompt.
+- **Layout from the visual check.** In the report pane the picker drops its second rule under the file list, and the outline opens with a rule of its own under 结果预览.
+- **The privacy note** names checked files when a report sends them.
+
