@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0 — 2026-12-04
 
 - **New sheets you can use right away.**
   - **Create a Table** fits each column to its content and freezes the header row. Long text wraps at a sensible width instead of every column being the same width.
