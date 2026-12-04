@@ -243,6 +243,19 @@ export function optionsProblem(values: string[]): string | undefined {
     return t('下拉选项合计最多 255 个字符。', 'Dropdown values can total up to 255 characters.');
   return undefined;
 }
+/** What a new sheet adds beyond its cells, for the confirmation: totalled and dropdown columns. */
+export function tableFinishNotes(table: TableContent): string[] {
+  const named = (list?: unknown[]) =>
+    table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));
+  return [
+    ...(table.totals
+      ? [t(`合计行：${named(table.totals)}。`, `Totals row: ${named(table.totals)}.`)]
+      : []),
+    ...(table.options
+      ? [t(`下拉选项：${named(table.options)}。`, `Dropdowns: ${named(table.options)}.`)]
+      : []),
+  ];
+}
 /** 合计 or Total, by the table's own language (CJK in its name or headers). */
 export function tableTotalLabel(table: TableContent): string {
   return [table.name, ...table.headers].some((value) => /[\u3400-\u9fff]/.test(value))

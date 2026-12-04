@@ -18,6 +18,7 @@ import {
   parseReport,
   parseTable,
   reportToHtml,
+  tableFinishNotes,
   tableMatrix,
   tableTotalLabel,
 } from '../core/structured-output';
@@ -223,12 +224,6 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
   const canTotal = supports('ExcelApi', '1.3');
   const canFreeze = supports('ExcelApi', '1.7');
   const canValidate = supports('ExcelApi', '1.8');
-  const named = (list?: unknown[]) => table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));
-  const extras = [
-    table.totals && t(`合计行：${named(table.totals)}。`, `Totals row: ${named(table.totals)}.`),
-    table.options &&
-      t(`下拉选项：${named(table.options)}。`, `Dropdowns: ${named(table.options)}.`),
-  ].filter(Boolean);
   const skipped = [
     !canFreeze && t('冻结首行', 'freezing the header row'),
     table.totals && !canTotal && t('合计行', 'the totals row'),
@@ -258,7 +253,7 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
         `新工作表，${table.rows.length + 1} 行 × ${table.headers.length} 列（含表头）。现有工作表不会被覆盖。`,
         `New worksheet, ${table.rows.length + 1} rows × ${table.headers.length} columns including headers. Existing sheets will be kept.`,
       ),
-      ...extras,
+      ...tableFinishNotes(table),
       ...(skipped.length
         ? [
             t(

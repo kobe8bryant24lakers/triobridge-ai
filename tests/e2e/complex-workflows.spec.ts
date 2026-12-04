@@ -194,7 +194,8 @@ for (const width of [320, 360, 768, 1280]) {
     await page.getByRole('button', { name: '创建数据表', exact: true }).click();
     await page.getByLabel('具体要求').fill('创建复杂数据表');
     await page.getByRole('button', { name: '生成预览', exact: true }).click();
-    await expect(page.locator('.table-preview tbody tr')).toHaveCount(48);
+    // Every data row; the demo table also has a totals row.
+    await expect(page.locator('.table-preview tbody tr:not(.table-totals)')).toHaveCount(48);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
       true,
     );
@@ -210,3 +211,19 @@ for (const width of [320, 360, 768, 1280]) {
     });
   });
 }
+
+test("Excel: a new sheet's preview shows its totals row and dropdown column", async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Excel', exact: true }).click();
+  await page.getByRole('button', { name: '创建数据表', exact: true }).click();
+  await page.getByLabel('具体要求').fill('48 行运营数据，汇总收入、成本与差额');
+  await page.getByRole('button', { name: '生成预览', exact: true }).click();
+  const preview = page.locator('.table-preview');
+  await expect(preview.locator('.table-totals td').first()).toHaveText('合计');
+  await expect(preview.locator('.table-totals td').nth(3)).toHaveText('求和');
+  await expect(preview.getByRole('columnheader', { name: /区域.*▾/ })).toBeVisible();
+  await expect(preview).toContainText('区域：华东、华南、华北、西南');
+  await page.getByRole('button', { name: '创建新工作表' }).click();
+  await expect(page.getByRole('dialog')).toContainText('合计行：收入、成本、差额');
+  await expect(page.getByRole('dialog')).toContainText('下拉选项：区域');
+});

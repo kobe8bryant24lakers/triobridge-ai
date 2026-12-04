@@ -4,6 +4,7 @@ import {
   hasExplicitListNumbers,
   parseReport,
   parseTable,
+  tableFinishNotes,
   tableTotalLabel,
   totalAllowed,
   dropReportSources,
@@ -428,6 +429,15 @@ describe('table totals and dropdowns', () => {
     expect(totalAllowed(parsed, 1, 'sum')).toBe(true);
     expect(totalAllowed(parsed, 0, 'sum')).toBe(false);
     expect(totalAllowed(parsed, 0, 'count')).toBe(true);
+  });
+
+  it('names totalled and dropdown columns for the confirmation', () => {
+    expect(
+      tableFinishNotes(
+        parseTable(table({ totals: [null, 'sum'], options: [['未开始', '进行中'], null] })),
+      ),
+    ).toEqual(['合计行：工时。', '下拉选项：状态。']);
+    expect(tableFinishNotes(parseTable(table()))).toEqual([]);
   });
 
   it('the table prompt explains totals and options', () => {

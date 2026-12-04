@@ -1,7 +1,13 @@
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
 import { parseFormula, parseOutline } from '../core/output';
 import type { HostBridge, HostKind, TaskSpec } from '../core/types';
-import { parseReport, parseTable, reportToText, tableToText } from '../core/structured-output';
+import {
+  parseReport,
+  parseTable,
+  reportToText,
+  tableFinishNotes,
+  tableToText,
+} from '../core/structured-output';
 import { createDemoPresentation } from './presentation-demo';
 import { getComplexSamples, type DemoScenario } from './complex-samples';
 
@@ -148,10 +154,14 @@ export function createDemoBridge(
         before:
           kind === 'formula'
             ? t('（空单元格）', '(Empty cell)')
-            : t(
-                '仅修改此页面中的模拟文档',
-                'Only the simulated document on this page will change.',
-              ),
+            : [
+                t(
+                  '仅修改此页面中的模拟文档',
+                  'Only the simulated document on this page will change.',
+                ),
+                // A table's totals and dropdowns are named as they would be in Excel.
+                ...(kind === 'table' ? tableFinishNotes(parseTable(output || '')) : []),
+              ].join(' '),
         commit: async (text) => {
           if (kind === 'formula') parseFormula(text);
           if (kind === 'slides') parseOutline(text);
