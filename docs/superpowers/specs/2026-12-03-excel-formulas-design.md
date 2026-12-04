@@ -99,3 +99,15 @@ This piece makes the formula aware of where it goes and what is around it, lets 
 ## Left to the builder
 
 - Exact wording of the choices' details, within the goals.
+
+## Changes during implementation (2026-12-04)
+
+- **Wordy tables send fewer rows.** The sampled rows are trimmed from the bottom, header kept, until the context fits in 20,000 characters.
+  - This wasn't in the approved text.
+  - Ten columns of 50-character notes already exceeded the 30,000-character source limit, so generating failed with "selection too long" though one cell was selected.
+- **A read selection goes with the sampled rows** (goal 2 said without them). The rows are dropped only when the two together exceed the source limit.
+  - The source text is often a note, or the target cell itself. Without the rows the model would lose the headers.
+- **The target is kept only with its result.** A failed regeneration keeps the previous result and its target, so a formula is never written to a cell selected for a generation that failed.
+- **The write button keeps its label** 写入选中单元格. The 公式目标 line and the dialog's 写入 Sheet1!E2 name the cell before anything is written.
+- **Fills and checks need ExcelApi 1.2.** On 1.1 hosts no target is captured, and the write is a plain write into the selected cell, as before.
+- **Data below means no fill.** When any cell below the target holds data, the fill isn't offered and the plan names up to three such cells, so data is never overwritten. A table whose totals row (合计) holds values gets no fill; the user writes the cell and drags the fill handle.
