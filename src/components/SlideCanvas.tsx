@@ -1,5 +1,5 @@
 import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { layoutSlide, type SceneElement } from '../presentation/slide-scene';
+import { layoutSlide, type SceneElement, type SlideScene } from '../presentation/slide-scene';
 import type {
   DeckSlide,
   MaterialContext,
@@ -70,9 +70,31 @@ function Element({
             textAlign: e.align ?? 'left',
             justifyContent: e.valign === 'top' ? 'flex-start' : 'center',
             whiteSpace: e.wrap === false ? 'nowrap' : 'pre-wrap',
+            ...(e.list && ({ '--slide-bullet': hex(e.list.color) } as CSSProperties)),
           }}
         >
-          <Words text={e.text} decorative={decorative} />
+          {e.list ? (
+            // Spacing is in em, so it shrinks with the text, as PowerPoint's auto-fit does.
+            <ul
+              className="slide-canvas-list"
+              style={{ paddingLeft: `${e.list.indent / e.fontSize}em` }}
+            >
+              {e.list.items.map((item, i) => (
+                <li
+                  key={i}
+                  style={
+                    i < e.list!.items.length - 1
+                      ? { marginBottom: `${e.list!.space / e.fontSize}em` }
+                      : undefined
+                  }
+                >
+                  <Words text={item} decorative={decorative} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Words text={e.text} decorative={decorative} />
+          )}
         </div>
       );
     case 'rect':
@@ -146,15 +168,10 @@ function Element({
   }
 }
 
-/**
- * Draws a generated slide from the same scene the PPTX export uses. The stage is laid out at
- * the slide's point size and scaled to the available width, so text wraps as it would at full
- * size. Fonts come from the browser and auto-shrink is approximated.
- */
-function SlideCanvasView({
+/** Draws a laid-out scene. `SlideCanvas` lays the slide out first; tests can pass any scene. */
+export function SceneCanvas({
+  scene,
   page,
-  index,
-  total,
   context,
   theme,
   size,
@@ -162,11 +179,7 @@ function SlideCanvasView({
   label,
   showProblems,
   titleHeading,
-}: Props) {
-  const scene = useMemo(
-    () => layoutSlide(page, index, total, context, theme, size),
-    [page, index, total, context, theme, size],
-  );
+}: Omit<Props, 'index' | 'total'> & { scene: SlideScene }) {
   const frame = useRef<HTMLElement>(null);
   const stage = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(1);
@@ -246,6 +259,20 @@ function SlideCanvasView({
       )}
     </>
   );
+}
+
+/**
+ * Draws a generated slide from the same scene the PPTX export uses. The stage is laid out at
+ * the slide's point size and scaled to the available width, so text wraps as it would at full
+ * size. Fonts come from the browser and auto-shrink is approximated.
+ */
+function SlideCanvasView(props: Props) {
+  const { page, index, total, context, theme, size } = props;
+  const scene = useMemo(
+    () => layoutSlide(page, index, total, context, theme, size),
+    [page, index, total, context, theme, size],
+  );
+  return <SceneCanvas {...props} scene={scene} />;
 }
 
 export const SlideCanvas = memo(SlideCanvasView);

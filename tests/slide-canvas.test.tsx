@@ -63,6 +63,18 @@ describe('slide canvas', () => {
     expect(screen.getByText(/图片已不可用/, { selector: 'li' })).toBeInTheDocument();
   });
 
+  it('draws a list as one shrinkable box of list items', () => {
+    const bullets = slides.find((s) => s.layout === 'bullets')!;
+    const { container, unmount } = render(canvas(bullets));
+    const list = container.querySelector('.slide-canvas-text ul') as HTMLElement;
+    expect([...list.querySelectorAll('li')].map((li) => li.textContent)).toEqual(bullets.bullets);
+    expect(list.closest('.slide-canvas-text')).toHaveAttribute('data-size');
+    unmount();
+    const decorative = render(canvas(bullets, { decorative: true }));
+    expect(decorative.container.textContent).toBe('');
+    expect(decorative.container.querySelectorAll('li [data-text]')).toHaveLength(3);
+  });
+
   it('skips work when nothing changed', () => {
     const layout = vi.mocked(layoutSlide);
     let rerender!: () => void;

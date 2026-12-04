@@ -30,6 +30,16 @@
   overflow-wrap: anywhere;
 }
 
+.slide-canvas-list {
+  margin: 0;
+  padding: 0;
+  list-style: disc outside;
+}
+
+.slide-canvas-list li::marker {
+  color: var(--slide-bullet);
+}
+
 .slide-canvas [data-text]::before {
   content: attr(data-text);
 }

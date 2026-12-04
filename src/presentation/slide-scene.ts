@@ -32,6 +32,11 @@ export type SceneElement =
       valign: 'top' | 'middle';
       wrap?: false;
       name: 'TrioBridge Title' | 'TrioBridge Content' | 'TrioBridge Footer';
+      /**
+       * A bullet list: one paragraph per item, and `text` is the items joined by newlines.
+       * `indent` and `space` (after each item but the last) are in points; `color` is RRGGBB.
+       */
+      list?: { items: string[]; indent: number; space: number; color: string };
     }
   | { kind: 'rect' | 'ellipse'; box: SceneBox; fill: string }
   | { kind: 'line'; box: SceneBox; color: string; width: number }
@@ -64,7 +69,128 @@ export const color = (s: string) => s.replace(/^#/, '');
 export const textUnits = (value: string) =>
   [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
 
+const TOKENS = /[^\x00-\x7F]|[\x21-\x7E]+[\t ]*|[\t ]+/g;
+/**
+ * Estimates how many lines `value` takes at `size` points in a box `widthPt` wide, wrapping as a
+ * text box does: CJK characters break anywhere, Latin words move to the next line whole, and a
+ * word longer than a line breaks inside. Widths come from `textUnits`, with spaces at 0.28 em.
+ */
+export function lineCount(value: string, size: number, widthPt: number) {
+  const room = widthPt / size;
+  let lines = 0;
+  for (const paragraph of value.split('\n')) {
+    lines++;
+    let used = 0;
+    for (const token of paragraph.match(TOKENS) ?? []) {
+      // A space is about half as wide as a letter.
+      const visible = textUnits(token.trimEnd()),
+        full = visible + 0.28 * (token.length - token.trimEnd().length);
+      if (used > 0 && used + visible > room) {
+        lines++;
+        used = 0;
+      }
+      if (visible > room) {
+        const whole = Math.ceil(visible / room) - 1;
+        lines += whole;
+        used = visible - whole * room + (full - visible);
+      } else used += full;
+    }
+  }
+  return lines;
+}
+
+/**
+ * The largest list size from `max` down to `min` design points whose estimated height fits 90% of
+ * the box. Lines are estimated per item against the width left of the bullet indent; items are
+ * spaced by half the font size. Returns `min` when nothing fits, leaving the rest to shrink-to-fit.
+ */
+export function fitList(
+  values: string[],
+  widthPt: number,
+  heightPt: number,
+  min: number,
+  max: number,
+  scale = 1,
+) {
+  for (let design = max; design > min; design--)
+    if (listHeight(values, widthPt, design * scale) <= 0.9 * heightPt) return design;
+  return min;
+}
+
+/**
+ * Estimated height in points of a bullet list at `fontSize` points in a box `widthPt` wide: its
+ * lines at 1.2 line spacing, the bullet indent taken from the width, and half the font size
+ * between items.
+ */
+export function listHeight(values: string[], widthPt: number, fontSize: number) {
+  return (
+    values.reduce(
+      (sum, value) => sum + lineCount(value, fontSize, widthPt - 0.9 * fontSize) * fontSize * 1.2,
+      0,
+    ) +
+    Math.max(0, values.length - 1) * 0.5 * fontSize
+  );
+}
+
+/**
+ * Sizes a content-slide title: 30 pt when it fits one line, otherwise the largest size from 30
+ * down to 24 pt that fits two lines. `overflow` marks a title that needs more than two lines even
+ * at 24 pt; it keeps a two-line box and relies on shrink-to-fit. Sizes are design points, before
+ * the page scale, and lines are estimated against 90% of the width.
+ *
+ * `width` (points) is the box width. A mostly-CJK two-line title gets the narrowest width that
+ * still holds it in two lines, so both lines come out about equally long instead of leaving a
+ * character or two on the second line. CJK glyphs are one em wide in every font, but Latin widths
+ * vary by a quarter or more between fonts, so titles with more Latin text keep the full width.
+ */
+export function titleFit(
+  title: string,
+  widthPt: number,
+  scale = 1,
+): { fontSize: number; lines: 1 | 2; overflow: boolean; width: number } {
+  const lines = (size: number, width = widthPt) => lineCount(title, size * scale, 0.9 * width);
+  if (lines(30) === 1) return { fontSize: 30, lines: 1, overflow: false, width: widthPt };
+  for (let size = 30; size >= 24; size--)
+    if (lines(size) <= 2) {
+      const latin = textUnits([...title].filter((c) => c <= '\x7F').join(''));
+      if (latin > 0.3 * textUnits(title))
+        return { fontSize: size, lines: 2, overflow: false, width: widthPt };
+      let [narrow, wide] = [widthPt / 2, widthPt];
+      while (wide - narrow > 0.5) {
+        const middle = (narrow + wide) / 2;
+        if (lines(size, middle) <= 2) wide = middle;
+        else narrow = middle;
+      }
+      return { fontSize: size, lines: 2, overflow: false, width: wide };
+    }
+  return { fontSize: 24, lines: 2, overflow: true, width: widthPt };
+}
+
+/** Mixes `amount` (0–1) of colour `a` into colour `b`. Takes #RRGGBB or RRGGBB; returns RRGGBB. */
+export function tint(a: string, b: string, amount: number) {
+  const rgb = (value: string) =>
+    [0, 2, 4].map((i) => parseInt(value.replace(/^#/, '').slice(i, i + 2), 16));
+  const [from, to] = [rgb(a), rgb(b)];
+  return from
+    .map((v, i) =>
+      Math.round(v * amount + to[i] * (1 - amount))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')
+    .toUpperCase();
+}
+
+/**
+ * The bullets of a list. A point with a line break becomes one bullet per line, as PowerPoint
+ * shows it, so the preview and the export agree; blank lines are dropped.
+ */
+const points = (values: string[]) =>
+  values.flatMap((value) => value.split(/\r?\n/)).filter((value) => value.trim());
+
 type TextOptions = {
+  /** Marks the slide title; otherwise text of 28 pt or more in the top half counts as one. */
+  heading?: boolean;
   color?: string;
   bold?: boolean;
   valign?: 'top' | 'middle';
@@ -103,7 +229,7 @@ export function layoutSlide(
     fontSize = 22,
     options: TextOptions = {},
   ) => {
-    const heading = fontSize >= 28 && y < 0.5;
+    const heading = options.heading ?? (fontSize >= 28 && y < 0.5);
     elements.push({
       kind: 'text',
       text: value,
@@ -125,23 +251,58 @@ export function layoutSlide(
   };
   const rect = (x: number, y: number, width: number, height: number, fill: string) =>
     elements.push({ kind: 'rect', box: { x: x * w, y: y * h, w: width * w, h: height * h }, fill });
-  const bullets = (
+  /** The design size that fits every list in its own box (paired lists share one size). */
+  const listSize = (lists: [string[], number, number][], min: number, max: number) =>
+    Math.min(
+      ...lists.map(([values, width, height]) =>
+        fitList(values, width * size.width, height * size.height, min, max, scale),
+      ),
+    );
+  const list = (
     values: string[],
     x: number,
     y: number,
     width: number,
     height: number,
-    font = 22,
+    design: number,
+    valign: 'top' | 'middle',
   ) => {
-    const gap = height / Math.max(1, values.length);
-    values.forEach((value, i) => {
-      elements.push({
-        kind: 'ellipse',
-        box: { x: x * w, y: (y + gap * i + 0.015) * h, w: 0.065 * scale, h: 0.065 * scale },
-        fill: color(theme.accent),
-      });
-      tx(value, x + 0.02, y + gap * i, width - 0.02, gap - 0.02, font, { valign: 'top' });
+    if (!values.length) return;
+    const fontSize = design * scale;
+    elements.push({
+      kind: 'text',
+      text: values.join('\n'),
+      box: { x: x * w, y: y * h, w: width * w, h: height * h },
+      fontSize,
+      fontFace: theme.font,
+      color: color(theme.ink),
+      valign,
+      name: 'TrioBridge Content',
+      list: {
+        items: values,
+        indent: Math.round(0.9 * fontSize),
+        space: Math.round(0.5 * fontSize),
+        color: color(theme.accent),
+      },
     });
+  };
+  /**
+   * Picks the largest pair of sizes (stepping down together to their minimums) whose layout fits
+   * with line spacing plus a 20% margin (factor 1.44); failing that, with line spacing alone
+   * (1.2), before anything is left to shrink-to-fit.
+   */
+  const fitSizes = (
+    [a, b]: [number, number],
+    [minA, minB]: [number, number],
+    fits: (pair: [number, number], factor: number) => boolean,
+  ) => {
+    const pairs: [number, number][] = [];
+    for (let k = 0; a - k > minA || b - k > minB; k++)
+      pairs.push([Math.max(minA, a - k), Math.max(minB, b - k)]);
+    pairs.push([minA, minB]);
+    for (const factor of [1.44, 1.2])
+      for (const pair of pairs) if (fits(pair, factor)) return { pair, factor };
+    return { pair: pairs[pairs.length - 1], factor: 1.2 };
   };
   const problem = (text: string, box: SceneBox) => {
     problems.push(text);
@@ -149,93 +310,260 @@ export function layoutSlide(
   };
   if (page.layout === 'cover' || page.layout === 'closing') {
     rect(0, 0, 0.36, 1, color(theme.accent));
-    tx(
-      page.layout === 'cover' ? String(index + 1).padStart(2, '0') : 'END',
-      0.055,
-      0.68,
-      0.25,
-      0.16,
-      68,
-      { color: color(onAccent), bold: true },
-    );
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
   } else {
-    tx(page.title, 0.055, 0.06, 0.89, 0.115, 30, { bold: true });
+    // A takeaway that needs two lines gets a taller title box. The rule and the content move
+    // down by `shift`, which is exactly 0 for a one-line title, and content bottoms stay put.
+    const fit = titleFit(page.title, 0.89 * size.width, scale);
+    const titleHeight = fit.lines === 1 ? 0.115 : (2.4 * fit.fontSize * scale) / 72 / h + 0.02;
+    const shift = fit.lines === 1 ? 0 : 0.06 + titleHeight + 0.025 - 0.2;
+    const titleWidth = fit.lines === 1 ? 0.89 : fit.width / size.width;
+    tx(page.title, 0.055, 0.06, titleWidth, titleHeight, fit.fontSize, {
+      bold: true,
+      heading: true,
+    });
     elements.push({
       kind: 'line',
-      box: { x: 0.055 * w, y: 0.2 * h, w: 0.89 * w, h: 0 },
+      box: { x: 0.055 * w, y: (0.2 + shift) * h, w: 0.89 * w, h: 0 },
       color: color(theme.accent),
       width: 1.2,
     });
     switch (page.layout) {
       case 'bullets': {
-        const items = page.bullets ?? [];
+        const items = points(page.bullets ?? []);
         if (page.arrangement === 'bulletsInColumns') {
-          const split = Math.ceil(items.length / 2);
-          bullets(items.slice(0, split), 0.065, 0.27, 0.415, 0.56, 22);
-          bullets(items.slice(split), 0.525, 0.27, 0.415, 0.56, 22);
-        } else bullets(items, 0.065, 0.27, 0.86, 0.56, 25);
+          // Paired lists start at the top and share one size, so their rows line up.
+          const halves = [
+            items.slice(0, Math.ceil(items.length / 2)),
+            items.slice(Math.ceil(items.length / 2)),
+          ];
+          const design = listSize(
+            halves.map((half): [string[], number, number] => [half, 0.415, 0.56 - shift]),
+            18,
+            24,
+          );
+          // The pair is centered as a block on its taller list; both start on the same line.
+          const tallest =
+            Math.max(
+              ...halves.map((half) => listHeight(half, 0.415 * size.width, design * scale)),
+            ) / size.height;
+          const y = 0.27 + shift + Math.max(0, (0.56 - shift - tallest) / 2);
+          list(halves[0], 0.065, y, 0.415, 0.83 - y, design, 'top');
+          list(halves[1], 0.525, y, 0.415, 0.83 - y, design, 'top');
+        } else
+          list(
+            items,
+            0.065,
+            0.27 + shift,
+            0.86,
+            0.56 - shift,
+            listSize([[items, 0.86, 0.56 - shift]], 20, 28),
+            'middle',
+          );
         break;
       }
-      case 'twoColumn':
-        (page.columns ?? []).forEach((col, i) => {
+      case 'twoColumn': {
+        const columns = (page.columns ?? []).map((col) => ({
+          ...col,
+          bullets: points(col.bullets),
+        }));
+        const design = listSize(
+          columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43 - shift]),
+          18,
+          24,
+        );
+        // Headings and lists are centered together on the taller column.
+        const block =
+          0.13 +
+          Math.max(
+            0,
+            ...columns.map((col) => listHeight(col.bullets, 0.41 * size.width, design * scale)),
+          ) /
+            size.height;
+        const y = 0.27 + shift + Math.max(0, (0.56 - shift - block) / 2);
+        columns.forEach((col, i) => {
           const x = 0.055 + i * 0.46;
-          tx(col.heading, x, 0.27, 0.42, 0.09, 24, { color: color(accentText), bold: true });
-          bullets(col.bullets, x, 0.4, 0.41, 0.43, 21);
+          tx(col.heading, x, y, 0.42, 0.09, 24, { color: color(accentText), bold: true });
+          list(col.bullets, x, y + 0.13, 0.41, 0.83 - y - 0.13, design, 'top');
         });
         break;
+      }
       case 'metrics': {
+        // Each metric sits on a tinted card. Cards share one height and one inner layout, so
+        // values, labels and details line up across the row, and the row is centered.
         const items = page.metrics ?? [],
           n = items.length;
+        if (!n) break;
+        const top = 0.25 + shift,
+          bottom = 0.85,
+          pad = 0.03,
+          padX = 0.015,
+          gap = 0.02;
+        const cw = 0.89 / n - 0.025,
+          inner = cw - 2 * padX,
+          innerPt = inner * size.width;
+        /** Estimated height of a block of text as a fraction of the page (see `fitSizes`). */
+        const block = (values: string[], design: number, factor: number) =>
+          Math.max(
+            0,
+            ...values
+              .filter(Boolean)
+              .map((value) => lineCount(value, design * scale, innerPt) * design * scale * factor),
+          ) / size.height;
+        const values = items.map((item) =>
+          Math.min(n > 3 ? 40 : 50, innerPt / scale / Math.max(1, textUnits(item.value))),
+        );
+        const labels = items.map((item) => item.label),
+          details = items.map((item) => item.detail),
+          hasDetails = details.some(Boolean);
+        const valueAt = (factor: number) => (Math.max(...values) * scale * factor) / size.height;
+        const roomAt = (factor: number) => bottom - top - 2 * pad - valueAt(factor) - gap;
+        const {
+          pair: [labelSize, detailSize],
+          factor,
+        } = fitSizes(
+          [23, 17],
+          [20, 15],
+          ([label, detail], f) =>
+            block(labels, label, f) + (hasDetails ? gap + block(details, detail, f) : 0) <=
+            roomAt(f),
+        );
+        const valueBlock = valueAt(factor),
+          room = roomAt(factor);
+        const labelBlock = Math.min(block(labels, labelSize, factor), room);
+        const detailBlock = hasDetails
+          ? Math.max(0, Math.min(block(details, detailSize, factor), room - labelBlock - gap))
+          : 0;
+        const card =
+          2 * pad + valueBlock + gap + labelBlock + (detailBlock ? gap + detailBlock : 0);
+        const y = top + (bottom - top - card) / 2;
         items.forEach((item, i) => {
-          const x = 0.055 + i * (0.89 / n),
-            cw = 0.89 / n - 0.025;
-          tx(
-            item.value,
-            x,
-            0.3,
-            cw,
-            0.22,
-            Math.min(n > 3 ? 40 : 50, (cw * w * 72) / scale / Math.max(1, textUnits(item.value))),
-            { color: color(accentText), bold: true, wrap: false },
-          );
-          tx(item.label, x, 0.55, cw, 0.1, 23, { bold: true });
-          tx(item.detail, x, 0.69, cw, 0.16, 17, { valign: 'top' });
+          const x = 0.055 + i * (0.89 / n);
+          rect(x, y, cw, card, tint(theme.accent, theme.background, 0.08));
+          tx(item.value, x + padX, y + pad, inner, valueBlock, values[i], {
+            color: color(accentText),
+            bold: true,
+            wrap: false,
+            heading: values[i] >= 28,
+          });
+          const labelTop = y + pad + valueBlock + gap;
+          tx(item.label, x + padX, labelTop, inner, labelBlock, labelSize, {
+            bold: true,
+            valign: 'top',
+          });
+          if (item.detail && detailBlock)
+            tx(item.detail, x + padX, labelTop + labelBlock + gap, inner, detailBlock, detailSize, {
+              valign: 'top',
+            });
         });
         break;
       }
       case 'process': {
-        const items = page.steps ?? [];
+        // Steps size their text to its content (stepping down together until it fits) and sit
+        // centered in the content area as one group.
+        const items = page.steps ?? [],
+          n = items.length;
+        if (!n) break;
+        const top = 0.25 + shift,
+          area = 0.85 - top;
+        /** Estimated height of a text block as a fraction of the page (see `fitSizes`). */
+        const block = (value: string, design: number, width: number, factor: number) =>
+          value
+            ? (lineCount(value, design * scale, width * size.width) * design * scale * factor) /
+              size.height
+            : 0;
         if (page.arrangement === 'stackSteps') {
-          const height = 0.6 / items.length;
+          // Rows of number, title and detail, each as tall as its content. Gaps between rows
+          // close from 3% to 1% of the page before the text gets smaller.
+          const rowsAt = ([title, detail]: [number, number], factor: number) =>
+            items.map((item) =>
+              Math.max(
+                (22 * scale * factor) / size.height,
+                block(item.title, title, 0.29, factor),
+                block(item.detail, detail, 0.49, factor),
+              ),
+            );
+          const sum = (rows: number[]) => rows.reduce((a, b) => a + b, 0);
+          const {
+            pair: [titleSize, detailSize],
+            factor,
+          } = fitSizes(
+            [21, 18],
+            [18, 15],
+            (pair, f) => sum(rowsAt(pair, f)) + (n - 1) * 0.01 <= area,
+          );
+          let rows = rowsAt([titleSize, detailSize], factor);
+          if (sum(rows) + (n - 1) * 0.01 > area) {
+            const fit = (area - (n - 1) * 0.01) / sum(rows);
+            rows = rows.map((row) => row * fit);
+          }
+          const gap = n > 1 ? Math.min(0.03, Math.max(0.01, (area - sum(rows)) / (n - 1))) : 0;
+          let y = top + (area - sum(rows) - (n - 1) * gap) / 2;
           items.forEach((item, i) => {
-            const y = 0.235 + i * height;
-            tx(String(i + 1), 0.06, y, 0.055, height * 0.88, 22, {
+            tx(String(i + 1), 0.06, y, 0.055, rows[i], 22, {
               bold: true,
               color: color(accentText),
+              valign: 'top',
             });
-            tx(item.title, 0.135, y, 0.29, height * 0.88, 21, { bold: true });
-            tx(item.detail, 0.445, y, 0.49, height * 0.88, 18);
+            tx(item.title, 0.135, y, 0.29, rows[i], titleSize, { bold: true, valign: 'top' });
+            tx(item.detail, 0.445, y, 0.49, rows[i], detailSize, { valign: 'top' });
+            y += rows[i] + gap;
           });
           break;
         }
-        const n = items.length;
+        // Numbered circles on a connector, each step's title and detail directly beneath.
+        const column = 0.89 / n,
+          cw = column - 0.02,
+          circle = (0.44 * scale) / h,
+          gap = 0.02,
+          inner = 0.01;
+        const titles = (design: number, factor: number) =>
+          Math.max(...items.map((item) => block(item.title, design, cw, factor)));
+        const details = (design: number, factor: number) =>
+          Math.max(...items.map((item) => block(item.detail, design, cw, factor)));
+        const {
+          pair: [titleSize, detailSize],
+          factor,
+        } = fitSizes([22, 17], [18, 15], ([title, detail], f) => {
+          const rest = details(detail, f);
+          return circle + gap + titles(title, f) + (rest ? inner + rest : 0) <= area;
+        });
+        const titleBlock = Math.min(titles(titleSize, factor), area - circle - gap);
+        const detailBlock = Math.max(
+          0,
+          Math.min(details(detailSize, factor), area - circle - gap - titleBlock - inner),
+        );
+        const height = circle + gap + titleBlock + (detailBlock ? inner + detailBlock : 0);
+        const y = top + (area - height) / 2,
+          radius = 0.22 * scale;
+        if (n > 1)
+          elements.push({
+            kind: 'line',
+            box: { x: 0.055 * w + radius, y: y * h + radius, w: (n - 1) * column * w, h: 0 },
+            color: color(theme.accent),
+            width: 1.5,
+          });
         items.forEach((item, i) => {
-          const x = 0.055 + i * (0.89 / n),
-            cw = 0.89 / n - 0.02;
+          const x = 0.055 + i * column;
           elements.push({
             kind: 'ellipse',
-            box: { x: x * w, y: 0.29 * h, w: 0.44 * scale, h: 0.44 * scale },
+            box: { x: x * w, y: y * h, w: 0.44 * scale, h: 0.44 * scale },
             fill: color(theme.accent),
           });
-          tx(String(i + 1), x, 0.29, (0.44 * scale) / w, (0.44 * scale) / h, 18, {
+          tx(String(i + 1), x, y, (0.44 * scale) / w, circle, 18, {
             align: 'center',
             color: color(onAccent),
             bold: true,
           });
-          tx(item.title, x, 0.43, cw, 0.12, 22, { bold: true });
-          tx(item.detail, x, 0.6, cw, 0.22, 17, { valign: 'top' });
+          tx(item.title, x, y + circle + gap, cw, titleBlock, titleSize, {
+            bold: true,
+            valign: 'top',
+          });
+          if (item.detail && detailBlock)
+            tx(item.detail, x, y + circle + gap + titleBlock + inner, cw, detailBlock, detailSize, {
+              valign: 'top',
+            });
         });
         break;
       }
@@ -243,9 +571,9 @@ export function layoutSlide(
         const material = context.materials.find((m) => m.id === page.imageId);
         const box = {
           x: (page.arrangement === 'imageRight' && page.bullets?.length ? 0.42 : 0.055) * w,
-          y: 0.25 * h,
+          y: (0.25 + shift) * h,
           w: (page.bullets?.length ? 0.52 : 0.89) * w,
-          h: 0.59 * h,
+          h: (0.59 - shift) * h,
         };
         if (material?.image) {
           const image = material.image;
@@ -267,19 +595,20 @@ export function layoutSlide(
             box,
           );
         if (page.bullets?.length)
-          bullets(
-            page.bullets,
+          list(
+            points(page.bullets),
             page.arrangement === 'imageRight' ? 0.055 : 0.62,
-            0.27,
+            0.27 + shift,
             0.32,
-            0.56,
-            21,
+            0.56 - shift,
+            listSize([[points(page.bullets), 0.32, 0.56 - shift]], 18, 24),
+            'middle',
           );
         break;
       }
       case 'chart': {
         const c = page.chart,
-          area = { x: 0.065 * w, y: 0.25 * h, w: 0.87 * w, h: 0.59 * h };
+          area = { x: 0.065 * w, y: (0.25 + shift) * h, w: 0.87 * w, h: (0.59 - shift) * h };
         const table = c && tables.find((x) => x.id === c.tableId);
         if (!c || !table) {
           problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), area);
@@ -300,14 +629,14 @@ export function layoutSlide(
         }
         elements.push({ kind: 'chart', box: area, data, type: c.type, unit: c.unit });
         if (c.unit)
-          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205, 0.24, 0.035, 11, {
+          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
             align: 'right',
           });
         break;
       }
       case 'table': {
         const table = tables.find((x) => x.id === page.tableId);
-        const box = { x: 0.055 * w, y: 0.26 * h, w: 0.89 * w, h: 0.57 * h };
+        const box = { x: 0.055 * w, y: (0.26 + shift) * h, w: 0.89 * w, h: (0.57 - shift) * h };
         if (!table) {
           problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), box);
           break;
@@ -333,11 +662,14 @@ export function layoutSlide(
           );
         let tableFont = Math.max(12, 17 * scale),
           heights = rowHeights(tableFont);
-        while (tableFont > 12 && heights.reduce((a, b) => a + b, 0) > 0.57 * size.height) {
+        while (
+          tableFont > 12 &&
+          heights.reduce((a, b) => a + b, 0) > (0.57 - shift) * size.height
+        ) {
           tableFont = Math.max(12, tableFont - 1);
           heights = rowHeights(tableFont);
         }
-        if (heights.reduce((a, b) => a + b, 0) > 0.57 * size.height)
+        if (heights.reduce((a, b) => a + b, 0) > (0.57 - shift) * size.height)
           problems.push(
             t(
               `第 ${index + 1} 页表格文字过密，无法保持 12 磅以上字号。请精简素材表格或改为文字总结后重新生成。`,

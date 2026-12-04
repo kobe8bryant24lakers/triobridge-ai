@@ -10,7 +10,7 @@ import type {
 } from './types';
 import { parseDeck } from './content';
 import { writeBackground } from './package-background';
-import { P, child, nodes, base64, bytes64, OfficePackage, unpack } from './package-xml';
+import { A, P, child, element, nodes, base64, bytes64, OfficePackage, unpack } from './package-xml';
 import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette } from './design-themes';
@@ -102,6 +102,32 @@ function drawElement(
 ) {
   switch (e.kind) {
     case 'text':
+      if (e.list) {
+        // One paragraph per item. Spacing goes on each item but the last; pptxgenjs would copy a
+        // shape-level value onto every paragraph. The bullet colour is added by `colorBullets`.
+        const { items, indent, space } = e.list;
+        s.addText(
+          items.map((text, i) => ({
+            text,
+            options: {
+              bullet: { indent },
+              ...(i < items.length - 1 && { paraSpaceAfter: space }),
+            },
+          })),
+          {
+            ...e.box,
+            fontSize: e.fontSize,
+            fontFace: e.fontFace,
+            lang: getUiLanguage() === 'en' ? 'en-US' : 'zh-CN',
+            color: e.color,
+            margin: 0,
+            valign: e.valign,
+            fit: 'shrink',
+            objectName: e.name,
+          },
+        );
+        return;
+      }
       s.addText(e.text, {
         ...e.box,
         fontSize: e.fontSize,
@@ -165,6 +191,17 @@ function drawElement(
       return;
   }
 }
+/** pptxgenjs cannot colour bullets: give each bullet on the slide its list's colour. */
+function colorBullets(pkg: OfficePackage, path: string, fill: string) {
+  const doc = pkg.edit(path);
+  for (const bullet of nodes(doc, A, 'buChar')) {
+    const props = bullet.parentElement!;
+    const tint = element(doc, A, 'a:buClr');
+    tint.append(element(doc, A, 'a:srgbClr', { val: fill }));
+    // Schema order: buClr comes before the bullet size, font and character.
+    props.insertBefore(tint, child(props, A, 'buSzPct') ?? child(props, A, 'buFont') ?? bullet);
+  }
+}
 export async function renderDeck(
   input: DeckContent,
   context: MaterialContext,
@@ -186,21 +223,28 @@ export async function renderDeck(
   pptx.company = '';
   pptx.theme = { headFontFace: theme.headingFont || theme.font, bodyFontFace: theme.font };
   const chartSources: ChartData[] = [];
+  const bulletColors = new Map<number, string>();
   for (const [index, page] of deck.slides.entries()) {
     // The scene is shared with the workbench preview; the export refuses what it reports.
     const scene = layoutSlide(page, index, deck.slides.length, context, theme, size);
     if (scene.problems.length) throw new Error(scene.problems[0]);
     const s = pptx.addSlide();
     s.background = { color: color(theme.background) };
-    for (const element of scene.elements) drawElement(pptx, s, element, theme, chartSources);
+    for (const element of scene.elements) {
+      drawElement(pptx, s, element, theme, chartSources);
+      if (element.kind === 'text' && element.list) bulletColors.set(index, element.list.color);
+    }
     s.addNotes(scene.notes);
   }
   const rendered = preserveChartData(
     (await pptx.write({ outputType: 'base64', compression: true })) as string,
     chartSources,
   );
-  if (!theme.fill && !deck.slides.some((page) => page.background)) return rendered;
+  if (!theme.fill && !deck.slides.some((page) => page.background) && !bulletColors.size)
+    return rendered;
   const pkg = new OfficePackage(unpack(bytes64(rendered)));
+  for (const [index, fill] of bulletColors)
+    colorBullets(pkg, `ppt/slides/slide${index + 1}.xml`, fill);
   const images = Object.fromEntries(
     context.materials.filter((m) => m.image).map((m) => [m.id, m.image!.data]),
   );

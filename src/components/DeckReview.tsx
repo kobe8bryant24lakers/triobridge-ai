@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { ListChecks } from 'lucide-react';
 import { t } from '../i18n';
+import { WIDE } from '../presentation/render';
+import { titleFit } from '../presentation/slide-scene';
 import type { DeckContent } from '../presentation/types';
 export function deckFindings(deck: DeckContent) {
   const seen = new Set<string>();
@@ -8,8 +10,14 @@ export function deckFindings(deck: DeckContent) {
     const reasons: string[] = [];
     if (!slide.sources.length)
       reasons.push(t('补上依据或核实来源', 'Check the source for this claim'));
-    if (slide.title.length > 42)
-      reasons.push(t('标题偏长，可提炼成一句结论', 'Condense the long title into one claim'));
+    // Titles get two lines; only one that would still need shrinking at 24 pt is flagged.
+    if (titleFit(slide.title, 0.89 * WIDE.width).overflow)
+      reasons.push(
+        t(
+          '标题超过两行，可提炼成一句结论',
+          'The title runs past two lines; condense it into one claim',
+        ),
+      );
     const normalized = slide.title.trim().toLocaleLowerCase();
     if (seen.has(normalized))
       reasons.push(
