@@ -18,7 +18,9 @@ import {
   parseReport,
   parseTable,
   reportToHtml,
+  tableFinishNotes,
   tableMatrix,
+  tableTotalLabel,
 } from '../core/structured-output';
 
 const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';
@@ -211,8 +213,22 @@ async function prepareWordInsertion(structured = false, markdownBlock = false): 
   });
 }
 
+/** SUBTOTAL function numbers that leave out filtered rows: sum, average, non-empty count. */
+const SUBTOTAL_CODES = { sum: 109, average: 101, count: 103 } as const;
+/** A column in a structured reference: ' # [ ] are escaped with a leading '. */
+const structuredColumn = (header: string) => `[${header.replace(/(['#[\]])/g, "'$1")}]`;
+
 async function prepareExcelTable(raw: string): Promise<WritePlan> {
   const table = parseTable(raw);
+  // Finishing steps by API set: totals row 1.3, freezing 1.7, dropdowns 1.8 (tables need 1.2).
+  const canTotal = supports('ExcelApi', '1.3');
+  const canFreeze = supports('ExcelApi', '1.7');
+  const canValidate = supports('ExcelApi', '1.8');
+  const skipped = [
+    !canFreeze && t('冻结首行', 'freezing the header row'),
+    table.totals && !canTotal && t('合计行', 'the totals row'),
+    table.options && !canValidate && t('下拉选项', 'dropdowns'),
+  ].filter(Boolean);
   const signature = JSON.stringify(table);
   const address = `A1:${columnName(table.headers.length - 1)}${table.rows.length + 1}`;
   const sheetName = await Excel.run(async (context) => {
@@ -232,10 +248,21 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
       `新建工作表「${sheetName}」 · ${address}`,
       `Create worksheet “${sheetName}” · ${address}`,
     ),
-    before: t(
-      `新工作表，${table.rows.length + 1} 行 × ${table.headers.length} 列（含表头）。现有工作表不会被覆盖。`,
-      `New worksheet, ${table.rows.length + 1} rows × ${table.headers.length} columns including headers. Existing sheets will be kept.`,
-    ),
+    before: [
+      t(
+        `新工作表，${table.rows.length + 1} 行 × ${table.headers.length} 列（含表头）。现有工作表不会被覆盖。`,
+        `New worksheet, ${table.rows.length + 1} rows × ${table.headers.length} columns including headers. Existing sheets will be kept.`,
+      ),
+      ...tableFinishNotes(table),
+      ...(skipped.length
+        ? [
+            t(
+              `此版本 Excel 不支持${skipped.join('、')}，将跳过。`,
+              `This version of Excel skips ${skipped.join(', ')}.`,
+            ),
+          ]
+        : []),
+    ].join(' '),
     warning: t(
       '公式将在 Excel 中计算。创建失败时可能留下新工作表，请按错误提示检查后再试。',
       'Excel will calculate the formulas. If creation fails, check for a partially created worksheet before trying again.',
@@ -266,11 +293,50 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
             table.headers.map(() => '@'),
             ...table.rows.map(() => table.formats.map((format) => NUMBER_FORMATS[format])),
           ];
+          // Columns fit their content plus the filter button, between 60pt and 260pt;
+          // longer text then wraps.
+          range.format.wrapText = false;
+          range.format.autofitColumns();
+          const columns = table.headers.map((_, c) => range.getColumn(c));
+          columns.forEach((column) => column.format.load('columnWidth'));
+          await context.sync();
+          columns.forEach((column) => {
+            column.format.columnWidth = Math.min(260, Math.max(60, column.format.columnWidth + 18));
+          });
           range.format.wrapText = true;
-          range.format.columnWidth = 110;
           const nativeTable = sheet.tables.add(address, true);
           nativeTable.style = 'TableStyleMedium2';
-          if (supports('ExcelApi', '1.2')) range.format.autofitRows();
+          if (table.totals && canTotal) {
+            const totals = table.totals;
+            nativeTable.showTotals = true;
+            const totalsRow = nativeTable.getTotalRowRange();
+            totalsRow.formulas = [
+              table.headers.map((header, c) => {
+                const total = totals[c];
+                if (total) return `=SUBTOTAL(${SUBTOTAL_CODES[total]},${structuredColumn(header)})`;
+                return c === 0 ? tableTotalLabel(table) : '';
+              }),
+            ];
+            totalsRow.numberFormat = [
+              table.formats.map((format, c) =>
+                totals[c] === 'count'
+                  ? '#,##0'
+                  : totals[c] && format !== 'text'
+                    ? NUMBER_FORMATS[format]
+                    : 'General',
+              ),
+            ];
+          }
+          if (table.options && canValidate)
+            table.options.forEach((values, c) => {
+              if (!values) return;
+              const column = columnName(c);
+              sheet.getRange(`${column}2:${column}${table.rows.length + 1}`).dataValidation.rule = {
+                list: { inCellDropDown: true, source: values.join(',') },
+              };
+            });
+          if (canFreeze) sheet.freezePanes.freezeRows(1);
+          range.format.autofitRows();
           await context.sync();
           range.load('text');
           const application = context.workbook.application;

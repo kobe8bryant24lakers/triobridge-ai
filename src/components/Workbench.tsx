@@ -53,6 +53,7 @@ import { ConfirmWrite } from './ConfirmWrite';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
 import {
+  dropInvalidTableExtras,
   dropReportSources,
   parseReport,
   parseTable,
@@ -513,7 +514,7 @@ export function Workbench({
         if (request.current === controller && focusIsLost())
           (continuing ? outputRef : stopButton).current?.focus();
       });
-      const text = isDemoModel
+      const reply = isDemoModel
         ? continuing
           ? result
           : usesFiles
@@ -521,6 +522,8 @@ export function Workbench({
             : await demoComplete(task, source, instruction, controller.signal, demoScenario)
         : await complete(model!, messages, controller.signal);
       if (controller.signal.aborted || disposed.current) return;
+      // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
+      const text = task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
       // An invalid follow-up must not replace a usable draft or enter its history.
       if (continuing) {
         if (!text.trim())

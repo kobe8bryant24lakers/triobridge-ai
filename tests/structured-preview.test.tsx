@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { ReportPreview } from '../src/components/StructuredPreview';
+import { ReportPreview, TablePreview } from '../src/components/StructuredPreview';
 import { ReportEditor } from '../src/components/ReportEditor';
-import { parseReport } from '../src/core/structured-output';
+import { parseReport, parseTable } from '../src/core/structured-output';
 
 describe('report list preview', () => {
   it.each([
@@ -56,5 +56,29 @@ describe('report sources in the preview and editor', () => {
     render(<ReportEditor report={report} disabled={false} onChange={onChange} />);
     await userEvent.click(screen.getByRole('button', { name: '移除来源 会议纪要.docx' }));
     expect(onChange.mock.calls[0][0].sections[0].sources).toEqual(['季度数据.xlsx']);
+  });
+});
+
+describe('table totals and dropdowns in the preview', () => {
+  it('shows the totals row, dropdown marks and values', () => {
+    const table = parseTable(
+      JSON.stringify({
+        name: '任务进度',
+        headers: ['状态', '工时'],
+        formats: ['text', 'number'],
+        rows: [['未开始', 8]],
+        totals: [null, 'sum'],
+        options: [['未开始', '进行中', '已完成'], null],
+      }),
+    );
+    render(<TablePreview table={table} />);
+    const rows = screen.getAllByRole('row');
+    expect(
+      within(rows[rows.length - 1])
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['合计', '求和']);
+    expect(screen.getByRole('columnheader', { name: /状态.*▾/ })).toBeInTheDocument();
+    expect(screen.getByText('状态：未开始、进行中、已完成')).toBeInTheDocument();
   });
 });

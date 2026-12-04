@@ -1,6 +1,14 @@
+import { t } from '../i18n';
 import { parseFormula } from './output';
 import { MAX_RESULT_LENGTH } from './tasks';
-import type { ColumnFormat, ReportContent, ReportSection, TableCell, TableContent } from './types';
+import type {
+  ColumnFormat,
+  ReportContent,
+  ReportSection,
+  TableCell,
+  TableContent,
+  TableTotal,
+} from './types';
 
 function jsonObject(raw: string): Record<string, unknown> {
   if (raw.length > MAX_RESULT_LENGTH)
@@ -89,7 +97,7 @@ export function parseReport(raw: string): ReportContent {
 
 export function parseTable(raw: string): TableContent {
   const data = jsonObject(raw);
-  knownFields(data, ['name', 'headers', 'rows', 'formats'], '数据表');
+  knownFields(data, ['name', 'headers', 'rows', 'formats', 'totals', 'options'], '数据表');
   const name = text(data.name, 31, '工作表名称');
   if (/[\\/*?:\[\]\u0000-\u001f]/.test(name) || name.startsWith("'") || name.endsWith("'"))
     throw new Error('工作表名称不能包含 \\ / * ? : [ ]、控制字符，或以单引号开头结尾。');
@@ -140,7 +148,179 @@ export function parseTable(raw: string): TableContent {
         );
     }),
   );
-  return { name, headers: columns, rows, formats: formats as ColumnFormat[] };
+  const table: TableContent = { name, headers: columns, rows, formats: formats as ColumnFormat[] };
+  if (data.totals !== undefined) {
+    if (!Array.isArray(data.totals) || data.totals.length !== columns.length)
+      throw new Error(
+        t(
+          '合计需要与表头一一对应，每列为 sum、average、count 或 null。',
+          'Totals need one entry per column: sum, average, count or null.',
+        ),
+      );
+    const totals = data.totals.map((total: unknown, c): TableTotal | null => {
+      if (total === null) return null;
+      if (total !== 'sum' && total !== 'average' && total !== 'count')
+        throw new Error(
+          t(
+            `第 ${c + 1} 列的合计只能是 sum、average、count 或 null。`,
+            `Column ${c + 1}'s total can only be sum, average, count or null.`,
+          ),
+        );
+      if (!totalAllowed(table, c, total))
+        throw new Error(
+          t(
+            `第 ${c + 1} 列含有文本，不能求和或求平均；可改为 count 或 null。`,
+            `Column ${c + 1} contains text, so it can't be summed or averaged. Use count or null.`,
+          ),
+        );
+      return total;
+    });
+    if (totals.some(Boolean)) table.totals = totals;
+  }
+  if (data.options !== undefined) {
+    if (!Array.isArray(data.options) || data.options.length !== columns.length)
+      throw new Error(
+        t(
+          '下拉选项需要与表头一一对应，每列为取值列表或 null。',
+          'Dropdowns need one entry per column: a list of values or null.',
+        ),
+      );
+    const options = data.options.map((values: unknown, c): string[] | null => {
+      if (values === null) return null;
+      if (!Array.isArray(values) || !values.every((value) => typeof value === 'string'))
+        throw new Error(
+          t(
+            `第 ${c + 1} 列的下拉选项需要文本列表。`,
+            `Column ${c + 1}'s dropdown needs a list of text.`,
+          ),
+        );
+      const problem = optionsProblem(values);
+      if (problem) throw new Error(t(`第 ${c + 1} 列：${problem}`, `Column ${c + 1}: ${problem}`));
+      rows.forEach((row, r) => {
+        const cell = row[c];
+        if (cell !== null && (typeof cell !== 'string' || !values.includes(cell)))
+          throw new Error(
+            t(
+              `第 ${r + 1} 行第 ${c + 1} 列需要是下拉选项之一：${values.join('、')}。`,
+              `Row ${r + 1}, column ${c + 1} must be one of its dropdown values: ${values.join(', ')}.`,
+            ),
+          );
+      });
+      return values;
+    });
+    if (options.some(Boolean)) table.options = options;
+  }
+  return table;
+}
+
+/** The functions a totals row offers, as the preview and editor name them. */
+export const TOTAL_LABELS: Record<TableTotal, () => string> = {
+  sum: () => t('求和', 'Sum'),
+  average: () => t('平均', 'Average'),
+  count: () => t('计数', 'Count'),
+};
+/** Sum and average need a column of numbers or formulas; count fits any column. */
+export function totalAllowed(table: TableContent, column: number, total: TableTotal): boolean {
+  return (
+    total === 'count' ||
+    table.rows.every((row) => {
+      const cell = row[column];
+      return cell === null || typeof cell === 'number' || typeof cell === 'object';
+    })
+  );
+}
+/** Why a dropdown's values can't be used, or nothing when they can. */
+export function optionsProblem(values: string[]): string | undefined {
+  if (values.length < 2 || values.length > 20)
+    return t('下拉选项需要 2–20 个取值。', 'A dropdown needs 2–20 values.');
+  if (values.some((value) => !value.trim() || value.length > 40))
+    return t('每个下拉选项需要 1–40 个字符。', 'Each dropdown value needs 1–40 characters.');
+  if (values.some((value) => value.includes(',')))
+    return t('下拉选项不能包含英文逗号。', 'Dropdown values cannot contain commas.');
+  if (new Set(values).size !== values.length)
+    return t('下拉选项不能重复。', 'Dropdown values must be different.');
+  if (values.join(',').length > 255)
+    return t('下拉选项合计最多 255 个字符。', 'Dropdown values can total up to 255 characters.');
+  return undefined;
+}
+/**
+ * A model's table keeps its rows when a total or dropdown it proposed doesn't fit them, such as a
+ * dropdown column holding 待补充: those extras are dropped. Valid or unreadable output stays as it
+ * is; parseTable itself stays strict for edits.
+ */
+export function dropInvalidTableExtras(raw: string): string {
+  try {
+    parseTable(raw);
+    return raw;
+  } catch {
+    // Look for extras to drop.
+  }
+  let data: Record<string, unknown>;
+  try {
+    data = jsonObject(raw);
+  } catch {
+    return raw;
+  }
+  const { totals, options, ...base } = data;
+  if (totals === undefined && options === undefined) return raw;
+  let table: TableContent;
+  try {
+    table = parseTable(JSON.stringify(base));
+  } catch {
+    return raw;
+  }
+  const columns = table.headers.length;
+  const keptTotals =
+    Array.isArray(totals) && totals.length === columns
+      ? totals.map((total: unknown, c) =>
+          (total === 'sum' || total === 'average' || total === 'count') &&
+          totalAllowed(table, c, total)
+            ? total
+            : null,
+        )
+      : [];
+  const keptOptions =
+    Array.isArray(options) && options.length === columns
+      ? options.map((values: unknown, c) =>
+          Array.isArray(values) &&
+          values.every((value) => typeof value === 'string') &&
+          !optionsProblem(values) &&
+          table.rows.every((row) => {
+            const cell = row[c];
+            return cell === null || (typeof cell === 'string' && values.includes(cell));
+          })
+            ? values
+            : null,
+        )
+      : [];
+  const next = {
+    ...base,
+    ...(keptTotals.some(Boolean) && { totals: keptTotals }),
+    ...(keptOptions.some(Boolean) && { options: keptOptions }),
+  };
+  try {
+    return JSON.stringify(parseTable(JSON.stringify(next)), null, 2);
+  } catch {
+    return raw;
+  }
+}
+/** What a new sheet adds beyond its cells, for the confirmation: totalled and dropdown columns. */
+export function tableFinishNotes(table: TableContent): string[] {
+  const named = (list?: unknown[]) => table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));
+  return [
+    ...(table.totals
+      ? [t(`合计行：${named(table.totals)}。`, `Totals row: ${named(table.totals)}.`)]
+      : []),
+    ...(table.options
+      ? [t(`下拉选项：${named(table.options)}。`, `Dropdowns: ${named(table.options)}.`)]
+      : []),
+  ];
+}
+/** 合计 or Total, by the table's own language (CJK in its name or headers). */
+export function tableTotalLabel(table: TableContent): string {
+  return [table.name, ...table.headers].some((value) => /[\u3400-\u9fff]/.test(value))
+    ? '合计'
+    : 'Total';
 }
 
 export function cellText(cell: TableCell): string {

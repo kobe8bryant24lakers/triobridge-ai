@@ -456,8 +456,12 @@ describe('Word tracked range and stale content protection', () => {
 });
 
 describe('Excel structured table creation', () => {
-  function setup() {
-    office(['ExcelApi:1.1', 'ExcelApi:1.2']);
+  const ALL = ['ExcelApi:1.1', 'ExcelApi:1.2', 'ExcelApi:1.3', 'ExcelApi:1.7', 'ExcelApi:1.8'];
+  /** A new sheet whose columns autofit to `autofit` (points) and whose ranges are recorded. */
+  function setup(supported = ['ExcelApi:1.1', 'ExcelApi:1.2'], autofit: number[] = []) {
+    office(supported);
+    const columns: { format: { columnWidth: number; load: ReturnType<typeof vi.fn> } }[] = [];
+    let wrappedWhenRowsFitted: boolean | undefined;
     const range = {
       formulas: [] as unknown[][],
       numberFormat: [] as string[][],
@@ -465,13 +469,34 @@ describe('Excel structured table creation', () => {
         ['A', 'B'],
         ['1', '2'],
       ],
-      format: { wrapText: false, columnWidth: 0, autofitRows: vi.fn() },
+      format: {
+        wrapText: false,
+        columnWidth: 0,
+        autofitRows: vi.fn(() => {
+          wrappedWhenRowsFitted = range.format.wrapText;
+        }),
+        autofitColumns: vi.fn(),
+      },
       load: vi.fn(),
+      getColumn: vi.fn(
+        (c: number) =>
+          (columns[c] ??= { format: { columnWidth: autofit[c] ?? 50, load: vi.fn() } }),
+      ),
     };
-    const nativeTable = { style: '' };
+    const totalsRow = { formulas: [] as unknown[][], numberFormat: [] as string[][] };
+    const nativeTable = {
+      style: '',
+      showTotals: false,
+      getTotalRowRange: vi.fn(() => totalsRow),
+    };
+    // Data rows below the header get list validation; the table itself starts at A1.
+    const validated: Record<string, { dataValidation: { rule?: unknown } }> = {};
     const newSheet = {
-      getRange: vi.fn(() => range),
+      getRange: vi.fn((address: string) =>
+        address.startsWith('A1:') ? range : (validated[address] ??= { dataValidation: {} }),
+      ),
       tables: { add: vi.fn(() => nativeTable) },
+      freezePanes: { freezeRows: vi.fn() },
       activate: vi.fn(),
     };
     const sheets = {
@@ -489,7 +514,17 @@ describe('Excel structured table creation', () => {
     vi.stubGlobal('Excel', {
       run: (callback: (ctx: typeof context) => unknown) => callback(context),
     });
-    return { range, newSheet, sheets, context, nativeTable };
+    return {
+      range,
+      newSheet,
+      sheets,
+      context,
+      nativeTable,
+      columns,
+      totalsRow,
+      validated,
+      wrapped: () => wrappedWhenRowsFitted,
+    };
   }
   const raw = JSON.stringify({
     name: '数据',
@@ -518,6 +553,105 @@ describe('Excel structured table creation', () => {
     expect(nativeTable.style).toBe('TableStyleMedium2');
     expect(newSheet.activate).toHaveBeenCalledTimes(1);
   });
+  const totalled = JSON.stringify({
+    name: '数据',
+    headers: ['项目', '收入', '率', '备注'],
+    formats: ['text', 'number', 'percent', 'text'],
+    rows: [
+      ['A', 100, 0.5, 'x'],
+      ['B', 200, 0.25, null],
+    ],
+    totals: [null, 'sum', 'average', null],
+  });
+  const statuses = JSON.stringify({
+    name: '数据',
+    headers: ['任务', '状态'],
+    formats: ['text', 'text'],
+    rows: [
+      ['A', '未开始'],
+      ['B', '进行中'],
+      ['C', '已完成'],
+    ],
+    options: [null, ['未开始', '进行中', '已完成']],
+  });
+  async function write(source: string) {
+    const plan = await (await createOfficeBridge('excel')).prepareWrite('table', undefined, source);
+    await plan.commit(source);
+    return plan;
+  }
+
+  it('fits columns to content within 60–260pt, wrapping before rows are fitted', async () => {
+    const { range, columns, wrapped } = setup(ALL, [20, 300]);
+    await write(raw);
+    expect(range.format.autofitColumns).toHaveBeenCalled();
+    expect(columns.map((column) => column.format.columnWidth)).toEqual([60, 260]);
+    expect(range.format.wrapText).toBe(true);
+    expect(wrapped()).toBe(true);
+  });
+
+  it('freezes the header row', async () => {
+    const { newSheet } = setup(ALL);
+    await write(raw);
+    expect(newSheet.freezePanes.freezeRows).toHaveBeenCalledWith(1);
+  });
+
+  it("writes the table's totals row with SUBTOTAL, in the columns' formats", async () => {
+    const { nativeTable, totalsRow } = setup(ALL);
+    await write(totalled);
+    expect(nativeTable.showTotals).toBe(true);
+    expect(totalsRow.formulas).toEqual([
+      ['合计', '=SUBTOTAL(109,[收入])', '=SUBTOTAL(101,[率])', ''],
+    ]);
+    expect(totalsRow.numberFormat).toEqual([['General', '#,##0.00', '0.00%', 'General']]);
+  });
+
+  it('escapes structured references', async () => {
+    const { totalsRow } = setup(ALL);
+    await write(
+      JSON.stringify({
+        name: '数据',
+        headers: ['项目', "成本[元]#'"],
+        formats: ['text', 'number'],
+        rows: [['A', 1]],
+        totals: [null, 'sum'],
+      }),
+    );
+    expect(totalsRow.formulas[0][1]).toBe("=SUBTOTAL(109,[成本'[元']'#''])");
+  });
+
+  it("adds list validation to a dropdown column's data rows", async () => {
+    const { validated } = setup(ALL);
+    await write(statuses);
+    expect(validated['B2:B4'].dataValidation.rule).toEqual({
+      list: { inCellDropDown: true, source: '未开始,进行中,已完成' },
+    });
+  });
+
+  it('names totals and dropdown columns in the confirmation', async () => {
+    setup(ALL);
+    const both = JSON.stringify({
+      ...JSON.parse(statuses),
+      headers: ['任务', '状态'],
+      totals: ['count', null],
+    });
+    const plan = await (await createOfficeBridge('excel')).prepareWrite('table', undefined, both);
+    expect(plan.before).toContain('合计行：任务');
+    expect(plan.before).toContain('下拉选项：状态');
+    expect(plan.before).not.toMatch(/跳过/);
+  });
+
+  it('names the steps older Excel skips before writing, and skips them', async () => {
+    const { newSheet, nativeTable, validated } = setup();
+    const both = JSON.stringify({ ...JSON.parse(statuses), totals: ['count', null] });
+    const plan = await write(both);
+    expect(plan.before).toMatch(/冻结首行/);
+    expect(plan.before).toMatch(/合计行.*下拉选项.*跳过|跳过/);
+    expect(plan.before).toContain('下拉选项');
+    expect(newSheet.freezePanes.freezeRows).not.toHaveBeenCalled();
+    expect(nativeTable.showTotals).toBe(false);
+    expect(Object.keys(validated)).toEqual([]);
+  });
+
   it('rejects a name collision or changed payload before creating any worksheet', async () => {
     const { sheets } = setup();
     const plan = await (await createOfficeBridge('excel')).prepareWrite('table', undefined, raw);

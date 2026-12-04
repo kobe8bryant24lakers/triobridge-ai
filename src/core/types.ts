@@ -124,11 +124,17 @@ export interface ReportContent {
 }
 export type TableCell = string | number | boolean | null | { formula: string };
 export type ColumnFormat = 'general' | 'text' | 'integer' | 'number' | 'percent';
+/** A column's total in the table's totals row. */
+export type TableTotal = 'sum' | 'average' | 'count';
 export interface TableContent {
   name: string;
   headers: string[];
   rows: TableCell[][];
   formats: ColumnFormat[];
+  /** One per column; absent when no column has a total. */
+  totals?: (TableTotal | null)[];
+  /** One per column: the values a dropdown offers; absent when no column has one. */
+  options?: (string[] | null)[];
 }
 export interface ChatMessage {
   role: 'system' | 'user' | 'assistant';
