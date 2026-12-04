@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { allTables } from './content';
 import { chartData } from './charts';
 import { readableOn } from './design-themes';
+import { textUnits } from './text-width';
 import type {
   ChartData,
   ChartKind,
@@ -69,8 +70,7 @@ export const color = (s: string) => s.replace(/^#/, '');
 /** True for text with CJK ideographs, kana, hangul or full-width forms. */
 export const hasCjk = (text: string) =>
   /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(text);
-export const textUnits = (value: string) =>
-  [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
+export { textUnits };
 
 const TOKENS = /[^\x00-\x7F]|[\x21-\x7E]+[\t ]*|[\t ]+/g;
 /**

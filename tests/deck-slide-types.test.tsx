@@ -47,9 +47,16 @@ async function generate() {
     busy: false,
     demo: false,
     modelStamp: 'model',
-    request: vi.fn().mockResolvedValue(JSON.stringify({ title: '复盘', slides })),
+    request: vi.fn().mockResolvedValueOnce(JSON.stringify({ title: '复盘', slides })),
     notify: vi.fn(),
-    run: async (_label, work) => work(new AbortController().signal),
+    // Like the app, a failed step becomes a notice instead of an exception.
+    run: async (_label, work) => {
+      try {
+        await work(new AbortController().signal);
+      } catch (error) {
+        runtime.notify((error as Error).message);
+      }
+    },
   };
   render(<DeckGenerator {...runtime} />);
   fireEvent.change(screen.getByLabelText('演示要求'), { target: { value: '季度复盘' } });
@@ -60,7 +67,7 @@ async function generate() {
     userEvent.selectOptions(preview.getByLabelText('预览页面'), String(slide - 1));
   const editor = () =>
     within(preview.getByText('编辑本页文字与备注').closest('details') as HTMLElement);
-  return { preview, show, editor };
+  return { preview, show, editor, request: vi.mocked(runtime.request), notify: runtime.notify };
 }
 
 beforeEach(() => setUiLanguage('zh-CN'));
@@ -105,5 +112,20 @@ describe('the new slide types in the deck editor', () => {
     await vi.waitFor(() => expect(vi.mocked(renderDeck)).toHaveBeenCalled());
     const exported = vi.mocked(renderDeck).mock.lastCall![0].slides[4] as DeckSlide;
     expect('recommended' in exported).toBe(false);
+  });
+
+  it('holds refined agenda items to the width the slide can show', async () => {
+    const { preview, show, request, notify } = await generate();
+    await show(2);
+    await userEvent.click(preview.getByRole('button', { name: '优化本页内容' }));
+    fireEvent.change(preview.getByLabelText('第 2 页的修改要求'), { target: { value: '更具体' } });
+    request.mockResolvedValueOnce(
+      JSON.stringify({ edits: [{ id: 'b0', value: '甲'.repeat(31) }] }),
+    );
+    await userEvent.click(preview.getByRole('button', { name: '生成本页建议' }));
+    await vi.waitFor(() =>
+      // Refused, naming the item: Chinese text gets the 30-character share of the width.
+      expect(notify).toHaveBeenCalledWith(expect.stringMatching(/^目录项 1.*30/)),
+    );
   });
 });

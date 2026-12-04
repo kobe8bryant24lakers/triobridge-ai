@@ -105,6 +105,43 @@ describe('new slide types: parsing', () => {
       expect(compare(options(2), { recommended }), String(recommended)).toThrow();
   });
 
+  it('measures agenda items and comparison text by width, so English gets its share', () => {
+    // About 30 Chinese or 50 English characters for items and points, 20 or 35 for headings.
+    expect(
+      parse({
+        title: 'Today',
+        layout: 'agenda',
+        bullets: ['How the market and customers changed', 'Three priorities for next quarter'],
+      }).bullets,
+    ).toHaveLength(2);
+    const point = 'Lowest cost, and live within three months of approval'; // 53 characters
+    expect(point).toHaveLength(53);
+    const english = parse({
+      title: 'Pick one',
+      layout: 'comparison',
+      columns: [
+        { heading: 'Regional service centres', bullets: [point] },
+        { heading: 'One central help desk', bullets: ['Slower'] },
+      ],
+    });
+    expect(english.columns![0].heading).toBe('Regional service centres');
+    const agenda = (item: string) => () =>
+      parse({ title: 'Today', layout: 'agenda', bullets: ['Context', item] });
+    expect(agenda('x'.repeat(54))).toThrow(/agenda|目录/i);
+    expect(agenda('甲'.repeat(31))).toThrow();
+    expect(() =>
+      parse({
+        title: 'Pick one',
+        layout: 'comparison',
+        columns: [
+          // 37 letters: about 20.7 em, past the 20 em budget though within 40 characters.
+          { heading: 'x'.repeat(37), bullets: ['One'] },
+          { heading: 'B', bullets: ['Two'] },
+        ],
+      }),
+    ).toThrow();
+  });
+
   it('allows a recommendation only on comparison slides, and only their own fields', () => {
     expect(() =>
       parse({ title: '要点', layout: 'bullets', bullets: ['一'], recommended: 0 }),
@@ -114,12 +151,14 @@ describe('new slide types: parsing', () => {
   });
 
   it('gives each new layout its limits for editing and refinement', () => {
-    expect(fieldLimits('agenda')).toMatchObject({ bullet: 30, bullets: 6 });
+    // Character caps, and width budgets (CJK characters) where rows and cards must fit.
+    expect(fieldLimits('agenda')).toMatchObject({ bullet: 60, bullets: 6, width: { bullet: 30 } });
     expect(fieldLimits('comparison')).toMatchObject({
-      heading: 20,
-      columnBullet: 30,
+      heading: 40,
+      columnBullet: 60,
       columnBullets: 3,
       columns: 3,
+      width: { heading: 20, columnBullet: 30 },
     });
     expect(fieldLimits('bullets')).toEqual({
       bullet: 130,
@@ -128,6 +167,7 @@ describe('new slide types: parsing', () => {
       columnBullet: 100,
       columnBullets: 4,
       columns: 2,
+      width: {},
     });
   });
 

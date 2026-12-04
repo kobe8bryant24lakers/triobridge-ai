@@ -120,16 +120,20 @@ export const stressDecks = { zh: stressDeck(ZH, '万元'), en: stressDeck(EN, 'U
  */
 function stressNewTypeDeck(seed: string): DeckContent {
   const text = (length: number, offset = 0) => sized(seed, length, offset);
+  // Agenda items and comparison text are limited by width (see fieldLimits): `units` Chinese
+  // characters, or the Latin letters of the same width, less room for a '·' at either end.
+  const wide = (units: number, offset = 0) =>
+    text(seed === ZH ? units : Math.floor((units - 2) / 0.56) + 2, offset);
   const option = (i: number) => ({
-    heading: text(20, i * 5),
-    bullets: Array.from({ length: 3 }, (_, j) => text(30, i * 11 + j * 7)),
+    heading: wide(20, i * 5),
+    bullets: Array.from({ length: 3 }, (_, j) => wide(30, i * 11 + j * 7)),
   });
   const slides: DeckSlide[] = [
     { title: text(64), layout: 'statement', subtitle: text(180, 3), notes: '', sources: [] },
     {
       title: text(64, 2),
       layout: 'agenda',
-      bullets: Array.from({ length: 6 }, (_, i) => text(30, i * 9)),
+      bullets: Array.from({ length: 6 }, (_, i) => wide(30, i * 9)),
       notes: '',
       sources: [],
     },

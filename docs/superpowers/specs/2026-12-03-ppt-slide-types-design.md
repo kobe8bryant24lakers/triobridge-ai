@@ -147,7 +147,11 @@ Within A, the new types reuse the slide fields that exist (`title`, `subtitle`, 
 
 ## Changes during implementation
 
-- **Shorter limits.** Agenda items take up to 30 characters (not 50). Comparison headings take up to 20 (not 32), and comparison points up to 30 (not 50). At the first limits, six agenda rows or three cards of three points could not fit at 18 pt and 16 pt under a two-line title, which would break goal 5.
+- **Width limits.** Agenda items, comparison headings and comparison points are limited by width, not characters. The budgets are 30, 20 and 30 em, measured with the layout's own estimate (`textUnits`): about 30 Chinese or 50 English characters for items and points, and 20 or 35 for headings. Character caps of 60, 40 and 60 stay as a backstop.
+  - At the spec's character limits, six agenda rows or three cards of three points could not fit at 18 pt and 16 pt under a two-line title, which would break goal 5.
+  - A plain character limit sized for Chinese would refuse ordinary English, and one item over the limit fails the whole deck.
+  - Refinement shows the model the limit in its field's own script and checks the same width.
+- **Agenda and sections are optional, from 10 slides.** The prompts say decks of 10 or more slides *may* open with an agenda and section slides. Goal 2 said 8 or more, as a rule: an 8-slide deck would spend three slides on structure.
 - **The recommended tag** straddles the top edge of the recommended card, so the cards keep their full height.
 - **Section subtitles inside a template.** The subtitle box is only as tall as its text. A Section Header's text placeholder can reach down to the footer line.
 - **The plan's demo builder** (`demoDeckFromPlan`) also builds the four new layouts, so a demo plan card set to one of them builds.
