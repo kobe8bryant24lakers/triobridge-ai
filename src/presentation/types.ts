@@ -89,7 +89,11 @@ export interface DeckContent {
   title: string;
   slides: DeckSlide[];
 }
+/** How a deck decorates its slides: today's look, accent-filled covers, or no bands. */
+export type DeckStyle = 'classic' | 'bold' | 'minimal';
 export interface PresentationTheme {
+  /** Decoration of covers, section slides, title marks and cards; classic when absent. */
+  style?: DeckStyle;
   headingFont?: string;
   secondary?: string;
   font: string;

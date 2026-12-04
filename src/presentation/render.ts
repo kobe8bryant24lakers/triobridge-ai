@@ -51,6 +51,7 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
       theme.frame?.section?.titleColor,
       theme.frame?.section?.subtitleColor,
     ].some((s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s)) ||
+    (theme.style !== undefined && !['classic', 'bold', 'minimal'].includes(theme.style)) ||
     !frameBoxes(theme).every(
       (b) =>
         [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&
