@@ -49,7 +49,7 @@ import { DeckReview } from './DeckReview';
 import { DraftLayout } from './DraftLayout';
 import { SlideRefinement } from './SlideRefinement';
 import { SlidePlan } from './SlidePlan';
-import { themeFonts } from '../presentation/design-themes';
+import { DECK_STYLES, STYLE_HINTS, STYLE_LABELS, themeFonts } from '../presentation/design-themes';
 import {
   applyPlan,
   demoDeckFromPlan,
@@ -296,7 +296,9 @@ export function DeckGenerator({
   }
   /** Applies a template; `storedId` names art restored from the store, which is not saved again. */
   function applyTemplate(value: RememberedTemplate, withArt?: TemplateArt, storedId?: string) {
-    updateTheme(value.theme);
+    // A template brings colours and fonts; the style stays the one chosen.
+    const { style: _remembered, ...picked } = value.theme;
+    updateTheme({ ...picked, ...(theme.style && { style: theme.style }) });
     setTemplate({ name: value.name, size: value.size });
     setTemplateArt(withArt);
     setIncludeArt(true);
@@ -825,6 +827,22 @@ export function DeckGenerator({
               />
             </label>
           </div>
+          <fieldset disabled={busy} className="deck-style-choice">
+            <legend>{t('风格', 'Style')}</legend>
+            {DECK_STYLES.map((style) => (
+              <label key={style}>
+                <input
+                  type="radio"
+                  name="deck-style"
+                  value={style}
+                  checked={(theme.style ?? 'classic') === style}
+                  onChange={() => updateTheme({ ...theme, style })}
+                />
+                {STYLE_LABELS[style]}
+              </label>
+            ))}
+            <p className="field-help">{STYLE_HINTS[theme.style ?? 'classic']}</p>
+          </fieldset>
           {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
           <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
             <legend>{t('整稿默认背景', 'Deck background')}</legend>

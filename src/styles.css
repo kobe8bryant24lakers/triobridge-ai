@@ -2289,6 +2289,27 @@ summary {
   display: grid;
   gap: 10px;
 }
+/* 风格: the three deck styles in one row, with the chosen one's description beneath. */
+.deck-style-choice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 12px 0;
+}
+.deck-style-choice legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.deck-style-choice label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.deck-style-choice .field-help {
+  flex-basis: 100%;
+  margin: 0;
+}
 .ppt-color-field {
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr);
