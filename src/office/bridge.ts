@@ -535,7 +535,7 @@ async function prepareExcelFormula(captured?: FormulaTarget): Promise<WritePlan>
             ...(replaced.length && {
               warning: t(
                 `将替换 ${replaced.length} 个已有公式：${replaced.slice(0, 8).join('、')}。`,
-                `Replaces ${replaced.length} existing formulas: ${replaced.slice(0, 8).join(', ')}.`,
+                `Replaces ${replaced.length} existing formula${replaced.length === 1 ? '' : 's'}: ${replaced.slice(0, 8).join(', ')}.`,
               ),
             }),
           },

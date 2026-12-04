@@ -160,6 +160,37 @@ describe('formulas for the selected cell', () => {
     expect(await screen.findByText('已在 E2:E13 写入公式。')).toBeInTheDocument();
   });
 
+  it('says the write goes to the target, not to whatever is selected', async () => {
+    reply.mockResolvedValueOnce('=C2/B2');
+    setup();
+    await generate();
+    await expectResult('=C2/B2');
+    expect(
+      screen.getByText('公式会写入上方的公式目标。确认时会显示位置和原内容。'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/先在 Excel 中选中一个目标单元格/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the chosen way to write in the dialog’s keyboard cycle', async () => {
+    reply.mockResolvedValueOnce('=C2/B2');
+    setup();
+    await generate();
+    await expectResult('=C2/B2');
+    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    const dialog = await screen.findByRole('dialog');
+    const tab = (shiftKey = false) => fireEvent.keyDown(dialog, { key: 'Tab', shiftKey });
+    const cancel = within(dialog).getByRole('button', { name: '返回检查' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    // 返回检查 → 确认写入 → current content → content to write → the checked choice.
+    for (let i = 0; i < 4; i++) tab();
+    expect(within(dialog).getByRole('radio', { name: '只写入 E2' })).toHaveFocus();
+    await userEvent.click(within(dialog).getByRole('radio', { name: '填充 E2:E13（12 行）' }));
+    tab();
+    expect(cancel).toHaveFocus();
+    tab(true);
+    expect(within(dialog).getByRole('radio', { name: '填充 E2:E13（12 行）' })).toHaveFocus();
+  });
+
   it('writes the formula as edited', async () => {
     reply.mockResolvedValueOnce('=C2/B2');
     const { commit } = setup();

@@ -3,6 +3,7 @@ import { createOfficeBridge } from '../src/office/bridge';
 import { createDemoBridge } from '../src/office/demo';
 import { wordSelectionWarning } from '../src/office/word-safety';
 import { COMPLEX_REPORT, COMPLEX_TABLE } from '../src/office/complex-samples';
+import { setUiLanguage } from '../src/i18n';
 
 const wordXml = (content = '<w:p><w:r><w:t>Original</w:t></w:r></w:p>') =>
   `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${content}</w:body></w:document>`;
@@ -926,6 +927,12 @@ describe('Excel formula writes', () => {
     below.values[0] = [1];
     const plan = await prepare();
     expect(plan.choices![1].warning).toContain('E3');
+    setUiLanguage('en');
+    try {
+      expect((await prepare()).choices![1].warning).toBe('Replaces 1 existing formula: E3.');
+    } finally {
+      setUiLanguage('zh-CN');
+    }
   });
 
   it('leaves the column fill out for tables over 5,000 rows', async () => {

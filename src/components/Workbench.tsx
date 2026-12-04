@@ -1055,12 +1055,6 @@ export function Workbench({
                     ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
                     : resultModel?.label}
                 </p>
-                {task.output === 'formula' && formulaTarget && (
-                  <p className="formula-target">
-                    {t('公式目标：', 'Formula target: ')}
-                    {formulaTarget.label}
-                  </p>
-                )}
                 {outdated && (
                   <p className="write-warning" role="status">
                     {t(
@@ -1098,6 +1092,12 @@ export function Workbench({
                             `Characters: ${result.length.toLocaleString()}`,
                           )}
                 </p>
+                {task.output === 'formula' && formulaTarget && (
+                  <p className="formula-target">
+                    {t('公式目标：', 'Formula target: ')}
+                    {formulaTarget.label}
+                  </p>
+                )}
                 <div
                   className="result-content"
                   tabIndex={editing ? undefined : 0}
@@ -1332,30 +1332,35 @@ export function Workbench({
                           '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
                           'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
                         )
-                      : canFormula
+                      : canFormula && formulaTarget
                         ? t(
-                            '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
-                            'Select one destination cell in Excel. You can check its address and current contents before writing.',
+                            '公式会写入上方的公式目标。确认时会显示位置和原内容。',
+                            'The formula goes to the target shown above. You can check its address and current contents before writing.',
                           )
-                        : canSlides
+                        : canFormula
                           ? t(
-                              '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
-                              'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
+                              '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
+                              'Select one destination cell in Excel. You can check its address and current contents before writing.',
                             )
-                          : canReplace || canInsert
+                          : canSlides
                             ? t(
-                                '点击写入按钮后，还会展示目标和内容供你确认。',
-                                'The next step shows the destination and content for you to confirm.',
+                                '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
+                                'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
                               )
-                            : bridge.host === 'excel' && task.output === 'text'
+                            : canReplace || canInsert
                               ? t(
-                                  '分析和解释供参考，可复制到你的工作记录。',
-                                  'Copy the analysis or explanation to your notes.',
+                                  '点击写入按钮后，还会展示目标和内容供你确认。',
+                                  'The next step shows the destination and content for you to confirm.',
                                 )
-                              : t(
-                                  '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
-                                  'This app or selection does not support writing here. Copy and paste the result manually.',
-                                )}
+                              : bridge.host === 'excel' && task.output === 'text'
+                                ? t(
+                                    '分析和解释供参考，可复制到你的工作记录。',
+                                    'Copy the analysis or explanation to your notes.',
+                                  )
+                                : t(
+                                    '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
+                                    'This app or selection does not support writing here. Copy and paste the result manually.',
+                                  )}
                 </p>
                 <EditingConversation
                   id="workbench-editing"
