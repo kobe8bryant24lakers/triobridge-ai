@@ -1794,6 +1794,25 @@ pre {
   justify-content: flex-end;
   margin-top: 22px;
 }
+/* 写入方式: one cell or the whole column, each with what it does beneath its label. */
+.write-choices legend {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.write-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+.write-choice > label {
+  overflow-wrap: anywhere;
+}
+.write-choice > p {
+  grid-column: 2;
+  margin: 2px 0 0;
+}
 .help-page {
   max-width: 650px;
 }

@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { uiMessage } from '../i18n-errors';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowRight, LoaderCircle } from 'lucide-react';
 import type { OutputKind, WritePlan } from '../core/types';
 import { outlineToText } from '../core/output';
@@ -16,7 +16,8 @@ interface Props {
   busy: boolean;
   error: string;
   onCancel: () => void;
-  onConfirm: () => void;
+  /** Called with the chosen way to write, when the plan offers choices. */
+  onConfirm: (choice?: string) => void;
 }
 export function ConfirmWrite({
   plan,
@@ -31,6 +32,7 @@ export function ConfirmWrite({
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const [choice, setChoice] = useState(plan.choices?.[0]?.id);
   useEffect(() => {
     const previous = returnFocus || (document.activeElement as HTMLElement | null);
     const element = dialog.current;
@@ -54,7 +56,7 @@ export function ConfirmWrite({
         // keyboard policy, which otherwise skips buttons and visits browser chrome.
         const targets = Array.from(
           event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), [tabindex="0"]',
+            'button:not(:disabled), [tabindex="0"], input[type="radio"]:checked:not(:disabled)',
           ),
         );
         if (!targets.length) return;
@@ -104,6 +106,42 @@ export function ConfirmWrite({
           )}
         </div>
       </div>
+      {plan.choices?.length ? (
+        <fieldset className="write-choices" disabled={busy}>
+          <legend>{t('写入方式', 'How to write')}</legend>
+          {plan.choices.map((item) => {
+            const id = `write-choice-${item.id}`;
+            return (
+              <div key={item.id} className="write-choice">
+                <input
+                  type="radio"
+                  id={id}
+                  name="write-choice"
+                  value={item.id}
+                  checked={choice === item.id}
+                  aria-describedby={
+                    [item.detail && `${id}-detail`, item.warning && `${id}-warning`]
+                      .filter(Boolean)
+                      .join(' ') || undefined
+                  }
+                  onChange={() => setChoice(item.id)}
+                />
+                <label htmlFor={id}>{item.label}</label>
+                {item.detail && (
+                  <p id={`${id}-detail`} className="field-help">
+                    {item.detail}
+                  </p>
+                )}
+                {item.warning && (
+                  <p id={`${id}-warning`} className="write-warning">
+                    {item.warning}
+                  </p>
+                )}
+              </div>
+            );
+          })}
+        </fieldset>
+      ) : null}
       {plan.warning && <p className="write-warning">{uiMessage(plan.warning)}</p>}
       <p className="field-help">
         {outputKind === 'table'
@@ -126,7 +164,11 @@ export function ConfirmWrite({
         <button ref={cancel} className="secondary" onClick={onCancel} disabled={busy}>
           {t('返回检查', 'Back to Review')}
         </button>
-        <button className="primary" onClick={onConfirm} disabled={busy || Boolean(error)}>
+        <button
+          className="primary"
+          onClick={() => onConfirm(choice)}
+          disabled={busy || Boolean(error)}
+        >
           {busy && <LoaderCircle size={16} className="spin" />}
           {busy ? t('正在写入…', 'Writing…') : t('确认写入', 'Confirm Write')}
         </button>

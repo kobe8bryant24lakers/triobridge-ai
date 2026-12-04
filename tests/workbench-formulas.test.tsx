@@ -1,0 +1,188 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Workbench } from '../src/components/Workbench';
+import { complete } from '../src/core/model-client';
+import { emptyProfile } from '../src/core/profile-store';
+import type { FormulaTarget, HostBridge, WritePlan } from '../src/core/types';
+import { setUiLanguage } from '../src/i18n';
+
+// Formulas generated for the selected cell, with the table around it (piece 4a).
+vi.mock('../src/core/model-client', async (original) => ({
+  ...(await original<typeof import('../src/core/model-client')>()),
+  complete: vi.fn(),
+}));
+const reply = vi.mocked(complete);
+
+// jsdom does not implement the native dialog methods used by ConfirmWrite.
+const dialogMethods = ['showModal', 'close'] as const;
+const originals = dialogMethods.map((name) =>
+  Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype, name),
+);
+beforeAll(() =>
+  dialogMethods.forEach((name) =>
+    Object.defineProperty(HTMLDialogElement.prototype, name, {
+      configurable: true,
+      value: function (this: HTMLDialogElement) {
+        this.open = name === 'showModal';
+      },
+    }),
+  ),
+);
+afterAll(() =>
+  dialogMethods.forEach((name, i) => {
+    if (originals[i]) Object.defineProperty(HTMLDialogElement.prototype, name, originals[i]!);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype, name);
+  }),
+);
+beforeEach(() => {
+  act(() => setUiLanguage('zh-CN'));
+  reply.mockReset();
+});
+
+const target: FormulaTarget = {
+  address: 'Sheet1!E2',
+  worksheetId: 'sheet-id',
+  context: JSON.stringify({
+    target: 'E2',
+    sheet: 'Sheet1',
+    table: 'A1:D13',
+    rows: 13,
+    columns: 4,
+    values: [['区域', '销售额', '毛利', '成本']],
+    displayValues: [['区域', '销售额', '毛利', '成本']],
+  }),
+  label: 'Sheet1!E2 · 表格 A1:D13',
+};
+
+function setup(formulaTarget = vi.fn().mockResolvedValue(target)) {
+  const commit = vi.fn().mockResolvedValue({ done: '已在 E2:E13 写入公式。' });
+  const plan: WritePlan = {
+    label: '写入 Sheet1!E2',
+    before: '（空单元格）',
+    choices: [
+      { id: 'cell', label: '只写入 E2' },
+      { id: 'column', label: '填充 E2:E13（12 行）', detail: '每行的引用随行调整。' },
+    ],
+    commit,
+  };
+  const bridge: HostBridge = {
+    host: 'excel',
+    mode: 'office',
+    capabilities: { read: true, replace: false, insert: false, formula: true, slides: false },
+    formulaTarget,
+    readSelection: vi.fn(),
+    prepareWrite: vi.fn().mockResolvedValue(plan),
+  };
+  const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
+  render(
+    <Workbench
+      bridge={bridge}
+      profiles={{ profiles: [profile], activeId: profile.id }}
+      onChooseModel={vi.fn()}
+      onSettings={vi.fn()}
+      onBusyChange={vi.fn()}
+    />,
+  );
+  return { bridge, commit, formulaTarget };
+}
+const expectResult = (text: string) =>
+  waitFor(() => expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent(text));
+async function generate(requirement = '计算每个区域的毛利率') {
+  fireEvent.change(screen.getByLabelText(/具体要求/), { target: { value: requirement } });
+  await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+}
+
+describe('formulas for the selected cell', () => {
+  it('captures the target before asking the model, and sends the table around it', async () => {
+    reply.mockResolvedValueOnce('=C2/B2');
+    const { formulaTarget } = setup();
+    await generate();
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(formulaTarget).toHaveBeenCalledTimes(1);
+    expect(formulaTarget.mock.invocationCallOrder[0]).toBeLessThan(
+      reply.mock.invocationCallOrder[0],
+    );
+    const [system, user] = reply.mock.calls[0][1];
+    expect(String(system.content)).toMatch(/相对引用|relative/);
+    const content = JSON.parse(JSON.parse(String(user.content)).documentContent);
+    expect(content).toMatchObject({ target: 'E2', table: 'A1:D13' });
+    expect(await screen.findByText(/公式目标：Sheet1!E2 · 表格 A1:D13/)).toBeInTheDocument();
+  });
+
+  it('sends source text with the table, and keeps the source when both are too long', async () => {
+    reply.mockResolvedValue('=C2/B2');
+    setup();
+    const documentContent = (call: number) =>
+      JSON.parse(JSON.parse(String(reply.mock.calls[call][1][1].content)).documentContent);
+    fireEvent.change(screen.getByLabelText('参考内容'), {
+      target: { value: '毛利 = 销售额 - 成本' },
+    });
+    await generate();
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(documentContent(0)).toMatchObject({
+      target: 'E2',
+      values: [['区域', '销售额', '毛利', '成本']],
+      selection: '毛利 = 销售额 - 成本',
+    });
+    await expectResult('=C2/B2');
+    fireEvent.change(screen.getByLabelText('参考内容'), {
+      target: { value: '说明'.repeat(14_950) },
+    });
+    await generate('计算每个区域的毛利率，四舍五入到两位');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    const trimmed = documentContent(1);
+    expect(trimmed).toMatchObject({ target: 'E2', table: 'A1:D13' });
+    expect(trimmed.values).toBeUndefined();
+    expect(trimmed.selection).toHaveLength(29_900);
+  });
+
+  it('refuses a range and leaves the model alone', async () => {
+    const refused = vi.fn().mockRejectedValue(new Error('请先选中一个要放公式的单元格。'));
+    setup(refused);
+    await generate();
+    expect(await screen.findByText('请先选中一个要放公式的单元格。')).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+  });
+
+  it('writes to the captured target with the chosen fill, and says where', async () => {
+    reply.mockResolvedValueOnce('=C2/B2');
+    const { bridge, commit } = setup();
+    await generate();
+    await expectResult('=C2/B2');
+    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    expect(vi.mocked(bridge.prepareWrite).mock.calls[0][3]).toEqual(target);
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('radio', { name: '只写入 E2' })).toBeChecked();
+    await userEvent.click(dialog.getByRole('radio', { name: '填充 E2:E13（12 行）' }));
+    await userEvent.click(dialog.getByRole('button', { name: '确认写入' }));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith('=C2/B2', 'column'));
+    expect(await screen.findByText('已在 E2:E13 写入公式。')).toBeInTheDocument();
+  });
+
+  it('writes the formula as edited', async () => {
+    reply.mockResolvedValueOnce('=C2/B2');
+    const { commit } = setup();
+    await generate();
+    await expectResult('=C2/B2');
+    await userEvent.click(screen.getByRole('button', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('编辑结果'), { target: { value: '=IFERROR(C2/B2,0)' } });
+    await userEvent.click(screen.getByRole('button', { name: '完成编辑' }));
+    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    await userEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: '确认写入' }),
+    );
+    await waitFor(() => expect(commit).toHaveBeenCalledWith('=IFERROR(C2/B2,0)', 'cell'));
+  });
+
+  it('asks for the result cell first, with an example that names none', () => {
+    setup();
+    expect(screen.getByLabelText(/具体要求/)).toHaveAttribute(
+      'placeholder',
+      '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+    );
+    expect(
+      screen.getByText('先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。'),
+    ).toBeInTheDocument();
+  });
+});

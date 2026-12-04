@@ -776,6 +776,18 @@ describe('Excel formula target', () => {
     expect(displayValues[1][0]).toHaveLength(200);
   });
 
+  it('trims a text-heavy table to fewer rows, header first, within the source limit', async () => {
+    const { grid } = setup(undefined, 40, 12);
+    grid.forEach((row, r) => row.forEach((_, c) => (row[c] = `备注${r}-${c}`.padEnd(150, '…'))));
+    const { context } = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(context.length).toBeLessThanOrEqual(20_000);
+    const { values, displayValues, rows } = JSON.parse(context);
+    expect(rows).toBe(40);
+    expect(values[0][0]).toMatch(/^备注0-0/);
+    expect(values.length).toBeGreaterThan(1);
+    expect(displayValues).toHaveLength(values.length);
+  });
+
   it('is not offered before ExcelApi 1.2', async () => {
     setup(['ExcelApi:1.1']);
     expect((await createOfficeBridge('excel')).formulaTarget).toBeUndefined();

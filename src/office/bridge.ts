@@ -364,7 +364,9 @@ async function readExcel(): Promise<SelectionSnapshot> {
 /** How much of the table around a formula's target the model reads. */
 const CONTEXT_ROWS = 31,
   CONTEXT_COLUMNS = 20,
-  CONTEXT_CELL = 200;
+  CONTEXT_CELL = 200,
+  /** Characters of context, under the 30,000 source limit: wordy tables send fewer rows. */
+  CONTEXT_BUDGET = 20_000;
 /** An address without its sheet name: "Sheet1!E2" → "E2". */
 const localAddress = (address: string) => address.slice(address.lastIndexOf('!') + 1);
 
@@ -401,18 +403,26 @@ async function excelFormulaTarget(): Promise<FormulaTarget> {
         ? value.slice(0, CONTEXT_CELL)
         : value;
     const table = localAddress(region.address);
-    return {
-      address: cell.address,
-      worksheetId: cell.worksheet.id,
-      context: JSON.stringify({
+    const values = (sample.values as unknown[][]).map((row) => row.map(clip));
+    const displayValues = sample.text.map((row) => row.map(clip));
+    const contextOf = (count: number) =>
+      JSON.stringify({
         target: localAddress(cell.address),
         sheet: cell.worksheet.name,
         table,
         rows: region.rowCount,
         columns: region.columnCount,
-        values: (sample.values as unknown[][]).map((row) => row.map(clip)),
-        displayValues: sample.text.map((row) => row.map(clip)),
-      }),
+        values: values.slice(0, count),
+        displayValues: displayValues.slice(0, count),
+      });
+    // The header row alone always fits: 20 cells of 200 characters, twice.
+    let count = values.length;
+    let json = contextOf(count);
+    while (json.length > CONTEXT_BUDGET && count > 1) json = contextOf(--count);
+    return {
+      address: cell.address,
+      worksheetId: cell.worksheet.id,
+      context: json,
       label: t(`${cell.address} · 表格 ${table}`, `${cell.address} · table ${table}`),
     };
   });
