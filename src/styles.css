@@ -1385,6 +1385,25 @@ pre {
   gap: 2px;
   overflow-wrap: anywhere;
 }
+/* A new table's totals row and dropdown columns, as Excel will show them. */
+.table-totals td,
+.table-totals th {
+  border-top: 2px solid var(--line);
+  font-weight: 600;
+}
+.dropdown-mark {
+  color: var(--accent);
+}
+.table-options h4 {
+  margin: 10px 0 4px;
+  font-size: 13px;
+}
+.table-options ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+  color: var(--muted);
+}
 /* 参考文件 in the report task: the file list's own rule ends it, without a second one. */
 .report-files .ppt-materials {
   padding-bottom: 0;

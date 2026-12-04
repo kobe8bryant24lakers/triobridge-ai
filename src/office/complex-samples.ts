@@ -184,6 +184,23 @@ function makeComplexSamples(language: UiLanguage) {
       text('备注', 'Notes'),
     ],
     formats: ['text', 'text', 'text', 'number', 'number', 'number', 'percent', 'text'],
+    // Money is summed; a rate is left alone, since averaging rates misstates the total.
+    totals: [null, null, null, 'sum', 'sum', 'sum', null, null],
+    options: [
+      null,
+      [
+        text('华东', 'East'),
+        text('华南', 'South'),
+        text('华北', 'North'),
+        text('西南', 'Southwest'),
+      ],
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+    ],
     rows: Array.from({ length: 48 }, (_, i) => {
       const row = i + 2;
       return [

@@ -4,6 +4,8 @@ import {
   hasExplicitListNumbers,
   reportReferences,
   reportSourceLabels,
+  tableTotalLabel,
+  TOTAL_LABELS,
 } from '../core/structured-output';
 import type { ReportContent, TableContent } from '../core/types';
 
@@ -110,6 +112,12 @@ export function TablePreview({ table }: { table: TableContent }) {
               {table.headers.map((header, c) => (
                 <th scope="col" key={c}>
                   {header}
+                  {table.options?.[c] && (
+                    <span className="dropdown-mark">
+                      {' ▾'}
+                      <span className="sr-only">{t('（下拉选项）', ' (dropdown)')}</span>
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -129,9 +137,38 @@ export function TablePreview({ table }: { table: TableContent }) {
                 ))}
               </tr>
             ))}
+            {table.totals && (
+              <tr className="table-totals">
+                <th scope="row">{table.rows.length + 2}</th>
+                {table.headers.map((_, c) => {
+                  const total = table.totals![c];
+                  return (
+                    <td key={c}>
+                      {total ? TOTAL_LABELS[total]() : c === 0 ? tableTotalLabel(table) : ''}
+                    </td>
+                  );
+                })}
+              </tr>
+            )}
           </tbody>
         </table>
       </div>
+      {table.options?.some(Boolean) && (
+        <div className="table-options">
+          <h4>{t('下拉选项', 'Dropdowns')}</h4>
+          <ul>
+            {table.headers.map((header, c) =>
+              table.options![c] ? (
+                <li key={c}>
+                  {header}
+                  {t('：', ': ')}
+                  {table.options![c]!.join(t('、', ', '))}
+                </li>
+              ) : null,
+            )}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

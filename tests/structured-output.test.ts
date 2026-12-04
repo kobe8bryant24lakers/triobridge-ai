@@ -4,6 +4,8 @@ import {
   hasExplicitListNumbers,
   parseReport,
   parseTable,
+  tableTotalLabel,
+  totalAllowed,
   dropReportSources,
   reportToHtml,
   reportToText,
@@ -358,5 +360,85 @@ describe('report sources', () => {
       expect(render(plain)).not.toMatch(/来源|参考资料|Sources|References/);
       expect(render(empty)).toBe(render(plain));
     }
+  });
+});
+
+describe('table totals and dropdowns', () => {
+  const table = (extra: object = {}) =>
+    JSON.stringify({
+      name: '任务进度',
+      headers: ['状态', '工时'],
+      formats: ['text', 'number'],
+      rows: [
+        ['未开始', 8],
+        ['进行中', { formula: '=2*3' }],
+        [null, null],
+      ],
+      ...extra,
+    });
+
+  it('parses totals and options', () => {
+    const parsed = parseTable(
+      table({ totals: [null, 'sum'], options: [['未开始', '进行中', '已完成'], null] }),
+    );
+    expect(parsed.totals).toEqual([null, 'sum']);
+    expect(parsed.options).toEqual([['未开始', '进行中', '已完成'], null]);
+    expect(parseTable(table({ totals: [null, null], options: [null, null] }))).toEqual(
+      parseTable(table()),
+    );
+  });
+
+  it('refuses invalid totals and options, naming the column', () => {
+    const bad = (extra: object) => () => parseTable(table(extra));
+    expect(bad({ totals: ['sum'] })).toThrow();
+    expect(bad({ totals: [null, 'median'] })).toThrow(/第 2 列/);
+    expect(bad({ totals: ['sum', null] })).toThrow(/第 1 列/);
+    expect(bad({ options: [['未开始'], null] })).toThrow(/第 1 列/);
+    expect(bad({ options: [Array.from({ length: 21 }, (_, i) => `状态${i}`), null] })).toThrow();
+    expect(bad({ options: [['长'.repeat(41), '未开始', '进行中'], null] })).toThrow();
+    expect(bad({ options: [['未开始', '未开始', '进行中'], null] })).toThrow();
+    expect(bad({ options: [['未开始', '进行中,已完成'], null] })).toThrow(/逗号/);
+    expect(
+      bad({
+        options: [
+          Array.from({ length: 20 }, (_, i) => `很长的状态名称${i}`.padEnd(14, '状')),
+          null,
+        ],
+      }),
+    ).toThrow(/255/);
+    expect(bad({ options: [['未开始', '已完成'], null] })).toThrow(/第 2 行第 1 列/);
+    expect(bad({ options: [null, ['8', '6']] })).toThrow(/第 1 行第 2 列/);
+  });
+
+  it("labels totals by the table's language, and allows sums on numbers only", () => {
+    const parsed = parseTable(table());
+    expect(tableTotalLabel(parsed)).toBe('合计');
+    expect(
+      tableTotalLabel(
+        parseTable(
+          JSON.stringify({
+            name: 'Tasks',
+            headers: ['Task', 'Hours'],
+            formats: ['text', 'number'],
+            rows: [['A', 1]],
+          }),
+        ),
+      ),
+    ).toBe('Total');
+    expect(totalAllowed(parsed, 1, 'sum')).toBe(true);
+    expect(totalAllowed(parsed, 0, 'sum')).toBe(false);
+    expect(totalAllowed(parsed, 0, 'count')).toBe(true);
+  });
+
+  it('the table prompt explains totals and options', () => {
+    const instruction = TASKS.excel.find((task) => task.id === 'table')!.instruction;
+    expect(instruction).toMatch(/totals/);
+    expect(instruction).toMatch(/options/);
+  });
+
+  it('the demo table sums money and offers regions', () => {
+    const demo = parseTable(JSON.stringify(COMPLEX_TABLE));
+    expect(demo.totals).toEqual([null, null, null, 'sum', 'sum', 'sum', null, null]);
+    expect(demo.options?.[1]).toHaveLength(4);
   });
 });
