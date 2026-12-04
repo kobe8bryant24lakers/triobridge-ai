@@ -109,6 +109,10 @@ describe('reports from files', () => {
     expect(userJson(1).request.plan.sections[0].heading).toBe('九月收入创新高');
     await waitFor(() => expect(result()).toHaveTextContent('九月收入创新高'));
     expect(result()).toHaveTextContent('来源：notes.md');
+    // Built: the outline folds under the requirement, as the slide plan does.
+    expect(
+      (screen.getByText('报告提纲（2 节）').closest('details') as HTMLDetailsElement).open,
+    ).toBe(false);
   });
 
   it('copies a planned table from the file', async () => {

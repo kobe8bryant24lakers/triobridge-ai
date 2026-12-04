@@ -540,6 +540,8 @@ export function Workbench({
       }
       setResult(output);
       setFormulaTarget(target);
+      // Built: the outline folds under the requirement, as the slide plan does.
+      setReportPlanOpen(false);
       setEditingTurns(
         continuing
           ? appendEditingTurn(editingTurns, result, followUp, output)
