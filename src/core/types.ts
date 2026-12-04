@@ -50,18 +50,42 @@ export interface SelectionSnapshot {
   dispose?: () => Promise<void>;
 }
 
+/** One way to make a write, offered in the confirmation dialog. */
+export interface WriteChoice {
+  id: string;
+  label: string;
+  detail?: string;
+  warning?: string;
+}
 export interface WritePlan {
   label: string;
   before: string;
   warning?: string;
-  commit: (text: string) => Promise<{ warning?: string } | void>;
+  /** Ways to make the write; the first is the default, and its id reaches `commit`. */
+  choices?: WriteChoice[];
+  /** Resolves with a warning to show, or `done` describing what was written. */
+  commit: (text: string, choice?: string) => Promise<{ warning?: string; done?: string } | void>;
   dispose?: () => Promise<void>;
+}
+
+/** The cell a formula is generated for, and the table around it that the model reads. */
+export interface FormulaTarget {
+  /** The cell, e.g. "Sheet1!E2": the one selected when the formula was generated. */
+  address: string;
+  /** Excel's worksheet ID, so the write finds the cell even after the selection moves. */
+  worksheetId: string;
+  /** JSON: { target, sheet, table, rows, columns, values, displayValues }. */
+  context: string;
+  /** "Sheet1!E2 · 表格 A1:D13", shown with the result. */
+  label: string;
 }
 
 export interface HostBridge {
   presentation?: import('../presentation/types').PresentationAccess;
   host: HostKind;
   mode: 'office' | 'demo';
+  /** Excel: captures the selected cell as a formula's target, with the table around it. */
+  formulaTarget?: () => Promise<FormulaTarget>;
   capabilities: {
     read: boolean;
     replace: boolean;
@@ -76,6 +100,8 @@ export interface HostBridge {
     kind: WriteKind,
     source?: SelectionSnapshot,
     output?: string,
+    /** A formula's captured target; the write goes there instead of the current selection. */
+    target?: FormulaTarget,
   ) => Promise<WritePlan>;
   dispose?: () => void;
 }

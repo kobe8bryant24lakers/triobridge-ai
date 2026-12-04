@@ -264,7 +264,7 @@ In the browser demo, host buttons pair an icon with a name. The active host uses
 
 Task choices use outlined rectangular buttons, a soft green selected fill, the `selected-border`, stronger text weight, and a check icon. A pending result label becomes an applied label only after writing. Connection and result badges are informational, not clickable filters.
 
-Changing input preserves the previous result and labels it “旧预览”; writing stays disabled until a fresh result is generated. Failed or cancelled regeneration preserves the previous result. Entering settings/help preserves the mounted workbench and tracked source. Drafts are not persisted to browser storage.
+A generated formula names its target (公式目标) in the accent colour just above the formula; the target is the cell selected when generating, kept only with the result it was made for, and the write goes there, as the hint under the write button says. Changing input preserves the previous result and labels it “旧预览”; writing stays disabled until a fresh result is generated. Failed or cancelled regeneration preserves the previous result. Entering settings/help preserves the mounted workbench and tracked source. Drafts are not persisted to browser storage.
 
 ### Structured document editing
 
@@ -282,7 +282,7 @@ The preview is a bordered container using `--radius`. It changes from the empty 
 
 ### Write confirmation
 
-The native dialog shows the named target and before/after content before the action row. Structured content is converted to readable text rather than raw JSON. Comparison regions have 100px minimum and 260px maximum heights, reduced to a 170px maximum in narrow panes. Their `tabIndex=0` and gold focus outline make scrollable content reachable from the keyboard. The dialog initially focuses “返回检查”, cycles through its focus targets, and restores focus to the explicit triggering button on close, including WebKit where mouse clicks do not focus buttons. Busy and error states govern the action buttons.
+The native dialog shows the named target and before/after content before the action row. Structured content is converted to readable text rather than raw JSON. Comparison regions have 100px minimum and 260px maximum heights, reduced to a 170px maximum in narrow panes. Their `tabIndex=0` and gold focus outline make scrollable content reachable from the keyboard. The dialog initially focuses “返回检查”, cycles through its focus targets, and restores focus to the explicit triggering button on close, including WebKit where mouse clicks do not focus buttons. Busy and error states govern the action buttons. When a plan offers ways to write (a formula's single cell or column fill), they appear as a 写入方式 radio group after the comparison, first choice selected, each with its detail and warning beneath its label; the checked radio joins the focus cycle.
 
 ## Do's and Don'ts
 

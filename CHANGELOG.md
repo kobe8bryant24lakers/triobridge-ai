@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Formulas for the cell you selected.**
+  - **Generate Formula** starts from the cell the formula goes in: select it in Excel, describe the calculation, and generate. The table around the cell is read for you, so the formula refers to your real headers and rows without reading a selection first. For a cell set apart by a blank row or column, such as a total under a gap, the sheet's data is read instead.
+  - The result names its target, for example **Formula target: Sheet1!E2 · table A1:D13**. The formula is written there even if you have since selected another cell.
+  - When the cells below the target, to the end of the table, are empty or hold formulas, **Confirm Write** offers **Write E2 only** or **Fill E2:E13 (12 rows)**. A fill adjusts each row's references, as dragging Excel's fill handle does, and names any formulas it replaces. It isn't offered when a cell below holds data or the table runs past 5,000 rows, and the dialog says why.
+  - After writing, the results Excel calculates are checked. Errors such as #DIV/0! are listed by cell, and manual calculation mode is pointed out.
+  - Source text you read or pasted goes to the model with the table. Wordy tables send fewer sample rows.
+  - Excel that supports ExcelApi 1.2 or later is needed for targets and fills. Older versions write the formula into the selected cell, as before.
 - **Deck styles: classic, bold and minimal.**
   - **Font and theme** offers **Style**:
     - **Classic** keeps today's look.
@@ -70,6 +77,13 @@
 
 ### 简体中文
 
+- **公式写到你选中的单元格。**
+  - 「生成公式」从要放公式的单元格开始：先在 Excel 中选中它，描述计算要求，再生成。生成时会自动读取它周围的表格，公式按真实的表头和行来引用，不必先读取选区。与表格隔着空行或空列的单元格（如隔一行的合计）会改为读取整个工作表的数据。
+  - 结果会标出公式目标，例如「公式目标：Sheet1!E2 · 表格 A1:D13」。即使之后选中了别的单元格，公式仍写入这个目标。
+  - 目标下方直到表格末尾的单元格为空或都是公式时，「确认写入」提供「只写入 E2」和「填充 E2:E13（12 行）」两种方式。填充时每行的引用随行调整，与在 Excel 中拖动填充柄相同，并会列出将被替换的已有公式。下方有数据或表格超过 5,000 行时不提供填充，对话框会说明原因。
+  - 写入后会检查 Excel 算出的结果：#DIV/0! 等错误按单元格列出，手动计算模式也会提示。
+  - 已读取或粘贴的参考内容会和表格一起发送给模型；文字较多的表格会少发几行样本。
+  - 公式目标和填充需要支持 ExcelApi 1.2 或更高版本的 Excel；更早的版本仍像以前一样写入选中的单元格。
 - **整稿风格：经典、醒目、简约。**
   - 「字体与主题」新增「风格」：
     - 经典：保持现在的样子。

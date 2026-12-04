@@ -1759,10 +1759,15 @@ pre {
 .confirm-dialog h2 {
   font-size: 22px;
 }
-.target-label {
+.target-label,
+.formula-target {
   color: var(--accent);
   font-size: 14px;
   overflow-wrap: anywhere;
+}
+/* 公式目标 under the result: where the formula goes, named like the dialog's target. */
+.formula-target {
+  margin: -4px 0 10px;
 }
 .write-comparison {
   display: grid;
@@ -1793,6 +1798,32 @@ pre {
 .confirm-dialog .button-row {
   justify-content: flex-end;
   margin-top: 22px;
+}
+/* 写入方式: one cell or the whole column, each with what it does beneath its label. Rows keep
+   the 44px input height as their touch target. */
+.write-choices {
+  margin-bottom: 12px;
+}
+.write-choices legend {
+  padding: 0;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+.write-choice > input {
+  margin: 0;
+}
+.write-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  align-items: center;
+}
+.write-choice > label {
+  overflow-wrap: anywhere;
+}
+.write-choice > p {
+  grid-column: 2;
+  margin: 2px 0 0;
 }
 .help-page {
   max-width: 650px;

@@ -37,6 +37,7 @@ import {
 } from '../core/tasks';
 import type { ProfileState } from '../core/profile-store';
 import type {
+  FormulaTarget,
   HostBridge,
   ReportContent,
   TableContent,
@@ -80,6 +81,30 @@ const TRANSLATION_LANGUAGES = [
   ['德语', 'German'],
   ['西班牙语', 'Spanish'],
 ] as const;
+/** A formula's context: the table around its target, plus any selection that was read. */
+function formulaSource(target: FormulaTarget, source: string) {
+  if (!source.trim()) return target.context;
+  const context = JSON.parse(target.context) as Record<string, unknown>;
+  // A read Excel selection is JSON: embed it as data, so its quotes are not escaped again.
+  let selection: unknown = source;
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (parsed && typeof parsed === 'object') selection = parsed;
+  } catch {
+    // Pasted text stays text.
+  }
+  const full = JSON.stringify({ ...context, selection });
+  if (full.length <= MAX_SOURCE_LENGTH) return full;
+  // Too long together: keep where the formula goes, and the selection the user chose.
+  const brief = JSON.stringify({
+    ...context,
+    values: undefined,
+    displayValues: undefined,
+    selection,
+  });
+  // Still too long: send the selection as it is, as before targets; the write still goes there.
+  return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
+}
 async function copyText(text: string) {
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(text);
@@ -130,6 +155,8 @@ export function Workbench({
   const isDemoModel = bridge.mode === 'demo' && modelId === '__demo__';
   const [source, setSource] = useState('');
   const snapshot = useRef<SelectionSnapshot | undefined>(undefined);
+  // The cell a formula was generated for, captured when generating; the write goes there.
+  const [formulaTarget, setFormulaTarget] = useState<FormulaTarget>();
   const [sourceStatus, setSourceStatus] = useState<'empty' | 'manual' | 'read' | 'written'>(
     'empty',
   );
@@ -183,6 +210,8 @@ export function Workbench({
           'Instructions exceed 4,000 characters. Your text is intact. Shorten it before generating.',
         )
       : '';
+  // Formulas go to the cell selected when generating; say so before the user starts.
+  const formulaHint = task.output === 'formula' && Boolean(bridge.formulaTarget);
 
   // Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
   function focusIsLost() {
@@ -320,9 +349,16 @@ export function Workbench({
     setNotice(undefined);
     let succeeded = false;
     try {
+      // A formula is generated for the selected cell, with the table around it as context. The
+      // target is kept only with the result it was generated for.
+      let target = task.output === 'formula' ? formulaTarget : undefined;
+      if (task.output === 'formula' && bridge.formulaTarget && !continuing) {
+        target = await bridge.formulaTarget();
+        if (disposed.current) return;
+      }
       const baseMessages = buildMessages(
         task,
-        source,
+        task.output === 'formula' && target ? formulaSource(target, source) : source,
         instruction,
         TRANSLATION_LANGUAGES.find(([id]) => id === language)?.[uiLanguage === 'en' ? 1 : 0] ??
           language,
@@ -371,6 +407,7 @@ export function Workbench({
         if (task.output === 'formula') parseFormula(text);
       }
       setResult(text);
+      setFormulaTarget(target);
       setEditingTurns(
         continuing
           ? appendEditingTurn(editingTurns, result, followUp, text)
@@ -433,7 +470,10 @@ export function Workbench({
             'The result exceeds 100,000 characters. Shorten it before writing.',
           ),
         );
-      const next = await bridge.prepareWrite(kind, snapshot.current, text);
+      // A formula goes to the cell it was generated for; other writes keep their own targets.
+      const next = await (kind === 'formula' && formulaTarget
+        ? bridge.prepareWrite(kind, snapshot.current, text, formulaTarget)
+        : bridge.prepareWrite(kind, snapshot.current, text));
       if (disposed.current) {
         void next.dispose?.().catch(() => {});
         return;
@@ -454,12 +494,12 @@ export function Workbench({
     activePlan.current = undefined;
     setPlan(undefined);
   }
-  async function commit() {
+  async function commit(choice?: string) {
     if (!plan || operation.current) return;
     operation.current = true;
     setBusy('writing');
     try {
-      const outcome = await plan.commit(writeValue);
+      const outcome = await (choice ? plan.commit(writeValue, choice) : plan.commit(writeValue));
       setWritten(true);
       dismissPlan();
       releaseSource();
@@ -468,6 +508,7 @@ export function Workbench({
         warning: Boolean(outcome?.warning),
         text: () =>
           outcome?.warning ||
+          outcome?.done ||
           (bridge.mode === 'demo'
             ? t(
                 '已写入模拟文档，可展开下方文档查看。真实 Office 文件未被修改。',
@@ -731,6 +772,7 @@ export function Workbench({
                   className={taskId === item.id ? 'task-option selected' : 'task-option'}
                   onClick={() => {
                     setTaskId(item.id);
+                    setFormulaTarget(undefined);
                     invalidate(true);
                   }}
                 >
@@ -843,7 +885,11 @@ export function Workbench({
               value={instruction}
               disabled={active}
               aria-invalid={Boolean(instructionError)}
-              aria-describedby={instructionError ? 'instruction-error' : undefined}
+              aria-describedby={
+                [formulaHint && 'instruction-help', instructionError && 'instruction-error']
+                  .filter(Boolean)
+                  .join(' ') || undefined
+              }
               onChange={(e) => {
                 setInstruction(e.target.value);
                 invalidate();
@@ -851,8 +897,8 @@ export function Workbench({
               placeholder={
                 task.id === 'formula'
                   ? t(
-                      '例如：计算 B2:B4 的合计，结果放在 B6',
-                      'Example: Total B2:B4 and put the result in B6.',
+                      '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+                      "Example: Calculate each region's margin (profit ÷ revenue).",
                     )
                   : task.id === 'outline'
                     ? t(
@@ -885,6 +931,14 @@ export function Workbench({
                               )
               }
             />
+            {formulaHint && (
+              <p id="instruction-help" className="field-help">
+                {t(
+                  '先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。',
+                  'First select the cell for the formula in Excel; generating reads the table around it.',
+                )}
+              </p>
+            )}
             {instructionError && (
               <p id="instruction-error" className="field-error" role="alert">
                 {instructionError}
@@ -1048,6 +1102,12 @@ export function Workbench({
                             `Characters: ${result.length.toLocaleString()}`,
                           )}
                 </p>
+                {task.output === 'formula' && formulaTarget && (
+                  <p className="formula-target">
+                    {t('公式目标：', 'Formula target: ')}
+                    {formulaTarget.label}
+                  </p>
+                )}
                 <div
                   className="result-content"
                   tabIndex={editing ? undefined : 0}
@@ -1282,30 +1342,35 @@ export function Workbench({
                           '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
                           'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
                         )
-                      : canFormula
+                      : canFormula && formulaTarget
                         ? t(
-                            '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
-                            'Select one destination cell in Excel. You can check its address and current contents before writing.',
+                            '公式会写入上方的公式目标。确认时会显示位置和原内容。',
+                            'The formula goes to the target shown above. You can check its address and current contents before writing.',
                           )
-                        : canSlides
+                        : canFormula
                           ? t(
-                              '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
-                              'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
+                              '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
+                              'Select one destination cell in Excel. You can check its address and current contents before writing.',
                             )
-                          : canReplace || canInsert
+                          : canSlides
                             ? t(
-                                '点击写入按钮后，还会展示目标和内容供你确认。',
-                                'The next step shows the destination and content for you to confirm.',
+                                '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
+                                'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
                               )
-                            : bridge.host === 'excel' && task.output === 'text'
+                            : canReplace || canInsert
                               ? t(
-                                  '分析和解释供参考，可复制到你的工作记录。',
-                                  'Copy the analysis or explanation to your notes.',
+                                  '点击写入按钮后，还会展示目标和内容供你确认。',
+                                  'The next step shows the destination and content for you to confirm.',
                                 )
-                              : t(
-                                  '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
-                                  'This app or selection does not support writing here. Copy and paste the result manually.',
-                                )}
+                              : bridge.host === 'excel' && task.output === 'text'
+                                ? t(
+                                    '分析和解释供参考，可复制到你的工作记录。',
+                                    'Copy the analysis or explanation to your notes.',
+                                  )
+                                : t(
+                                    '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
+                                    'This app or selection does not support writing here. Copy and paste the result manually.',
+                                  )}
                 </p>
                 <EditingConversation
                   id="workbench-editing"

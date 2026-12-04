@@ -3,7 +3,13 @@ import { t } from '../i18n';
 import { MAX_SOURCE_LENGTH } from '../core/tasks';
 import { parseFormula, parseOutline } from '../core/output';
 import { slideFontSize } from '../core/slide-layout';
-import type { HostBridge, HostKind, SelectionSnapshot, WritePlan } from '../core/types';
+import type {
+  FormulaTarget,
+  HostBridge,
+  HostKind,
+  SelectionSnapshot,
+  WritePlan,
+} from '../core/types';
 import { wordSelectionWarning } from './word-safety';
 import { wordMarkdownFormat } from '../../offline/app/word-markdown.mjs';
 import {
@@ -293,13 +299,7 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
           const errors: string[] = [];
           table.rows.forEach((row, r) =>
             row.forEach((cell, c) => {
-              if (
-                cell &&
-                typeof cell === 'object' &&
-                /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|SPILL!|CALC!)/.test(
-                  range.text[r + 1][c],
-                )
-              )
+              if (cell && typeof cell === 'object' && FORMULA_ERROR.test(range.text[r + 1][c]))
                 errors.push(`${columnName(c)}${r + 2} ${range.text[r + 1][c]}`);
             }),
           );
@@ -361,33 +361,253 @@ async function readExcel(): Promise<SelectionSnapshot> {
   });
 }
 
-async function prepareExcelFormula(): Promise<WritePlan> {
+/** How much of the table around a formula's target the model reads. */
+const CONTEXT_ROWS = 31,
+  CONTEXT_COLUMNS = 20,
+  CONTEXT_CELL = 200,
+  /** Characters of context, under the 30,000 source limit: wordy tables send fewer rows. */
+  CONTEXT_BUDGET = 20_000;
+/** An address without its sheet name: "Sheet1!E2" → "E2". */
+const localAddress = (address: string) => address.slice(address.lastIndexOf('!') + 1);
+
+/**
+ * Captures the selected cell as a formula's target, with the table around it: the surrounding
+ * region (ExcelApi 1.7), else (or for a cell standing alone) the sheet's used range. The model
+ * reads the table's header and first rows, clipped, so its references fit the sheet.
+ */
+async function excelFormulaTarget(): Promise<FormulaTarget> {
   return Excel.run(async (context) => {
-    const range = context.workbook.getSelectedRange();
-    range.load(['address', 'rowCount', 'columnCount']);
+    const cell = context.workbook.getSelectedRange();
+    cell.load(['address', 'rowCount', 'columnCount']);
+    cell.worksheet.load(['id', 'name']);
+    await context.sync();
+    if (cell.rowCount !== 1 || cell.columnCount !== 1)
+      throw new Error(
+        t('请先选中一个要放公式的单元格。', 'Select the one cell for the formula first.'),
+      );
+    let region = supports('ExcelApi', '1.7')
+      ? cell.getSurroundingRegion()
+      : cell.worksheet.getUsedRange();
+    region.load(['address', 'rowCount', 'columnCount']);
+    await context.sync();
+    // A cell set apart by a blank row or column, such as a total under a gap, is its own region:
+    // read the sheet's data instead.
+    if (region.rowCount === 1 && region.columnCount === 1) {
+      region = cell.worksheet.getUsedRange();
+      region.load(['address', 'rowCount', 'columnCount']);
+      await context.sync();
+    }
+    const sample = region
+      .getCell(0, 0)
+      .getResizedRange(
+        Math.min(region.rowCount, CONTEXT_ROWS) - 1,
+        Math.min(region.columnCount, CONTEXT_COLUMNS) - 1,
+      );
+    sample.load(['values', 'text']);
+    await context.sync();
+    const clip = (value: unknown) =>
+      typeof value === 'string' && value.length > CONTEXT_CELL
+        ? value.slice(0, CONTEXT_CELL)
+        : value;
+    const table = localAddress(region.address);
+    const values = (sample.values as unknown[][]).map((row) => row.map(clip));
+    const displayValues = sample.text.map((row) => row.map(clip));
+    const contextOf = (count: number) =>
+      JSON.stringify({
+        target: localAddress(cell.address),
+        sheet: cell.worksheet.name,
+        table,
+        rows: region.rowCount,
+        columns: region.columnCount,
+        values: values.slice(0, count),
+        displayValues: displayValues.slice(0, count),
+      });
+    // The header row alone always fits: 20 cells of 200 characters, twice.
+    let count = values.length;
+    let json = contextOf(count);
+    while (json.length > CONTEXT_BUDGET && count > 1) json = contextOf(--count);
+    return {
+      address: cell.address,
+      worksheetId: cell.worksheet.id,
+      context: json,
+      label: t(`${cell.address} · 表格 ${table}`, `${cell.address} · table ${table}`),
+    };
+  });
+}
+
+/** Excel's formula error results, as displayed. */
+const FORMULA_ERROR = /^#(?:REF!|DIV\/0!|VALUE!|NAME\?|N\/A|NUM!|NULL!|SPILL!|CALC!)/;
+/** The most rows a formula is filled down in one write. */
+const MAX_FILL_ROWS = 5000;
+
+/**
+ * Plans a formula write: into the captured target (else the selected cell), and, when the target
+ * sits on a data row of a table with empty or formula cells below it, optionally down the column
+ * to the table's last row. A fill copies the target's R1C1 formula into every row, so references
+ * follow each row as Excel's fill handle does. After writing, Excel's results are checked.
+ */
+async function prepareExcelFormula(captured?: FormulaTarget): Promise<WritePlan> {
+  return Excel.run(async (context) => {
+    const range = captured
+      ? context.workbook.worksheets
+          .getItem(captured.worksheetId)
+          .getRange(localAddress(captured.address))
+      : context.workbook.getSelectedRange();
+    range.load(['address', 'rowCount', 'columnCount', 'rowIndex', 'columnIndex']);
     await context.sync();
     if (range.rowCount !== 1 || range.columnCount !== 1)
       throw new Error('请在 Excel 中选中一个目标单元格，再点击写入公式。');
     range.load(['formulas', 'values', 'text']);
     range.worksheet.load(['id', 'name']);
+    // Filling and checking results need ExcelApi 1.2 (R1C1 formulas, resized ranges).
+    const modern = supports('ExcelApi', '1.2');
+    const region = modern
+      ? supports('ExcelApi', '1.7')
+        ? range.getSurroundingRegion()
+        : range.worksheet.getUsedRange()
+      : undefined;
+    region?.load(['rowIndex', 'columnIndex', 'rowCount', 'columnCount']);
     await context.sync();
     const worksheetId = range.worksheet.id;
     const address = range.address;
-    const cellAddress = address.slice(address.lastIndexOf('!') + 1);
+    const cellAddress = localAddress(address);
+    const column = columnName(range.columnIndex ?? 0);
     const signature = JSON.stringify([range.formulas, range.values]);
+
+    // A column fill: the target is on a data row (below the header), in one of the table's
+    // columns or the one right after it, with rows below it inside the table.
+    let fill: { range: string; below: string; rows: number; signature: string } | undefined;
+    let replaced: string[] = [];
+    let note: string | undefined;
+    if (region) {
+      const lastRow = region.rowIndex + region.rowCount - 1;
+      const below = lastRow - range.rowIndex;
+      const inTable =
+        range.rowIndex > region.rowIndex &&
+        range.columnIndex >= region.columnIndex &&
+        range.columnIndex <= region.columnIndex + region.columnCount;
+      if (inTable && below > 0) {
+        if (below > MAX_FILL_ROWS)
+          note = t(
+            `表格超过 5,000 行，只写入 ${cellAddress}；需要整列时请在 Excel 中拖动填充柄。`,
+            `The table has more than 5,000 rows, so only ${cellAddress} is written. Drag the fill handle in Excel to fill the column.`,
+          );
+        else {
+          const cells = range.getOffsetRange(1, 0).getResizedRange(below - 1, 0);
+          cells.load(['formulas', 'values']);
+          await context.sync();
+          const at = (r: number) => `${column}${range.rowIndex + 2 + r}`;
+          const formulas = cells.formulas as unknown[][];
+          const values = cells.values as unknown[][];
+          const isFormula = (r: number) =>
+            typeof formulas[r][0] === 'string' && (formulas[r][0] as string).startsWith('=');
+          const data = values.flatMap((row, r) =>
+            !isFormula(r) && row[0] !== '' && row[0] !== null ? [at(r)] : [],
+          );
+          if (data.length)
+            note = t(
+              `${data.slice(0, 3).join('、')} 已有数据，只写入 ${cellAddress}，不会覆盖下方单元格。`,
+              `${data.slice(0, 3).join(', ')} already hold data, so only ${cellAddress} is written and the cells below are kept.`,
+            );
+          else {
+            replaced = formulas.flatMap((_, r) => (isFormula(r) ? [at(r)] : []));
+            fill = {
+              range: `${cellAddress}:${column}${lastRow + 1}`,
+              below: `${column}${range.rowIndex + 2}:${column}${lastRow + 1}`,
+              rows: below + 1,
+              signature: JSON.stringify([formulas, values]),
+            };
+          }
+        }
+      }
+    }
+
     return {
       label: t(`写入 ${address}`, `Write to ${address}`),
       before: String(range.formulas[0][0] ?? range.text[0][0]) || t('（空单元格）', '(Empty cell)'),
-      commit: async (raw: string) => {
+      ...(note && { warning: note }),
+      ...(fill && {
+        choices: [
+          { id: 'cell', label: t(`只写入 ${cellAddress}`, `Write ${cellAddress} only`) },
+          {
+            id: 'column',
+            label: t(
+              `填充 ${fill.range}（${fill.rows} 行）`,
+              `Fill ${fill.range} (${fill.rows} rows)`,
+            ),
+            detail: t(
+              '每行的引用随行调整，与在 Excel 中拖动填充柄相同。',
+              "Each row's references follow its row, as with Excel's fill handle.",
+            ),
+            ...(replaced.length && {
+              warning: t(
+                `将替换 ${replaced.length} 个已有公式：${replaced.slice(0, 8).join('、')}。`,
+                `Replaces ${replaced.length} existing formula${replaced.length === 1 ? '' : 's'}: ${replaced.slice(0, 8).join(', ')}.`,
+              ),
+            }),
+          },
+        ],
+      }),
+      commit: async (raw: string, choice?: string) => {
         const formula = parseFormula(raw);
-        await Excel.run(async (ctx) => {
-          const target = ctx.workbook.worksheets.getItem(worksheetId).getRange(cellAddress);
+        const filling = choice === 'column' ? fill : undefined;
+        return Excel.run(async (ctx) => {
+          const sheet = ctx.workbook.worksheets.getItem(worksheetId);
+          const target = sheet.getRange(cellAddress);
           target.load(['formulas', 'values']);
+          const rest = filling && sheet.getRange(filling.below);
+          rest?.load(['formulas', 'values']);
           await ctx.sync();
           if (JSON.stringify([target.formulas, target.values]) !== signature)
             throw new Error(CHANGED);
+          if (rest && JSON.stringify([rest.formulas, rest.values]) !== filling!.signature)
+            throw new Error(CHANGED);
           target.formulas = [[formula]];
           await ctx.sync();
+          if (rest) {
+            target.load('formulasR1C1');
+            await ctx.sync();
+            const r1c1 = target.formulasR1C1[0][0];
+            rest.formulasR1C1 = Array.from({ length: filling!.rows - 1 }, () => [r1c1]);
+            await ctx.sync();
+          }
+          const written = filling ? filling.range : cellAddress;
+          const done = t(`已在 ${written} 写入公式。`, `Wrote the formula to ${written}.`);
+          if (!modern) return { done };
+          // Check what Excel calculated.
+          const results = filling ? sheet.getRange(filling.range) : target;
+          results.load('text');
+          const application = ctx.workbook.application;
+          const canReadState = supports('ExcelApi', '1.9');
+          application.load(
+            canReadState ? ['calculationMode', 'calculationState'] : ['calculationMode'],
+          );
+          await ctx.sync();
+          if (application.calculationMode === 'Manual')
+            return {
+              warning: t(
+                `已在 ${written} 写入公式。Excel 当前为手动计算模式，结果尚未验证；请使用“立即计算”后检查。`,
+                `Wrote the formula to ${written}. Excel is in manual calculation mode, so the results are not verified yet. Use Calculate Now, then check them.`,
+              ),
+            };
+          if (canReadState && application.calculationState !== 'Done')
+            return {
+              warning: t(
+                `已在 ${written} 写入公式，Excel 仍在计算；请等待计算结束后检查结果。`,
+                `Wrote the formula to ${written}. Excel is still calculating; check the results when it finishes.`,
+              ),
+            };
+          const errors = results.text.flatMap((row, r) =>
+            FORMULA_ERROR.test(row[0]) ? [`${column}${range.rowIndex + 1 + r} ${row[0]}`] : [],
+          );
+          return errors.length
+            ? {
+                warning: t(
+                  `已在 ${written} 写入公式，但有 ${errors.length} 个结果出错：${errors.slice(0, 8).join('、')}。请检查引用和数据。`,
+                  `Wrote the formula to ${written}, but ${errors.length} results are errors: ${errors.slice(0, 8).join(', ')}. Check the references and data.`,
+                ),
+              }
+            : { done };
         });
       },
     };
@@ -490,6 +710,7 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
   const canReplace = nativeWord || (host === 'powerpoint' && guarded);
   return {
     ...(host === 'powerpoint' ? { presentation: createPresentationAccess() } : {}),
+    ...(nativeTable ? { formulaTarget: excelFormulaTarget } : {}),
     host,
     mode: 'office',
     capabilities: {
@@ -534,7 +755,7 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
           : {}),
       };
     },
-    prepareWrite: async (kind, source, output) => {
+    prepareWrite: async (kind, source, output, target) => {
       if (kind === 'replace' && source?.replace && canReplace)
         return {
           label: t(`替换 ${source.label}`, `Replace ${source.label}`),
@@ -561,7 +782,7 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
         return prepareWordInsertion(true);
       }
       if (kind === 'table' && nativeTable) return prepareExcelTable(output || '');
-      if (kind === 'formula' && nativeExcel) return prepareExcelFormula();
+      if (kind === 'formula' && nativeExcel) return prepareExcelFormula(target);
       if (kind === 'slides' && host === 'powerpoint' && supports('PowerPointApi', '1.4'))
         return {
           label: t('在演示文稿末尾添加幻灯片', 'Append slides to the presentation'),

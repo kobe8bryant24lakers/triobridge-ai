@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOfficeBridge } from '../src/office/bridge';
+import { createDemoBridge } from '../src/office/demo';
 import { wordSelectionWarning } from '../src/office/word-safety';
 import { COMPLEX_REPORT, COMPLEX_TABLE } from '../src/office/complex-samples';
+import { setUiLanguage } from '../src/i18n';
 
 const wordXml = (content = '<w:p><w:r><w:t>Original</w:t></w:r></w:p>') =>
   `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${content}</w:body></w:document>`;
@@ -678,6 +680,309 @@ describe('Excel single-cell write protection', () => {
     const source = await (await createOfficeBridge('excel')).readSelection();
     expect(JSON.parse(source.text).values.flat()).toHaveLength(2000);
     expect(source.text.length).toBeLessThan(30000);
+  });
+});
+
+describe('Excel formula target', () => {
+  const letters = (n: number) => String.fromCharCode(65 + n);
+  /** A selected cell E2 beside a region A1:<last column><rows> of header and numbers. */
+  function setup(
+    supported = ['ExcelApi:1.1', 'ExcelApi:1.2', 'ExcelApi:1.7'],
+    rows = 13,
+    columns = 4,
+  ) {
+    office(supported);
+    const grid: (string | number)[][] = Array.from({ length: rows }, (_, r) =>
+      Array.from({ length: columns }, (_, c) => (r === 0 ? `列${c}` : r * 10 + c)),
+    );
+    const block = (values: (string | number)[][]) => ({
+      values,
+      text: values.map((row) => row.map(String)),
+      load: vi.fn(),
+    });
+    const lastColumn = columns <= 26 ? letters(columns - 1) : 'Z';
+    const region = {
+      address: `Sheet1!A1:${lastColumn}${rows}`,
+      rowCount: rows,
+      columnCount: columns,
+      rowIndex: 0,
+      columnIndex: 0,
+      load: vi.fn(),
+      getCell: (r: number, c: number) => ({
+        getResizedRange: (dr: number, dc: number) =>
+          block(grid.slice(r, r + dr + 1).map((row) => row.slice(c, c + dc + 1))),
+      }),
+    };
+    const getUsedRange = vi.fn(() => region);
+    const cell = {
+      address: 'Sheet1!E2',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 1,
+      columnIndex: 4,
+      load: vi.fn(),
+      getSurroundingRegion: vi.fn(() => region),
+      worksheet: { id: 'sheet-id', name: 'Sheet1', load: vi.fn(), getUsedRange },
+    };
+    const context = {
+      workbook: { getSelectedRange: () => cell },
+      sync: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.stubGlobal('Excel', { run: (cb: (ctx: typeof context) => unknown) => cb(context) });
+    return { cell, grid, getUsedRange };
+  }
+
+  it('captures the selected cell and the table around it', async () => {
+    setup();
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(target).toMatchObject({ address: 'Sheet1!E2', worksheetId: 'sheet-id' });
+    expect(target.label).toContain('E2');
+    expect(target.label).toContain('A1:D13');
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({
+      target: 'E2',
+      sheet: 'Sheet1',
+      table: 'A1:D13',
+      rows: 13,
+      columns: 4,
+    });
+    expect(context.values[0]).toEqual(['列0', '列1', '列2', '列3']);
+    expect(context.values[12]).toEqual([120, 121, 122, 123]);
+    expect(context.displayValues[12]).toEqual(['120', '121', '122', '123']);
+  });
+
+  it('refuses a range of cells', async () => {
+    const { cell } = setup();
+    cell.rowCount = 2;
+    await expect((await createOfficeBridge('excel')).formulaTarget!()).rejects.toThrow('一个');
+  });
+
+  it('reads the used range as the table without ExcelApi 1.7', async () => {
+    const { cell, getUsedRange } = setup(['ExcelApi:1.1', 'ExcelApi:1.2']);
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(cell.getSurroundingRegion).not.toHaveBeenCalled();
+    expect(getUsedRange).toHaveBeenCalled();
+    expect(JSON.parse(target.context).table).toBe('A1:D13');
+  });
+
+  it('reads the sheet’s data for a cell set apart from the table, such as a total under a gap', async () => {
+    const { cell, getUsedRange } = setup();
+    cell.address = 'Sheet1!B15';
+    cell.getSurroundingRegion.mockReturnValue({
+      address: 'Sheet1!B15',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 14,
+      columnIndex: 1,
+      load: vi.fn(),
+      getCell: () => ({ getResizedRange: () => ({ values: [['']], text: [['']], load: vi.fn() }) }),
+    } as never);
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(getUsedRange).toHaveBeenCalled();
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({ target: 'B15', table: 'A1:D13', rows: 13 });
+    expect(context.values[0]).toEqual(['列0', '列1', '列2', '列3']);
+    expect(target.label).toContain('A1:D13');
+  });
+
+  it('samples the header and 30 rows of up to 20 columns, with long cells clipped', async () => {
+    const { grid } = setup(undefined, 40, 25);
+    grid[1][0] = '长'.repeat(300);
+    const { values, displayValues } = JSON.parse(
+      (await (await createOfficeBridge('excel')).formulaTarget!()).context,
+    );
+    expect(values).toHaveLength(31);
+    expect(values[0]).toHaveLength(20);
+    expect(values[1][0]).toHaveLength(200);
+    expect(displayValues[1][0]).toHaveLength(200);
+  });
+
+  it('trims a text-heavy table to fewer rows, header first, within the source limit', async () => {
+    const { grid } = setup(undefined, 40, 12);
+    grid.forEach((row, r) => row.forEach((_, c) => (row[c] = `备注${r}-${c}`.padEnd(150, '…'))));
+    const { context } = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(context.length).toBeLessThanOrEqual(20_000);
+    const { values, displayValues, rows } = JSON.parse(context);
+    expect(rows).toBe(40);
+    expect(values[0][0]).toMatch(/^备注0-0/);
+    expect(values.length).toBeGreaterThan(1);
+    expect(displayValues).toHaveLength(values.length);
+  });
+
+  it('is not offered before ExcelApi 1.2', async () => {
+    setup(['ExcelApi:1.1']);
+    expect((await createOfficeBridge('excel')).formulaTarget).toBeUndefined();
+  });
+
+  it('offers the demo its sample cell B6 with the sample table', async () => {
+    const target = await createDemoBridge('excel', vi.fn()).formulaTarget!();
+    expect(target.address).toMatch(/!B6$/);
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({ target: 'B6', table: 'A1:D5', rows: 5, columns: 4 });
+    expect(context.values[4][1]).toBe(468);
+    expect(createDemoBridge('word', vi.fn()).formulaTarget).toBeUndefined();
+  });
+});
+
+describe('Excel formula writes', () => {
+  /**
+   * A target E2 beside a table A1:D13: E3:E13 below it, E2:E13 the whole fill. Writing a formula
+   * into E2 gives it an R1C1 form, which the fill copies into every row below.
+   */
+  function setup(options: { rows?: number; supported?: string[]; calculationMode?: string } = {}) {
+    const rows = options.rows ?? 13;
+    office(options.supported ?? ['ExcelApi:1.1', 'ExcelApi:1.2', 'ExcelApi:1.7']);
+    const below = {
+      address: `Sheet1!E3:E${rows}`,
+      formulas: Array.from({ length: rows - 2 }, () => [''] as unknown[]),
+      values: Array.from({ length: rows - 2 }, () => [''] as unknown[]),
+      formulasR1C1: undefined as unknown,
+      load: vi.fn(),
+    };
+    const writes: string[] = [];
+    let formula: unknown = '';
+    const target = {
+      address: 'Sheet1!E2',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 1,
+      columnIndex: 4,
+      values: [['']] as unknown[][],
+      text: [['']],
+      load: vi.fn(),
+      get formulas() {
+        return [[formula]];
+      },
+      set formulas(value: unknown[][]) {
+        if (options.calculationMode === 'throw') throw new Error('合并单元格无法写入');
+        formula = value[0][0];
+        writes.push(String(formula));
+      },
+      get formulasR1C1() {
+        return [[`R1C1:${formula}`]];
+      },
+      getOffsetRange: () => ({ getResizedRange: () => below }),
+      getSurroundingRegion: () => region,
+      worksheet: { id: 'sheet-id', name: 'Sheet1', load: vi.fn(), getUsedRange: () => region },
+    };
+    const region = {
+      rowIndex: 0,
+      columnIndex: 0,
+      rowCount: rows,
+      columnCount: 4,
+      load: vi.fn(),
+    };
+    const full = {
+      text: Array.from({ length: rows - 1 }, () => ['1']),
+      load: vi.fn(),
+    };
+    const ranges: Record<string, unknown> = {
+      E2: target,
+      [`E3:E${rows}`]: below,
+      [`E2:E${rows}`]: full,
+    };
+    const getRange = vi.fn((address: string) => ranges[address]);
+    const application = {
+      calculationMode: options.calculationMode === 'Manual' ? 'Manual' : 'Automatic',
+      calculationState: 'Done',
+      load: vi.fn(),
+    };
+    const context = {
+      workbook: {
+        // Writes never use the selection once a target was captured.
+        getSelectedRange: () => ({ ...target, address: 'Sheet1!H9' }),
+        worksheets: { getItem: vi.fn(() => ({ getRange })) },
+        application,
+      },
+      sync: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.stubGlobal('Excel', { run: (cb: (ctx: typeof context) => unknown) => cb(context) });
+    const captured = {
+      address: 'Sheet1!E2',
+      worksheetId: 'sheet-id',
+      context: '{}',
+      label: 'Sheet1!E2 · 表格 A1:D13',
+    };
+    const prepare = async () =>
+      (await createOfficeBridge('excel')).prepareWrite('formula', undefined, undefined, captured);
+    return { target, below, full, writes, getRange, prepare };
+  }
+
+  it('offers the target cell alone or the column down to the end of the table', async () => {
+    const { prepare } = setup();
+    const plan = await prepare();
+    expect(plan.label).toContain('Sheet1!E2');
+    expect(plan.choices?.map((choice) => choice.id)).toEqual(['cell', 'column']);
+    expect(plan.choices![1].label).toContain('E2:E13');
+    expect(plan.choices![1].label).toContain('12 行');
+  });
+
+  it('writes only the captured cell, even after the selection moved', async () => {
+    const { prepare, writes, below } = setup();
+    await (await prepare()).commit('=B2-C2', 'cell');
+    expect(writes).toEqual(['=B2-C2']);
+    expect(below.formulasR1C1).toBeUndefined();
+  });
+
+  it("fills the column with the target's R1C1 formula, so each row follows its row", async () => {
+    const { prepare, writes, below } = setup();
+    const outcome = await (await prepare()).commit('=B2-C2', 'column');
+    expect(writes).toEqual(['=B2-C2']);
+    expect(below.formulasR1C1).toEqual(Array.from({ length: 11 }, () => ['R1C1:=B2-C2']));
+    expect(outcome && outcome.done).toContain('E2:E13');
+  });
+
+  it('keeps data below the target: no column fill, and says why', async () => {
+    const { prepare, below } = setup();
+    below.values[5] = [7];
+    below.formulas[5] = [7];
+    const plan = await prepare();
+    expect(plan.choices).toBeUndefined();
+    expect(plan.warning).toContain('E8');
+  });
+
+  it('names formulas a column fill would replace', async () => {
+    const { prepare, below } = setup();
+    below.formulas[0] = ['=1'];
+    below.values[0] = [1];
+    const plan = await prepare();
+    expect(plan.choices![1].warning).toContain('E3');
+    setUiLanguage('en');
+    try {
+      expect((await prepare()).choices![1].warning).toBe('Replaces 1 existing formula: E3.');
+    } finally {
+      setUiLanguage('zh-CN');
+    }
+  });
+
+  it('leaves the column fill out for tables over 5,000 rows', async () => {
+    const { prepare } = setup({ rows: 6002 });
+    const plan = await prepare();
+    expect(plan.choices).toBeUndefined();
+    expect(plan.warning).toContain('5,000');
+  });
+
+  it('reports formula errors with their cells, and manual calculation as unverified', async () => {
+    const errored = setup();
+    errored.full.text[3] = ['#DIV/0!'];
+    const outcome = await (await errored.prepare()).commit('=B2/C2', 'column');
+    expect(outcome && outcome.warning).toContain('E5');
+    const manual = setup({ calculationMode: 'Manual' });
+    const unverified = await (await manual.prepare()).commit('=B2/C2', 'cell');
+    expect(unverified && unverified.warning).toContain('手动');
+  });
+
+  it('refuses a fill whose cells changed after the dialog opened, before writing anything', async () => {
+    const { prepare, below, writes } = setup();
+    const plan = await prepare();
+    below.values[6] = ['新数据'];
+    await expect(plan.commit('=B2-C2', 'column')).rejects.toThrow('已经变化');
+    expect(writes).toEqual([]);
+  });
+
+  it('rejects the commit when Excel refuses the write', async () => {
+    const { prepare } = setup({ calculationMode: 'throw' });
+    await expect((await prepare()).commit('=B2-C2', 'cell')).rejects.toThrow('合并单元格');
   });
 });
 

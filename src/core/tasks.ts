@@ -94,8 +94,8 @@ export const TASKS: Record<HostKind, TaskSpec[]> = {
           'Describe the calculation to get a formula you can check.',
         ),
         instruction: t(
-          '根据需求和选区地址生成一个 Excel 英文函数公式。只输出单行、以 = 开头的公式，不要代码围栏或解释。优先使用 Office 2016 兼容函数（如 INDEX/MATCH），不要默认使用动态数组、LET、XLOOKUP。不要使用外部工作簿引用、DDE、WEBSERVICE、HYPERLINK。',
-          'Generate one Excel formula using English function names for the requested calculation and selection address. Return one line starting with = and no fences or commentary. Prefer Office 2016-compatible functions such as INDEX/MATCH. Avoid dynamic arrays, LET, and XLOOKUP by default. Never use external workbook references, DDE, WEBSERVICE, or HYPERLINK.',
+          '根据需求生成一个 Excel 英文函数公式。文档内容的 target 是放公式的单元格，table 是它周围的表格区域（首行通常是表头），values 是原始值，displayValues 是显示文本；引用按这些真实地址书写，不要猜测表格外的单元格。公式与 target 同一行的数据，用相对引用（如 C2/B2），以便沿列向下填充时每行自动调整；固定的区域或单元格用绝对引用（如 $B$2:$B$13）。只输出单行、以 = 开头的公式，不要代码围栏或解释。优先使用 Office 2016 兼容函数（如 INDEX/MATCH），不要默认使用动态数组、LET、XLOOKUP。不要使用外部工作簿引用、DDE、WEBSERVICE、HYPERLINK。',
+          'Generate one Excel formula using English function names for the requested calculation. In the document content, target is the cell the formula goes in, table is the range around it (its first row is usually headers), values are raw values, and displayValues are the displayed text. Write references from these real addresses, and do not guess at cells outside the table. For data on the target row, use relative references (such as C2/B2) so each row adjusts when the formula is filled down the column. Use absolute references (such as $B$2:$B$13) for fixed ranges or cells. Return one line starting with = and no fences or commentary. Prefer Office 2016-compatible functions such as INDEX/MATCH. Avoid dynamic arrays, LET, and XLOOKUP by default. Never use external workbook references, DDE, WEBSERVICE, or HYPERLINK.',
         ),
         needsSource: false,
         needsInstruction: true,
