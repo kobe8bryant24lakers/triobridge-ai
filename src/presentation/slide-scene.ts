@@ -233,6 +233,17 @@ export function layoutSlide(
       ...frame.cover,
       footer: content.y + content.h - 0.045,
     });
+  if (page.layout === 'section' && frame.section)
+    return layoutOnPage(
+      page,
+      index,
+      total,
+      context,
+      theme,
+      size,
+      { ...frame.section, footer: content.y + content.h - 0.045 },
+      section,
+    );
   // Inside a template, content slides are laid out on a page the size of the template's title
   // and body area, then moved onto it, clear of the template's own art.
   const scene = layoutOnPage(
@@ -264,8 +275,11 @@ function layoutOnPage(
   context: MaterialContext,
   theme: PresentationTheme,
   size: PageSize,
-  /** A template's title slide: where the title and subtitle go, their colours, the footer's top. */
-  templateCover?: {
+  /**
+   * A template layout with its own placeholders (its title slide, or its Section Header for a
+   * section slide): where the title and subtitle go, their colours, and the footer's top.
+   */
+  templateLayout?: {
     title: Fraction;
     subtitle?: Fraction;
     titleColor?: string;
@@ -287,9 +301,9 @@ function layoutOnPage(
     (hasCjk(value) && (heading ? theme.headingFontEa || theme.fontEa : theme.fontEa)) ||
     (heading ? theme.headingFont || theme.font : theme.font);
   const name = t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
-  // The template's title slide colours its own text (e.g. white on a dark picture); the subtitle
-  // and footers follow the subtitle's colour, else the title's.
-  const coverInk = templateCover && (templateCover.subtitleColor ?? templateCover.titleColor);
+  // The template's layout colours its own text (e.g. white on a dark picture); the subtitle and
+  // footers follow the subtitle's colour, else the title's.
+  const coverInk = templateLayout && (templateLayout.subtitleColor ?? templateLayout.titleColor);
   const tx = (
     value: string,
     x: number,
@@ -403,35 +417,58 @@ function layoutOnPage(
   const mutedInk = color(
     readableOn(theme.background, '#' + tint(theme.ink, theme.background, 0.72)),
   );
-  if (templateCover) {
-    // The template's title slide draws its own art; text goes in its placeholders.
+  if (templateLayout) {
+    // The template's layout draws its own art; text goes in its placeholders.
     const fit = (value: string, b: Fraction, max: number, min: number) =>
       fitText(value, b.w, b.h, max, min);
-    const { title, titleColor } = templateCover;
-    tx(page.title, title.x, title.y, title.w, title.h, fit(page.title, title, 40, 28), {
+    const { title, titleColor } = templateLayout;
+    const titleOptions: TextOptions = {
       bold: true,
       heading: true,
       ...(titleColor && { color: color(titleColor) }),
-    });
-    const subtitle = templateCover.subtitle ?? {
+    };
+    if (page.layout === 'section') {
+      // The section's number sits before its name, on the name's line, at the same size.
+      const label = section ? String(section).padStart(2, '0') : '';
+      const labelW = label
+        ? Math.min(title.w / 3, ((textUnits(label) + 0.8) * 40 * scale) / size.width)
+        : 0;
+      const nameSize = fit(page.title, { ...title, w: title.w - labelW }, 40, 28);
+      if (label)
+        tx(label, title.x, title.y, labelW, title.h, nameSize, {
+          ...titleOptions,
+          heading: false,
+          wrap: false,
+        });
+      tx(page.title, title.x + labelW, title.y, title.w - labelW, title.h, nameSize, titleOptions);
+    } else
+      tx(
+        page.title,
+        title.x,
+        title.y,
+        title.w,
+        title.h,
+        fit(page.title, title, 40, 28),
+        titleOptions,
+      );
+    const subtitle = templateLayout.subtitle ?? {
       x: title.x,
       y: title.y + title.h + 0.03,
       w: title.w,
       h: 0.15,
     };
-    if (page.subtitle)
-      tx(
-        page.subtitle,
-        subtitle.x,
-        subtitle.y,
-        subtitle.w,
-        subtitle.h,
-        fit(page.subtitle, subtitle, 22, 16),
-        {
-          valign: 'top',
-          ...(coverInk && { color: color(coverInk) }),
-        },
-      );
+    if (page.subtitle) {
+      const subtitleSize = fit(page.subtitle, subtitle, 22, 16);
+      // A section's text placeholder can reach the footer, so its box is only as tall as its text.
+      const height =
+        page.layout === 'section'
+          ? Math.min(subtitle.h, textHeight(page.subtitle, subtitle.w, subtitleSize) / 0.9)
+          : subtitle.h;
+      tx(page.subtitle, subtitle.x, subtitle.y, subtitle.w, height, subtitleSize, {
+        valign: 'top',
+        ...(coverInk && { color: color(coverInk) }),
+      });
+    }
   } else if (page.layout === 'cover' || page.layout === 'closing') {
     rect(0, 0, 0.36, 1, color(theme.accent));
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
@@ -986,14 +1023,14 @@ function layoutOnPage(
     sourceNames.length
       ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
       : t('请核对内容与数据', 'Verify the content and data'),
-    templateCover
-      ? templateCover.title.x
+    templateLayout
+      ? templateLayout.title.x
       : page.layout === 'cover' || page.layout === 'closing'
         ? 0.42
         : 0.055,
-    templateCover ? templateCover.footer : 0.925,
-    templateCover
-      ? templateCover.title.w - 0.1
+    templateLayout ? templateLayout.footer : 0.925,
+    templateLayout
+      ? templateLayout.title.w - 0.1
       : page.layout === 'cover' || page.layout === 'closing'
         ? 0.43
         : 0.79,
@@ -1003,8 +1040,8 @@ function layoutOnPage(
   );
   tx(
     `${index + 1} / ${total}`,
-    templateCover ? templateCover.title.x + templateCover.title.w - 0.085 : 0.86,
-    templateCover ? templateCover.footer : 0.925,
+    templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
+    templateLayout ? templateLayout.footer : 0.925,
     0.085,
     0.035,
     10,

@@ -27,6 +27,8 @@ describe('template art', () => {
     expect(art.layouts).toEqual({
       content: 'ppt/slideLayouts/slideLayout2.xml',
       cover: 'ppt/slideLayouts/slideLayout1.xml',
+      // Without a Section Header, section slides are content slides.
+      section: 'ppt/slideLayouts/slideLayout2.xml',
     });
     expect(art.size).toEqual({ width: 960, height: 540 });
   });
@@ -57,6 +59,27 @@ describe('template art', () => {
     // No colours in the placeholders: the master's text styles (tx1) on an inverted map.
     const { frame } = (await read({ art: true, coverColorMap: true }))!;
     expect(frame.cover).toMatchObject({ titleColor: '#FFFFFF', subtitleColor: '#FFFFFF' });
+  });
+
+  it('reads a Section Header layout for section slides', async () => {
+    const { layouts, frame, art } = (await read({ art: true, section: true }))!;
+    expect(layouts.section).toBe('ppt/slideLayouts/slideLayout3.xml');
+    expectBox(frame.section!.title, fraction(TEMPLATE_ART.sectionTitle));
+    expectBox(frame.section!.subtitle!, fraction(TEMPLATE_ART.sectionBody));
+    expect(frame.section).toMatchObject({ titleColor: '#FFFFFF', subtitleColor: '#FFFFFF' });
+    // The layout's own stripe, drawn over the master's logo and footer band.
+    const stripe = art.section.elements.find(
+      (e) => e.kind === 'rect' && Math.abs(e.box.w - TEMPLATE_ART.stripe.w / EMU) < 1e-6,
+    );
+    expect(stripe?.box.h).toBeCloseTo(TEMPLATE_ART.stripe.h / EMU, 6);
+    expect(art.section.background?.kind).toBe('solid');
+  });
+
+  it('uses the content layout for section slides without a Section Header', async () => {
+    const { layouts, frame, art } = (await read({ art: true }))!;
+    expect(layouts.section).toBe(layouts.content);
+    expect(frame.section).toBeUndefined();
+    expect(art.section).toEqual(art.content);
   });
 
   it('collects pictures, shapes and backgrounds to draw in the preview', async () => {

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { deckSystem, fieldLimits, LAYOUT_LABELS, parseDeck } from '../src/presentation/content';
 import { setUiLanguage } from '../src/i18n';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
@@ -12,6 +12,8 @@ import {
 import type { DeckSlide, PageSize } from '../src/presentation/types';
 import { renderContext } from './render-fixture';
 import { stressNewTypes } from './render-stress-fixture';
+import { readTemplateArt, type TemplateArt } from '../src/presentation/template-art';
+import { templateBytes } from './template-fixture';
 
 type TextElement = Extract<SceneElement, { kind: 'text' }>;
 const isText = (element: SceneElement): element is TextElement => element.kind === 'text';
@@ -264,5 +266,46 @@ describe('new slide types: layout', () => {
         .filter(isText)
         .some((e) => e.text === 'Recommended'),
     ).toBe(true);
+  });
+});
+
+describe('new slide types inside a template', () => {
+  let template: TemplateArt;
+  beforeAll(async () => {
+    template = (await readTemplateArt(
+      new Blob([await templateBytes({ art: true, section: true })]),
+    ))!;
+  });
+  const W = 960 / 72,
+    H = 540 / 72;
+  const inches = (b: Box) => ({ x: b.x * W, y: b.y * H, w: b.w * W, h: b.h * H });
+  const framed = () => ({ ...DEFAULT_THEME, frame: template.frame });
+
+  it("puts a section slide in the Section Header's placeholders, in its colours", () => {
+    const page = { ...slide('section', '市场机会'), subtitle: '三个增长点' };
+    const texts = layoutSlide(page, 1, 5, renderContext, framed(), WIDE, 2).elements.filter(isText);
+    const name = texts.find((e) => e.text === '市场机会')!,
+      number = texts.find((e) => e.text === '02')!,
+      subtitle = texts.find((e) => e.text === '三个增长点')!;
+    const titleBox = inches(template.frame.section!.title);
+    expect(inside(name.box, titleBox)).toBe(true);
+    expect(inside(number.box, titleBox)).toBe(true);
+    expect(inside(subtitle.box, inches(template.frame.section!.subtitle!))).toBe(true);
+    expect([name.color, number.color, subtitle.color]).toEqual(['FFFFFF', 'FFFFFF', 'FFFFFF']);
+    expect(name.name).toBe('TrioBridge Title');
+    expect(number.name).not.toBe('TrioBridge Title');
+    texts.forEach((a, j) =>
+      texts.slice(j + 1).forEach((b) => expect(overlaps(a.box, b.box), a.text).toBe(false)),
+    );
+    for (const text of texts)
+      for (const art of template.art.section.elements)
+        expect(overlaps(text.box, art.box), text.text).toBe(false);
+  });
+
+  it('lays the other new types out inside the content frame', () => {
+    const frame = inches(template.frame.content);
+    for (const page of stressNewTypes.zh.slides.filter((s) => s.layout !== 'section'))
+      for (const e of layoutSlide(page, 1, 5, renderContext, framed(), WIDE).elements)
+        expect(inside(e.box, frame), `${page.layout} ${e.kind}`).toBe(true);
   });
 });

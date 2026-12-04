@@ -111,13 +111,17 @@ export interface PresentationTheme {
    */
   frame?: {
     content: { x: number; y: number; w: number; h: number };
-    cover?: {
-      title: { x: number; y: number; w: number; h: number };
-      subtitle?: { x: number; y: number; w: number; h: number };
-      titleColor?: string;
-      subtitleColor?: string;
-    };
+    cover?: TemplatePlaceholders;
+    /** The template's Section Header layout, for section slides. */
+    section?: TemplatePlaceholders;
   };
+}
+/** A template layout's title and subtitle placeholders, in page fractions, and their colours. */
+export interface TemplatePlaceholders {
+  title: { x: number; y: number; w: number; h: number };
+  subtitle?: { x: number; y: number; w: number; h: number };
+  titleColor?: string;
+  subtitleColor?: string;
 }
 export interface PageSize {
   width: number;

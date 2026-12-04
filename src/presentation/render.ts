@@ -29,9 +29,13 @@ export const STANDARD: PageSize = { width: 720, height: 540 };
 const color = (s: string) => s.replace(/^#/, '');
 const frameBoxes = ({ frame }: PresentationTheme) =>
   frame
-    ? [frame.content, frame.cover?.title, frame.cover?.subtitle].filter(
-        (b): b is NonNullable<typeof b> => Boolean(b),
-      )
+    ? [
+        frame.content,
+        frame.cover?.title,
+        frame.cover?.subtitle,
+        frame.section?.title,
+        frame.section?.subtitle,
+      ].filter((b): b is NonNullable<typeof b> => Boolean(b))
     : [];
 function validateTheme(theme: PresentationTheme, size: PageSize) {
   const fonts = [theme.font, theme.headingFont, theme.fontEa, theme.headingFontEa];
@@ -40,9 +44,13 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
     !theme.font.trim() ||
     fonts.some((f) => f !== undefined && (!f.trim() || f.length > 80)) ||
     !colors.every((s) => /^#[A-F\d]{6}$/i.test(s)) ||
-    [theme.titleInk, theme.frame?.cover?.titleColor, theme.frame?.cover?.subtitleColor].some(
-      (s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s),
-    ) ||
+    [
+      theme.titleInk,
+      theme.frame?.cover?.titleColor,
+      theme.frame?.cover?.subtitleColor,
+      theme.frame?.section?.titleColor,
+      theme.frame?.section?.subtitleColor,
+    ].some((s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s)) ||
     !frameBoxes(theme).every(
       (b) =>
         [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&
@@ -277,11 +285,17 @@ export async function renderDeck(
     (await pptx.write({ outputType: 'base64', compression: true })) as string,
     chartSources,
   );
-  // Cover and closing slides use the template's title slide layout.
-  const covers = deck.slides.flatMap((page, index) =>
-    page.layout === 'cover' || page.layout === 'closing' ? [index] : [],
-  );
-  const finish = (output: string) => (art ? buildInTemplate(output, art, covers) : output);
+  // Cover and closing slides use the template's title slide layout, and section slides its
+  // Section Header (the content layout when it has none).
+  const layoutOf = (index: number) => {
+    const layout = deck.slides[index].layout;
+    return layout === 'cover' || layout === 'closing'
+      ? ('cover' as const)
+      : layout === 'section'
+        ? ('section' as const)
+        : ('content' as const);
+  };
+  const finish = (output: string) => (art ? buildInTemplate(output, art, layoutOf) : output);
   // A template brings its own master background; only per-slide backgrounds are written.
   const deckFill = art ? undefined : theme.fill;
   if (!deckFill && !deck.slides.some((page) => page.background) && !bulletColors.size)
