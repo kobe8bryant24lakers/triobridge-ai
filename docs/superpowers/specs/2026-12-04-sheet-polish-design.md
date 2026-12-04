@@ -112,4 +112,9 @@ This piece makes the new sheet usable as it lands.
 - **A summed column refuses text in the editor,** as a dropdown column refuses values outside its list. Otherwise the table would only be rejected when editing finishes.
 - **The demo's confirmation names totals and dropdowns too.** The notes live in `tableFinishNotes`, shared by Excel and the demo.
 - **The layout tests count data rows.** They counted the preview's rows, and the demo table now adds a totals row.
+- **A model's extras that don't fit are dropped, not fatal.**
+  - The cause: a dropdown or summed column holding 待补充 made the whole table fail, though such tables parsed before this piece.
+  - Generated tables, from one-go generation and refinements alike, drop only the totals and dropdowns that don't fit their rows.
+  - `parseTable` stays strict for edits. The prompt asks for null rather than 待补充 in those columns.
+- **The editor holds a list that leaves out values in use.** It names the cells, keeps the list out of the table until it fits, and holds 完成编辑. Otherwise, finishing would leave a table that only JSON editing could repair.
 
