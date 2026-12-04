@@ -31,4 +31,24 @@ describe('deck review', () => {
       'Customer response time fell from two days to eight hours after the team rebuilt intake and published a new onboarding guide for every region';
     expect(reasons(long)).toEqual(['The title runs past two lines; condense it into one claim']);
   });
+
+  it('asks for sources on claims, not on agenda or section slides', () => {
+    setUiLanguage('zh-CN');
+    const slide = (title: string, layout: DeckSlide['layout']): DeckSlide => ({
+      title,
+      layout,
+      ...(layout === 'agenda' && { bullets: ['市场机会', '执行计划'] }),
+      notes: '讲稿',
+      sources: [],
+    });
+    const findings = deckFindings({
+      title: '复盘',
+      slides: [
+        slide('今天的内容', 'agenda'),
+        slide('市场机会', 'section'),
+        slide('客户要快', 'statement'),
+      ],
+    });
+    expect(findings.map((f) => [f.index, f.reasons])).toEqual([[2, ['补上依据或核实来源']]]);
+  });
 });

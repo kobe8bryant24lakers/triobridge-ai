@@ -24,7 +24,8 @@ import type {
 import { readTemplateTheme, type TemplateTheme } from '../presentation/template-theme';
 import { readTemplateArt, type TemplateArt } from '../presentation/template-art';
 import { loadTemplateFile, saveTemplateFile } from '../presentation/template-store';
-import { allTables, deckMessages, parseDeck } from '../presentation/content';
+import { allTables, deckMessages, fieldLimits, parseDeck } from '../presentation/content';
+import { sectionNumber } from '../presentation/slide-scene';
 import { chartData } from '../presentation/charts';
 import {
   DEFAULT_THEME,
@@ -193,7 +194,11 @@ export function DeckGenerator({
   const deckTheme = useMemo(() => (art ? { ...theme, frame: art.frame } : theme), [art, theme]);
   const artFor = (slide: DeckSlide) =>
     art &&
-    (slide.layout === 'cover' || slide.layout === 'closing' ? art.art.cover : art.art.content);
+    (slide.layout === 'cover' || slide.layout === 'closing'
+      ? art.art.cover
+      : slide.layout === 'section'
+        ? art.art.section
+        : art.art.content);
   // Inside a template the deck takes the template's size.
   const deckSize = art
     ? art.size
@@ -365,9 +370,16 @@ export function DeckGenerator({
     setTemplateArt(undefined);
     setRatio('wide');
   }
+  /** Applies `patch` to the slide shown; a field set to undefined is removed. */
   function updatePage(patch: Partial<DeckSlide>) {
+    const apply = (slide: DeckSlide) => {
+      const next = { ...slide, ...patch };
+      for (const key of Object.keys(patch) as (keyof DeckSlide)[])
+        if (patch[key] === undefined) delete next[key];
+      return next;
+    };
     setDraft((d) =>
-      d ? { ...d, slides: d.slides.map((s, i) => (i === page ? { ...s, ...patch } : s)) } : d,
+      d ? { ...d, slides: d.slides.map((s, i) => (i === page ? apply(s) : s)) } : d,
     );
     setAppended(false);
     setConfirmAppend(false);
@@ -950,6 +962,7 @@ export function DeckGenerator({
                     theme={deckTheme}
                     size={previewSize}
                     art={artFor(slide)}
+                    section={sectionNumber(draft.slides, i)}
                     decorative
                   />
                   <span className="deck-thumbnail-number" aria-hidden="true">
@@ -1007,6 +1020,7 @@ export function DeckGenerator({
               theme={deckTheme}
               size={previewSize}
               art={artFor(current)}
+              section={sectionNumber(draft.slides, page)}
               label={t(`第 ${page + 1} 页预览`, `Slide ${page + 1} preview`)}
               showProblems
               titleHeading
@@ -1173,11 +1187,12 @@ export function DeckGenerator({
                   onChange={(e) => updatePage({ title: e.target.value })}
                 />
               </label>
-              {current.subtitle !== undefined && (
+              {(current.subtitle !== undefined ||
+                ['cover', 'closing', 'statement', 'section'].includes(current.layout)) && (
                 <label>
                   {t('副标题', 'Subtitle')}
                   <textarea
-                    value={current.subtitle}
+                    value={current.subtitle ?? ''}
                     maxLength={180}
                     disabled={busy}
                     rows={2}
@@ -1187,7 +1202,9 @@ export function DeckGenerator({
               )}
               {current.bullets && (
                 <label>
-                  {t('要点（每行一条）', 'Bullets (one per line)')}
+                  {current.layout === 'agenda'
+                    ? t('目录项（每行一条）', 'Agenda items (one per line)')
+                    : t('要点（每行一条）', 'Bullets (one per line)')}
                   <textarea
                     value={current.bullets.join('\n')}
                     disabled={busy}
@@ -1202,7 +1219,7 @@ export function DeckGenerator({
                     {t(`第 ${i + 1} 栏标题`, `Column ${i + 1} heading`)}
                     <input
                       value={c.heading}
-                      maxLength={32}
+                      maxLength={fieldLimits(current.layout).heading}
                       disabled={busy}
                       onChange={(e) =>
                         updatePage({
@@ -1230,6 +1247,27 @@ export function DeckGenerator({
                   </label>
                 </div>
               ))}
+              {current.layout === 'comparison' && current.columns && (
+                <label>
+                  {t('推荐方案', 'Recommended option')}
+                  <select
+                    value={current.recommended === undefined ? '' : String(current.recommended)}
+                    disabled={busy}
+                    onChange={(e) =>
+                      updatePage({
+                        recommended: e.target.value === '' ? undefined : Number(e.target.value),
+                      })
+                    }
+                  >
+                    <option value="">{t('无', 'None')}</option>
+                    {current.columns.map((_, i) => (
+                      <option key={i} value={String(i)}>
+                        {t(`方案 ${i + 1}`, `Option ${i + 1}`)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
               {current.metrics?.map((m, i) => (
                 <div className="ppt-field-grid" key={i}>
                   {(['label', 'value', 'detail'] as const).map((k) => (

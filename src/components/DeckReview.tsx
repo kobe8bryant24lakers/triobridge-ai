@@ -8,7 +8,8 @@ export function deckFindings(deck: DeckContent) {
   const seen = new Set<string>();
   return deck.slides.flatMap((slide, index) => {
     const reasons: string[] = [];
-    if (!slide.sources.length)
+    // Agenda and section slides name parts of the deck; they make no claim to source.
+    if (!slide.sources.length && slide.layout !== 'agenda' && slide.layout !== 'section')
       reasons.push(t('补上依据或核实来源', 'Check the source for this claim'));
     // Titles get two lines; only one that would still need shrinking at 24 pt is flagged.
     if (titleFit(slide.title, 0.89 * WIDE.width).overflow)
