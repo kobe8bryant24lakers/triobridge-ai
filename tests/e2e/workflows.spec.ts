@@ -156,3 +156,26 @@ test('keyboard users can inspect both overflowing confirmation previews', async 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).not.toBeVisible();
 });
+
+test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {
+  await page.goto('/?demo-host=word');
+  await page.getByRole('button', { name: '结构化报告', exact: true }).click();
+  await page.getByLabel('选择素材文件', { exact: true }).setInputFiles({
+    name: 'notes.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('九月收入 1840 万。'),
+  });
+  await expect(page.getByRole('button', { name: '参考文件 · 1 份已选' })).toBeVisible();
+  await page.getByLabel('具体要求').fill('写三季度经营报告');
+  await page.getByRole('button', { name: '先列提纲' }).click();
+  await expect(page.getByLabel('第 1 节标题', { exact: true })).toHaveValue('核心结论');
+  await page.getByRole('button', { name: '按提纲生成报告' }).click();
+  await expect(page.getByRole('region', { name: '结果内容', exact: true })).toContainText(
+    '来源：notes.md',
+  );
+  await page.getByRole('button', { name: '插入排版报告' }).click();
+  await expect(page.getByRole('dialog')).toContainText('来源：notes.md');
+  await page.getByRole('button', { name: '确认写入', exact: true }).click();
+  await page.getByText('查看模拟文档 · 已应用的内容').click();
+  await expect(page.locator('.demo-document')).toContainText('来源：notes.md');
+});

@@ -987,7 +987,7 @@ export function Workbench({
               <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
             )}
             {bridge.host === 'word' && (
-              <div hidden={task.id !== 'report'}>
+              <div className="report-files" hidden={task.id !== 'report'}>
                 <MaterialsPicker
                   purpose="report"
                   context={files}

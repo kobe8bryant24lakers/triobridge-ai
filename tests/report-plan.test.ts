@@ -10,6 +10,7 @@ import {
   reportMessages,
   reportPlanMessages,
   reportPlanProblems,
+  reportTableName,
   reportTables,
   type ReportPlan,
 } from '../src/core/report-plan';
@@ -155,6 +156,24 @@ describe('report outlines', () => {
     });
     expect(user.materials.map((material: { id: string }) => material.id)).toEqual(['m1', 'm2']);
     expect(String(messages[0].content)).toMatch(/提纲/);
+  });
+
+  it('names a CSV table by its file alone', () => {
+    const csv: MaterialContext = {
+      includeImages: false,
+      materials: [
+        {
+          id: 'm1',
+          name: 'data.csv',
+          kind: 'text',
+          text: '',
+          tables: [{ id: 'm1-t1', name: 'data.csv', headers: ['A'], rows: [['1']] }],
+        },
+      ],
+    };
+    const user = JSON.parse(String(reportPlanMessages(csv, request)[1].content));
+    expect(user.request.tables[0].name).toBe('data.csv');
+    expect(reportTableName(csv, csv.materials[0].tables[0])).toBe('data.csv');
   });
 
   it('binds the build to the confirmed outline', () => {

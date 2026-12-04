@@ -5,6 +5,7 @@ import {
   cleanReportPlan,
   REPORT_PLAN_LIMITS,
   reportPlanProblems,
+  reportTableName,
   reportTables,
   type ReportPlan as Plan,
   type ReportPlanSection,
@@ -40,11 +41,6 @@ export function ReportPlan({
   const problems = reportPlanProblems(cleanReportPlan(plan, context), context);
   const tables = reportTables(context);
   const count = plan.sections.length;
-  const tableLabel = (id: string) => {
-    const material = context.materials.find((item) => item.tables.some((x) => x.id === id));
-    const table = material?.tables.find((entry) => entry.id === id);
-    return material && table ? `${material.name} · ${table.name}` : id;
-  };
   const setSections = (sections: ReportPlanSection[]) => onChange({ ...plan, sections });
   const update = (index: number, patch: Partial<ReportPlanSection>) =>
     setSections(
@@ -213,7 +209,7 @@ export function ReportPlan({
                     )}
                     {tables.map((table) => (
                       <option key={table.id} value={table.id}>
-                        {tableLabel(table.id)}
+                        {reportTableName(context, table)}
                       </option>
                     ))}
                   </select>

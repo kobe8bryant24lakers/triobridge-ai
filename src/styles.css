@@ -1385,7 +1385,18 @@ pre {
   gap: 2px;
   overflow-wrap: anywhere;
 }
+/* 参考文件 in the report task: the file list's own rule ends it, without a second one. */
+.report-files .ppt-materials {
+  padding-bottom: 0;
+  border-bottom: 0;
+  margin-bottom: 20px;
+}
 /* 报告提纲: one card per section, like the slide plan, with its files and table. */
+.report-plan {
+  margin-top: 8px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
 .report-plan-list {
   display: grid;
   gap: 12px;

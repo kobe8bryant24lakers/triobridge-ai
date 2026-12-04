@@ -54,6 +54,12 @@ function fitsReport(table: MaterialTable): boolean {
 export function reportTables(context: MaterialContext): MaterialTable[] {
   return context.materials.flatMap((material) => material.tables.filter(fitsReport));
 }
+/** A file table's name as people read it: "file · table", or the file alone for a CSV. */
+export function reportTableName(context: MaterialContext, table: MaterialTable): string {
+  const material = context.materials.find((item) => item.tables.includes(table));
+  if (!material) return table.name;
+  return table.name === material.name ? material.name : `${material.name} · ${table.name}`;
+}
 /** A file table as report text: every cell a string, empty cells empty, short rows padded. */
 function reportTable(table: MaterialTable): { headers: string[]; rows: string[][] } {
   const headers = table.headers.map((header) => header.trim());
@@ -189,15 +195,12 @@ export function reportPlanMessages(
   context: MaterialContext,
   request: ReportRequest,
 ): ChatMessage[] {
-  const tables = reportTables(context).map((table) => {
-    const material = context.materials.find((item) => item.tables.includes(table))!;
-    return {
-      id: table.id,
-      name: `${material.name} · ${table.name}`,
-      columns: table.headers.length,
-      rows: table.rows.length,
-    };
-  });
+  const tables = reportTables(context).map((table) => ({
+    id: table.id,
+    name: reportTableName(context, table),
+    columns: table.headers.length,
+    rows: table.rows.length,
+  }));
   return materialMessages(context, planSystem(), { ...request, tables }, 'report');
 }
 
