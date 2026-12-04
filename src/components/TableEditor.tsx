@@ -45,7 +45,26 @@ export function TableEditor({
     .split('\n')
     .map((line) => line.trim())
     .filter(Boolean);
-  const optionsError = optionsLines.length ? optionsProblem(optionsLines) : undefined;
+  // A list must fit itself and the rows: values already in the column must be on it.
+  const outside = (column: number, values: string[]) =>
+    table.rows.flatMap((row, r) => {
+      const cell = row[column];
+      return cell !== null && (typeof cell !== 'string' || !values.includes(cell))
+        ? [`${columnName(column)}${r + 2} ${cellText(cell)}`]
+        : [];
+    });
+  const listError = (column: number, values: string[]) => {
+    const problem = optionsProblem(values);
+    if (problem) return problem;
+    const cells = outside(column, values);
+    return cells.length
+      ? t(
+          `这些单元格不在下拉选项中：${cells.slice(0, 5).join('、')}。请补充选项或先修改单元格。`,
+          `These cells aren't among the dropdown values: ${cells.slice(0, 5).join(', ')}. Add them to the list or change the cells first.`,
+        )
+      : undefined;
+  };
+  const optionsError = optionsLines.length ? listError(selected[1], optionsLines) : undefined;
   /** Sets one column's total; no totals left means no totals row. */
   function setTotal(column: number, total: TableTotal | null) {
     const totals = table.headers.map((_, c) =>
@@ -60,6 +79,8 @@ export function TableEditor({
       .split('\n')
       .map((line) => line.trim())
       .filter(Boolean);
+    // A list reaches the table only once it fits; until then the field says why.
+    if (values.length && listError(column, values)) return;
     const options = table.headers.map((_, c) =>
       c === column ? (values.length ? values : null) : (table.options?.[c] ?? null),
     );
@@ -67,9 +88,10 @@ export function TableEditor({
   }
   const cells = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
-    onPendingChange(dirty);
+    // An unapplied cell or a list that can't be used yet holds completion and writing.
+    onPendingChange(dirty || Boolean(optionsError));
     return () => onPendingChange(false);
-  }, [dirty, onPendingChange]);
+  }, [dirty, optionsError, onPendingChange]);
   function select(r: number, c: number) {
     if (dirty) {
       setError(

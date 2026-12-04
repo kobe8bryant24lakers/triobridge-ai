@@ -23,10 +23,15 @@ const base = (extra: object = {}) =>
       ...extra,
     }),
   );
-function setup(table: TableContent) {
+function setup(table: TableContent, onPendingChange = vi.fn()) {
   const onChange = vi.fn();
   render(
-    <TableEditor table={table} disabled={false} onChange={onChange} onPendingChange={vi.fn()} />,
+    <TableEditor
+      table={table}
+      disabled={false}
+      onChange={onChange}
+      onPendingChange={onPendingChange}
+    />,
   );
   return onChange;
 }
@@ -88,6 +93,22 @@ describe('column dropdowns in the table editor', () => {
       target: { value: '未开始' },
     });
     expect(screen.getByRole('alert')).toHaveTextContent('下拉选项需要 2–20 个取值。');
+  });
+
+  it('holds a list that leaves out values in use, and blocks finishing', () => {
+    const pending = vi.fn();
+    const onChange = setup(base(), pending);
+    fireEvent.change(screen.getByLabelText('下拉选项（每行一个）'), {
+      target: { value: '未开始\n已完成' },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('A3 进行中');
+    expect(onChange).not.toHaveBeenCalled();
+    expect(pending).toHaveBeenLastCalledWith(true);
+    fireEvent.change(screen.getByLabelText('下拉选项（每行一个）'), {
+      target: { value: '未开始\n进行中\n已完成' },
+    });
+    expect(last(onChange).options).toEqual([['未开始', '进行中', '已完成'], null]);
+    expect(pending).toHaveBeenLastCalledWith(false);
   });
 
   it('refuses a cell outside its dropdown', async () => {

@@ -243,6 +243,67 @@ export function optionsProblem(values: string[]): string | undefined {
     return t('下拉选项合计最多 255 个字符。', 'Dropdown values can total up to 255 characters.');
   return undefined;
 }
+/**
+ * A model's table keeps its rows when a total or dropdown it proposed doesn't fit them, such as a
+ * dropdown column holding 待补充: those extras are dropped. Valid or unreadable output stays as it
+ * is; parseTable itself stays strict for edits.
+ */
+export function dropInvalidTableExtras(raw: string): string {
+  try {
+    parseTable(raw);
+    return raw;
+  } catch {
+    // Look for extras to drop.
+  }
+  let data: Record<string, unknown>;
+  try {
+    data = jsonObject(raw);
+  } catch {
+    return raw;
+  }
+  const { totals, options, ...base } = data;
+  if (totals === undefined && options === undefined) return raw;
+  let table: TableContent;
+  try {
+    table = parseTable(JSON.stringify(base));
+  } catch {
+    return raw;
+  }
+  const columns = table.headers.length;
+  const keptTotals =
+    Array.isArray(totals) && totals.length === columns
+      ? totals.map((total: unknown, c) =>
+          (total === 'sum' || total === 'average' || total === 'count') &&
+          totalAllowed(table, c, total)
+            ? total
+            : null,
+        )
+      : [];
+  const keptOptions =
+    Array.isArray(options) && options.length === columns
+      ? options.map((values: unknown, c) =>
+          Array.isArray(values) &&
+          values.every((value) => typeof value === 'string') &&
+          !optionsProblem(values) &&
+          table.rows.every((row) => {
+            const cell = row[c];
+            return cell === null || (typeof cell === 'string' && values.includes(cell));
+          })
+            ? values
+            : null,
+        )
+      : [];
+  const next = {
+    ...base,
+    ...(keptTotals.some(Boolean) && { totals: keptTotals }),
+    ...(keptOptions.some(Boolean) && { options: keptOptions }),
+  };
+  try {
+    return JSON.stringify(parseTable(JSON.stringify(next)), null, 2);
+  } catch {
+    return raw;
+  }
+}
 /** What a new sheet adds beyond its cells, for the confirmation: totalled and dropdown columns. */
 export function tableFinishNotes(table: TableContent): string[] {
   const named = (list?: unknown[]) => table.headers.filter((_, c) => list?.[c]).join(t('、', ', '));

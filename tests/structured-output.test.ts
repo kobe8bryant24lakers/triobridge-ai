@@ -5,6 +5,7 @@ import {
   parseReport,
   parseTable,
   tableFinishNotes,
+  dropInvalidTableExtras,
   tableTotalLabel,
   totalAllowed,
   dropReportSources,
@@ -429,6 +430,30 @@ describe('table totals and dropdowns', () => {
     expect(totalAllowed(parsed, 1, 'sum')).toBe(true);
     expect(totalAllowed(parsed, 0, 'sum')).toBe(false);
     expect(totalAllowed(parsed, 0, 'count')).toBe(true);
+  });
+
+  it('drops extras a model got wrong, and keeps the table', () => {
+    const raw = JSON.stringify({
+      name: '任务进度',
+      headers: ['任务', '状态', '收入', '工时'],
+      formats: ['text', 'text', 'number', 'number'],
+      rows: [
+        ['A', '未开始', 100, 8],
+        ['B', '待补充', '待补充', 6],
+      ],
+      totals: [null, null, 'sum', 'sum'],
+      options: [null, ['未开始', '进行中'], null, null],
+    });
+    expect(() => parseTable(raw)).toThrow();
+    const kept = parseTable(dropInvalidTableExtras(raw));
+    expect(kept.rows).toHaveLength(2);
+    expect(kept.totals).toEqual([null, null, null, 'sum']);
+    expect(kept.options).toBeUndefined();
+    const short = JSON.stringify({ ...JSON.parse(raw), totals: ['sum'], options: undefined });
+    expect(parseTable(dropInvalidTableExtras(short)).totals).toBeUndefined();
+    expect(dropInvalidTableExtras('{not json')).toBe('{not json');
+    const plain = JSON.stringify({ name: 't', headers: ['A'], formats: ['text'], rows: [['x']] });
+    expect(dropInvalidTableExtras(plain)).toBe(plain);
   });
 
   it('names totalled and dropdown columns for the confirmation', () => {
