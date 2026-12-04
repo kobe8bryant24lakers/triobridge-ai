@@ -12,10 +12,10 @@ The workbench opens in Simplified Chinese by default. Select the 文A language b
 
 | System and processor | Installer |
 | --- | --- |
-| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.14.0/TrioBridge-AI-Windows-x64.zip) |
-| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.14.0/TrioBridge-AI-Windows-arm64.zip) |
-| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.14.0/TrioBridge-AI-Mac-arm64.zip) |
-| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.14.0/TrioBridge-AI-Mac-x64.zip) |
+| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.15.0/TrioBridge-AI-Windows-x64.zip) |
+| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.15.0/TrioBridge-AI-Windows-arm64.zip) |
+| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.15.0/TrioBridge-AI-Mac-arm64.zip) |
+| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.15.0/TrioBridge-AI-Mac-x64.zip) |
 
 **Windows** Save your documents, close all three desktop Office apps, extract the ZIP, then double-click **Install.cmd**. Open Office normally under the same Windows account and choose **打开侧边栏** (task pane) or **打开独立窗口** (separate window) on the **三桥 AI** ribbon.
 
@@ -41,9 +41,9 @@ Cloud inference requires a connection to your provider. Local inference uses you
 
 ## Working with documents
 
-- **Word** Rewrite, summarize, or translate a selection, or generate a structured report. Preview Markdown results, then insert or replace text with editable Word headings, lists, tables, and emphasis.
-- **Excel** Read values and formulas from a contiguous selection, preview a formula for a target cell, or create data on a new worksheet.
-- **PowerPoint** Generate editable PPTX slides, charts, and tables from a local materials folder. Read existing slides and review changes to text, styling, and positions. Insert generated slides after a selected slide or at the end, including from the Mac standalone workbench. Apply a theme to selected slides or the whole open presentation while preserving text, charts and speaker notes.
+- **Word** Rewrite, summarize, or translate a selection, or generate a structured report. Reports can draw on source files (Word, Excel, PowerPoint, PDF, text). Agree an outline first if you like, and each section cites the files it used. Preview Markdown results, then insert or replace text with editable Word headings, lists, tables, and emphasis.
+- **Excel** Read values and formulas from a contiguous selection. Generate a formula for the selected cell from the table around it, and write that cell or fill the column. Create a new worksheet whose columns fit their content, with a frozen header, a totals row and dropdowns for status columns.
+- **PowerPoint** Generate editable PPTX slides, charts, and tables from a local materials folder. Plan the slides first, preview the whole deck as drawn slides, build inside your company template with its colours, fonts, logos and backgrounds, and choose a classic, bold or minimal style. Read existing slides and review changes to text, styling, and positions. Insert generated slides after a selected slide or at the end, including from the Mac standalone workbench. Apply a theme to selected slides or the whole open presentation while preserving text, charts and speaker notes.
 
 To edit a generated slide, choose **Continue editing in a working copy** from the preview. The editor opens on that slide. Choose a text box, review the original and revised text, apply the changes, then download the working copy. You can also edit a selected slide in the open presentation and continue with the next edit on the updated text.
 
