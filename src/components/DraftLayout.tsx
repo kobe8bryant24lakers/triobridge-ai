@@ -24,8 +24,8 @@ export function DraftLayout({
   context: MaterialContext;
   theme: PresentationTheme;
   size?: PageSize;
-  /** A template's art for content and cover slides, drawn under the reflowed slide. */
-  art?: { content: ArtSlide; cover: ArtSlide };
+  /** A template's art for content, cover and section slides, drawn under the reflowed slide. */
+  art?: { content: ArtSlide; cover: ArtSlide; section: ArtSlide };
   deck: DeckContent;
   currentPage?: number;
   busy: boolean;
@@ -135,7 +135,9 @@ export function DraftLayout({
                   art &&
                   (['cover', 'closing'].includes(deck.slides[previewSlide.i].layout)
                     ? art.cover
-                    : art.content)
+                    : deck.slides[previewSlide.i].layout === 'section'
+                      ? art.section
+                      : art.content)
                 }
               />
             </>

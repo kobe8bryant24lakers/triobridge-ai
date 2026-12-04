@@ -58,7 +58,15 @@ export type SlideLayout =
   | 'chart'
   | 'image'
   | 'table'
-  | 'closing';
+  | 'closing'
+  /** One key message or a quote: the title in large type, the subtitle as its source. */
+  | 'statement'
+  /** The deck's sections as numbered rows, from `bullets`. */
+  | 'agenda'
+  /** Opens a part of the deck: its number, the title and an optional subtitle. */
+  | 'section'
+  /** Two or three options as cards, from `columns`, one of them optionally `recommended`. */
+  | 'comparison';
 export interface DeckSlide {
   arrangement?: Arrangement;
   background?: BackgroundFill;
@@ -67,6 +75,8 @@ export interface DeckSlide {
   subtitle?: string;
   bullets?: string[];
   columns?: { heading: string; bullets: string[] }[];
+  /** On a comparison slide, the 0-based index of the recommended option. */
+  recommended?: number;
   metrics?: { label: string; value: string; detail: string }[];
   steps?: { title: string; detail: string }[];
   chart?: { type: ChartKind; tableId: string; category: number; series: number[]; unit?: string };
@@ -101,13 +111,17 @@ export interface PresentationTheme {
    */
   frame?: {
     content: { x: number; y: number; w: number; h: number };
-    cover?: {
-      title: { x: number; y: number; w: number; h: number };
-      subtitle?: { x: number; y: number; w: number; h: number };
-      titleColor?: string;
-      subtitleColor?: string;
-    };
+    cover?: TemplatePlaceholders;
+    /** The template's Section Header layout, for section slides. */
+    section?: TemplatePlaceholders;
   };
+}
+/** A template layout's title and subtitle placeholders, in page fractions, and their colours. */
+export interface TemplatePlaceholders {
+  title: { x: number; y: number; w: number; h: number };
+  subtitle?: { x: number; y: number; w: number; h: number };
+  titleColor?: string;
+  subtitleColor?: string;
 }
 export interface PageSize {
   width: number;

@@ -5,6 +5,7 @@ import { readTemplateArt, type TemplateArt } from '../src/presentation/template-
 import { PptxWorkingCopy } from '../src/presentation/pptx-editor';
 import { bytes64, resolvePart } from '../src/presentation/package-xml';
 import { setUiLanguage } from '../src/i18n';
+import type { DeckContent } from '../src/presentation/types';
 import { renderContext, renderDeckFixture } from './render-fixture';
 import { templateBytes, type TemplateFixture } from './template-fixture';
 
@@ -142,6 +143,61 @@ describe('decks built inside a template', () => {
     const output = await build(plain);
     expect(checkPackage(output)).toEqual([]);
     expect(strFromU8(unzipSync(output)['ppt/presentation.xml'])).toContain('notesMasterIdLst');
+  });
+
+  describe('with section slides', () => {
+    const deck: DeckContent = {
+      title: '分节复盘',
+      slides: [
+        { title: '季度复盘', layout: 'cover', subtitle: '经营团队', notes: '开场', sources: [] },
+        { title: '市场机会', layout: 'section', subtitle: '三个增长点', notes: '', sources: [] },
+        {
+          title: '新客户增长三成',
+          layout: 'bullets',
+          bullets: ['华东', '华南'],
+          notes: '',
+          sources: [],
+        },
+        { title: '执行计划', layout: 'section', notes: '', sources: [] },
+        { title: '谢谢', layout: 'closing', subtitle: '问答', notes: '', sources: [] },
+      ],
+    };
+    const buildDeck = async (template: TemplateArt) =>
+      bytes64(
+        await renderDeck(
+          deck,
+          renderContext,
+          { ...DEFAULT_THEME, frame: template.frame },
+          template.size,
+          template,
+        ),
+      );
+    const layoutsOf = (bytes: Uint8Array) => {
+      const output = unzipSync(bytes);
+      return deck.slides.map((_, i) => {
+        const slide = `ppt/slides/slide${i + 1}.xml`;
+        const rel = rels(output, slide).find((r) => r.getAttribute('Type') === R + '/slideLayout')!;
+        return resolvePart(slide, rel.getAttribute('Target')!);
+      });
+    };
+
+    it("go on the template's Section Header layout", async () => {
+      const template = await readArt({ art: true, section: true });
+      const bytes = await buildDeck(template);
+      expect(checkPackage(bytes)).toEqual([]);
+      const { cover, content, section } = template.layouts;
+      expect(layoutsOf(bytes)).toEqual([cover, section, content, section, cover]);
+      const snapshot = await new PptxWorkingCopy(bytes).read();
+      expect(snapshot.slides.map((s) => s.title)).toEqual(deck.slides.map((s) => s.title));
+    });
+
+    it('go on the content layout when the template has no Section Header', async () => {
+      const template = await readArt({ art: true });
+      const bytes = await buildDeck(template);
+      expect(checkPackage(bytes)).toEqual([]);
+      const { cover, content } = template.layouts;
+      expect(layoutsOf(bytes)).toEqual([cover, content, content, content, cover]);
+    });
   });
 
   it('refuse a slide size that differs from the template', async () => {

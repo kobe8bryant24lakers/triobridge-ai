@@ -2,15 +2,20 @@ import { useState } from 'react';
 import { PencilLine } from 'lucide-react';
 import { t } from '../i18n';
 import { json, list, object, text } from '../presentation/validation';
+import { checkWidth, fieldLimits } from '../presentation/content';
+import { hasCjk } from '../presentation/slide-scene';
 import type { DeckSlide } from '../presentation/types';
 import type { PresentationRuntime } from './presentation-runtime';
 
 function editableText(page: DeckSlide) {
+  const limits = fieldLimits(page.layout);
   const items: {
     id: string;
     label: string;
     value: string;
     limit: number;
+    /** A width budget in em, for text that must fit as a row or card. */
+    width?: number;
     write: (s: DeckSlide, value: string) => void;
   }[] = [];
   function add(
@@ -19,8 +24,15 @@ function editableText(page: DeckSlide) {
     value: string | undefined,
     limit: number,
     write: (s: DeckSlide, v: string) => void,
+    width?: number,
   ) {
-    if (value !== undefined) items.push({ id, label, value, limit, write });
+    if (value === undefined) return;
+    // The model sees a character limit; a width budget becomes one in the text's own script.
+    const shown =
+      width === undefined
+        ? limit
+        : Math.min(limit, hasCjk(value) ? width : Math.floor(width / 0.56));
+    items.push({ id, label, value, limit: shown, width, write });
   }
   add('title', t('标题', 'Title'), page.title, 64, (s, v) => {
     s.title = v;
@@ -29,23 +41,38 @@ function editableText(page: DeckSlide) {
     s.subtitle = v;
   });
   page.bullets?.forEach((v, i) =>
-    add('b' + i, t('要点 ', 'Bullet ') + (i + 1), v, 130, (s, v) => {
-      s.bullets![i] = v;
-    }),
+    add(
+      'b' + i,
+      (page.layout === 'agenda' ? t('目录项 ', 'Agenda item ') : t('要点 ', 'Bullet ')) + (i + 1),
+      v,
+      limits.bullet,
+      (s, v) => {
+        s.bullets![i] = v;
+      },
+      limits.width.bullet,
+    ),
   );
   page.columns?.forEach((c, i) => {
-    add('h' + i, t('栏标题 ', 'Column heading ') + (i + 1), c.heading, 32, (s, v) => {
-      s.columns![i].heading = v;
-    });
+    add(
+      'h' + i,
+      t('栏标题 ', 'Column heading ') + (i + 1),
+      c.heading,
+      limits.heading,
+      (s, v) => {
+        s.columns![i].heading = v;
+      },
+      limits.width.heading,
+    );
     c.bullets.forEach((v, j) =>
       add(
         'c' + i + '-' + j,
         t('栏要点 ', 'Column bullet ') + (i + 1) + '.' + (j + 1),
         v,
-        100,
+        limits.columnBullet,
         (s, v) => {
           s.columns![i].bullets[j] = v;
         },
+        limits.width.columnBullet,
       ),
     );
   });
@@ -139,7 +166,8 @@ export function SlideRefinement({
                 t('建议引用了无效的文字位置。', 'The suggestion refers to an invalid field.'),
               );
             seen.add(field.id);
-            return { id: field.id, value: text(edit.value, field.limit, field.label) };
+            const value = text(edit.value, field.limit, field.label);
+            return { id: field.id, value: checkWidth(value, field.width, field.label) };
           })
           .filter((e) => fields.find((f) => f.id === e.id)!.value !== e.value);
         updateDraft({ edits, selected: edits.map((e) => e.id) });

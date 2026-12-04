@@ -27,6 +27,8 @@ interface Props {
   titleHeading?: boolean;
   /** A template's background and art, drawn under the slide. */
   art?: ArtSlide;
+  /** A section slide's number among the deck's section slides (see `sectionNumber`). */
+  section?: number;
 }
 
 const px = (inches: number) => inches * 72;
@@ -335,10 +337,10 @@ export function SceneCanvas({
  * size. Fonts come from the browser and auto-shrink is approximated.
  */
 function SlideCanvasView(props: Props) {
-  const { page, index, total, context, theme, size } = props;
+  const { page, index, total, context, theme, size, section } = props;
   const scene = useMemo(
-    () => layoutSlide(page, index, total, context, theme, size),
-    [page, index, total, context, theme, size],
+    () => layoutSlide(page, index, total, context, theme, size, section),
+    [page, index, total, context, theme, size, section],
   );
   return <SceneCanvas {...props} scene={scene} />;
 }

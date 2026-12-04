@@ -38,6 +38,11 @@ export interface TemplateFixture {
    * giving its placeholders white text.
    */
   coverColorMap?: true;
+  /**
+   * With art: a Section Header layout on a dark background, with an accent stripe on its left and
+   * white text in its title and text placeholders.
+   */
+  section?: true;
   /** Gives the template's own sample slide notes and a section list. */
   sample?: true;
   /** false removes the notes master and every notes slide. */
@@ -54,6 +59,10 @@ export const TEMPLATE_ART = {
   body: { x: 838200, y: 1825625, w: 10515600, h: 4351338 },
   coverTitle: { x: 1524000, y: 1122363, w: 9144000, h: 2387600 },
   coverSubtitle: { x: 1524000, y: 3602038, w: 9144000, h: 1655762 },
+  /** The Section Header layout's accent stripe and its title and text placeholders. */
+  stripe: { x: 0, y: 0, w: 304800, h: 6400800 },
+  sectionTitle: { x: 831850, y: 1709738, w: 10515600, h: 2852737 },
+  sectionBody: { x: 831850, y: 4589463, w: 10515600, h: 1500187 },
 };
 /** A solid-colour PNG, so the art is visible in previews and screenshots. */
 function solidPng(width: number, height: number, rgb: [number, number, number]) {
@@ -148,6 +157,18 @@ const titleSlide = (inverted: boolean) =>
   ) +
   `</p:spTree></p:cSld><p:clrMapOvr>${inverted ? `<a:overrideClrMapping ${INVERTED_MAP}/>` : '<a:masterClrMapping/>'}</p:clrMapOvr></p:sldLayout>`;
 const TITLE_ONLY = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="titleOnly" preserve="1"><p:cSld name="Title Only">${TREE_START}${placeholder(2, 'Title 1', '<p:ph type="title"/>')}</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
+const SECTION_HEADER =
+  `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><p:sldLayout ${NS} type="secHead" preserve="1"><p:cSld name="Section Header"><p:bg><p:bgPr><a:solidFill><a:schemeClr val="tx2"/></a:solidFill><a:effectLst/></p:bgPr></p:bg>${TREE_START}` +
+  `<p:sp><p:nvSpPr><p:cNvPr id="2" name="Section stripe"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(TEMPLATE_ART.stripe)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:solidFill><a:schemeClr val="accent1"/></a:solidFill><a:ln><a:noFill/></a:ln></p:spPr></p:sp>` +
+  placeholder(3, 'Title 1', '<p:ph type="title"/>', TEMPLATE_ART.sectionTitle, 'bg1') +
+  placeholder(
+    4,
+    'Text Placeholder 2',
+    '<p:ph type="body" idx="1"/>',
+    TEMPLATE_ART.sectionBody,
+    'bg1',
+  ) +
+  `</p:spTree></p:cSld><p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr></p:sldLayout>`;
 const layoutRels = (extra = '') =>
   `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${REL}/slideMaster" Target="../slideMasters/slideMaster1.xml"/>${extra}</Relationships>`;
 
@@ -251,6 +272,28 @@ export async function templateBytes(
       xml.replace(
         '</Types>',
         '<Default Extension="emf" ContentType="image/x-emf"/><Override PartName="/ppt/slideLayouts/slideLayout2.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/></Types>',
+      ),
+    );
+  }
+  if (options.art && options.section) {
+    edit('ppt/slideMasters/_rels/slideMaster1.xml.rels', (xml) =>
+      xml.replace(
+        '</Relationships>',
+        `<Relationship Id="rIdL3" Type="${REL}/slideLayout" Target="../slideLayouts/slideLayout3.xml"/></Relationships>`,
+      ),
+    );
+    edit(master, (xml) =>
+      xml.replace(
+        '</p:sldLayoutIdLst>',
+        '<p:sldLayoutId id="2147483651" r:id="rIdL3"/></p:sldLayoutIdLst>',
+      ),
+    );
+    files['ppt/slideLayouts/slideLayout3.xml'] = strToU8(SECTION_HEADER);
+    files['ppt/slideLayouts/_rels/slideLayout3.xml.rels'] = strToU8(layoutRels());
+    edit('[Content_Types].xml', (xml) =>
+      xml.replace(
+        '</Types>',
+        '<Override PartName="/ppt/slideLayouts/slideLayout3.xml" ContentType="application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml"/></Types>',
       ),
     );
   }

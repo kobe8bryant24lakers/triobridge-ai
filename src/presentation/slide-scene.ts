@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { allTables } from './content';
 import { chartData } from './charts';
 import { readableOn } from './design-themes';
+import { textUnits } from './text-width';
 import type {
   ChartData,
   ChartKind,
@@ -69,8 +70,7 @@ export const color = (s: string) => s.replace(/^#/, '');
 /** True for text with CJK ideographs, kana, hangul or full-width forms. */
 export const hasCjk = (text: string) =>
   /[\u2E80-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFFEF]/.test(text);
-export const textUnits = (value: string) =>
-  [...value].reduce((n, c) => n + (/[^\x00-\x7F]/.test(c) ? 1 : /[MW@%]/.test(c) ? 0.85 : 0.56), 0);
+export { textUnits };
 
 const TOKENS = /[^\x00-\x7F]|[\x21-\x7E]+[\t ]*|[\t ]+/g;
 /**
@@ -202,6 +202,15 @@ type TextOptions = {
 };
 
 /**
+ * A section slide's 1-based number among the deck's section slides, counted in deck order, so
+ * moving slides renumbers them; undefined for other slides.
+ */
+export function sectionNumber(slides: DeckSlide[], index: number): number | undefined {
+  if (slides[index]?.layout !== 'section') return undefined;
+  return slides.slice(0, index + 1).filter((slide) => slide.layout === 'section').length;
+}
+
+/**
  * Lays out one slide as an ordered list of elements (the order is the z-order). The export and
  * the workbench preview both draw from this, so the preview cannot drift from the PPTX. It never
  * throws: content the export would refuse is reported in `problems` and still drawn.
@@ -213,21 +222,40 @@ export function layoutSlide(
   context: MaterialContext,
   theme: PresentationTheme,
   size: PageSize,
+  /** A section slide's number among the deck's section slides (see `sectionNumber`). */
+  section?: number,
 ): SlideScene {
   const frame = theme.frame;
-  if (!frame) return layoutOnPage(page, index, total, context, theme, size);
+  if (!frame) return layoutOnPage(page, index, total, context, theme, size, undefined, section);
   const content = frame.content;
   if ((page.layout === 'cover' || page.layout === 'closing') && frame.cover)
     return layoutOnPage(page, index, total, context, theme, size, {
       ...frame.cover,
       footer: content.y + content.h - 0.045,
     });
+  if (page.layout === 'section' && frame.section)
+    return layoutOnPage(
+      page,
+      index,
+      total,
+      context,
+      theme,
+      size,
+      { ...frame.section, footer: content.y + content.h - 0.045 },
+      section,
+    );
   // Inside a template, content slides are laid out on a page the size of the template's title
   // and body area, then moved onto it, clear of the template's own art.
-  const scene = layoutOnPage(page, index, total, context, theme, {
-    width: content.w * size.width,
-    height: content.h * size.height,
-  });
+  const scene = layoutOnPage(
+    page,
+    index,
+    total,
+    context,
+    theme,
+    { width: content.w * size.width, height: content.h * size.height },
+    undefined,
+    section,
+  );
   const dx = (content.x * size.width) / 72,
     dy = (content.y * size.height) / 72;
   return {
@@ -247,14 +275,18 @@ function layoutOnPage(
   context: MaterialContext,
   theme: PresentationTheme,
   size: PageSize,
-  /** A template's title slide: where the title and subtitle go, their colours, the footer's top. */
-  templateCover?: {
+  /**
+   * A template layout with its own placeholders (its title slide, or its Section Header for a
+   * section slide): where the title and subtitle go, their colours, and the footer's top.
+   */
+  templateLayout?: {
     title: Fraction;
     subtitle?: Fraction;
     titleColor?: string;
     subtitleColor?: string;
     footer: number;
   },
+  section?: number,
 ): SlideScene {
   const elements: SceneElement[] = [];
   const problems: string[] = [];
@@ -269,9 +301,9 @@ function layoutOnPage(
     (hasCjk(value) && (heading ? theme.headingFontEa || theme.fontEa : theme.fontEa)) ||
     (heading ? theme.headingFont || theme.font : theme.font);
   const name = t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
-  // The template's title slide colours its own text (e.g. white on a dark picture); the subtitle
-  // and footers follow the subtitle's colour, else the title's.
-  const coverInk = templateCover && (templateCover.subtitleColor ?? templateCover.titleColor);
+  // The template's layout colours its own text (e.g. white on a dark picture); the subtitle and
+  // footers follow the subtitle's colour, else the title's.
+  const coverInk = templateLayout && (templateLayout.subtitleColor ?? templateLayout.titleColor);
   const tx = (
     value: string,
     x: number,
@@ -368,47 +400,121 @@ function layoutOnPage(
     problems.push(text);
     elements.push({ kind: 'placeholder', box, text });
   };
-  if (templateCover) {
-    // The template's title slide draws its own art; text goes in its placeholders.
-    const fit = (value: string, b: Fraction, max: number, min: number) => {
-      let design = max;
-      while (
-        design > min &&
-        lineCount(value, design * scale, 0.9 * b.w * size.width) * design * scale * 1.2 >
-          0.9 * b.h * size.height
-      )
-        design--;
-      return design;
-    };
-    const { title, titleColor } = templateCover;
-    tx(page.title, title.x, title.y, title.w, title.h, fit(page.title, title, 40, 28), {
+  /**
+   * Estimated height, as a fraction of the page, of `value` at `design` points in a box `width`
+   * (a fraction of the page) wide, with lines estimated against 90% of the width.
+   */
+  const textHeight = (value: string, width: number, design: number) =>
+    (lineCount(value, design * scale, 0.9 * width * size.width) * design * scale * 1.2) /
+    size.height;
+  /** The largest design size from `max` down to `min` whose text fills at most 90% of `height`. */
+  const fitText = (value: string, width: number, height: number, max: number, min: number) => {
+    let design = max;
+    while (design > min && textHeight(value, width, design) > 0.9 * height) design--;
+    return design;
+  };
+  /** A quieter ink for supporting lines, still readable on the background. */
+  const mutedInk = color(
+    readableOn(theme.background, '#' + tint(theme.ink, theme.background, 0.72)),
+  );
+  if (templateLayout) {
+    // The template's layout draws its own art; text goes in its placeholders.
+    const fit = (value: string, b: Fraction, max: number, min: number) =>
+      fitText(value, b.w, b.h, max, min);
+    const { title, titleColor } = templateLayout;
+    const titleOptions: TextOptions = {
       bold: true,
       heading: true,
       ...(titleColor && { color: color(titleColor) }),
-    });
-    const subtitle = templateCover.subtitle ?? {
+    };
+    if (page.layout === 'section') {
+      // The section's number sits before its name, on the name's line, at the same size.
+      const label = section ? String(section).padStart(2, '0') : '';
+      const labelW = label
+        ? Math.min(title.w / 3, ((textUnits(label) + 0.8) * 40 * scale) / size.width)
+        : 0;
+      const nameSize = fit(page.title, { ...title, w: title.w - labelW }, 40, 28);
+      if (label)
+        tx(label, title.x, title.y, labelW, title.h, nameSize, {
+          ...titleOptions,
+          heading: false,
+          wrap: false,
+        });
+      tx(page.title, title.x + labelW, title.y, title.w - labelW, title.h, nameSize, titleOptions);
+    } else
+      tx(
+        page.title,
+        title.x,
+        title.y,
+        title.w,
+        title.h,
+        fit(page.title, title, 40, 28),
+        titleOptions,
+      );
+    const subtitle = templateLayout.subtitle ?? {
       x: title.x,
       y: title.y + title.h + 0.03,
       w: title.w,
       h: 0.15,
     };
-    if (page.subtitle)
-      tx(
-        page.subtitle,
-        subtitle.x,
-        subtitle.y,
-        subtitle.w,
-        subtitle.h,
-        fit(page.subtitle, subtitle, 22, 16),
-        {
-          valign: 'top',
-          ...(coverInk && { color: color(coverInk) }),
-        },
-      );
+    if (page.subtitle) {
+      const subtitleSize = fit(page.subtitle, subtitle, 22, 16);
+      // A section's text placeholder can reach the footer, so its box is only as tall as its text.
+      const height =
+        page.layout === 'section'
+          ? Math.min(subtitle.h, textHeight(page.subtitle, subtitle.w, subtitleSize) / 0.9)
+          : subtitle.h;
+      tx(page.subtitle, subtitle.x, subtitle.y, subtitle.w, height, subtitleSize, {
+        valign: 'top',
+        ...(coverInk && { color: color(coverInk) }),
+      });
+    }
   } else if (page.layout === 'cover' || page.layout === 'closing') {
     rect(0, 0, 0.36, 1, color(theme.accent));
     tx(page.title, 0.42, 0.24, 0.52, 0.25, 40, { bold: true });
     tx(page.subtitle || '', 0.42, 0.55, 0.5, 0.2, 22, { valign: 'top' });
+  } else if (page.layout === 'statement' || page.layout === 'section') {
+    // One message, or a section's name, in large type: a statement under a short accent bar, a
+    // section under its number. The subtitle sits beneath in a quieter ink. The block is
+    // centered between the top margin and the footer.
+    const x = 0.1,
+      width = 0.8,
+      top = 0.1,
+      bottom = 0.86;
+    const statement = page.layout === 'statement';
+    const label = !statement && section ? String(section).padStart(2, '0') : '';
+    const lead = statement ? 0.012 : label ? (60 * scale * 1.2) / size.height : 0;
+    const leadGap = lead ? (statement ? 0.04 : 0.02) : 0;
+    const titleRoom = statement ? 0.46 : 0.36;
+    const titleSize = fitText(page.title, width, titleRoom, statement ? 44 : 40, 28);
+    const titleBox = Math.min(titleRoom, textHeight(page.title, width, titleSize) / 0.9);
+    const subtitle = page.subtitle?.trim() ? page.subtitle : '';
+    const subtitleSize = subtitle ? fitText(subtitle, width, 0.2, 22, 16) : 0;
+    const subtitleBox = subtitle
+      ? Math.min(0.2, textHeight(subtitle, width, subtitleSize) / 0.9)
+      : 0;
+    const block = lead + leadGap + titleBox + (subtitle ? 0.03 + subtitleBox : 0);
+    let y = top + Math.max(0, (bottom - top - block) / 2);
+    if (statement) rect(x, y, 0.07, lead, color(theme.accent));
+    else if (label)
+      tx(label, x, y, 0.3, lead, 60, {
+        bold: true,
+        heading: false,
+        color: color(accentText),
+        valign: 'top',
+        wrap: false,
+      });
+    y += lead + leadGap;
+    tx(page.title, x, y, width, titleBox, titleSize, {
+      bold: true,
+      heading: true,
+      valign: 'top',
+    });
+    if (subtitle)
+      tx(subtitle, x, y + titleBox + 0.03, width, subtitleBox, subtitleSize, {
+        valign: 'top',
+        color: mutedInk,
+      });
   } else {
     // A takeaway that needs two lines gets a taller title box. The rule and the content move
     // down by `shift`, which is exactly 0 for a one-line title, and content bottoms stay put.
@@ -458,6 +564,126 @@ function layoutOnPage(
             listSize([[items, 0.86, 0.56 - shift]], 20, 28),
             'middle',
           );
+        break;
+      }
+      case 'agenda': {
+        // One numbered row per section. Rows share one size, the largest from 26 down to 18 pt
+        // that fits, and the rows are centered in the content area as one block.
+        const items = points(page.bullets ?? []),
+          n = items.length;
+        if (!n) break;
+        const top = 0.25 + shift,
+          area = 0.85 - top,
+          gap = 0.025,
+          numberX = 0.065,
+          textX = 0.155,
+          textW = 0.945 - textX;
+        const sum = (rows: number[]) => rows.reduce((a, b) => a + b, 0);
+        const rowsAt = (design: number) =>
+          items.map((item) => textHeight(item, textW, design) / 0.9);
+        let design = 26;
+        while (design > 18 && sum(rowsAt(design)) + (n - 1) * gap > area) design--;
+        let rows = rowsAt(design);
+        // Rows the content area cannot hold are squeezed, leaving the rest to shrink-to-fit.
+        if (sum(rows) + (n - 1) * gap > area) {
+          const fit = Math.max(0, area - (n - 1) * gap) / sum(rows);
+          rows = rows.map((row) => row * fit);
+        }
+        let y = top + Math.max(0, (area - sum(rows) - (n - 1) * gap) / 2);
+        items.forEach((item, i) => {
+          tx(String(i + 1).padStart(2, '0'), numberX, y, textX - numberX - 0.01, rows[i], design, {
+            bold: true,
+            heading: false,
+            color: color(accentText),
+            valign: 'top',
+            wrap: false,
+          });
+          tx(item, textX, y, textW, rows[i], design, { valign: 'top', heading: false });
+          y += rows[i] + gap;
+        });
+        break;
+      }
+      case 'comparison': {
+        // Two or three options as tinted cards of one height. Headings and point lists share one
+        // pair of sizes across the cards; the recommended card is tinted more strongly and wears
+        // a small tag on its top edge.
+        const options = (page.columns ?? []).map((col) => ({
+          ...col,
+          bullets: points(col.bullets),
+        }));
+        const n = options.length;
+        if (!n) break;
+        const top = 0.25 + shift,
+          area = 0.85 - top,
+          gapX = 0.02,
+          cw = (0.89 - (n - 1) * gapX) / n,
+          padX = 0.015,
+          inner = cw - 2 * padX,
+          padTop = 0.035,
+          padBottom = 0.03,
+          between = 0.02;
+        const innerPt = 0.9 * inner * size.width;
+        const headingBlock = (design: number, factor: number) =>
+          Math.max(
+            ...options.map(
+              (o) => lineCount(o.heading, design * scale, innerPt) * design * scale * factor,
+            ),
+          ) / size.height;
+        const listBlock = (design: number, factor: number) =>
+          Math.max(
+            ...options.map((o) => (listHeight(o.bullets, innerPt, design * scale) * factor) / 1.2),
+          ) / size.height;
+        const {
+          pair: [headingSize, pointSize],
+          factor,
+        } = fitSizes(
+          [22, 20],
+          [18, 16],
+          ([heading, point], f) =>
+            padTop + headingBlock(heading, f) + between + listBlock(point, f) + padBottom <= area,
+        );
+        const headingBox = Math.min(headingBlock(headingSize, factor), area / 3);
+        const listBox = Math.max(
+          0,
+          Math.min(listBlock(pointSize, factor), area - padTop - headingBox - between - padBottom),
+        );
+        const card = padTop + headingBox + between + listBox + padBottom;
+        const y = top + Math.max(0, (area - card) / 2);
+        const tagLabel = t('推荐', 'Recommended');
+        options.forEach((option, i) => {
+          const x = 0.055 + i * (cw + gapX),
+            chosen = page.recommended === i;
+          rect(x, y, cw, card, tint(theme.accent, theme.background, chosen ? 0.18 : 0.07));
+          tx(option.heading, x + padX, y + padTop, inner, headingBox, headingSize, {
+            bold: true,
+            heading: false,
+            color: color(accentText),
+            valign: 'top',
+          });
+          list(
+            option.bullets,
+            x + padX,
+            y + padTop + headingBox + between,
+            inner,
+            listBox,
+            pointSize,
+            'top',
+          );
+          if (chosen) {
+            // The tag straddles the card's top edge, clear of the heading below it.
+            const tagH = 0.042,
+              // Bold text runs about 15% wider than `textUnits` estimates.
+              tagW = Math.min(inner, ((textUnits(tagLabel) * 13 * 1.2 + 20) * scale) / size.width);
+            rect(x + padX, y - tagH / 2, tagW, tagH, color(theme.accent));
+            tx(tagLabel, x + padX, y - tagH / 2, tagW, tagH, 13, {
+              bold: true,
+              heading: false,
+              align: 'center',
+              color: color(onAccent),
+              wrap: false,
+            });
+          }
+        });
         break;
       }
       case 'twoColumn': {
@@ -798,14 +1024,14 @@ function layoutOnPage(
     sourceNames.length
       ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
       : t('请核对内容与数据', 'Verify the content and data'),
-    templateCover
-      ? templateCover.title.x
+    templateLayout
+      ? templateLayout.title.x
       : page.layout === 'cover' || page.layout === 'closing'
         ? 0.42
         : 0.055,
-    templateCover ? templateCover.footer : 0.925,
-    templateCover
-      ? templateCover.title.w - 0.1
+    templateLayout ? templateLayout.footer : 0.925,
+    templateLayout
+      ? templateLayout.title.w - 0.1
       : page.layout === 'cover' || page.layout === 'closing'
         ? 0.43
         : 0.79,
@@ -815,8 +1041,8 @@ function layoutOnPage(
   );
   tx(
     `${index + 1} / ${total}`,
-    templateCover ? templateCover.title.x + templateCover.title.w - 0.085 : 0.86,
-    templateCover ? templateCover.footer : 0.925,
+    templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
+    templateLayout ? templateLayout.footer : 0.925,
     0.085,
     0.035,
     10,

@@ -11,7 +11,7 @@ import {
   unpack,
 } from './package-xml';
 import { colorResolver, notTemplate, presentationParts } from './template-theme';
-import type { PageSize } from './types';
+import type { PageSize, TemplatePlaceholders } from './types';
 import type { SceneBox } from './slide-scene';
 
 /** A box in fractions of the page. */
@@ -39,21 +39,22 @@ export interface ArtSlide {
   elements: ArtElement[];
 }
 /**
- * Where generated content goes: the template's title and body area, and its title slide with the
- * text colours it shows there ('#RRGGBB').
+ * Where generated content goes: the template's title and body area, and the placeholders of its
+ * title slide and Section Header with the text colours they show ('#RRGGBB').
  */
 export interface TemplateFrame {
   content: Box;
-  cover?: { title: Box; subtitle?: Box; titleColor?: string; subtitleColor?: string };
+  cover?: TemplatePlaceholders;
+  section?: TemplatePlaceholders;
 }
 /** A template to build decks inside: the template without its slides, plus what to draw. */
 export interface TemplateArt {
   bytes: Uint8Array<ArrayBuffer>;
   size: PageSize;
-  /** Layout parts for content slides and for cover and closing slides. */
-  layouts: { content: string; cover: string };
+  /** Layout parts for content slides, cover and closing slides, and section slides. */
+  layouts: { content: string; cover: string; section: string };
   frame: TemplateFrame;
-  art: { content: ArtSlide; cover: ArtSlide };
+  art: { content: ArtSlide; cover: ArtSlide; section: ArtSlide };
 }
 
 const EMU = 914400;
@@ -299,6 +300,8 @@ export async function readTemplateArt(file: Blob): Promise<TemplateArt | undefin
   const content = pick('titleOnly', 'obj', 'tx') ?? layouts[0];
   if (!content) return undefined;
   const cover = pick('title') ?? content;
+  // Section slides use the Section Header, else they are content slides.
+  const section = pick('secHead') ?? content;
 
   const masterBoxes = placeholders(masterDoc);
   const box = (path: string, ...types: string[]) => {
@@ -332,43 +335,54 @@ export async function readTemplateArt(file: Blob): Promise<TemplateArt | undefin
         };
       })()
     : { x: 0, y: 0, w: cx, h: cy };
-  const coverTitle = box(cover.path, 'ctrTitle', 'title');
-  const coverSubtitle = box(cover.path, 'subTitle');
-  const coverColors = colorResolver(pkg, master, cover.path) ?? colors;
   /**
-   * The text colour the title slide shows in a placeholder: the layout placeholder's own (its list
-   * style or its sample text), else the master's text style, through the layout's colour map.
+   * A layout's title and subtitle placeholders as page fractions, with the text colours it shows
+   * in them: the placeholder's own (its list style or its sample text), else the master's text
+   * style, through the layout's colour map. Without a subtitle placeholder, the subtitle under the
+   * title takes the title's colour.
    */
-  const textColor = (types: string[], style: 'titleStyle' | 'bodyStyle') => {
-    const shapes = nodes(pkg.doc(cover.path), P, 'sp');
-    const shape = types
-      .map((type) => shapes.find((sp) => placeholderType(sp) === type))
-      .find(Boolean);
-    const body = child(shape, P, 'txBody');
-    const level = (list?: Element) => child(child(list, A, 'lvl1pPr'), A, 'defRPr');
-    const sources = [
-      level(child(body, A, 'lstStyle')),
-      ...(body ? [...nodes(body, A, 'rPr'), ...nodes(body, A, 'endParaRPr')] : []),
-      level(nodes(masterDoc, P, style)[0]),
-    ];
-    for (const props of sources) {
-      const value = coverColors.resolve(child(props, A, 'solidFill')?.firstElementChild);
-      if (value) return value;
-    }
+  const placeholdersOf = (
+    path: string,
+    titleTypes: string[],
+    subtitleTypes: string[],
+  ): TemplatePlaceholders | undefined => {
+    const titleBox = box(path, ...titleTypes);
+    if (!titleBox) return undefined;
+    const subtitleBox = box(path, ...subtitleTypes);
+    const resolver = colorResolver(pkg, master, path) ?? colors;
+    const shapes = nodes(pkg.doc(path), P, 'sp');
+    const textColor = (types: string[], style: 'titleStyle' | 'bodyStyle') => {
+      const shape = types
+        .map((type) => shapes.find((sp) => placeholderType(sp) === type))
+        .find(Boolean);
+      const body = child(shape, P, 'txBody');
+      const level = (list?: Element) => child(child(list, A, 'lvl1pPr'), A, 'defRPr');
+      const sources = [
+        level(child(body, A, 'lstStyle')),
+        ...(body ? [...nodes(body, A, 'rPr'), ...nodes(body, A, 'endParaRPr')] : []),
+        level(nodes(masterDoc, P, style)[0]),
+      ];
+      for (const props of sources) {
+        const value = resolver.resolve(child(props, A, 'solidFill')?.firstElementChild);
+        if (value) return value;
+      }
+    };
+    const titleColor = textColor(titleTypes, 'titleStyle'),
+      subtitleColor = subtitleBox && textColor(subtitleTypes, 'bodyStyle');
+    return {
+      title: fraction(titleBox),
+      ...(subtitleBox && { subtitle: fraction(subtitleBox) }),
+      ...(titleColor && { titleColor }),
+      ...(subtitleColor && { subtitleColor }),
+    };
   };
-  // Without a subtitle placeholder, the subtitle under the title takes the title's colour.
-  const titleColor = textColor(['ctrTitle', 'title'], 'titleStyle'),
-    subtitleColor = coverSubtitle && textColor(['subTitle'], 'bodyStyle');
+  const coverPlaceholders = placeholdersOf(cover.path, ['ctrTitle', 'title'], ['subTitle']);
+  const sectionPlaceholders =
+    section !== content ? placeholdersOf(section.path, ['title'], ['body']) : undefined;
   const frame: TemplateFrame = {
     content: fraction(union),
-    ...(coverTitle && {
-      cover: {
-        title: fraction(coverTitle),
-        ...(coverSubtitle && { subtitle: fraction(coverSubtitle) }),
-        ...(titleColor && { titleColor }),
-        ...(subtitleColor && { subtitleColor }),
-      },
-    }),
+    ...(coverPlaceholders && { cover: coverPlaceholders }),
+    ...(sectionPlaceholders && { section: sectionPlaceholders }),
   };
 
   const theme = pkg.doc(colors.themePart);
@@ -385,15 +399,20 @@ export async function readTemplateArt(file: Blob): Promise<TemplateArt | undefin
       backgroundOf(pkg, path, colors.resolve) ?? backgroundOf(pkg, master, colors.resolve);
     return { ...(background && { background }), elements };
   };
-  const art = { content: artOf(content.path), cover: artOf(cover.path) };
-  const hasArt = [art.content, art.cover].some(
+  const contentArt = artOf(content.path);
+  const art = {
+    content: contentArt,
+    cover: artOf(cover.path),
+    section: section === content ? contentArt : artOf(section.path),
+  };
+  const hasArt = [art.content, art.cover, art.section].some(
     (slide) => slide.elements.length || (slide.background && slide.background.kind !== 'solid'),
   );
   if (!hasArt) return undefined;
   return {
     bytes: withoutSlides(pkg, main),
     size,
-    layouts: { content: content.path, cover: cover.path },
+    layouts: { content: content.path, cover: cover.path, section: section.path },
     frame,
     art,
   };

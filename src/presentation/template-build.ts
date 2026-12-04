@@ -21,11 +21,15 @@ const mainOf = (pkg: OfficePackage) => {
 
 /**
  * Moves a rendered deck's slides into a copy of the template (without its own slides). Each slide
- * keeps its shapes, notes, charts and pictures and points to the template's cover or content
- * layout, so the template's masters, layouts, theme and art come with it. Relationship ids are
- * kept, so slide XML is copied unchanged.
+ * keeps its shapes, notes, charts and pictures and points to the template's layout of the kind
+ * `layoutOf` gives it (cover, section or content), so the template's masters, layouts, theme and
+ * art come with it. Relationship ids are kept, so slide XML is copied unchanged.
  */
-export function buildInTemplate(rendered: string, art: TemplateArt, coverSlides: number[]) {
+export function buildInTemplate(
+  rendered: string,
+  art: TemplateArt,
+  layoutOf: (index: number) => 'cover' | 'section' | 'content',
+) {
   const src = new OfficePackage(unpack(bytes64(rendered)));
   const dst = new OfficePackage(unpack(art.bytes));
   const srcMain = mainOf(src),
@@ -106,8 +110,7 @@ export function buildInTemplate(rendered: string, art: TemplateArt, coverSlides:
   slides.forEach((slide, index) => {
     const copy = place(slide);
     relink(slide, copy, (type, target) => {
-      if (type === R + '/slideLayout')
-        return coverSlides.includes(index) ? art.layouts.cover : art.layouts.content;
+      if (type === R + '/slideLayout') return art.layouts[layoutOf(index)];
       if (type !== R + '/notesSlide') return copyDeep(target);
       const notes = place(target);
       relink(target, notes, (kind, to) =>

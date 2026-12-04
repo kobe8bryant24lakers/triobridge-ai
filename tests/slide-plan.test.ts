@@ -80,8 +80,12 @@ describe('slide plan model', () => {
     expect(supportedLayouts(support)).toEqual(expect.arrayContaining(['chart', 'table', 'image']));
     expect(supportedLayouts(layoutSupport(empty))).toEqual([
       'cover',
+      'agenda',
+      'section',
+      'statement',
       'bullets',
       'twoColumn',
+      'comparison',
       'metrics',
       'process',
       'closing',
@@ -235,11 +239,21 @@ describe('building from a plan', () => {
         { title: '趋势', layout: 'chart', tableId: 't1', points: [], sources: ['m1'] },
         { title: '看板', layout: 'image', imageId: 'img', points: ['利用率'], sources: [] },
         { title: '计划', layout: 'table', tableId: 't2', points: [], sources: [] },
+        // New slide types, with too few points to fill them, and with long ones.
+        { title: '目录', layout: 'agenda', points: ['背景'], sources: [] },
+        { title: '第一部分', layout: 'section', points: [], sources: [] },
+        { title: '一句话结论', layout: 'statement', points: ['出处'], sources: [] },
+        {
+          title: '选方案二',
+          layout: 'comparison',
+          points: ['甲'.repeat(100), '乙', '丙', '丁'],
+          sources: [],
+        },
         { title: '结束', layout: 'closing', points: [], sources: [] },
       ],
     };
     const built = demoDeckFromPlan(everyLayout, context);
-    const parsed = parseDeck(JSON.stringify(built), context, 9);
+    const parsed = parseDeck(JSON.stringify(built), context, 13);
     expect(applyPlan(parsed, everyLayout).slides.map((s) => s.layout)).toEqual(
       everyLayout.slides.map((s) => s.layout),
     );

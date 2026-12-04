@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Four new slide types for generated decks.**
+  - **Statement:** one key message or a quote in large type, with its source beneath.
+  - **Agenda:** the deck's parts as numbered rows, 2–6 items of up to about 30 Chinese or 50 English characters.
+  - **Section divider:** opens a part of the deck with its number and name, and an optional line beneath. Numbers follow the deck order, so moving slides renumbers them.
+  - **Comparison:** two or three options as cards of one height, each with up to three points. Headings take up to about 20 Chinese or 35 English characters, and points about 30 or 50. One option can be marked as recommended.
+  - The model uses them where they fit. Decks of ten or more slides may open with an agenda and use section slides between parts. A statement carries the message to remember, and a comparison helps choose between options.
+  - Agenda items and comparison text are measured by width, so the same limit fits Chinese and English text.
+  - Slide plans offer them on every card. The slide editor gives statements and sections a subtitle, labels agenda items, and sets or clears the recommended option.
+  - Inside a company template, section slides use its Section Header layout when it has one, and the other new types sit in its content area.
+  - **Review deck** no longer asks for sources on agenda and section slides.
 - **Decks built inside your company template.**
   - When a template has a logo, background pictures or other master art, **Font and theme** shows **Include logos and backgrounds (use the template layouts)**, on by default.
   - The deck you download, open or insert is then built inside the template: its masters, layouts, theme and pictures come along, and its own sample slides are left out.
@@ -50,6 +60,16 @@
 
 ### 简体中文
 
+- **整稿新增四种页面版式。**
+  - **观点：**用大字展示一句最重要的结论或一段引语，下方可注明出处。
+  - **目录：**把各部分列成编号行，2–6 项，每项约 30 个汉字或 50 个英文字符以内。
+  - **章节页：**以章节编号和名称开启一个部分，下方可加一行说明。编号按页序排列，调整页序后会重新编号。
+  - **方案对比：**把 2–3 个方案并排成等高卡片，每个方案最多 3 条要点；方案名约 20 个汉字或 35 个英文字符以内，要点约 30 个汉字或 50 个英文字符以内。可标出推荐方案。
+  - 模型会按内容选用：10 页及以上的演示稿可以在封面后放目录、用章节页分隔各部分；观点页用于最需要记住的一句话；方案对比用于在几个方案中做选择。
+  - 目录项和方案对比的文字按宽度计算长度，同一上限对中英文都适用。
+  - 页面规划的每张卡片都可选用这些版式。逐页编辑可为观点页和章节页填写副标题，目录页标为「目录项」，方案对比可设置或取消推荐方案。
+  - 在公司模板内生成时，章节页使用模板的「节标题」版式（没有时与内容页相同），其他新版式放在模板的内容区域内。
+  - 「检查成稿」不再要求目录页和章节页补充来源。
 - **在公司模板内生成整稿。**
   - 模板带有徽标、背景图片等母版图形时，「字体与主题」会显示「带入徽标和背景（使用模板版式）」，默认开启。
   - 开启后，下载、打开或插入的整稿都在模板内生成：带上模板的母版、版式、主题和图片，不含模板自带的示例页。
