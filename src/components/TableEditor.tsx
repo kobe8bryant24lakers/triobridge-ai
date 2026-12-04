@@ -1,8 +1,14 @@
 import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
-import { cellText, columnName } from '../core/structured-output';
+import {
+  cellText,
+  columnName,
+  optionsProblem,
+  TOTAL_LABELS,
+  totalAllowed,
+} from '../core/structured-output';
 import { parseFormula } from '../core/output';
-import type { ColumnFormat, TableCell, TableContent } from '../core/types';
+import type { ColumnFormat, TableCell, TableContent, TableTotal } from '../core/types';
 
 type CellType = 'text' | 'number' | 'boolean' | 'empty' | 'formula';
 function cellType(cell: TableCell): CellType {
@@ -33,6 +39,32 @@ export function TableEditor({
   const [type, setType] = useState<CellType>(cellType(table.rows[0][0]));
   const [error, setError] = useState('');
   const [dirty, setDirty] = useState(false);
+  // The selected column's dropdown values as typed, one per line, blank lines included.
+  const [optionsText, setOptionsText] = useState((table.options?.[0] ?? []).join('\n'));
+  const optionsLines = optionsText
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const optionsError = optionsLines.length ? optionsProblem(optionsLines) : undefined;
+  /** Sets one column's total; no totals left means no totals row. */
+  function setTotal(column: number, total: TableTotal | null) {
+    const totals = table.headers.map((_, c) =>
+      c === column ? total : (table.totals?.[c] ?? null),
+    );
+    onChange({ ...table, totals: totals.some(Boolean) ? totals : undefined });
+  }
+  /** Sets one column's dropdown values; no lists left means no dropdowns. */
+  function setOptions(column: number, text: string) {
+    setOptionsText(text);
+    const values = text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const options = table.headers.map((_, c) =>
+      c === column ? (values.length ? values : null) : (table.options?.[c] ?? null),
+    );
+    onChange({ ...table, options: options.some(Boolean) ? options : undefined });
+  }
   const cells = useRef(new Map<string, HTMLButtonElement>());
   useEffect(() => {
     onPendingChange(dirty);
@@ -48,6 +80,7 @@ export function TableEditor({
     setSelected([r, c]);
     setValue(cellText(table.rows[r][c]));
     setType(cellType(table.rows[r][c]));
+    setOptionsText((table.options?.[c] ?? []).join('\n'));
     setError('');
   }
   function apply() {
@@ -75,6 +108,29 @@ export function TableEditor({
       if (type === 'text' && value.length > 4000)
         throw new Error(
           t('单元格文本最多 4,000 字符。', 'Cell text can contain up to 4,000 characters.'),
+        );
+      // A dropdown column takes its listed values; a summed column, numbers or formulas.
+      const allowed = table.options?.[selected[1]];
+      if (allowed && next !== null && (typeof next !== 'string' || !allowed.includes(next)))
+        throw new Error(
+          t(
+            `本列只能填写下拉选项之一：${allowed.join('、')}。`,
+            `This column takes one of its dropdown values: ${allowed.join(', ')}.`,
+          ),
+        );
+      const total = table.totals?.[selected[1]];
+      if (
+        total &&
+        total !== 'count' &&
+        next !== null &&
+        typeof next !== 'number' &&
+        typeof next !== 'object'
+      )
+        throw new Error(
+          t(
+            '本列设置了求和或平均，单元格需要是数字或公式。',
+            'This column is summed or averaged, so its cells need numbers or formulas.',
+          ),
         );
       onChange({
         ...table,
@@ -215,6 +271,34 @@ export function TableEditor({
             ))}
           </select>
         </label>
+        <label>
+          {t('本列合计', 'Column total')}
+          <select
+            value={table.totals?.[selected[1]] ?? ''}
+            onChange={(e) => setTotal(selected[1], (e.target.value || null) as TableTotal | null)}
+          >
+            <option value="">{t('无', 'None')}</option>
+            {(['sum', 'average', 'count'] as const).map((total) => (
+              <option key={total} value={total} disabled={!totalAllowed(table, selected[1], total)}>
+                {TOTAL_LABELS[total]()}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('下拉选项（每行一个）', 'Dropdown values (one per line)')}
+          <textarea
+            rows={3}
+            value={optionsText}
+            aria-invalid={Boolean(optionsError)}
+            onChange={(e) => setOptions(selected[1], e.target.value)}
+          />
+        </label>
+        {optionsError && (
+          <p className="field-error" role="alert">
+            {optionsError}
+          </p>
+        )}
         <label>
           {t('单元格类型', 'Cell type')}
           <select
