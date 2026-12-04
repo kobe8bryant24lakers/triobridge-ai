@@ -69,6 +69,30 @@ export function createDemoBridge(
     host,
     mode: 'demo',
     ...(host === 'powerpoint' ? { presentation: createDemoPresentation(onWrite) } : {}),
+    // The demo's formulas go to B6, under the sample table.
+    ...(host === 'excel'
+      ? {
+          formulaTarget: async () => {
+            const sheet = t('销售汇总', 'Sales Summary');
+            const { values } = JSON.parse(demoSources().excel) as { values: unknown[][] };
+            const address = `${sheet}!B6`;
+            return {
+              address,
+              worksheetId: 'demo',
+              context: JSON.stringify({
+                target: 'B6',
+                sheet,
+                table: 'A1:D5',
+                rows: 5,
+                columns: 4,
+                values,
+                displayValues: values.map((row) => row.map(String)),
+              }),
+              label: t(`${address} · 表格 A1:D5`, `${address} · table A1:D5`),
+            };
+          },
+        }
+      : {}),
     capabilities: {
       read: true,
       replace: host !== 'excel',

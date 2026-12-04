@@ -3,7 +3,13 @@ import { t } from '../i18n';
 import { MAX_SOURCE_LENGTH } from '../core/tasks';
 import { parseFormula, parseOutline } from '../core/output';
 import { slideFontSize } from '../core/slide-layout';
-import type { HostBridge, HostKind, SelectionSnapshot, WritePlan } from '../core/types';
+import type {
+  FormulaTarget,
+  HostBridge,
+  HostKind,
+  SelectionSnapshot,
+  WritePlan,
+} from '../core/types';
 import { wordSelectionWarning } from './word-safety';
 import { wordMarkdownFormat } from '../../offline/app/word-markdown.mjs';
 import {
@@ -361,6 +367,63 @@ async function readExcel(): Promise<SelectionSnapshot> {
   });
 }
 
+/** How much of the table around a formula's target the model reads. */
+const CONTEXT_ROWS = 31,
+  CONTEXT_COLUMNS = 20,
+  CONTEXT_CELL = 200;
+/** An address without its sheet name: "Sheet1!E2" → "E2". */
+const localAddress = (address: string) => address.slice(address.lastIndexOf('!') + 1);
+
+/**
+ * Captures the selected cell as a formula's target, with the table around it: the surrounding
+ * region (ExcelApi 1.7), else the sheet's used range. The model reads the table's header and
+ * first rows, clipped, so its references fit the sheet.
+ */
+async function excelFormulaTarget(): Promise<FormulaTarget> {
+  return Excel.run(async (context) => {
+    const cell = context.workbook.getSelectedRange();
+    cell.load(['address', 'rowCount', 'columnCount']);
+    cell.worksheet.load(['id', 'name']);
+    await context.sync();
+    if (cell.rowCount !== 1 || cell.columnCount !== 1)
+      throw new Error(
+        t('请先选中一个要放公式的单元格。', 'Select the one cell for the formula first.'),
+      );
+    const region = supports('ExcelApi', '1.7')
+      ? cell.getSurroundingRegion()
+      : cell.worksheet.getUsedRange();
+    region.load(['address', 'rowCount', 'columnCount']);
+    await context.sync();
+    const sample = region
+      .getCell(0, 0)
+      .getResizedRange(
+        Math.min(region.rowCount, CONTEXT_ROWS) - 1,
+        Math.min(region.columnCount, CONTEXT_COLUMNS) - 1,
+      );
+    sample.load(['values', 'text']);
+    await context.sync();
+    const clip = (value: unknown) =>
+      typeof value === 'string' && value.length > CONTEXT_CELL
+        ? value.slice(0, CONTEXT_CELL)
+        : value;
+    const table = localAddress(region.address);
+    return {
+      address: cell.address,
+      worksheetId: cell.worksheet.id,
+      context: JSON.stringify({
+        target: localAddress(cell.address),
+        sheet: cell.worksheet.name,
+        table,
+        rows: region.rowCount,
+        columns: region.columnCount,
+        values: (sample.values as unknown[][]).map((row) => row.map(clip)),
+        displayValues: sample.text.map((row) => row.map(clip)),
+      }),
+      label: t(`${cell.address} · 表格 ${table}`, `${cell.address} · table ${table}`),
+    };
+  });
+}
+
 async function prepareExcelFormula(): Promise<WritePlan> {
   return Excel.run(async (context) => {
     const range = context.workbook.getSelectedRange();
@@ -490,6 +553,7 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
   const canReplace = nativeWord || (host === 'powerpoint' && guarded);
   return {
     ...(host === 'powerpoint' ? { presentation: createPresentationAccess() } : {}),
+    ...(nativeTable ? { formulaTarget: excelFormulaTarget } : {}),
     host,
     mode: 'office',
     capabilities: {

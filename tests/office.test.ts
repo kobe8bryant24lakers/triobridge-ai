@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createOfficeBridge } from '../src/office/bridge';
+import { createDemoBridge } from '../src/office/demo';
 import { wordSelectionWarning } from '../src/office/word-safety';
 import { COMPLEX_REPORT, COMPLEX_TABLE } from '../src/office/complex-samples';
 
@@ -678,6 +679,115 @@ describe('Excel single-cell write protection', () => {
     const source = await (await createOfficeBridge('excel')).readSelection();
     expect(JSON.parse(source.text).values.flat()).toHaveLength(2000);
     expect(source.text.length).toBeLessThan(30000);
+  });
+});
+
+describe('Excel formula target', () => {
+  const letters = (n: number) => String.fromCharCode(65 + n);
+  /** A selected cell E2 beside a region A1:<last column><rows> of header and numbers. */
+  function setup(
+    supported = ['ExcelApi:1.1', 'ExcelApi:1.2', 'ExcelApi:1.7'],
+    rows = 13,
+    columns = 4,
+  ) {
+    office(supported);
+    const grid: (string | number)[][] = Array.from({ length: rows }, (_, r) =>
+      Array.from({ length: columns }, (_, c) => (r === 0 ? `列${c}` : r * 10 + c)),
+    );
+    const block = (values: (string | number)[][]) => ({
+      values,
+      text: values.map((row) => row.map(String)),
+      load: vi.fn(),
+    });
+    const lastColumn = columns <= 26 ? letters(columns - 1) : 'Z';
+    const region = {
+      address: `Sheet1!A1:${lastColumn}${rows}`,
+      rowCount: rows,
+      columnCount: columns,
+      rowIndex: 0,
+      columnIndex: 0,
+      load: vi.fn(),
+      getCell: (r: number, c: number) => ({
+        getResizedRange: (dr: number, dc: number) =>
+          block(grid.slice(r, r + dr + 1).map((row) => row.slice(c, c + dc + 1))),
+      }),
+    };
+    const getUsedRange = vi.fn(() => region);
+    const cell = {
+      address: 'Sheet1!E2',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 1,
+      columnIndex: 4,
+      load: vi.fn(),
+      getSurroundingRegion: vi.fn(() => region),
+      worksheet: { id: 'sheet-id', name: 'Sheet1', load: vi.fn(), getUsedRange },
+    };
+    const context = {
+      workbook: { getSelectedRange: () => cell },
+      sync: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.stubGlobal('Excel', { run: (cb: (ctx: typeof context) => unknown) => cb(context) });
+    return { cell, grid, getUsedRange };
+  }
+
+  it('captures the selected cell and the table around it', async () => {
+    setup();
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(target).toMatchObject({ address: 'Sheet1!E2', worksheetId: 'sheet-id' });
+    expect(target.label).toContain('E2');
+    expect(target.label).toContain('A1:D13');
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({
+      target: 'E2',
+      sheet: 'Sheet1',
+      table: 'A1:D13',
+      rows: 13,
+      columns: 4,
+    });
+    expect(context.values[0]).toEqual(['列0', '列1', '列2', '列3']);
+    expect(context.values[12]).toEqual([120, 121, 122, 123]);
+    expect(context.displayValues[12]).toEqual(['120', '121', '122', '123']);
+  });
+
+  it('refuses a range of cells', async () => {
+    const { cell } = setup();
+    cell.rowCount = 2;
+    await expect((await createOfficeBridge('excel')).formulaTarget!()).rejects.toThrow('一个');
+  });
+
+  it('reads the used range as the table without ExcelApi 1.7', async () => {
+    const { cell, getUsedRange } = setup(['ExcelApi:1.1', 'ExcelApi:1.2']);
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(cell.getSurroundingRegion).not.toHaveBeenCalled();
+    expect(getUsedRange).toHaveBeenCalled();
+    expect(JSON.parse(target.context).table).toBe('A1:D13');
+  });
+
+  it('samples the header and 30 rows of up to 20 columns, with long cells clipped', async () => {
+    const { grid } = setup(undefined, 40, 25);
+    grid[1][0] = '长'.repeat(300);
+    const { values, displayValues } = JSON.parse(
+      (await (await createOfficeBridge('excel')).formulaTarget!()).context,
+    );
+    expect(values).toHaveLength(31);
+    expect(values[0]).toHaveLength(20);
+    expect(values[1][0]).toHaveLength(200);
+    expect(displayValues[1][0]).toHaveLength(200);
+  });
+
+  it('is not offered before ExcelApi 1.2', async () => {
+    setup(['ExcelApi:1.1']);
+    expect((await createOfficeBridge('excel')).formulaTarget).toBeUndefined();
+  });
+
+  it('offers the demo its sample cell B6 with the sample table', async () => {
+    const target = await createDemoBridge('excel', vi.fn()).formulaTarget!();
+    expect(target.address).toMatch(/!B6$/);
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({ target: 'B6', table: 'A1:D5', rows: 5, columns: 4 });
+    expect(context.values[4][1]).toBe(468);
+    expect(createDemoBridge('word', vi.fn()).formulaTarget).toBeUndefined();
   });
 });
 
