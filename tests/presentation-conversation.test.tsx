@@ -4,6 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeckGenerator } from '../src/components/DeckGenerator';
 import { PresentationEdit } from '../src/components/PresentationEdit';
 import { DataChart } from '../src/components/DataChart';
+import { PresentationWorkspace } from '../src/components/PresentationWorkspace';
+import * as modelClient from '../src/core/model-client';
+import { createDemoBridge } from '../src/office/demo';
 import type { PresentationRuntime } from '../src/components/presentation-runtime';
 import type { ChatMessage } from '../src/core/types';
 import { createDemoPresentation } from '../src/office/presentation-demo';
@@ -69,6 +72,49 @@ async function startDeck() {
 beforeEach(() => setUiLanguage('zh-CN'));
 
 describe('PowerPoint multi-turn editing', () => {
+  it('lets the user enable Pro after a first draft and keeps the preview for the next turn', async () => {
+    const complete = vi
+      .spyOn(modelClient, 'complete')
+      .mockResolvedValueOnce(deck('初稿'))
+      .mockResolvedValueOnce(deck('按需求演示'));
+    try {
+      const model = {
+        id: 'saved',
+        name: 'Astra',
+        model: 'gpt-6.2-astra',
+        baseUrl: 'https://api.openai.com/v1',
+        apiKey: '',
+        rememberKey: false,
+        timeoutSeconds: 30,
+      };
+      const props = {
+        bridge: createDemoBridge('powerpoint', vi.fn()),
+        model,
+        demoModel: false,
+        sharedUnavailable: false,
+        mode: 'generate' as const,
+        onBusyChange: vi.fn(),
+      };
+      const { rerender } = render(<PresentationWorkspace {...props} />);
+      const toggle = screen.getByRole('checkbox', { name: '使用 GPT-6 Pro 推理' });
+      expect(toggle).not.toBeChecked();
+      await startDeck();
+      expect(complete.mock.calls[0][4]).toBe('presentation-deck');
+      await userEvent.click(toggle);
+      await followUp('讲清楚如何验收');
+      await waitFor(() => expect(screen.getByLabelText('文件标题')).toHaveValue('按需求演示'));
+      expect(complete.mock.calls[1][4]).toBe('presentation-pro');
+      rerender(
+        <PresentationWorkspace
+          {...props}
+          model={{ ...model, baseUrl: 'https://custom.example/v1' }}
+        />,
+      );
+      expect(screen.queryByRole('checkbox', { name: '使用 GPT-6 Pro 推理' })).toBeNull();
+    } finally {
+      complete.mockRestore();
+    }
+  });
   it('revises a deck through multiple turns with manual changes and starts fresh from the preview after clearing', async () => {
     const f = fixture();
     f.request

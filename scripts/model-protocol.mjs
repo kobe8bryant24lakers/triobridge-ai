@@ -38,6 +38,26 @@ export function modelEndpoint(baseUrl, apiFormat = 'openai') {
 
 export class ModelProtocolError extends Error {}
 
+const officialChat = 'https://api.openai.com/v1/chat/completions';
+export function supportsPresentationPro(baseUrl, apiFormat, model) {
+  if (!/^gpt-6(?:\.\d+)?(?:-(?:astra|sol|terra|luna))?(?:-\d{4}-\d{2}-\d{2})?$/.test(model?.trim()))
+    return false;
+  try {
+    return (
+      (apiFormat ?? 'openai') === 'openai' && modelEndpoint(baseUrl, apiFormat) === officialChat
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function requestEndpoint(endpoint, apiFormat, model, purpose) {
+  if (purpose !== 'presentation-pro') return endpoint;
+  if (!supportsPresentationPro(endpoint, apiFormat, model))
+    throw new ModelProtocolError('PPT Pro 推理需要 OpenAI 官方的 GPT-6 模型连接。');
+  return 'https://api.openai.com/v1/responses';
+}
+
 // A connection probe verifies the endpoint and credentials, not whether a document
 // generation finished. Local reasoning models may exhaust the server's output
 // budget before producing final text, while still returning a valid response.
@@ -85,8 +105,30 @@ export function modelHeaders(apiFormat, key) {
   return headers;
 }
 
-export function modelRequest(apiFormat, model, messages, key) {
+export function modelRequest(apiFormat, model, messages, key, purpose) {
   const headers = modelHeaders(apiFormat, key);
+  if (purpose === 'presentation-pro') {
+    const input = messages.map(({ role, content }) => ({
+      role,
+      ...(role === 'assistant' && { phase: 'final_answer' }),
+      content:
+        typeof content === 'string'
+          ? content
+          : content.map((part) =>
+              part.type === 'text'
+                ? { type: 'input_text', text: part.text }
+                : {
+                    type: 'input_image',
+                    image_url: part.image_url.url,
+                    detail: part.image_url.detail,
+                  },
+            ),
+    }));
+    return {
+      headers,
+      body: { model, input, reasoning: { mode: 'pro' }, store: false, stream: false },
+    };
+  }
   if (apiFormat !== 'anthropic') return { headers, body: { model, messages, stream: false } };
   const system = [];
   const turns = [];
@@ -221,14 +263,15 @@ export async function sendModelRequest(
   signal,
   purpose,
 ) {
-  const { headers, body } = modelRequest(apiFormat, model, messages, key);
+  const target = requestEndpoint(endpoint, apiFormat, model, purpose);
+  const { headers, body } = modelRequest(apiFormat, model, messages, key, purpose);
   const completionHeaders =
     purpose === 'presentation-deck' && endpoint.startsWith('/model-proxy/')
       ? { ...headers, 'x-triobridge-purpose': purpose }
       : headers;
   const send = (maxTokens) => {
     checkAborted(signal);
-    return fetcher(endpoint, {
+    return fetcher(target, {
       method: 'POST',
       signal,
       redirect: 'error',
@@ -284,7 +327,54 @@ function anthropicUsage(usage) {
   return result;
 }
 
-export function normalizeModelResponse(apiFormat, data) {
+function normalizeProResponse(data) {
+  if (!Array.isArray(data?.output) || !['completed', 'incomplete'].includes(data.status))
+    throw new ModelProtocolError('OpenAI 未返回完整的 Responses API 回复，请查看模型连接。');
+  const parts = data.output
+    .filter(
+      (item) =>
+        item?.type === 'message' &&
+        item.role === 'assistant' &&
+        item.phase !== 'commentary' &&
+        Array.isArray(item.content),
+    )
+    .flatMap((item) => item.content);
+  const reason = data.incomplete_details?.reason;
+  const refused = parts.some((part) => part?.type === 'refusal') || reason === 'content_filter';
+  if (!refused && data.status === 'incomplete' && reason !== 'max_output_tokens')
+    throw new ModelProtocolError('OpenAI Pro 未完成本次生成，请重新调整请求。');
+  const content = parts
+    .filter((part) => part?.type === 'output_text' && typeof part.text === 'string')
+    .map((part) => part.text)
+    .join('');
+  if (!refused && data.status === 'completed' && !content.trim())
+    throw new ModelProtocolError('OpenAI Pro 未返回可用的最终文本。');
+  const usage = data.usage;
+  return {
+    id: data.id,
+    model: data.model,
+    choices: [
+      {
+        message: { content },
+        finish_reason: refused
+          ? 'content_filter'
+          : data.status === 'incomplete'
+            ? 'length'
+            : 'stop',
+      },
+    ],
+    usage: usage && {
+      prompt_tokens: usage.input_tokens,
+      completion_tokens: usage.output_tokens,
+      total_tokens: usage.total_tokens,
+      prompt_tokens_details: usage.input_tokens_details,
+      completion_tokens_details: usage.output_tokens_details,
+    },
+  };
+}
+
+export function normalizeModelResponse(apiFormat, data, purpose) {
+  if (purpose === 'presentation-pro') return normalizeProResponse(data);
   if (apiFormat !== 'anthropic') return data;
   if (!Array.isArray(data?.content))
     throw new ModelProtocolError('服务未返回 Claude Messages 响应，请检查接口格式和地址。');

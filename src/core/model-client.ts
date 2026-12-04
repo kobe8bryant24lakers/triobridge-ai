@@ -1,6 +1,7 @@
 import { modelTransport, nativeWorkbench } from '../offline/transport';
 import {
   modelEndpoint,
+  requestEndpoint,
   sendModelRequest,
   normalizeModelResponse,
   ModelProtocolError,
@@ -81,15 +82,22 @@ async function requestModel(
   validateProfile(profile);
   if (signal?.aborted) throw new ModelError('已取消生成。', 'cancelled');
   const endpoint = completionUrl(profile.baseUrl, profile.apiFormat);
+  const presentationPurpose = purpose === 'connection-test' ? undefined : purpose;
+  let target: string;
+  try {
+    target = requestEndpoint(endpoint, profile.apiFormat, profile.model, presentationPurpose);
+  } catch (error) {
+    throw new ModelError((error as Error).message, 'config');
+  }
   const secret = isSharedProfile(profile) ? '' : profile.apiKey.trim();
-  const audit = startModelAudit(endpoint, profile.model.trim(), messages, secret);
+  const audit = startModelAudit(target, profile.model.trim(), messages, secret);
   let auditOutcome = 'network';
   const controller = new AbortController();
   let timedOut = false;
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   let timer: ReturnType<typeof setTimeout> | undefined;
-  if (purpose !== 'presentation-deck') {
+  if (!presentationPurpose) {
     timer = setTimeout(() => {
       timedOut = true;
       controller.abort();
@@ -109,7 +117,7 @@ async function requestModel(
             profileId: profile.id,
             profileRevision: profile.revision,
             messages,
-            ...(purpose === 'presentation-deck' && { purpose }),
+            ...(presentationPurpose && { purpose: presentationPurpose }),
           }),
         })
       : await sendModelRequest(
@@ -120,7 +128,7 @@ async function requestModel(
           messages,
           secret,
           controller.signal,
-          purpose === 'presentation-deck' ? purpose : undefined,
+          presentationPurpose,
         );
     audit?.response(response);
     if (!response.ok && shared) {
@@ -152,7 +160,9 @@ async function requestModel(
             : 'response',
       );
     const raw = await response.json();
-    const data = (shared ? raw : normalizeModelResponse(profile.apiFormat, raw)) as {
+    const data = (
+      shared ? raw : normalizeModelResponse(profile.apiFormat, raw, presentationPurpose)
+    ) as {
       choices?: {
         message?: { content?: unknown; refusal?: unknown };
         finish_reason?: string;

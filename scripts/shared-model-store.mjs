@@ -8,6 +8,8 @@ import { enforcePrivatePath } from './private-local-permissions.mjs';
 import { modelConnectionError } from './model-connection-error.mjs';
 import {
   modelEndpoint,
+  supportsPresentationPro,
+  requestEndpoint,
   sendModelRequest,
   normalizeModelResponse,
   ModelProtocolError,
@@ -223,22 +225,23 @@ async function requestCompletion(profile, secret, messages, signal, fetcher, pur
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) controller.abort();
   let timer;
-  if (purpose !== 'presentation-deck') {
+  if (purpose !== 'presentation-deck' && purpose !== 'presentation-pro') {
     timer = setTimeout(() => {
       timeout = true;
       controller.abort();
     }, profile.timeoutSeconds * 1000);
   }
-  const endpoint = profile.endpoint;
+  const endpoint = requestEndpoint(profile.endpoint, profile.apiFormat, profile.model, purpose);
   try {
     const response = await sendModelRequest(
       fetcher,
-      endpoint,
+      profile.endpoint,
       profile.apiFormat,
       profile.model,
       messages,
       secret,
       controller.signal,
+      purpose,
     );
     if (!response.ok) {
       await response.body?.cancel();
@@ -255,7 +258,7 @@ async function requestCompletion(profile, secret, messages, signal, fetcher, pur
         response.status >= 400 ? response.status : 502,
       );
     }
-    const data = normalizeModelResponse(profile.apiFormat, await readResponse(response));
+    const data = normalizeModelResponse(profile.apiFormat, await readResponse(response), purpose);
     const warning = purpose === 'connection-test' ? connectionTestWarning(data) : undefined;
     const choice = isObject(data) && Array.isArray(data.choices) ? data.choices[0] : undefined;
     const stoppedWithoutText =
@@ -741,7 +744,10 @@ export function createSharedModelStore({
       });
     },
     async complete(input, signal) {
-      if (input.purpose !== undefined && input.purpose !== 'presentation-deck')
+      if (
+        input.purpose !== undefined &&
+        !['presentation-deck', 'presentation-pro'].includes(input.purpose)
+      )
         fail('request', '无效的模型请求。');
       const messages = validateSharedMessages(input.messages);
       const state = await load();
@@ -754,6 +760,11 @@ export function createSharedModelStore({
           409,
           publicState(state),
         );
+      if (
+        input.purpose === 'presentation-pro' &&
+        !supportsPresentationPro(profile.endpoint, profile.apiFormat, profile.model)
+      )
+        fail('config', 'PPT Pro 推理需要 OpenAI 官方的 GPT-6 模型连接。');
       return requestCompletion(
         profile,
         await secret(profile, signal),

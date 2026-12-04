@@ -1,10 +1,119 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { sendModelRequest } from '../scripts/model-protocol.mjs';
+import {
+  normalizeModelResponse,
+  sendModelRequest,
+  supportsPresentationPro,
+} from '../scripts/model-protocol.mjs';
 
 const endpoint = 'http://127.0.0.1:11439/v1/messages';
 const messages = [{ role: 'user', content: 'Summarize the synthetic sample.' }];
 const required = { error: { message: 'max_tokens is required and must be positive' } };
+
+test('presentation Pro accepts only an official GPT-6 connection and never retries a rejected request', async () => {
+  const model = 'gpt-6.2-astra',
+    purpose = 'presentation-pro';
+  const chat = 'https://api.openai.com/v1/chat/completions';
+  const history = [
+    { role: 'system', content: 'Read the draft.' },
+    { role: 'assistant', content: 'First draft.' },
+    {
+      role: 'user',
+      content: [
+        { type: 'text', text: 'Revise.' },
+        { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA', detail: 'low' } },
+      ],
+    },
+  ];
+  const calls = [];
+  const fetcher = async (...args) => {
+    calls.push(args);
+    return new Response(null, { status: 400 });
+  };
+  const signal = new AbortController().signal;
+  for (const [url, format, id] of [
+    ['https://api.openai.com.example.test/v1', 'openai', model],
+    [chat, 'anthropic', model],
+    [chat, 'openai', 'gpt-4.1-mini'],
+    ['/model-proxy/local', 'openai', model],
+  ]) {
+    assert.equal(supportsPresentationPro(url, format, id), false);
+    await assert.rejects(
+      sendModelRequest(fetcher, url, format, id, history, 'test', signal, purpose),
+      /GPT-6/,
+    );
+  }
+  const response = await sendModelRequest(
+    fetcher,
+    chat,
+    'openai',
+    model,
+    history,
+    'test',
+    signal,
+    purpose,
+  );
+  assert.equal(response.status, 400);
+  assert.equal(calls.length, 1);
+  const [[url, init]] = calls;
+  assert.equal(url, 'https://api.openai.com/v1/responses');
+  assert.equal(init.signal, signal);
+  assert.equal(init.redirect, 'error');
+  assert.deepEqual(JSON.parse(init.body), {
+    model,
+    input: [
+      history[0],
+      { ...history[1], phase: 'final_answer' },
+      {
+        role: 'user',
+        content: [
+          { type: 'input_text', text: 'Revise.' },
+          { type: 'input_image', image_url: 'data:image/png;base64,AAAA', detail: 'low' },
+        ],
+      },
+    ],
+    reasoning: { mode: 'pro' },
+    store: false,
+    stream: false,
+  });
+});
+
+test('Responses extracts final assistant output and rejects unfinished or refused presentation text', () => {
+  const parse = (status, content, reason) =>
+    normalizeModelResponse(
+      'openai',
+      {
+        status,
+        incomplete_details: { reason },
+        output: [
+          { type: 'reasoning', content: [{ type: 'output_text', text: 'private reasoning' }] },
+          {
+            type: 'message',
+            role: 'assistant',
+            phase: 'commentary',
+            content: [{ type: 'output_text', text: 'Progress only.' }],
+          },
+          { type: 'message', role: 'assistant', content },
+        ],
+      },
+      'presentation-pro',
+    ).choices[0];
+  const parts = [
+    { type: 'output_text', text: 'First ' },
+    { type: 'output_text', text: 'slide.' },
+  ];
+  assert.deepEqual(parse('completed', parts), {
+    message: { content: 'First slide.' },
+    finish_reason: 'stop',
+  });
+  assert.equal(
+    parse('completed', [...parts, { type: 'refusal', refusal: 'Declined' }]).finish_reason,
+    'content_filter',
+  );
+  assert.equal(parse('incomplete', parts, 'max_output_tokens').finish_reason, 'length');
+  assert.throws(() => parse('failed', parts), /OpenAI/);
+  assert.throws(() => parse('completed', []), /最终文本/);
+});
 
 test('explicit Ollama missing-and-positive requirement negotiates only the advertised output limit', async () => {
   const calls = [];

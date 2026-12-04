@@ -9,6 +9,7 @@ import type {
 } from '../core/types';
 import type { MaterialContext } from '../presentation/types';
 import { complete } from '../core/model-client';
+import { supportsPresentationPro } from '../../scripts/model-protocol.mjs';
 import { officeError } from '../office/bridge';
 import { MaterialsPicker } from './MaterialsPicker';
 import { DeckGenerator } from './DeckGenerator';
@@ -54,6 +55,11 @@ export function PresentationWorkspace({
   }
   const operation = useRef<AbortController | null>(null),
     alive = useRef(true);
+  const [proProfile, setProProfile] = useState<string>();
+  const proAvailable =
+    !demoModel && model && supportsPresentationPro(model.baseUrl, model.apiFormat, model.model);
+  const modelStamp = `${model?.id || '__demo__'}:${model?.model || ''}`;
+  const usePro = Boolean(proAvailable && proProfile === modelStamp);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -122,14 +128,14 @@ export function PresentationWorkspace({
           'The shared model service is unavailable. Check Model Settings.',
         ),
       );
-    return complete(model, messages, signal, undefined, purpose);
+    return complete(model, messages, signal, undefined, usePro ? 'presentation-pro' : purpose);
   }
   const runtime: PresentationRuntime = {
     context,
     access: bridge.presentation,
     busy: Boolean(busy),
     demo: demoModel,
-    modelStamp: `${model?.id || '__demo__'}:${model?.model || ''}`,
+    modelStamp,
     run,
     request,
     notify: (text) => {
@@ -144,6 +150,25 @@ export function PresentationWorkspace({
         if (!busy) setNotice(undefined);
       }}
     >
+      {proAvailable && (
+        <div>
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={usePro}
+              disabled={Boolean(busy)}
+              onChange={(event) => setProProfile(event.target.checked ? modelStamp : undefined)}
+            />
+            {t('使用 GPT-6 Pro 推理', 'Use GPT-6 Pro reasoning')}
+          </label>
+          <p className="field-help">
+            {t(
+              '适用于复杂的生成和改稿。开启后，模型请求可能耗时更长、使用更多 API 额度。',
+              'For complex drafts and revisions. Model requests may take longer and use more API tokens.',
+            )}
+          </p>
+        </div>
+      )}
       <MaterialsPicker
         compact={mode === 'edit'}
         context={context}
