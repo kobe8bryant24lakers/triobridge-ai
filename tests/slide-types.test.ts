@@ -1,7 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { deckSystem, fieldLimits, LAYOUT_LABELS, parseDeck } from '../src/presentation/content';
 import { setUiLanguage } from '../src/i18n';
-import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
+import { DEFAULT_THEME, renderDeck, STANDARD, WIDE } from '../src/presentation/render';
+import { PptxWorkingCopy } from '../src/presentation/pptx-editor';
+import { bytes64 } from '../src/presentation/package-xml';
 import { readableOn } from '../src/presentation/design-themes';
 import {
   color,
@@ -310,5 +312,28 @@ describe('new slide types inside a template', () => {
     for (const page of stressNewTypes.zh.slides.filter((s) => s.layout !== 'section'))
       for (const e of layoutSlide(page, 1, 5, renderContext, framed(), WIDE).elements)
         expect(inside(e.box, frame), `${page.layout} ${e.kind}`).toBe(true);
+  });
+});
+
+describe('new slide types in the exported file', () => {
+  it('reopen in the working copy with their titles', async () => {
+    const deck = {
+      title: '复盘',
+      slides: [
+        { ...slide('statement', '客户最在意响应速度'), subtitle: '——客户访谈' },
+        { ...slide('agenda', '今天的内容'), bullets: ['市场机会', '执行计划'] },
+        { ...slide('section', '市场机会'), subtitle: '三个增长点' },
+        {
+          ...slide('comparison', '选自建方案'),
+          columns: [
+            { heading: '自建', bullets: ['可控'] },
+            { heading: '采购', bullets: ['更快'] },
+          ],
+          recommended: 0,
+        },
+      ],
+    };
+    const copy = new PptxWorkingCopy(bytes64(await renderDeck(deck, renderContext)));
+    expect((await copy.read()).slides.map((s) => s.title)).toEqual(deck.slides.map((s) => s.title));
   });
 });
