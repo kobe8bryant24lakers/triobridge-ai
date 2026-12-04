@@ -1,7 +1,7 @@
 import { isUiLanguage, t, useUiLanguage } from './i18n';
 import { uiMessage } from './i18n-errors';
 import { nativeWorkbench } from './offline/transport';
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -26,6 +26,35 @@ import type { DemoScenario } from './office/complex-samples';
 import type { PresentationMode } from './components/PresentationWorkspace';
 
 const ICONS = { word: FileText, excel: Grid2X2, powerpoint: Presentation };
+type Page = 'work' | 'conversation' | 'settings' | 'help';
+// Short visible labels keep the narrow pane on one row; each accessible name contains its label.
+const NAV_ITEMS: { page: Page; Icon: typeof BookOpen; short: () => string; name: () => string }[] =
+  [
+    {
+      page: 'work',
+      Icon: LayoutDashboard,
+      short: () => t('工作台', 'Workbench'),
+      name: () => t('工作台', 'Workbench'),
+    },
+    {
+      page: 'conversation',
+      Icon: MessageCircle,
+      short: () => t('对话', 'Chat'),
+      name: () => t('对话模式', 'Chat'),
+    },
+    {
+      page: 'settings',
+      Icon: Settings2,
+      short: () => t('设置', 'Settings'),
+      name: () => t('模型设置', 'Model Settings'),
+    },
+    {
+      page: 'help',
+      Icon: BookOpen,
+      short: () => t('指南', 'Guide'),
+      name: () => t('使用指南', 'User Guide'),
+    },
+  ];
 interface Props {
   officeBridge?: HostBridge;
 }
@@ -40,7 +69,9 @@ export default function App({ officeBridge }: Props) {
   const language = useUiLanguage();
   const [savingLanguage, setSavingLanguage] = useState(false);
   const [languageSaveFailed, setLanguageSaveFailed] = useState(false);
-  const [page, setPage] = useState<'work' | 'conversation' | 'settings' | 'help'>('work');
+  const [page, setPage] = useState<Page>('work');
+  const HostIcon = ICONS[host];
+  const nextLanguage = language === 'en' ? 'zh-CN' : 'en';
   const [presentationMode, setPresentationMode] = useState<PresentationMode>('generate');
   const profileController = useMemo(() => createProfileController(), []);
   const profiles = useSyncExternalStore(profileController.subscribe, profileController.getSnapshot);
@@ -79,14 +110,27 @@ export default function App({ officeBridge }: Props) {
   function save(next: LocalProfileState) {
     profileController.saveLocal(next);
   }
+  // Each page keeps its own scroll position; a page not visited yet opens at the top.
+  const scrollMemory = useRef<Partial<Record<Page, number>>>({});
+  const scrollRoot = () => document.scrollingElement ?? document.documentElement;
+  function navigate(next: Page) {
+    scrollMemory.current[page] = scrollRoot().scrollTop;
+    setPage(next);
+  }
+  useLayoutEffect(() => {
+    scrollRoot().scrollTop = scrollMemory.current[page] ?? 0;
+  }, [page]);
   function switchHost(next: HostKind) {
     if (next === host) {
-      setPage('work');
+      navigate('work');
       return;
     }
     setHost(next);
     setDemoDocument('');
-    setPage('work');
+    // The new app's workbench starts fresh at the top.
+    delete scrollMemory.current.work;
+    if (page === 'work') scrollRoot().scrollTop = 0;
+    else navigate('work');
   }
   return (
     <div className={`app-shell ${officeBridge ? 'office-shell' : ''}`}>
@@ -110,76 +154,62 @@ export default function App({ officeBridge }: Props) {
               </span>
             </div>
           </a>
-          <label className="language-control">
+          <button
+            type="button"
+            className="language-toggle"
+            disabled={savingLanguage}
+            title={t('切换界面语言（Switch interface language）', 'Switch interface language')}
+            onClick={() => void chooseLanguage(nextLanguage)}
+          >
             <Languages size={16} aria-hidden="true" />
-            <select
-              aria-label={t('界面语言 / Interface language', 'Interface language')}
-              value={language}
-              disabled={savingLanguage}
-              onChange={(event) => void chooseLanguage(event.target.value)}
-            >
-              <option value="zh-CN" lang="zh-CN">
-                简体中文
-              </option>
-              <option value="en" lang="en">
-                English
-              </option>
-            </select>
-          </label>
+            <span className="visually-hidden">
+              {t('切换界面语言（Switch interface language）：', 'Switch interface language: ')}
+            </span>
+            <span lang={nextLanguage}>{nextLanguage === 'en' ? 'English' : '中文'}</span>
+          </button>
         </div>
         <div className="sidebar-main">
-          <div className="app-picker" aria-label={t('选择 Office 应用', 'Choose an Office app')}>
-            {(Object.keys(HOST_NAMES) as HostKind[]).map((kind) => {
-              const Icon = ICONS[kind];
-              return (
-                <button
-                  key={kind}
-                  className={`app-nav ${host === kind ? 'active' : ''}`}
-                  aria-pressed={host === kind}
-                  disabled={busy || Boolean(officeBridge && kind !== host)}
-                  onClick={() => switchHost(kind)}
-                >
-                  <Icon size={19} />
-                  <span>{HOST_NAMES[kind]}</span>
-                  <ChevronRight size={15} className="nav-chevron" />
-                </button>
-              );
-            })}
-          </div>
-          <nav className="utility-nav">
-            <button
-              className={page === 'work' ? 'active' : ''}
-              onClick={() => setPage('work')}
-              disabled={busy}
-            >
-              <LayoutDashboard size={18} />
-              {t('工作台', 'Workbench')}
-            </button>
-            <button
-              className={page === 'conversation' ? 'active' : ''}
-              aria-current={page === 'conversation' ? 'page' : undefined}
-              onClick={() => setPage('conversation')}
-              disabled={busy}
-            >
-              <MessageCircle size={18} aria-hidden="true" />
-              {t('对话模式', 'Conversation')}
-            </button>
-            <button
-              className={page === 'settings' ? 'active' : ''}
-              onClick={() => setPage('settings')}
-              disabled={busy}
-            >
-              <Settings2 size={18} />
-              {t('模型设置', 'Model Settings')}
-            </button>
-            <button
-              className={page === 'help' ? 'active' : ''}
-              onClick={() => setPage('help')}
-              disabled={busy}
-            >
-              <BookOpen size={18} />
-              {t('使用指南', 'User Guide')}
-            </button>
+          {officeBridge ? (
+            // Inside Office the host is fixed, so show it instead of buttons that can never work.
+            <p className="app-current">
+              <HostIcon size={19} aria-hidden="true" />
+              <span className="visually-hidden">{t('当前应用：', 'Current app: ')}</span>
+              <span>{HOST_NAMES[host]}</span>
+            </p>
+          ) : (
+            <div className="app-picker" aria-label={t('选择 Office 应用', 'Choose an Office app')}>
+              {(Object.keys(HOST_NAMES) as HostKind[]).map((kind) => {
+                const Icon = ICONS[kind];
+                return (
+                  <button
+                    key={kind}
+                    className={`app-nav ${host === kind ? 'active' : ''}`}
+                    aria-pressed={host === kind}
+                    disabled={busy}
+                    onClick={() => switchHost(kind)}
+                  >
+                    <Icon size={19} aria-hidden="true" />
+                    <span>{HOST_NAMES[kind]}</span>
+                    <ChevronRight size={15} className="nav-chevron" aria-hidden="true" />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <nav className="utility-nav" aria-label={t('页面', 'Pages')}>
+            {NAV_ITEMS.map(({ page: target, Icon, short, name }) => (
+              <button
+                key={target}
+                className={page === target ? 'active' : ''}
+                aria-current={page === target ? 'page' : undefined}
+                aria-label={name() === short() ? undefined : name()}
+                onClick={() => navigate(target)}
+                disabled={busy}
+              >
+                <Icon size={18} aria-hidden="true" />
+                {short()}
+              </button>
+            ))}
           </nav>
         </div>
         <div className="sidebar-foot">
@@ -204,17 +234,17 @@ export default function App({ officeBridge }: Props) {
               : page === 'help'
                 ? t('使用指南', 'User Guide')
                 : page === 'conversation'
-                  ? t('对话模式', 'Conversation')
+                  ? t('对话模式', 'Chat')
                   : `${HOST_NAMES[host]} / ${t('工作台', 'Workbench')}`}
           </span>
-          <span>
-            <Monitor size={14} />
-            {nativeWorkbench()
-              ? t('本机工作台', 'Desktop workbench')
-              : officeBridge
-                ? t('Office 加载项', 'Office add-in')
-                : t('交互演示', 'Interactive demo')}
-          </span>
+          {officeBridge && (
+            <span>
+              <Monitor size={14} aria-hidden="true" />
+              {nativeWorkbench()
+                ? t('本机工作台', 'Desktop workbench')
+                : t('Office 加载项', 'Office add-in')}
+            </span>
+          )}
         </header>
         <main id="main" className="main-content">
           {languageSaveFailed && (
@@ -235,7 +265,7 @@ export default function App({ officeBridge }: Props) {
               state={profiles}
               onSave={save}
               sharedActions={profileController.actions}
-              onBack={() => setPage('work')}
+              onBack={() => navigate('work')}
             />
           ) : page === 'help' ? (
             <section className="help-page">
@@ -314,7 +344,7 @@ export default function App({ officeBridge }: Props) {
               profiles={profiles}
               visible={page === 'conversation'}
               onChooseModel={(id) => profileController.activate(id)}
-              onSettings={() => setPage('settings')}
+              onSettings={() => navigate('settings')}
               onBusyChange={setConversationBusy}
             />
           </div>
@@ -324,7 +354,7 @@ export default function App({ officeBridge }: Props) {
               bridge={bridge}
               profiles={profiles}
               onChooseModel={(id) => profileController.activate(id)}
-              onSettings={() => setPage('settings')}
+              onSettings={() => navigate('settings')}
               onBusyChange={setWorkBusy}
               demoScenario={demoScenario}
               presentationMode={presentationMode}

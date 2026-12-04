@@ -978,20 +978,14 @@ pre {
   flex-wrap: wrap;
   gap: 8px 24px;
 }
+/* The page scrolls the conversation; the composer below stays pinned to the viewport. */
 .conversation-transcript {
-  max-height: min(520px, 60dvh);
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-gutter: stable;
-  padding: 4px 12px 4px 4px;
+  padding: 4px;
   border-block: 1px solid var(--line);
-}
-.conversation-transcript:focus-visible {
-  outline: 3px solid #d0a23f;
-  outline-offset: 3px;
 }
 .conversation-exchange {
   padding-block: 16px;
+  scroll-margin-top: 16px;
 }
 .conversation-exchange + .conversation-exchange {
   border-top: 1px solid var(--line);
@@ -1043,13 +1037,21 @@ pre {
   color: var(--muted);
 }
 .conversation-composer {
-  padding-top: 24px;
+  margin-top: 12px;
+  padding: 12px 0;
+  background: var(--surface);
+}
+.conversation-composer.pinned {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  border-top: 1px solid var(--line);
 }
 .conversation-composer label {
   margin-bottom: 8px;
 }
 .conversation-composer textarea {
-  min-height: 110px;
+  min-height: 64px;
 }
 .conversation-send-row {
   margin-top: 12px;
@@ -1257,6 +1259,23 @@ pre {
 }
 .generate-button svg:first-child {
   margin-right: auto;
+}
+.generate-blocker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  line-height: 1.7;
+  color: #54655b;
+}
+.generate-blocker p {
+  margin: 0;
+}
+.generate-blocker .text-button {
+  min-height: 32px;
+  font-size: 12px;
 }
 .privacy-note {
   display: flex;
@@ -1640,9 +1659,14 @@ pre {
 .notice svg {
   margin-top: 2px;
 }
+/* Notices stay in view instead of rendering below the whole workbench. */
 .global-notice {
+  position: sticky;
+  bottom: 12px;
+  z-index: 4;
   align-items: center;
   justify-content: space-between;
+  box-shadow: 0 6px 24px #163c3422;
 }
 .global-notice .icon-button {
   width: 28px;
@@ -2199,22 +2223,36 @@ summary {
 .brand-header .brand {
   margin: 0;
 }
-.language-control {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--accent);
-}
-.language-control select {
-  width: auto;
+.language-toggle {
   min-height: 32px;
-  padding: 3px 6px;
-  font: inherit;
-  font-size: 13px;
-  color: var(--ink);
-  background: var(--panel, white);
+  padding: 4px 10px;
+  gap: 6px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.language-toggle svg {
+  color: var(--accent);
+  flex: 0 0 auto;
+}
+.language-toggle:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+.app-current {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-height: 44px;
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
 }
 @media (max-width: 720px) {
   .brand-header {
@@ -2222,6 +2260,81 @@ summary {
     align-items: center;
     justify-content: space-between;
     margin-bottom: 14px;
+  }
+}
+/* Narrow panes: navigation never wraps; inside Office the header is a single row. */
+@media (max-width: 600px) {
+  .sidebar {
+    padding: 12px 12px 0;
+  }
+  .brand-header {
+    margin-bottom: 8px;
+  }
+  .brand img {
+    width: 28px;
+    height: 28px;
+  }
+  .brand strong {
+    font-size: 16px;
+  }
+  .app-nav {
+    min-height: 38px;
+  }
+  .utility-nav {
+    margin-top: 6px;
+    flex-wrap: nowrap;
+    gap: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .utility-nav::-webkit-scrollbar {
+    display: none;
+  }
+  .utility-nav button {
+    flex: 0 0 auto;
+    padding: 10px 5px;
+    white-space: nowrap;
+  }
+  .utility-nav button svg {
+    display: none;
+  }
+  /* The scrolling tab row would clip an outer ring, so draw it inside the tab. */
+  .utility-nav button:focus-visible {
+    outline-offset: -3px;
+  }
+  .language-toggle {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+  .office-shell .sidebar {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px 0;
+  }
+  /* Anything scrolled into view clears the sticky one-row header. */
+  .office-shell .main-content * {
+    scroll-margin-top: 60px;
+  }
+  .office-shell .brand,
+  .office-shell .app-current {
+    display: none;
+  }
+  .office-shell .sidebar-main {
+    order: 1;
+    flex: 1;
+    min-width: 0;
+  }
+  .office-shell .brand-header {
+    order: 2;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+  .office-shell .utility-nav {
+    margin-top: 0;
   }
 }
 

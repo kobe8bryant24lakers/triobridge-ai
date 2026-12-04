@@ -61,6 +61,7 @@ export function Conversation({
   const composing = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLFormElement>(null);
   const model = profiles.profiles.find((profile) => profile.id === modelId);
   const unavailable =
     profiles.mode === 'checking' || (profiles.mode === 'shared' && profiles.connection !== 'ready');
@@ -82,9 +83,18 @@ export function Conversation({
     };
   }, []);
   useEffect(() => {
-    if (visible && transcript.current)
-      transcript.current.scrollTop = transcript.current.scrollHeight;
-  }, [exchanges, visible]);
+    // Reveal the newest exchange above the pinned composer. A long answer shows its start.
+    // Runs only when the conversation changes, so returning to this page keeps your place.
+    const latest = transcript.current?.lastElementChild;
+    const form = composer.current;
+    if (!visible || !latest || !form) return;
+    const item = latest.getBoundingClientRect();
+    const limit = form.getBoundingClientRect().top;
+    if (!item.height) return; // Nothing is laid out yet.
+    if (item.top >= 0 && item.bottom <= limit - 12) return;
+    if (item.height > limit - 72) latest.scrollIntoView?.({ block: 'start' });
+    else window.scrollBy({ top: item.bottom - limit + 12 });
+  }, [exchanges]);
 
   async function chooseModel(id: string) {
     if (active) return;
@@ -125,6 +135,8 @@ export function Conversation({
       retry ? items.map((item) => (item.id === id ? pending : item)) : [...items, pending],
     );
     if (!retry) setDraft('');
+    // Send is swapped for Stop while answering; keep focus where the next question is typed.
+    input.current?.focus();
     try {
       const answer = await replyToConversation(model, history, host, controller.signal);
       if (request.current !== controller) return;
@@ -184,7 +196,7 @@ export function Conversation({
   return (
     <section className="conversation" aria-label={t('对话工作区', 'Conversation workspace')}>
       <div className="page-heading">
-        <h1>{t('对话模式', 'Conversation')}</h1>
+        <h1>{t('对话模式', 'Chat')}</h1>
         <p>
           {t(
             '了解插件用法、梳理 PPT 思路，或聊聊其他问题。',
@@ -277,7 +289,6 @@ export function Conversation({
           aria-label={t('对话记录', 'Conversation history')}
           aria-live="polite"
           aria-relevant="additions text"
-          tabIndex={0}
           ref={transcript}
         >
           {exchanges.map((item, index) => (
@@ -348,7 +359,9 @@ export function Conversation({
         </div>
       )}
       <form
-        className="conversation-composer"
+        ref={composer}
+        // Pin only once there is a conversation to scroll; before that it would cover the suggestions.
+        className={`conversation-composer${exchanges.length ? ' pinned' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
           void send();
@@ -358,7 +371,7 @@ export function Conversation({
         <textarea
           id="conversation-input"
           ref={input}
-          rows={3}
+          rows={2}
           value={draft}
           placeholder={t(
             '输入问题，也可以粘贴需要讨论的内容…',

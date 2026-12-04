@@ -161,6 +161,8 @@ export function Workbench({
   const activePlan = useRef<WritePlan | undefined>(undefined);
   const writeTrigger = useRef<HTMLElement | null>(null);
   const outputRef = useRef<HTMLElement>(null);
+  const generateButton = useRef<HTMLButtonElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
   const disposed = useRef(false);
   const active = Boolean(busy) || Boolean(plan) || switchingModel || presentationBusy;
   const sharedUnavailable =
@@ -181,6 +183,53 @@ export function Workbench({
           'Instructions exceed 4,000 characters. Your text is intact. Shorten it before generating.',
         )
       : '';
+
+  // Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
+  function focusIsLost() {
+    const current = document.activeElement as (HTMLElement & { disabled?: boolean }) | null;
+    return (
+      !current || current === document.body || !current.isConnected || Boolean(current.disabled)
+    );
+  }
+  // The first lasting reason Generate is unavailable, shown next to the button.
+  function findGenerateBlocker(): { text: string; settings?: boolean } | undefined {
+    if (pendingCell)
+      return {
+        text: t(
+          '先完成或取消正在编辑的单元格。',
+          'Finish or cancel the cell you are editing first.',
+        ),
+      };
+    if (!model && !isDemoModel)
+      return { text: t('还没有可用的模型。', 'No model is set up yet.'), settings: true };
+    if (!isDemoModel && sharedUnavailable)
+      return {
+        text:
+          profiles.mode === 'checking'
+            ? t('正在读取共享模型设置…', 'Loading shared model settings…')
+            : t(
+                '本机模型服务未就绪，请在模型设置中检查连接。',
+                'The local model service isn’t ready. Check the connection in Model Settings.',
+              ),
+      };
+    if (task.needsSource && !source.trim())
+      return {
+        text: bridge.capabilities.read
+          ? t(
+              '先读取选区，或在上方粘贴参考内容。',
+              'Read the selection or paste source text above first.',
+            )
+          : t('先在上方粘贴参考内容。', 'Paste source text above first.'),
+      };
+    if (task.needsInstruction && !instruction.trim())
+      return { text: t('先填写具体要求。', 'Enter your requirements first.') };
+    if (sourceError || instructionError)
+      return {
+        text: t('内容超出长度上限，请按上方提示缩短。', 'Shorten the text as noted above first.'),
+      };
+  }
+  const generateBlocker = findGenerateBlocker();
+  const showBlocker = Boolean(generateBlocker && !busy);
 
   async function chooseModel(id: string) {
     if (switchingModel) return;
@@ -269,6 +318,7 @@ export function Workbench({
     if (continuing && (!hasResult || outdated || editing || !followUp.trim())) return;
     operation.current = true;
     setNotice(undefined);
+    let succeeded = false;
     try {
       const baseMessages = buildMessages(
         task,
@@ -292,6 +342,12 @@ export function Workbench({
       const controller = new AbortController();
       request.current = controller;
       setBusy('generating');
+      // The pressed control is disabled while generating; keep keyboard focus on something usable.
+      // A fast answer may already have focused the result, so only act while this request runs.
+      requestAnimationFrame(() => {
+        if (request.current === controller && focusIsLost())
+          (continuing ? outputRef : stopButton).current?.focus();
+      });
       const text = isDemoModel
         ? continuing
           ? result
@@ -337,6 +393,7 @@ export function Workbench({
             ),
         });
       setTimeout(() => outputRef.current?.focus(), 0);
+      succeeded = true;
     } catch (error) {
       if (!disposed.current)
         setNotice({
@@ -347,6 +404,10 @@ export function Workbench({
       if (!disposed.current) setBusy('');
       operation.current = false;
       request.current = null;
+      if (!succeeded && !disposed.current)
+        requestAnimationFrame(() => {
+          if (focusIsLost()) (continuing ? outputRef : generateButton).current?.focus();
+        });
     }
   }
   async function prepare(kind: WriteKind, trigger: HTMLElement) {
@@ -529,12 +590,12 @@ export function Workbench({
                   )}
           </p>
         </div>
-        <span className="connection-badge">
-          <span />
-          {bridge.mode === 'demo'
-            ? t('浏览器演示', 'Browser demo')
-            : t('已连接 Office', 'Connected to Office')}
-        </span>
+        {bridge.mode === 'office' && (
+          <span className="connection-badge">
+            <span />
+            {t('已连接 Office', 'Connected to Office')}
+          </span>
+        )}
       </div>
       <div className="model-strip">
         <div className="model-select">
@@ -576,8 +637,8 @@ export function Workbench({
           <ShieldCheck size={16} />
           {isDemoModel
             ? t(
-                '当前使用示例内容与固定输出，体验流程无需连接模型。',
-                'Explore the workflow with sample content and fixed responses.',
+                '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
+                'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
               )
             : t(
                 '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
@@ -831,17 +892,11 @@ export function Workbench({
             )}
             <div className="generate-row">
               <button
+                ref={generateButton}
                 className="primary generate-button"
                 onClick={() => void generate()}
-                disabled={
-                  active ||
-                  pendingCell ||
-                  Boolean(sourceError || instructionError) ||
-                  (!model && !isDemoModel) ||
-                  (!isDemoModel && sharedUnavailable) ||
-                  (task.needsSource && !source.trim()) ||
-                  (task.needsInstruction && !instruction.trim())
-                }
+                disabled={active || Boolean(generateBlocker)}
+                aria-describedby={showBlocker ? 'generate-blocker' : undefined}
               >
                 {busy === 'generating' ? (
                   <LoaderCircle size={18} className="spin" />
@@ -850,30 +905,45 @@ export function Workbench({
                 )}
                 {busy === 'generating'
                   ? t('正在生成…', 'Generating…')
-                  : isDemoModel
-                    ? t('生成演示预览', 'Generate Demo Preview')
-                    : t('生成预览', 'Generate Preview')}
+                  : t('生成预览', 'Generate Preview')}
                 {!busy && <ArrowRight size={17} />}
               </button>
               {busy === 'generating' && (
-                <button className="secondary" onClick={() => request.current?.abort()}>
+                <button
+                  ref={stopButton}
+                  className="secondary"
+                  onClick={() => request.current?.abort()}
+                >
                   <Square size={14} />
                   {t('停止', 'Stop')}
                 </button>
               )}
             </div>
-            <p className="privacy-note">
-              <ShieldCheck size={14} />
-              {isDemoModel
-                ? t(
-                    '演示模式不会向模型发送内容，也不会修改 Office 文件。',
-                    'The demo model does not send content to a model service or change Office files.',
-                  )
-                : t(
-                    '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
-                    'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
-                  )}
-            </p>
+            {showBlocker && (
+              <div className="generate-blocker">
+                <p id="generate-blocker">{generateBlocker!.text}</p>
+                {generateBlocker!.settings && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    disabled={active}
+                    onClick={onSettings}
+                  >
+                    {t('添加模型', 'Add a model')}
+                    <ArrowRight size={14} aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+            )}
+            {!isDemoModel && (
+              <p className="privacy-note">
+                <ShieldCheck size={14} />
+                {t(
+                  '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
+                  'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
+                )}
+              </p>
+            )}
           </section>
           <section
             ref={outputRef}
@@ -1140,22 +1210,6 @@ export function Workbench({
                     {structured ? t('下载 JSON', 'Download JSON') : t('下载文本', 'Download Text')}
                   </button>
                 </div>
-                <EditingConversation
-                  id="workbench-editing"
-                  turns={editingTurns}
-                  value={followUp}
-                  onChange={setFollowUp}
-                  onSubmit={() => {
-                    if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
-                  }}
-                  onReset={() => {
-                    setEditingTurns([]);
-                    setFollowUp('');
-                  }}
-                  disabled={active || pendingCell || editing}
-                  unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
-                  stale={outdated}
-                />
                 <div className="write-actions">
                   {canDocument && (
                     <button
@@ -1253,6 +1307,22 @@ export function Workbench({
                                   'This app or selection does not support writing here. Copy and paste the result manually.',
                                 )}
                 </p>
+                <EditingConversation
+                  id="workbench-editing"
+                  turns={editingTurns}
+                  value={followUp}
+                  onChange={setFollowUp}
+                  onSubmit={() => {
+                    if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
+                  }}
+                  onReset={() => {
+                    setEditingTurns([]);
+                    setFollowUp('');
+                  }}
+                  disabled={active || pendingCell || editing}
+                  unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
+                  stale={outdated}
+                />
               </>
             )}
           </section>
