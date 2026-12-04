@@ -1363,6 +1363,28 @@ pre {
   border-top: 1px solid var(--line);
   padding: 12px 0 20px;
 }
+/* A report's cited files: a small line under each section, and the references at the end. */
+.report-sources {
+  color: var(--muted);
+  font-size: 13px;
+}
+.report-references ol {
+  padding-left: 22px;
+}
+.report-editor-sources ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 0;
+  margin: 4px 0 8px;
+  list-style: none;
+}
+.report-editor-sources li {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow-wrap: anywhere;
+}
 .slide-editor legend {
   padding-right: 8px;
   font-weight: 600;

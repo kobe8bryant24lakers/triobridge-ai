@@ -17,6 +17,7 @@ import {
 } from '../src/office/complex-samples';
 import { parseOutline } from '../src/core/output';
 import { buildMessages, TASKS } from '../src/core/tasks';
+import { setUiLanguage } from '../src/i18n';
 
 describe('structured document validation and conversion', () => {
   it('keeps a short numbered action list with its introduction and prevents split item lines', () => {
@@ -269,5 +270,77 @@ describe('typed spreadsheet output', () => {
     expect(columnName(0)).toBe('A');
     expect(columnName(11)).toBe('L');
     expect(columnName(26)).toBe('AA');
+  });
+});
+
+describe('report sources', () => {
+  const cited = (title = '季度经营报告', headings = ['收入', '风险']) =>
+    JSON.stringify({
+      title,
+      sections: [
+        {
+          heading: headings[0],
+          paragraphs: ['九月收入 1840 万。'],
+          sources: ['季度数据.xlsx', '会议纪要.docx'],
+        },
+        { heading: headings[1], bullets: ['供应链风险待补充'], sources: ['季度数据.xlsx'] },
+      ],
+    });
+
+  it('parses section sources as named', () => {
+    expect(parseReport(cited()).sections[0].sources).toEqual(['季度数据.xlsx', '会议纪要.docx']);
+    const many = JSON.parse(cited());
+    many.sections[0].sources = Array.from({ length: 41 }, (_, i) => `f${i}.md`);
+    expect(() => parseReport(JSON.stringify(many))).toThrow();
+    const empty = JSON.parse(cited());
+    empty.sections[0].sources = [''];
+    expect(() => parseReport(JSON.stringify(empty))).toThrow();
+  });
+
+  it("adds source lines and references in the report's language", () => {
+    const text = reportToText(parseReport(cited()));
+    expect(text).toContain('九月收入 1840 万。\n\n来源：季度数据.xlsx、会议纪要.docx');
+    expect(text).toContain('• 供应链风险待补充\n\n来源：季度数据.xlsx');
+    expect(text.endsWith('参考资料\n\n1. 季度数据.xlsx\n2. 会议纪要.docx')).toBe(true);
+    setUiLanguage('en');
+    try {
+      expect(reportToText(parseReport(cited()))).toContain('来源：季度数据.xlsx、会议纪要.docx');
+    } finally {
+      setUiLanguage('zh-CN');
+    }
+    const english = reportToText(
+      parseReport(
+        JSON.stringify({
+          title: 'Quarterly review',
+          sections: [{ heading: 'Revenue', paragraphs: ['Up 12%.'], sources: ['notes.md'] }],
+        }),
+      ),
+    );
+    expect(english).toContain('Up 12%.\n\nSources: notes.md');
+    expect(english.endsWith('References\n\n1. notes.md')).toBe(true);
+  });
+
+  it('writes source lines and references into Word HTML, escaped', () => {
+    const html = reportToHtml(parseReport(cited()));
+    expect(html).toMatch(
+      /<p style="[^"]*font-size:9pt;color:#595959;[^"]*">来源：季度数据\.xlsx、会议纪要\.docx<\/p>/,
+    );
+    expect(html).toMatch(
+      />参考资料<\/h2><ol>(<li[^>]*>季度数据\.xlsx<\/li>)(<li[^>]*>会议纪要\.docx<\/li>)<\/ol>/,
+    );
+    const odd = JSON.parse(cited());
+    odd.sections[1].sources = ['a<b>&c.md'];
+    expect(reportToHtml(parseReport(JSON.stringify(odd)))).toContain('a&lt;b&gt;&amp;c.md');
+  });
+
+  it('keeps reports without sources as they were', () => {
+    const plain = parseReport(
+      JSON.stringify({ title: '行动', sections: [{ heading: '计划', paragraphs: ['内容'] }] }),
+    );
+    const empty = { ...plain, sections: plain.sections.map((s) => ({ ...s, sources: [] })) };
+    for (const render of [reportToText, reportToHtml]) {
+      expect(render(plain)).not.toMatch(/来源|参考资料|Sources|References/);
+      expect(render(empty)).toBe(render(plain));
+    }
   });
 });

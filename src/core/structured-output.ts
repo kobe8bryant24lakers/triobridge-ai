@@ -51,7 +51,7 @@ export function parseReport(raw: string): ReportContent {
     if (!value || typeof value !== 'object' || Array.isArray(value))
       throw new Error(`${label}格式无效。`);
     const section = value as Record<string, unknown>;
-    knownFields(section, ['heading', 'paragraphs', 'bullets', 'table'], label);
+    knownFields(section, ['heading', 'paragraphs', 'bullets', 'table', 'sources'], label);
     const result: ReportSection = {
       heading: text(section.heading, 100, `${label}标题`),
       paragraphs: texts(section.paragraphs ?? [], 8, 4000, `${label}段落`),
@@ -80,6 +80,8 @@ export function parseReport(raw: string): ReportContent {
     }
     if (!result.paragraphs.length && !result.bullets.length && !result.table)
       throw new Error(`${label}需要正文、要点或表格。`);
+    if (section.sources !== undefined)
+      result.sources = texts(section.sources, 40, 200, `${label}来源`);
     return result;
   });
   return { title, sections };
@@ -169,6 +171,32 @@ export function hasExplicitListNumbers(items: string[]): boolean {
   );
 }
 
+/**
+ * The words that cite a report's files, in the report's own language (CJK in its title or a
+ * heading), not the interface's: a Chinese report keeps 来源 in an English interface.
+ */
+export function reportSourceLabels(report: ReportContent): {
+  prefix: string;
+  separator: string;
+  references: string;
+} {
+  const chinese = [report.title, ...report.sections.map((section) => section.heading)].some(
+    (value) => /[\u3400-\u9fff]/.test(value),
+  );
+  return chinese
+    ? { prefix: '来源：', separator: '、', references: '参考资料' }
+    : { prefix: 'Sources: ', separator: ', ', references: 'References' };
+}
+/** Every file the report cites, once, in order of first use. */
+export function reportReferences(report: ReportContent): string[] {
+  return [...new Set(report.sections.flatMap((section) => section.sources ?? []))];
+}
+const sourceLine = (report: ReportContent, sources: string[] | undefined) => {
+  if (!sources?.length) return undefined;
+  const labels = reportSourceLabels(report);
+  return labels.prefix + sources.join(labels.separator);
+};
+
 export function reportToText(report: ReportContent): string {
   return [
     report.title,
@@ -182,8 +210,17 @@ export function reportToText(report: ReportContent): string {
         ...(section.table
           ? [section.table.headers.join('\t'), ...section.table.rows.map((row) => row.join('\t'))]
           : []),
+        ...(sourceLine(report, section.sources) ? [sourceLine(report, section.sources)] : []),
       ].join('\n\n'),
     ),
+    ...(reportReferences(report).length
+      ? [
+          reportSourceLabels(report).references,
+          reportReferences(report)
+            .map((name, index) => `${index + 1}. ${name}`)
+            .join('\n'),
+        ]
+      : []),
   ].join('\n\n');
 }
 export function tableToText(table: TableContent): string {
@@ -255,10 +292,21 @@ export function reportToHtml(report: ReportContent): string {
           )
           .join('') +
         (numbered ? bullets : bullets ? `<ul>${bullets}</ul>` : '') +
-        table
+        table +
+        (sourceLine(report, section.sources)
+          ? `<p style="font-size:9pt;color:#595959;margin:2pt 0 10pt;">${escapeHtml(sourceLine(report, section.sources)!)}</p>`
+          : '')
       );
     })
-    .join('')}</body></html>`;
+    .join('')}${
+    reportReferences(report).length
+      ? `<h2 style="font-size:16pt;color:#000;${keepNext}">${escapeHtml(reportSourceLabels(report).references)}</h2><ol>${reportReferences(
+          report,
+        )
+          .map((name) => `<li style="${paragraphStyle}">${escapeHtml(name)}</li>`)
+          .join('')}</ol>`
+      : ''
+  }</body></html>`;
 }
 
 function compactReportTable(
