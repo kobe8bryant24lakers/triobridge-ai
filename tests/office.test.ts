@@ -791,6 +791,162 @@ describe('Excel formula target', () => {
   });
 });
 
+describe('Excel formula writes', () => {
+  /**
+   * A target E2 beside a table A1:D13: E3:E13 below it, E2:E13 the whole fill. Writing a formula
+   * into E2 gives it an R1C1 form, which the fill copies into every row below.
+   */
+  function setup(options: { rows?: number; supported?: string[]; calculationMode?: string } = {}) {
+    const rows = options.rows ?? 13;
+    office(options.supported ?? ['ExcelApi:1.1', 'ExcelApi:1.2', 'ExcelApi:1.7']);
+    const below = {
+      address: `Sheet1!E3:E${rows}`,
+      formulas: Array.from({ length: rows - 2 }, () => [''] as unknown[]),
+      values: Array.from({ length: rows - 2 }, () => [''] as unknown[]),
+      formulasR1C1: undefined as unknown,
+      load: vi.fn(),
+    };
+    const writes: string[] = [];
+    let formula: unknown = '';
+    const target = {
+      address: 'Sheet1!E2',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 1,
+      columnIndex: 4,
+      values: [['']] as unknown[][],
+      text: [['']],
+      load: vi.fn(),
+      get formulas() {
+        return [[formula]];
+      },
+      set formulas(value: unknown[][]) {
+        if (options.calculationMode === 'throw') throw new Error('合并单元格无法写入');
+        formula = value[0][0];
+        writes.push(String(formula));
+      },
+      get formulasR1C1() {
+        return [[`R1C1:${formula}`]];
+      },
+      getOffsetRange: () => ({ getResizedRange: () => below }),
+      getSurroundingRegion: () => region,
+      worksheet: { id: 'sheet-id', name: 'Sheet1', load: vi.fn(), getUsedRange: () => region },
+    };
+    const region = {
+      rowIndex: 0,
+      columnIndex: 0,
+      rowCount: rows,
+      columnCount: 4,
+      load: vi.fn(),
+    };
+    const full = {
+      text: Array.from({ length: rows - 1 }, () => ['1']),
+      load: vi.fn(),
+    };
+    const ranges: Record<string, unknown> = {
+      E2: target,
+      [`E3:E${rows}`]: below,
+      [`E2:E${rows}`]: full,
+    };
+    const getRange = vi.fn((address: string) => ranges[address]);
+    const application = {
+      calculationMode: options.calculationMode === 'Manual' ? 'Manual' : 'Automatic',
+      calculationState: 'Done',
+      load: vi.fn(),
+    };
+    const context = {
+      workbook: {
+        // Writes never use the selection once a target was captured.
+        getSelectedRange: () => ({ ...target, address: 'Sheet1!H9' }),
+        worksheets: { getItem: vi.fn(() => ({ getRange })) },
+        application,
+      },
+      sync: vi.fn().mockResolvedValue(undefined),
+    };
+    vi.stubGlobal('Excel', { run: (cb: (ctx: typeof context) => unknown) => cb(context) });
+    const captured = {
+      address: 'Sheet1!E2',
+      worksheetId: 'sheet-id',
+      context: '{}',
+      label: 'Sheet1!E2 · 表格 A1:D13',
+    };
+    const prepare = async () =>
+      (await createOfficeBridge('excel')).prepareWrite('formula', undefined, undefined, captured);
+    return { target, below, full, writes, getRange, prepare };
+  }
+
+  it('offers the target cell alone or the column down to the end of the table', async () => {
+    const { prepare } = setup();
+    const plan = await prepare();
+    expect(plan.label).toContain('Sheet1!E2');
+    expect(plan.choices?.map((choice) => choice.id)).toEqual(['cell', 'column']);
+    expect(plan.choices![1].label).toContain('E2:E13');
+    expect(plan.choices![1].label).toContain('12 行');
+  });
+
+  it('writes only the captured cell, even after the selection moved', async () => {
+    const { prepare, writes, below } = setup();
+    await (await prepare()).commit('=B2-C2', 'cell');
+    expect(writes).toEqual(['=B2-C2']);
+    expect(below.formulasR1C1).toBeUndefined();
+  });
+
+  it("fills the column with the target's R1C1 formula, so each row follows its row", async () => {
+    const { prepare, writes, below } = setup();
+    const outcome = await (await prepare()).commit('=B2-C2', 'column');
+    expect(writes).toEqual(['=B2-C2']);
+    expect(below.formulasR1C1).toEqual(Array.from({ length: 11 }, () => ['R1C1:=B2-C2']));
+    expect(outcome && outcome.done).toContain('E2:E13');
+  });
+
+  it('keeps data below the target: no column fill, and says why', async () => {
+    const { prepare, below } = setup();
+    below.values[5] = [7];
+    below.formulas[5] = [7];
+    const plan = await prepare();
+    expect(plan.choices).toBeUndefined();
+    expect(plan.warning).toContain('E8');
+  });
+
+  it('names formulas a column fill would replace', async () => {
+    const { prepare, below } = setup();
+    below.formulas[0] = ['=1'];
+    below.values[0] = [1];
+    const plan = await prepare();
+    expect(plan.choices![1].warning).toContain('E3');
+  });
+
+  it('leaves the column fill out for tables over 5,000 rows', async () => {
+    const { prepare } = setup({ rows: 6002 });
+    const plan = await prepare();
+    expect(plan.choices).toBeUndefined();
+    expect(plan.warning).toContain('5,000');
+  });
+
+  it('reports formula errors with their cells, and manual calculation as unverified', async () => {
+    const errored = setup();
+    errored.full.text[3] = ['#DIV/0!'];
+    const outcome = await (await errored.prepare()).commit('=B2/C2', 'column');
+    expect(outcome && outcome.warning).toContain('E5');
+    const manual = setup({ calculationMode: 'Manual' });
+    const unverified = await (await manual.prepare()).commit('=B2/C2', 'cell');
+    expect(unverified && unverified.warning).toContain('手动');
+  });
+
+  it('refuses a fill whose cells changed after the dialog opened, before writing anything', async () => {
+    const { prepare, below, writes } = setup();
+    const plan = await prepare();
+    below.values[6] = ['新数据'];
+    await expect(plan.commit('=B2-C2', 'column')).rejects.toThrow('已经变化');
+    expect(writes).toEqual([]);
+  });
+
+  it('rejects the commit when Excel refuses the write', async () => {
+    const { prepare } = setup({ calculationMode: 'throw' });
+    await expect((await prepare()).commit('=B2-C2', 'cell')).rejects.toThrow('合并单元格');
+  });
+});
+
 describe('PowerPoint outline write boundaries', () => {
   function setup(modern = false) {
     office(['PowerPointApi:1.4', ...(modern ? ['PowerPointApi:1.10'] : [])]);
