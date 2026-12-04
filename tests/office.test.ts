@@ -765,6 +765,26 @@ describe('Excel formula target', () => {
     expect(JSON.parse(target.context).table).toBe('A1:D13');
   });
 
+  it('reads the sheet’s data for a cell set apart from the table, such as a total under a gap', async () => {
+    const { cell, getUsedRange } = setup();
+    cell.address = 'Sheet1!B15';
+    cell.getSurroundingRegion.mockReturnValue({
+      address: 'Sheet1!B15',
+      rowCount: 1,
+      columnCount: 1,
+      rowIndex: 14,
+      columnIndex: 1,
+      load: vi.fn(),
+      getCell: () => ({ getResizedRange: () => ({ values: [['']], text: [['']], load: vi.fn() }) }),
+    } as never);
+    const target = await (await createOfficeBridge('excel')).formulaTarget!();
+    expect(getUsedRange).toHaveBeenCalled();
+    const context = JSON.parse(target.context);
+    expect(context).toMatchObject({ target: 'B15', table: 'A1:D13', rows: 13 });
+    expect(context.values[0]).toEqual(['列0', '列1', '列2', '列3']);
+    expect(target.label).toContain('A1:D13');
+  });
+
   it('samples the header and 30 rows of up to 20 columns, with long cells clipped', async () => {
     const { grid } = setup(undefined, 40, 25);
     grid[1][0] = '长'.repeat(300);

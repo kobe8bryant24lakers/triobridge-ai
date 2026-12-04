@@ -372,8 +372,8 @@ const localAddress = (address: string) => address.slice(address.lastIndexOf('!')
 
 /**
  * Captures the selected cell as a formula's target, with the table around it: the surrounding
- * region (ExcelApi 1.7), else the sheet's used range. The model reads the table's header and
- * first rows, clipped, so its references fit the sheet.
+ * region (ExcelApi 1.7), else (or for a cell standing alone) the sheet's used range. The model
+ * reads the table's header and first rows, clipped, so its references fit the sheet.
  */
 async function excelFormulaTarget(): Promise<FormulaTarget> {
   return Excel.run(async (context) => {
@@ -385,11 +385,18 @@ async function excelFormulaTarget(): Promise<FormulaTarget> {
       throw new Error(
         t('请先选中一个要放公式的单元格。', 'Select the one cell for the formula first.'),
       );
-    const region = supports('ExcelApi', '1.7')
+    let region = supports('ExcelApi', '1.7')
       ? cell.getSurroundingRegion()
       : cell.worksheet.getUsedRange();
     region.load(['address', 'rowCount', 'columnCount']);
     await context.sync();
+    // A cell set apart by a blank row or column, such as a total under a gap, is its own region:
+    // read the sheet's data instead.
+    if (region.rowCount === 1 && region.columnCount === 1) {
+      region = cell.worksheet.getUsedRange();
+      region.load(['address', 'rowCount', 'columnCount']);
+      await context.sync();
+    }
     const sample = region
       .getCell(0, 0)
       .getResizedRange(

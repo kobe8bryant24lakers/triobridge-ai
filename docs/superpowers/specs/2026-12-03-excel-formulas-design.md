@@ -107,6 +107,8 @@ This piece makes the formula aware of where it goes and what is around it, lets 
   - Ten columns of 50-character notes already exceeded the 30,000-character source limit, so generating failed with "selection too long" though one cell was selected.
 - **A read selection goes with the sampled rows** (goal 2 said without them). The rows are dropped only when the two together exceed the source limit.
   - The source text is often a note, or the target cell itself. Without the rows the model would lose the headers.
+- **A cell set apart from the table reads the sheet's data.** A total under a blank row, or a cell past a spacer column, is its own surrounding region, so the used range is read instead.
+  - This wasn't in the approved text. Without it, such a cell sent no table at all.
 - **The target is kept only with its result.** A failed regeneration keeps the previous result and its target, so a formula is never written to a cell selected for a generation that failed.
 - **The write button keeps its label** 写入选中单元格. The 公式目标 line and the dialog's 写入 Sheet1!E2 name the cell before anything is written.
 - **Fills and checks need ExcelApi 1.2.** On 1.1 hosts no target is captured, and the write is a plain write into the selected cell, as before.
