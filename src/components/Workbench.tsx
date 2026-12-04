@@ -85,15 +85,25 @@ const TRANSLATION_LANGUAGES = [
 function formulaSource(target: FormulaTarget, source: string) {
   if (!source.trim()) return target.context;
   const context = JSON.parse(target.context) as Record<string, unknown>;
-  const full = JSON.stringify({ ...context, selection: source });
+  // A read Excel selection is JSON: embed it as data, so its quotes are not escaped again.
+  let selection: unknown = source;
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (parsed && typeof parsed === 'object') selection = parsed;
+  } catch {
+    // Pasted text stays text.
+  }
+  const full = JSON.stringify({ ...context, selection });
   if (full.length <= MAX_SOURCE_LENGTH) return full;
   // Too long together: keep where the formula goes, and the selection the user chose.
-  return JSON.stringify({
+  const brief = JSON.stringify({
     ...context,
     values: undefined,
     displayValues: undefined,
-    selection: source,
+    selection,
   });
+  // Still too long: send the selection as it is, as before targets; the write still goes there.
+  return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
 }
 async function copyText(text: string) {
   if (navigator.clipboard) {

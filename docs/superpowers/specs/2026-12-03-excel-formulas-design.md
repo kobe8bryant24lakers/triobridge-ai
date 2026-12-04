@@ -107,6 +107,7 @@ This piece makes the formula aware of where it goes and what is around it, lets 
   - Ten columns of 50-character notes already exceeded the 30,000-character source limit, so generating failed with "selection too long" though one cell was selected.
 - **A read selection goes with the sampled rows** (goal 2 said without them). The rows are dropped only when the two together exceed the source limit.
   - The source text is often a note, or the target cell itself. Without the rows the model would lose the headers.
+  - A read Excel selection is already JSON, so it goes in as data rather than as a string, whose quotes would be escaped again. If even the target and the selection don't fit, the selection goes alone, as before. The write still goes to the target.
 - **A cell set apart from the table reads the sheet's data.** A total under a blank row, or a cell past a spacer column, is its own surrounding region, so the used range is read instead.
   - This wasn't in the approved text. Without it, such a cell sent no table at all.
 - **The target is kept only with its result.** A failed regeneration keeps the previous result and its target, so a formula is never written to a cell selected for a generation that failed.

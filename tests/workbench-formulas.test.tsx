@@ -137,6 +137,35 @@ describe('formulas for the selected cell', () => {
     expect(trimmed.selection).toHaveLength(29_900);
   });
 
+  it('still sends a long read selection, which escaping inside the context would push over the limit', async () => {
+    reply.mockResolvedValue('=C2/B2');
+    setup();
+    const documentContent = (call: number) =>
+      JSON.parse(String(reply.mock.calls[call][1][1].content)).documentContent as string;
+    // A read Excel selection is JSON; as a string inside the context its quotes would double up.
+    const values = Array.from({ length: 440 }, (_, r) => [`区域${r}`, r * 100, r * 40, r * 60]);
+    const read = JSON.stringify({
+      address: 'Sheet1!A1:D440',
+      values,
+      displayValues: values.map((row) => row.map(String)),
+    });
+    expect(JSON.stringify(read).length).toBeGreaterThan(30_000);
+    fireEvent.change(screen.getByLabelText('参考内容'), { target: { value: read } });
+    await generate();
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(JSON.parse(documentContent(0))).toMatchObject({
+      target: 'E2',
+      selection: { address: 'Sheet1!A1:D440' },
+    });
+    await expectResult('=C2/B2');
+    // Pasted text that cannot fit with the target, even escaped alone, goes as it is.
+    const pasted = '"\n'.repeat(9_999);
+    fireEvent.change(screen.getByLabelText('参考内容'), { target: { value: pasted } });
+    await generate('计算每个区域的毛利率，保留两位小数');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    expect(documentContent(1)).toBe(pasted);
+  });
+
   it('refuses a range and leaves the model alone', async () => {
     const refused = vi.fn().mockRejectedValue(new Error('请先选中一个要放公式的单元格。'));
     setup(refused);
