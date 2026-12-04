@@ -1,6 +1,13 @@
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { DEFAULT_THEME, renderDeck, STANDARD, WIDE } from '../src/presentation/render';
-import { builtInThemes, contrast, readableOn } from '../src/presentation/design-themes';
+import {
+  builtInThemes,
+  contrast,
+  parseThemes,
+  readableOn,
+  STYLE_LABELS,
+  validatedTheme,
+} from '../src/presentation/design-themes';
 import {
   color,
   layoutSlide,
@@ -199,5 +206,52 @@ describe('theme styles: drawing', () => {
         style: 'loud' as unknown as DeckStyle,
       }),
     ).rejects.toThrow('演示稿主题无效');
+  });
+});
+
+describe('theme styles: presets', () => {
+  const valid = {
+    name: '测试',
+    font: 'Arial',
+    headingFont: 'Georgia',
+    accent: '#245887',
+    secondary: '#728DA2',
+    ink: '#172F49',
+    background: '#FFFFFF',
+  };
+
+  it('gives each quick theme its style', () => {
+    expect(builtInThemes().map((theme) => theme.style)).toEqual(['classic', 'bold', 'minimal']);
+    expect([STYLE_LABELS.classic, STYLE_LABELS.bold, STYLE_LABELS.minimal]).toEqual([
+      '经典',
+      '醒目',
+      '简约',
+    ]);
+    setUiLanguage('en');
+    expect(STYLE_LABELS.bold).toBe('Bold');
+  });
+
+  it('keeps a valid style, leaves none when absent and refuses others', () => {
+    expect(validatedTheme({ ...valid, style: 'bold' }).style).toBe('bold');
+    expect('style' in validatedTheme(valid)).toBe(false);
+    expect(() => validatedTheme({ ...valid, style: 'loud' })).toThrow();
+  });
+
+  it('accepts suggested themes that differ only in style, and refuses a misspelt one', () => {
+    const themes = (['classic', 'bold', 'minimal'] as const).map((style, i) => ({
+      ...valid,
+      name: `主题${i}`,
+      style,
+    }));
+    expect(parseThemes(JSON.stringify({ themes })).map((theme) => theme.style)).toEqual([
+      'classic',
+      'bold',
+      'minimal',
+    ]);
+    expect(() =>
+      parseThemes(
+        JSON.stringify({ themes: [...themes.slice(0, 2), { ...themes[2], style: 'loud' }] }),
+      ),
+    ).toThrow();
   });
 });

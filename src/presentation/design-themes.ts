@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { json, object, text } from './validation';
-import type { EditProposal, PresentationSnapshot, PresentationTheme } from './types';
+import type { DeckStyle, EditProposal, PresentationSnapshot, PresentationTheme } from './types';
 
 export interface DeckTheme extends PresentationTheme {
   name: string;
@@ -8,6 +8,37 @@ export interface DeckTheme extends PresentationTheme {
   secondary: string;
 }
 export const themeFonts = ['Aptos', 'Arial', 'Georgia', '等线', '宋体'];
+export const DECK_STYLES: DeckStyle[] = ['classic', 'bold', 'minimal'];
+/** Each deck style's name, in the interface language. */
+export const STYLE_LABELS: Record<DeckStyle, string> = {
+  get classic() {
+    return t('经典', 'Classic');
+  },
+  get bold() {
+    return t('醒目', 'Bold');
+  },
+  get minimal() {
+    return t('简约', 'Minimal');
+  },
+};
+/** What each deck style changes, in one line. */
+export const STYLE_HINTS: Record<DeckStyle, string> = {
+  get classic() {
+    return t(
+      '封面左侧色带，标题下细线。',
+      'A colour band on the cover and a thin rule under titles.',
+    );
+  },
+  get bold() {
+    return t(
+      '封面和章节页铺满主题色，标题下粗短条。',
+      'Covers and section slides in the accent colour, a short thick bar under titles.',
+    );
+  },
+  get minimal() {
+    return t('不用色带和标题线，留白更多。', 'No bands or title rules, more white space.');
+  },
+};
 const rgb = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 export function contrast(a: string, b: string) {
   const lum = (c: string) =>
@@ -68,6 +99,7 @@ export function builtInThemes(brand?: string): DeckTheme[] {
       ink: '#172F49',
       accent: '#245887',
       secondary: '#728DA2',
+      style: 'classic' as const,
     },
     {
       name: t('夜间讲堂', 'After dark'),
@@ -77,6 +109,7 @@ export function builtInThemes(brand?: string): DeckTheme[] {
       ink: '#F2F5ED',
       accent: '#93CEC0',
       secondary: '#D9AD74',
+      style: 'bold' as const,
     },
     {
       name: t('纸本阅读', 'Paper and ink'),
@@ -86,6 +119,7 @@ export function builtInThemes(brand?: string): DeckTheme[] {
       ink: '#372A23',
       accent: '#8C4636',
       secondary: '#727C61',
+      style: 'minimal' as const,
     },
   ].map((v) => ({ ...v, accent: brand || v.accent }));
 }
@@ -102,7 +136,10 @@ export function validatedTheme(value: unknown): DeckTheme {
     return v[key] as string;
   };
   const background = color('background');
+  if (v.style !== undefined && !DECK_STYLES.includes(v.style as DeckStyle))
+    throw Error(t('主题风格无效。', 'Unknown theme style.'));
   return {
+    ...(v.style !== undefined && { style: v.style as DeckStyle }),
     name: text(v.name, 30, t('主题名称', 'Theme name')),
     font: font('font'),
     headingFont: font('headingFont'),
@@ -121,7 +158,15 @@ export function parseThemes(raw: string, brand?: string) {
     new Set(themes.map((s) => s.name)).size !== 3 ||
     new Set(
       themes.map((s) =>
-        JSON.stringify([s.font, s.headingFont, s.accent, s.secondary, s.ink, s.background]),
+        JSON.stringify([
+          s.font,
+          s.headingFont,
+          s.accent,
+          s.secondary,
+          s.ink,
+          s.background,
+          s.style,
+        ]),
       ),
     ).size !== 3
   )

@@ -2499,6 +2499,12 @@ summary {
   padding: 5px;
   font-size: 12px;
 }
+/* The style's name follows the theme's; the check mark keeps the far end. */
+.theme-option-style {
+  margin-inline-end: auto;
+  color: var(--muted);
+  font-size: 11px;
+}
 .theme-data {
   display: grid;
   gap: 2px;
