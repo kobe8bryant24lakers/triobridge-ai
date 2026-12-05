@@ -779,7 +779,7 @@ export function Workbench({
     <>
       <h1 className="sr-only">
         {HOST_NAMES[bridge.host]}
-        {t(' 工作台', ' workbench')}
+        {t(' 工作台', ' Workspace')}
       </h1>
       <WorkbenchHeader
         slots={header}
