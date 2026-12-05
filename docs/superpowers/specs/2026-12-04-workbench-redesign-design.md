@@ -1,6 +1,6 @@
 # Workbench redesign: Office-native layout in porcelain indigo
 
-Status: draft for approval · 2026-12-04
+Status: for approval · 2026-12-04
 
 ## Why
 
@@ -29,7 +29,7 @@ From four mocked-up directions and four palettes (a private design canvas shared
 4. **Review before writing feels familiar.** A text rewrite shows as tracked changes against your selection, like Word's Review tab. A local check also says whether the figures survived.
 5. **Nothing lost.** Every current feature, safety step (confirm dialog, "what gets sent" note), language and entry point keeps working.
 6. **Both widths.** The task pane (320–480px) is one column. The desktop window (960px and up) uses its width: two columns for Word and Excel, three for PowerPoint.
-7. **Light and dark.** The workbench follows Office's theme (see Open questions).
+7. **Light and dark.** The workbench follows Office's theme.
 
 ## Non-goals
 
@@ -110,7 +110,7 @@ There is no green in the UI. "Kept" and success use the brand indigo. Office's o
 ### Icons and mark
 
 - **Icons:** Fluent System Icons (`@fluentui/react-icons`, MIT; tree-shaken; 16 and 20 regular) replace `lucide-react`.
-- **Mark:** today's three-arch mark stays, recoloured in the indigo ramp (`#8FA8F0`, `#4A66B5`, `#23408E`). `public/icon.svg` and the 32px and 80px PNGs are regenerated, and `public/ASSETS.md` is updated (see Open questions).
+- **Mark:** today's three-arch mark stays, recoloured in the indigo ramp (`#8FA8F0`, `#4A66B5`, `#23408E`). `public/icon.svg` and the 32px and 80px PNGs are regenerated, and `public/ASSETS.md` is updated.
 
 ## The shell
 
@@ -182,7 +182,7 @@ States and editing:
 - **Where:** plain-text rewrites in Word and PowerPoint (no Markdown block structure in the result). Headings, lists and tables show Final only, and Markup is disabled with a short reason.
 - **What:** inline tracked changes against the read selection: deletions struck through in `--danger`, insertions underlined in `--brand`. Screen readers hear "inserted" and "deleted".
 - **How:** a token diff. Latin text splits into words and punctuation; Chinese, Japanese and Korean text splits into single characters. The diff is computed locally (Myers/LCS) on at most 30,000 characters, already the source limit.
-- **Per-change accept/reject:** see Open questions. If approved, clicking a change offers Accept / Reject. Apply writes the merged text, and the confirm dialog shows that text.
+- **Per-change accept/reject:** clicking a change, or tabbing to it and pressing Enter, offers Accept / Reject. Every change starts accepted, and the header counts them ("3 of 4 changes"). Apply writes the merged text, and the confirm dialog shows that text. Rejecting every change disables Apply.
 
 ### Figure check (new, local)
 
@@ -290,8 +290,22 @@ The work comes as stacked PRs, released together as v0.16.0.
 - Exact chip lists in Chinese.
 - Timings within the motion rules.
 
-## Open questions (the user's call)
+## Decided by the user
 
-1. **Per-change accept/reject in Markup view.** Include it (my pick: yes, in phase 2)?
-2. **Dark mode in this project.** Include it (my pick: yes, in phase 4) or leave it for later?
-3. **The mark.** Keep today's three arches, recoloured indigo (my pick), or switch to the three bars from the mockups?
+- Direction A, "Inline" (Office-native).
+- Colour 3, "Porcelain indigo".
+- Per-change accept/reject in the markup view: yes.
+- Dark mode, following Office: yes, in this project (phase 4).
+- The mark: keep today's three arches, recoloured indigo.
+
+## Calls made in this design (the user can overrule)
+
+- Own CSS design system rather than Fluent UI React v9 (see Approaches).
+- Fluent System Icons replace `lucide-react`.
+- The language switch moves into the overflow menu, so the 320px header has room. It still names the language it switches to.
+- The version moves from the sidebar to Settings › About.
+- No green in the UI: "kept" and success use indigo; warnings are amber; errors and deletions vermilion.
+- Editing history moves behind "History (n)"; refining is a one-line input.
+- The desktop layout starts at 960px.
+- Stacked PRs per phase, one release (v0.16.0) at the end.
+- The figure check skips Chinese numerals (一百二十) for now.
