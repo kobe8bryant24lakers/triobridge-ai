@@ -142,21 +142,31 @@
   color: var(--brand);
 }
 
-/* Action footer: the split button and Discard, the last action's message, and notes */
+/* Action footer: the split button and Discard, the last action's message, and notes.
+   It stays pinned to the bottom of the view while the result scrolls under it. */
 .action-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
   display: grid;
   gap: 8px;
   margin-top: 16px;
-  padding-top: 12px;
+  padding: 12px 0;
+  background: var(--bg);
   border-top: 1px solid var(--line);
 }
 .action-footer__row {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+/* A long target, such as a sheet name, shortens the main label before anything wraps. */
+.action-footer__row .ui-split-button {
+  flex: 0 1 auto;
 }
 .action-footer__discard {
+  flex: none;
   margin-left: auto;
 }
 .action-footer__note {

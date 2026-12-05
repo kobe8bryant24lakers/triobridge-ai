@@ -174,9 +174,10 @@ test('notices stay in view at the bottom of a narrow pane', async ({ page }) => 
   await page.goto('/');
   await page.getByRole('button', { name: '读取示例选区' }).click();
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '替换选区' }).click();
   await page.getByRole('button', { name: '确认写入', exact: true }).click();
-  const notice = page.locator('.global-notice');
+  // With a result, notices sit in the pinned write footer.
+  const notice = page.getByRole('group', { name: '写入' }).getByRole('status');
   await expect(notice).toContainText('已写入模拟文档');
   await expect
     .poll(async () => {

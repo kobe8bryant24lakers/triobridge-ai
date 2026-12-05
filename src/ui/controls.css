@@ -295,6 +295,9 @@
   border-top-right-radius: 0;
   border-bottom-right-radius: 0;
 }
+.ui-split-button__menu {
+  flex: none;
+}
 .ui-split-button__menu .ui-menu-button__trigger {
   width: 32px;
   padding: 0;

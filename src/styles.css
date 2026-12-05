@@ -812,15 +812,18 @@ pre {
   color: var(--muted);
   margin: 11px 0 25px;
 }
+/* One column in the pane; from 960px a 400px input column and a flexible result column. */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.96fr);
-  gap: 28px;
-  margin-top: 26px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
-.demo-note + .workspace-grid {
-  margin-top: 0;
+@media (min-width: 960px) {
+  .workspace-grid {
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 32px;
+  }
 }
 .section-heading {
   display: flex;
@@ -886,10 +889,6 @@ pre {
   margin-top: 3px;
 }
 .result-area {
-  padding: 18px 20px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -900,9 +899,6 @@ pre {
 .result-area:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
-}
-.result-area.has-result {
-  background: var(--bg);
 }
 .result-area .section-heading {
   margin-bottom: 0;
@@ -920,10 +916,7 @@ pre {
   overflow-wrap: anywhere;
 }
 .result-text {
-  flex: 1;
-  font-size: 13px;
-  line-height: 1.95;
-  margin: 0 0 20px;
+  margin: 0;
 }
 .word-rich-text {
   overflow-wrap: anywhere;
@@ -947,9 +940,20 @@ pre {
   max-height: 560px;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 4px;
-  flex: 1;
+  padding: 12px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 15px;
+  line-height: 1.65;
   overflow-wrap: anywhere;
+}
+/* Editors bring their own fields, so the box steps back while editing. */
+.result-content--editing {
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .field-error {
   color: var(--danger);
@@ -1138,28 +1142,13 @@ pre {
   flex: 1;
   font-size: 12px;
 }
+/* The draft reads as body text, not as its bold label. */
 .result-editor {
   margin-top: 7px;
   min-height: 320px;
   flex: 1;
   font-size: 13px;
-}
-.result-tools {
-  display: flex;
-  gap: 18px;
-  border-top: 1px solid var(--line);
-  padding: 8px 0;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-.result-tools .text-button {
-  font-size: 12px;
-}
-.write-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 3px;
+  font-weight: 400;
 }
 .slide-outline {
   list-style: none;
@@ -1623,16 +1612,6 @@ summary {
     transform: rotate(360deg);
   }
 }
-@media (max-width: 1099px) {
-  .workspace-grid {
-    gap: 20px;
-  }
-}
-@media (max-width: 850px) {
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
 @media (max-width: 600px) {
   :root {
     font-size: 14px;
@@ -1662,9 +1641,6 @@ summary {
   .demo-note {
     font-size: 11px;
     margin-bottom: 22px;
-  }
-  .result-area {
-    padding: 17px;
   }
   .write-comparison {
     grid-template-columns: minmax(0, 1fr);

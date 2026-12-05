@@ -362,7 +362,7 @@ export function TableEditor({
         )}
         <div className="button-row">
           <button className="secondary" onClick={apply} disabled={disabled || !dirty}>
-            {t('应用单元格修改', 'Apply Cell Changes')}
+            {t('应用单元格修改', 'Apply cell changes')}
           </button>
           <button
             className="text-button"
@@ -374,7 +374,7 @@ export function TableEditor({
               setType(cellType(table.rows[selected[0]][selected[1]]));
             }}
           >
-            {t('取消修改', 'Cancel Changes')}
+            {t('取消修改', 'Cancel changes')}
           </button>
         </div>
         {dirty && (

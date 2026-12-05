@@ -119,6 +119,18 @@ describe('result panel', () => {
     expect(await panel().findByText('原文中没有：41.7%')).toBeInTheDocument();
   });
 
+  it('names the total when it lists only the first figures', async () => {
+    reply.mockResolvedValueOnce('数据：1、2、3、4、5、6、7、8、9、10。');
+    setup();
+    source('没有数字的原文。');
+    instruct('写一份通知');
+    await generate();
+    // In Chinese, "A、B 等 N 个" gives the total, not how many are left out.
+    expect(
+      await panel().findByText('原文中没有：1、2、3、4、5、6、7、8 等 10 个'),
+    ).toBeInTheDocument();
+  });
+
   it('counts report figures from the files as source', async () => {
     reply.mockResolvedValueOnce(
       JSON.stringify({

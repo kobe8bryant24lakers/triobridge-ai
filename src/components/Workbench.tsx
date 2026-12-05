@@ -251,6 +251,8 @@ export function Workbench({
     retry: 'generate' | 'follow-up' | 'outline';
   }>();
   const [outdated, setOutdated] = useState(false);
+  // Counts finished generations; each one brings the new result into view.
+  const [revealed, setRevealed] = useState(0);
   const [plan, setPlan] = useState<WritePlan>();
   const [writeKind, setWriteKind] = useState<WriteKind>('replace');
   const [writeValue, setWriteValue] = useState('');
@@ -455,6 +457,14 @@ export function Workbench({
     onBusyChange(active);
     return () => onBusyChange(false);
   }, [active, onBusyChange]);
+  // After the render that shows a new result, focus it and bring it into view. Focus
+  // alone leaves a half-visible result where it is, under the pinned footer of a pane.
+  useEffect(() => {
+    if (!revealed) return;
+    const panel = outputRef.current;
+    panel?.focus({ preventScroll: true });
+    panel?.scrollIntoView?.({ block: 'nearest' });
+  }, [revealed]);
   useEffect(() => {
     setModelId(profiles.activeId || (bridge.mode === 'demo' ? '__demo__' : ''));
   }, [profiles.activeId, bridge.mode]);
@@ -696,7 +706,7 @@ export function Workbench({
               'The demo model keeps the current preview. Connect a real model to refine it across turns.',
             ),
         });
-      setTimeout(() => outputRef.current?.focus(), 0);
+      setRevealed((count) => count + 1);
       succeeded = true;
     } catch (error) {
       if (!disposed.current)
@@ -1090,11 +1100,10 @@ export function Workbench({
       keep: keepsFigures,
     });
   }, [hasResult, generatedFrom, task.output, files, report, result, keepsFigures]);
+  // The first eight figures; Chinese then gives the total (等 N 个), English what's left.
   const figureList = (figures: string[]) =>
     figures.slice(0, 8).join(t('、', ', ')) +
-    (figures.length > 8
-      ? t(` 等 ${figures.length - 8} 个`, ` and ${figures.length - 8} more`)
-      : '');
+    (figures.length > 8 ? t(` 等 ${figures.length} 个`, ` and ${figures.length - 8} more`) : '');
   const resultChecks = [
     figureCheck && keepsFigures && figureCheck.sourceCount > 0 && !figureCheck.missing.length && (
       <p key="kept" className="result-check" role="status">
@@ -1640,7 +1649,7 @@ export function Workbench({
                 </p>
               )}
               <div
-                className="result-content"
+                className={`result-content${editing ? ' result-content--editing' : ''}`}
                 tabIndex={editing ? undefined : 0}
                 role="region"
                 aria-label={t('结果内容', 'Result content')}

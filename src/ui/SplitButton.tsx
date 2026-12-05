@@ -36,9 +36,10 @@ export function SplitButton({
         icon={icon}
         onClick={onClick}
         disabled={disabled}
+        title={label}
         className="ui-split-button__main"
       >
-        {label}
+        <span>{label}</span>
       </Button>
       {split && (
         <MenuButton

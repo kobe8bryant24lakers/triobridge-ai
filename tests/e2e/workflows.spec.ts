@@ -11,8 +11,7 @@ test('Word previews the edited Markdown as headings and lists through confirmati
   await page.getByLabel('编辑结果').fill('## 本周进展\n\n- **文档**已完成');
   await page.getByRole('button', { name: '完成编辑' }).click();
   for (const name of ['结果内容', '即将写入的结果']) {
-    if (name === '即将写入的结果')
-      await page.getByRole('button', { name: '替换已读取选区' }).click();
+    if (name === '即将写入的结果') await page.getByRole('button', { name: '替换选区' }).click();
     const preview = page.getByRole('region', { name, exact: true });
     await expect(preview.getByRole('heading', { name: '本周进展', level: 2 })).toBeVisible();
     await expect(preview.getByRole('listitem').locator('strong')).toHaveText('文档');
@@ -32,19 +31,22 @@ test('Word: preview, cancel write, then confirm; manual edits invalidate source 
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
   await expect(page.getByText('查看模拟文档 · 已应用的内容')).not.toBeVisible();
-  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '替换选区' }).click();
   await expect(page.getByRole('dialog')).toBeVisible();
   await page.getByRole('button', { name: '返回检查' }).click();
   await expect(page.getByText('查看模拟文档 · 已应用的内容')).not.toBeVisible();
-  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '替换选区' }).click();
   await page.getByRole('button', { name: '确认写入', exact: true }).click();
   await expect(page.getByText('已写入', { exact: true })).toBeVisible();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('本季度，团队');
+  await page.getByRole('button', { name: '显示原文' }).click();
   await page.getByLabel('参考内容').fill('手动粘贴的文本');
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
+  await page.getByRole('button', { name: '重新生成', exact: true }).click();
   await expect(page.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
-  await expect(page.getByRole('button', { name: '替换已读取选区' })).not.toBeVisible();
+  // Typed text has no selection to replace, so inserting becomes the main write.
+  await expect(page.getByRole('button', { name: '插入到光标处' })).toBeVisible();
+  await expect(page.getByRole('button', { name: '替换选区' })).not.toBeVisible();
 });
 
 test('Excel: generate formula and write to the reviewed cell', async ({ page }) => {
@@ -53,7 +55,7 @@ test('Excel: generate formula and write to the reviewed cell', async ({ page }) 
   await page.getByLabel('具体要求').fill('计算 B2:B4 合计');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.formula-text')).toHaveText('=SUM(B2:B4)');
-  await page.getByRole('button', { name: '写入选中单元格' }).click();
+  await page.getByRole('button', { name: '写入 销售汇总!B6' }).click();
   await expect(page.getByRole('dialog')).toContainText('B6');
   await page.getByRole('button', { name: '确认写入', exact: true }).click();
   await expect(page.getByText('已写入', { exact: true })).toBeVisible();
@@ -101,7 +103,7 @@ test('cancellation and model HTTP errors remain recoverable', async ({ page }) =
   await page.getByRole('button', { name: '连接并保存' }).click();
   await expect(page.getByRole('alert')).toContainText('API Key 无效');
   await page.getByRole('button', { name: '返回工作台' }).click();
-  await page.getByRole('button', { name: '读取示例选区' }).click();
+  await page.getByRole('button', { name: '重新读取' }).click();
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('API Key 无效');
   await expect(page.getByRole('button', { name: '生成预览', exact: true })).toBeEnabled();
@@ -128,11 +130,11 @@ test('keyboard users can inspect both overflowing confirmation previews', async 
       Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行：用于检查键盘滚动的长段落。`).join('\n'),
     );
   await page.getByRole('button', { name: '完成编辑' }).click();
-  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '替换选区' }).click();
   await page.getByRole('button', { name: '确认写入', exact: true }).click();
-  await page.getByRole('button', { name: '读取示例选区' }).click();
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await page.getByRole('button', { name: '替换已读取选区' }).click();
+  await page.getByRole('button', { name: '重新读取' }).click();
+  await page.getByRole('button', { name: '重新生成', exact: true }).click();
+  await page.getByRole('button', { name: '替换选区' }).click();
   await expect(page.getByRole('button', { name: '返回检查' })).toBeFocused();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('button', { name: '确认写入', exact: true })).toBeFocused();
@@ -174,7 +176,7 @@ test('Word: a report from a file, outlined first, inserts with its sources', asy
   await expect(page.getByRole('region', { name: '结果内容', exact: true })).toContainText(
     '来源：notes.md',
   );
-  await page.getByRole('button', { name: '插入排版报告' }).click();
+  await page.getByRole('button', { name: '插入报告' }).click();
   await expect(page.getByRole('dialog')).toContainText('来源：notes.md');
   await page.getByRole('button', { name: '确认写入', exact: true }).click();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
