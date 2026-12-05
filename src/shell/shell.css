@@ -138,6 +138,13 @@
   }
 }
 
+/* Anything scrolled into view clears the sticky header. Only page content carries the
+   margin: focusing something in the header itself must never scroll the page. */
+.app-messages *,
+.main-content * {
+  scroll-margin-top: calc(var(--header-height) + 8px);
+}
+
 /* Message bars sit in the flow under the header; they never cover content. */
 .app-messages {
   display: grid;

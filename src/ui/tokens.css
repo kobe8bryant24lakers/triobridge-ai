@@ -81,7 +81,6 @@ html {
   accent-color: var(--brand);
   scrollbar-color: var(--control-stroke) transparent;
   scrollbar-width: thin;
-  scroll-padding-top: calc(var(--header-height) + 8px);
 }
 
 :focus-visible {

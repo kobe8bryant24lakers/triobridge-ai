@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { chooseTask } from './shell-helpers';
 
 for (const host of ['word', 'excel', 'powerpoint'] as const) {
   test(`${host} runs its English demo and keeps the draft when switching back to Chinese`, async ({
@@ -7,8 +8,7 @@ for (const host of ['word', 'excel', 'powerpoint'] as const) {
     await page.goto('/?demo-host=' + host);
     const language = page.getByRole('button', { name: /Switch interface language/ });
     await language.click();
-    if (host === 'powerpoint')
-      await page.getByRole('button', { name: 'Text and Outlines' }).click();
+    if (host === 'powerpoint') await chooseTask(page, 'Text');
     await page.getByRole('button', { name: 'Read Sample Selection' }).click();
     const source = page.getByLabel('Source text', { exact: true });
     expect(await source.inputValue()).toMatch(

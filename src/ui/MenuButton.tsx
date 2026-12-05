@@ -88,7 +88,7 @@ export function MenuButton({
   }
   function close(returnFocus: boolean) {
     setOpen(false);
-    if (returnFocus) trigger.current?.focus();
+    if (returnFocus) trigger.current?.focus({ preventScroll: true });
   }
 
   // Focus the starting item, then keep the menu inside the viewport.
