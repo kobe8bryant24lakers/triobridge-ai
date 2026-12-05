@@ -1,4 +1,5 @@
 @import './ui/tokens.css';
+@import './ui/controls.css';
 .sr-only {
   position: absolute;
   width: 1px;
@@ -446,7 +447,7 @@ summary:focus-visible,
 .write-comparison [role='region']:focus-visible,
 .result-content:focus-visible {
   outline: 2px solid var(--brand);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 ::selection {
   background: var(--brand-tint);
