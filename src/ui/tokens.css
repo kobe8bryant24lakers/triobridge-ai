@@ -1,0 +1,90 @@
+/*
+ * Porcelain indigo design tokens: the one place colours are written down.
+ * Every other stylesheet reads these custom properties (tests/design-tokens.test.ts).
+ * Dark values apply under [data-theme='dark'], which Phase 4 starts setting.
+ */
+:root {
+  --bg: #ffffff;
+  --surface: #f3f5fa;
+  --surface-strong: #e9edf4;
+  --line: #dde3ee;
+  --ink: #18202f;
+  --muted: #586178;
+  --brand: #23408e;
+  --brand-hover: #1b3373;
+  --brand-tint: #e8edf8;
+  --danger: #c2412d;
+  --warning: #8a5a00;
+  --warning-bg: #fff4e0;
+  --on-brand: #ffffff;
+  --danger-tint: #fdf1ee;
+  --control-stroke: #7a8399;
+  --overlay: rgb(15 21 36 / 0.4);
+  --shadow-menu: 0 2px 4px rgb(24 32 47 / 0.14), 0 8px 16px rgb(24 32 47 / 0.14);
+  --shadow-dialog: 0 8px 16px rgb(24 32 47 / 0.14), 0 32px 64px rgb(24 32 47 / 0.2);
+  --mark-1: #8fa8f0;
+  --mark-2: #4a66b5;
+  --mark-3: #23408e;
+  --host-word: #185abd;
+  --host-excel: #107c41;
+  --host-powerpoint: #c43e1c;
+  --font-ui:
+    'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC',
+    'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --radius: 4px;
+  --motion: 120ms ease;
+  --header-height: 48px;
+}
+
+:root[data-theme='dark'] {
+  --bg: #0f1524;
+  --surface: #18213a;
+  --surface-strong: #22305a;
+  --line: #2a3554;
+  --ink: #e8ecf5;
+  --muted: #9aa4bc;
+  --brand: #8fa8f0;
+  --brand-hover: #a9bcf4;
+  --brand-tint: #22305a;
+  --danger: #f07a63;
+  --warning: #e0b25c;
+  --warning-bg: #3a2e12;
+  --on-brand: #0f1524;
+  --danger-tint: #3a1d17;
+  --control-stroke: #7d88a3;
+  --overlay: rgb(0 0 0 / 0.6);
+  --shadow-menu: 0 2px 4px rgb(0 0 0 / 0.5), 0 8px 16px rgb(0 0 0 / 0.5);
+  --shadow-dialog: 0 8px 16px rgb(0 0 0 / 0.6), 0 32px 64px rgb(0 0 0 / 0.6);
+  --mark-1: #4a66b5;
+  --mark-2: #8fa8f0;
+  --mark-3: #c5d3f7;
+  --host-word: #5b9bea;
+  --host-excel: #4cb07a;
+  --host-powerpoint: #f07a57;
+  color-scheme: dark;
+}
+
+@media (min-width: 960px) {
+  :root {
+    --header-height: 44px;
+  }
+}
+
+html {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  line-height: 1.45;
+  font-synthesis: none;
+  color: var(--ink);
+  background: var(--bg);
+  color-scheme: light;
+  accent-color: var(--brand);
+  scrollbar-color: var(--control-stroke) transparent;
+  scrollbar-width: thin;
+  scroll-padding-top: calc(var(--header-height) + 8px);
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
