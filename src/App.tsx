@@ -35,8 +35,8 @@ export default function App({ officeBridge }: Props) {
   const [languageSaveFailed, setLanguageSaveFailed] = useState(false);
   const [page, setPage] = useState<Page>('work');
   // The workbench renders its task switcher and model menu into these header slots.
-  const [, setStartSlot] = useState<HTMLElement | null>(null);
-  const [, setEndSlot] = useState<HTMLElement | null>(null);
+  const [startSlot, setStartSlot] = useState<HTMLElement | null>(null);
+  const [endSlot, setEndSlot] = useState<HTMLElement | null>(null);
   const nextLanguage = language === 'en' ? 'zh-CN' : 'en';
   const [presentationMode, setPresentationMode] = useState<PresentationMode>('generate');
   const profileController = useMemo(() => createProfileController(), []);
@@ -232,6 +232,7 @@ export default function App({ officeBridge }: Props) {
             onChooseModel={(id) => profileController.activate(id)}
             onSettings={() => navigate('settings')}
             onBusyChange={setWorkBusy}
+            header={page === 'work' ? { wide, start: startSlot, end: endSlot } : null}
             demoScenario={demoScenario}
             presentationMode={presentationMode}
             onPresentationModeChange={setPresentationMode}

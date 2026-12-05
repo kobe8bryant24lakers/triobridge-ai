@@ -9,6 +9,7 @@ import { getComplexSamples } from '../src/office/complex-samples';
 import { parseTable, parseReport } from '../src/core/structured-output';
 import { parseOutline } from '../src/core/output';
 import { createDemoBridge } from '../src/office/demo';
+import { chooseTask } from './helpers/shell';
 
 afterEach(() => {
   act(() => setUiLanguage('zh-CN'));
@@ -38,14 +39,16 @@ it('switches Word controls in place and preserves the source, model name, target
       onBusyChange={vi.fn()}
     />,
   );
-  await user.click(screen.getByRole('button', { name: '翻译文本' }));
+  await chooseTask(user, '翻译文本');
   await user.selectOptions(screen.getByLabelText('目标语言'), '法语');
   fireEvent.change(screen.getByLabelText('参考内容'), { target: { value: '生成预览' } });
   act(() => setUiLanguage('en'));
-  expect(screen.getByRole('button', { name: 'Translate' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByRole('button', { name: 'Task: Translate' })).toBeInTheDocument();
   expect(screen.getByLabelText('Source text')).toHaveValue('生成预览');
   expect(screen.getByRole('option', { name: 'French' })).toHaveProperty('selected', true);
-  expect(screen.getByRole('option', { name: /模型设置/ })).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /^Current model: / }));
+  expect(screen.getByRole('menuitemradio', { name: /模型设置/ })).toBeInTheDocument();
+  await user.keyboard('{Escape}');
   await user.click(screen.getByRole('button', { name: 'Generate Preview' }));
   expect(await screen.findByRole('region', { name: 'Result content' })).toHaveTextContent(
     '模型设置',

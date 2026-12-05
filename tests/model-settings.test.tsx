@@ -125,7 +125,10 @@ describe('quick model setup', () => {
     expect(JSON.parse(saved).profiles).toHaveLength(1);
     expect(saved).not.toContain('test-private-key');
     await user.click(screen.getByRole('button', { name: '返回工作台' }));
-    expect(screen.getByRole('option', { name: 'OpenAI · gpt-4.1-mini' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^当前模型：/ }));
+    expect(
+      screen.getByRole('menuitemradio', { name: 'OpenAI · gpt-4.1-mini' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps a failed connection unsaved and clears credentials when changing destinations', async () => {

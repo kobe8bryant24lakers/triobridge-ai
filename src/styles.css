@@ -12,33 +12,6 @@
   white-space: nowrap;
   border: 0;
 }
-.ppt-mode-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 5px;
-  margin: 20px 0;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.ppt-mode-nav button {
-  flex: 1 1 105px;
-  min-height: 42px;
-  padding: 9px 8px;
-  background: transparent;
-  color: var(--muted);
-  border-radius: var(--radius);
-  font-weight: 600;
-}
-.ppt-mode-nav button:hover:not(:disabled) {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-.ppt-mode-nav button.selected {
-  color: var(--on-brand);
-  background: var(--brand);
-}
 .presentation-workspace {
   container-type: inline-size;
 }
@@ -388,11 +361,6 @@
     width: 100%;
   }
 }
-@media (max-width: 600px) {
-  .ppt-mode-nav button {
-    flex-basis: calc(50% - 4px);
-  }
-}
 * {
   box-sizing: border-box;
 }
@@ -624,29 +592,6 @@ pre {
   font-size: 13px;
   color: var(--muted);
   margin-bottom: 0;
-}
-.work-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 15px;
-}
-.connection-badge {
-  display: inline-flex;
-  align-items: center;
-  flex: 0 0 auto;
-  gap: 7px;
-  background: var(--bg);
-  padding: 5px 10px;
-  border-radius: var(--radius);
-  font-size: 11px;
-  color: var(--muted);
-}
-.connection-badge > span {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--brand);
 }
 .model-strip {
   display: flex;
@@ -909,30 +854,6 @@ pre {
 .section-heading h2 {
   margin: 0;
   flex-shrink: 0;
-}
-.task-options {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-.task-option {
-  min-height: 40px;
-  padding: 9px 11px;
-  border-radius: var(--radius);
-  border: 1px solid var(--line);
-  background: var(--bg);
-  color: var(--ink);
-  font-size: 13px;
-  justify-content: space-between;
-}
-.task-option.selected {
-  background: var(--brand-tint);
-  border-color: var(--brand);
-  color: var(--brand);
-  font-weight: 600;
-}
-.task-option:hover:not(:disabled) {
-  background: var(--brand-tint);
 }
 .task-description {
   color: var(--muted);
@@ -1860,9 +1781,6 @@ summary {
   .workspace-grid {
     gap: 20px;
   }
-  .connection-badge {
-    display: none;
-  }
 }
 @media (max-width: 850px) {
   .workspace-grid {
@@ -1883,9 +1801,6 @@ summary {
   }
   .flow-hint {
     margin-top: 6px;
-  }
-  .task-options {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 600px) {
@@ -1917,12 +1832,6 @@ summary {
   .demo-note {
     font-size: 11px;
     margin-bottom: 22px;
-  }
-  .task-options {
-    gap: 8px;
-  }
-  .task-option {
-    min-height: 42px;
   }
   .result-area {
     padding: 17px;

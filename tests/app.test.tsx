@@ -6,7 +6,7 @@ import App from '../src/App';
 import { Workbench } from '../src/components/Workbench';
 import type { HostBridge, SelectionSnapshot, WritePlan } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
-import { openPage } from './helpers/shell';
+import { chooseModel, openPage } from './helpers/shell';
 
 describe('workflow boundaries', () => {
   it('does not auto-read or generate when the app is opened', async () => {
@@ -152,10 +152,10 @@ describe('workflow boundaries', () => {
       },
     };
     const { rerender } = render(<Workbench {...props} />);
-    await userEvent.selectOptions(screen.getByLabelText('当前模型'), 'b');
+    await chooseModel(userEvent, /^b · b/);
     rerender(<Workbench {...props} profiles={{ ...props.profiles, activeId: 'c', revision: 3 }} />);
-    expect(screen.getByLabelText('当前模型')).toHaveValue('c');
+    expect(screen.getByRole('button', { name: /^当前模型：c · c/ })).toBeInTheDocument();
     await act(async () => finish());
-    expect(screen.getByLabelText('当前模型')).toHaveValue('c');
+    expect(screen.getByRole('button', { name: /^当前模型：c · c/ })).toBeInTheDocument();
   });
 });

@@ -179,3 +179,22 @@
   color: var(--muted);
   font-size: 13px;
 }
+
+/* The workbench's header controls (rendered into the header slots). */
+.workbench-task-menu .ui-menu-button__trigger {
+  padding: 0 6px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.workbench-model-menu .ui-menu-button__trigger {
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Without the app header (a workbench rendered on its own) the controls sit on top. */
+.workbench-header-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}

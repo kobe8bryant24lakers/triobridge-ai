@@ -18,3 +18,15 @@ export async function toggleLanguage(user: Clicker): Promise<void> {
   await openOverflow(user);
   await user.click(screen.getByRole('menuitem', { name: /Switch interface language/ }));
 }
+
+/** Chooses a task (or a PowerPoint workflow) from the header's task menu. */
+export async function chooseTask(user: Clicker, name: string | RegExp): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^(任务：|Task: )/ }));
+  await user.click(screen.getByRole('menuitemradio', { name }));
+}
+
+/** Chooses a model from the header's model menu by its full label, such as "b · b". */
+export async function chooseModel(user: Clicker, name: string | RegExp): Promise<void> {
+  await user.click(screen.getByRole('button', { name: /^(当前模型：|Current model: )/ }));
+  await user.click(screen.getByRole('menuitemradio', { name }));
+}
