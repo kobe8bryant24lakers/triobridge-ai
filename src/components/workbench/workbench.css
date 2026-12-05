@@ -142,6 +142,35 @@
   color: var(--brand);
 }
 
+/* Action footer: the split button and Discard, the last action's message, and notes */
+.action-footer {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.action-footer__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.action-footer__discard {
+  margin-left: auto;
+}
+.action-footer__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* A notice with no result in view sits under the header, above the work. */
+.workbench-notice {
+  margin-bottom: 12px;
+}
+
 /* Refine: one growing line and a send button */
 .refine {
   display: flex;

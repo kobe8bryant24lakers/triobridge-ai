@@ -48,6 +48,8 @@ export interface MenuListProps {
 }
 
 const VIEWPORT_MARGIN = 8;
+/** The space between a menu and what opened it, as `.ui-menu` sets below it. */
+const MENU_GAP = 4;
 
 /**
  * An open menu following the ARIA menu pattern: arrows wrap, Home and End jump,
@@ -77,9 +79,26 @@ export function MenuList({
       (item) => item.getAttribute('aria-disabled') !== 'true',
     );
 
-  // Focus the starting item, then keep the menu inside the viewport.
+  // Keep the menu inside the viewport: shifted sideways, and above what opened it (the
+  // first container) when there is more room there. Then focus the starting item, so
+  // focusing never scrolls the page toward where the menu was before it moved.
   useLayoutEffect(() => {
     if (!menu.current) return;
+    const box = menu.current.getBoundingClientRect();
+    const width = document.documentElement.clientWidth || window.innerWidth;
+    const height = document.documentElement.clientHeight || window.innerHeight;
+    let shiftX = 0;
+    if (box.right > width - VIEWPORT_MARGIN) shiftX = width - VIEWPORT_MARGIN - box.right;
+    if (box.left + shiftX < VIEWPORT_MARGIN) shiftX = VIEWPORT_MARGIN - box.left;
+    let shiftY = 0;
+    const anchor = containers[0]?.current?.getBoundingClientRect();
+    if (anchor && box.bottom > height - VIEWPORT_MARGIN) {
+      const below = height - VIEWPORT_MARGIN - anchor.bottom;
+      const above = anchor.top - VIEWPORT_MARGIN;
+      if (above > below) shiftY = anchor.top - MENU_GAP - box.bottom;
+    }
+    menu.current.style.transform =
+      shiftX || shiftY ? `translate(${Math.round(shiftX)}px, ${Math.round(shiftY)}px)` : '';
     const all = items();
     const start =
       initialFocus === 'last'
@@ -88,12 +107,6 @@ export function MenuList({
           ? (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])
           : all[0];
     start?.focus();
-    const box = menu.current.getBoundingClientRect();
-    const width = document.documentElement.clientWidth || window.innerWidth;
-    let shift = 0;
-    if (box.right > width - VIEWPORT_MARGIN) shift = width - VIEWPORT_MARGIN - box.right;
-    if (box.left + shift < VIEWPORT_MARGIN) shift = VIEWPORT_MARGIN - box.left;
-    menu.current.style.transform = shift ? `translateX(${Math.round(shift)}px)` : '';
   }, []);
 
   // A pointer down anywhere else closes the menu.

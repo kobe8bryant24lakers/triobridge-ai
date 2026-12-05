@@ -11,7 +11,6 @@ import {
   Info,
   Pencil,
   ShieldCheck,
-  X,
 } from '../ui/icons';
 import { complete } from '../core/model-client';
 import {
@@ -66,6 +65,9 @@ import { SourceRow } from './workbench/SourceRow';
 import { GenerateBar, Instructions } from './workbench/Instructions';
 import { chipsFor, withChip } from './workbench/chips';
 import { ResultPanel } from './workbench/ResultPanel';
+import { ActionFooter } from './workbench/ActionFooter';
+import type { MenuEntry } from '../ui/MenuButton';
+import { MessageBar } from '../ui/MessageBar';
 import { MarkupView } from './workbench/MarkupView';
 import { markupOf, mergeMarkup } from '../core/markup';
 import { wordMarkdownFormat } from '../../offline/app/word-markdown.mjs';
@@ -250,11 +252,13 @@ export function Workbench({
   }>();
   const [outdated, setOutdated] = useState(false);
   const [plan, setPlan] = useState<WritePlan>();
+  const [writeKind, setWriteKind] = useState<WriteKind>('replace');
   const [writeValue, setWriteValue] = useState('');
   const [writeError, setWriteError] = useState('');
   const request = useRef<AbortController | null>(null);
   const activePlan = useRef<WritePlan | undefined>(undefined);
   const writeTrigger = useRef<HTMLElement | null>(null);
+  const writeMenu = useRef<HTMLButtonElement>(null);
   const outputRef = useRef<HTMLElement>(null);
   const generateButton = useRef<HTMLButtonElement>(null);
   const stopButton = useRef<HTMLButtonElement>(null);
@@ -750,6 +754,7 @@ export function Workbench({
       setWriteValue(text);
       setWriteError('');
       activePlan.current = next;
+      setWriteKind(kind);
       setPlan(next);
     } catch (error) {
       setNotice({ text: officeError(error), error: true });
@@ -833,6 +838,17 @@ export function Workbench({
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
+  function discard() {
+    invalidate(true);
+    setGeneratedFrom(undefined);
+    setDecisions({ result: '', rejected: NO_REJECTIONS });
+    setMarkupView('markup');
+    setFormulaTarget(undefined);
+    requestAnimationFrame(() => {
+      const button = generateButton.current;
+      (button && !button.disabled ? button : instructionInput.current)?.focus();
+    });
+  }
   const { slides, report, table, formatError } = useMemo(() => {
     if (!hasResult) return { formatError: '' };
     if (!result.trim())
@@ -908,6 +924,119 @@ export function Workbench({
   const showMarkup = Boolean(markup) && markupView === 'markup';
   const writeBlocked =
     active || pendingCell || outdated || written || Boolean(formatError) || allRejected;
+  // PowerPoint's other modes hide the text workbench, and with it the footer.
+  const textHidden = bridge.host === 'powerpoint' && presentationMode !== 'text';
+  // The footer: the main way to use the result, the others behind the split button.
+  const copyDisabled = active || pendingCell || Boolean(formatError);
+  const mainWrite: { kind: WriteKind; label: string } | undefined = canReplace
+    ? { kind: 'replace', label: t('替换选区', 'Replace selection') }
+    : canInsert
+      ? { kind: 'insert', label: t('插入到光标处', 'Insert at cursor') }
+      : canDocument
+        ? { kind: 'document', label: t('插入报告', 'Insert report') }
+        : canTable
+          ? { kind: 'table', label: t('创建新工作表', 'Create sheet') }
+          : canFormula
+            ? {
+                kind: 'formula',
+                label: formulaTarget
+                  ? t(`写入 ${formulaTarget.address}`, `Write to ${formulaTarget.address}`)
+                  : t('写入选中单元格', 'Write to selected cell'),
+              }
+            : canSlides
+              ? { kind: 'slides', label: t('创建幻灯片', 'Create slides') }
+              : undefined;
+  const copyEntry: MenuEntry = {
+    kind: 'item',
+    id: 'copy',
+    label: t('复制', 'Copy'),
+    icon: <Copy size={16} />,
+    disabled: copyDisabled,
+    onSelect: () => void copy(),
+  };
+  const downloadEntry: MenuEntry = {
+    kind: 'item',
+    id: 'download',
+    label: structured ? t('下载 JSON', 'Download JSON') : t('下载文本', 'Download text'),
+    icon: <ArrowDownToLine size={16} />,
+    disabled: active || pendingCell,
+    onSelect: download,
+  };
+  const insertEntry: MenuEntry = {
+    kind: 'item',
+    id: 'insert',
+    label: t('插入到光标处', 'Insert at cursor'),
+    icon: <FileInput size={16} />,
+    disabled: writeBlocked,
+    onSelect: () => {
+      if (writeMenu.current) void prepare('insert', writeMenu.current);
+    },
+  };
+  const footerAlternatives: MenuEntry[] = [
+    ...(canReplace && canInsert ? [insertEntry] : []),
+    ...(mainWrite ? [copyEntry] : []),
+    ...(mainWrite?.kind === 'formula' ? [] : [downloadEntry]),
+  ];
+  // What the write does, where the button alone doesn't say, and what refining sends.
+  const writeNote = canDocument
+    ? t(
+        '在当前光标或选区后新起段落，插入标题、正文和表格。原文保留，可在 Word 中继续排版。',
+        'Insert headings, text, and tables in a new paragraph after the cursor or selection. The original stays in place. Continue formatting in Word.',
+      )
+    : canTable
+      ? t(
+          '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
+          'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
+        )
+      : canFormula && formulaTarget
+        ? t(
+            '公式会写入上方的公式目标。确认时会显示位置和原内容。',
+            'The formula goes to the target shown above. You can check its address and current contents before writing.',
+          )
+        : canFormula
+          ? t(
+              '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
+              'Select one destination cell in Excel. You can check its address and current contents before writing.',
+            )
+          : canSlides
+            ? t(
+                '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
+                'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
+              )
+            : canReplace || canInsert
+              ? undefined
+              : bridge.host === 'excel' && task.output === 'text'
+                ? t(
+                    '分析和解释供参考，可复制到你的工作记录。',
+                    'Copy the analysis or explanation to your notes.',
+                  )
+                : t(
+                    '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
+                    'This app or selection does not support writing here. Copy and paste the result manually.',
+                  );
+  const footerNotes = [
+    ...(writeNote ? [writeNote] : []),
+    ...(isDemoModel
+      ? []
+      : [
+          t(
+            '修改要求会连同当前草稿和近期对话发送给模型。',
+            'Changes you ask for are sent with the current draft and recent conversation.',
+          ),
+        ]),
+  ];
+  // With a result in view, notices sit in its footer, beside the actions they report on;
+  // otherwise under the header.
+  const noticeInFooter = hasResult && !textHidden;
+  const noticeBar = notice && (
+    <MessageBar
+      intent={notice.error ? 'error' : notice.warning ? 'warning' : 'success'}
+      onDismiss={() => setNotice(undefined)}
+      className={noticeInFooter ? undefined : 'workbench-notice'}
+    >
+      {uiMessage(typeof notice.text === 'function' ? notice.text() : notice.text)}
+    </MessageBar>
+  );
   const resultTitle =
     task.output === 'formula'
       ? t('公式', 'Formula')
@@ -1077,6 +1206,7 @@ export function Workbench({
             : undefined
         }
       >
+        {!noticeInFooter && noticeBar}
         {bridge.mode === 'demo' && (
           <p className="demo-note">
             <ShieldCheck size={16} />
@@ -1131,7 +1261,7 @@ export function Workbench({
             onBusyChange={setPresentationBusy}
           />
         )}
-        <div hidden={bridge.host === 'powerpoint' && presentationMode !== 'text'}>
+        <div hidden={textHidden}>
           <div className="workspace-grid">
             <section className="compose-area" aria-label={t('输入与任务', 'Input and tasks')}>
               {bridge.host === 'powerpoint' && (
@@ -1461,128 +1591,6 @@ export function Workbench({
               checks={resultChecks}
               after={
                 <>
-                  <div className="result-tools">
-                    <button
-                      className="text-button"
-                      onClick={copy}
-                      disabled={active || pendingCell || Boolean(formatError)}
-                    >
-                      <Copy size={16} />
-                      {t('复制', 'Copy')}
-                    </button>
-                    <button
-                      className="text-button"
-                      onClick={download}
-                      disabled={active || pendingCell}
-                    >
-                      <ArrowDownToLine size={16} />
-                      {structured
-                        ? t('下载 JSON', 'Download JSON')
-                        : t('下载文本', 'Download Text')}
-                    </button>
-                  </div>
-                  <div className="write-actions">
-                    {canDocument && (
-                      <button
-                        className="primary"
-                        disabled={writeBlocked}
-                        onClick={(event) => prepare('document', event.currentTarget)}
-                      >
-                        <FileInput size={17} />
-                        {t('插入排版报告', 'Insert Formatted Report')}
-                      </button>
-                    )}
-                    {canTable && (
-                      <button
-                        className="primary"
-                        disabled={writeBlocked}
-                        onClick={(event) => prepare('table', event.currentTarget)}
-                      >
-                        <FileInput size={17} />
-                        {t('创建新工作表', 'Create New Sheet')}
-                      </button>
-                    )}
-                    {canReplace && (
-                      <button
-                        className="primary"
-                        onClick={(event) => prepare('replace', event.currentTarget)}
-                        disabled={writeBlocked}
-                      >
-                        <FileInput size={17} />
-                        {t('替换已读取选区', 'Replace Read Selection')}
-                      </button>
-                    )}
-                    {canInsert && (
-                      <button
-                        className={canReplace ? 'secondary' : 'primary'}
-                        onClick={(event) => prepare('insert', event.currentTarget)}
-                        disabled={writeBlocked}
-                      >
-                        {t('插入到光标处', 'Insert at Cursor')}
-                      </button>
-                    )}
-                    {canFormula && (
-                      <button
-                        className="primary"
-                        onClick={(event) => prepare('formula', event.currentTarget)}
-                        disabled={writeBlocked}
-                      >
-                        <FileInput size={17} />
-                        {t('写入选中单元格', 'Write to Selected Cell')}
-                      </button>
-                    )}
-                    {canSlides && (
-                      <button
-                        className="primary"
-                        onClick={(event) => prepare('slides', event.currentTarget)}
-                        disabled={writeBlocked}
-                      >
-                        <FileInput size={17} />
-                        {t('创建幻灯片', 'Create Slides')}
-                      </button>
-                    )}
-                  </div>
-                  <p className="field-help">
-                    {canDocument
-                      ? t(
-                          '在当前光标或选区后新起段落，插入标题、正文和表格。原文保留，可在 Word 中继续排版。',
-                          'Insert headings, text, and tables in a new paragraph after the cursor or selection. The original stays in place. Continue formatting in Word.',
-                        )
-                      : canTable
-                        ? t(
-                            '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
-                            'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
-                          )
-                        : canFormula && formulaTarget
-                          ? t(
-                              '公式会写入上方的公式目标。确认时会显示位置和原内容。',
-                              'The formula goes to the target shown above. You can check its address and current contents before writing.',
-                            )
-                          : canFormula
-                            ? t(
-                                '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
-                                'Select one destination cell in Excel. You can check its address and current contents before writing.',
-                              )
-                            : canSlides
-                              ? t(
-                                  '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
-                                  'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
-                                )
-                              : canReplace || canInsert
-                                ? t(
-                                    '点击写入按钮后，还会展示目标和内容供你确认。',
-                                    'The next step shows the destination and content for you to confirm.',
-                                  )
-                                : bridge.host === 'excel' && task.output === 'text'
-                                  ? t(
-                                      '分析和解释供参考，可复制到你的工作记录。',
-                                      'Copy the analysis or explanation to your notes.',
-                                    )
-                                  : t(
-                                      '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
-                                      'This app or selection does not support writing here. Copy and paste the result manually.',
-                                    )}
-                  </p>
                   <EditingConversation
                     id="workbench-editing"
                     turns={editingTurns}
@@ -1598,6 +1606,29 @@ export function Workbench({
                     disabled={active || pendingCell || editing}
                     unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
                     stale={outdated}
+                  />
+                  <ActionFooter
+                    primary={
+                      mainWrite
+                        ? {
+                            label: mainWrite.label,
+                            icon: <FileInput size={16} />,
+                            disabled: writeBlocked,
+                            onClick: (event) => void prepare(mainWrite.kind, event.currentTarget),
+                          }
+                        : {
+                            label: t('复制', 'Copy'),
+                            icon: <Copy size={16} />,
+                            disabled: copyDisabled,
+                            onClick: () => void copy(),
+                          }
+                    }
+                    alternatives={footerAlternatives}
+                    toggleRef={writeMenu}
+                    onDiscard={discard}
+                    discardDisabled={active}
+                    notes={footerNotes}
+                    notice={noticeInFooter ? noticeBar : undefined}
                   />
                 </>
               }
@@ -1694,26 +1725,10 @@ export function Workbench({
             </ResultPanel>
           </div>
         </div>
-        {notice && (
-          <div
-            className={`notice global-notice ${notice.error ? 'error' : notice.warning ? 'warning' : 'success'}`}
-            role={notice.error ? 'alert' : 'status'}
-          >
-            <span>
-              {uiMessage(typeof notice.text === 'function' ? notice.text() : notice.text)}
-            </span>
-            <button
-              className="icon-button"
-              aria-label={t('关闭提示', 'Dismiss notification')}
-              onClick={() => setNotice(undefined)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        )}
         {plan && (
           <ConfirmWrite
             plan={plan}
+            kind={writeKind}
             output={writeValue}
             outputKind={task.output}
             wordText={bridge.host === 'word' && task.output === 'text'}

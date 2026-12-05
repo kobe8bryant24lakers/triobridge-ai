@@ -1465,23 +1465,6 @@ pre {
 .danger-text {
   color: var(--danger);
 }
-.confirm-dialog {
-  width: min(620px, calc(100vw - 28px));
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 26px;
-  border: 0;
-  border-radius: var(--radius);
-  color: var(--ink);
-  background: var(--bg);
-  box-shadow: var(--shadow-dialog);
-}
-.confirm-dialog::backdrop {
-  background: var(--overlay);
-}
-.confirm-dialog h2 {
-  font-size: 22px;
-}
 .target-label,
 .formula-target {
   color: var(--brand);
@@ -1517,10 +1500,6 @@ pre {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   font-size: 13px;
-}
-.confirm-dialog .button-row {
-  justify-content: flex-end;
-  margin-top: 22px;
 }
 /* 写入方式: one cell or the whole column, each with what it does beneath its label. Rows keep
    the 44px input height as their touch target. */
@@ -1697,17 +1676,6 @@ summary {
   }
   .write-comparison [role='region'] {
     max-height: 170px;
-  }
-  .confirm-dialog {
-    padding: 20px;
-  }
-  .confirm-dialog .button-row {
-    flex-wrap: nowrap;
-  }
-  .confirm-dialog .button-row button {
-    flex: 1;
-    padding-left: 10px;
-    padding-right: 10px;
   }
   .source-input,
   .conversation-composer textarea,

@@ -95,7 +95,7 @@ describe('complete long plain-text results', () => {
     const edited = longText + '\n人工核对后的补充。';
     fireEvent.change(screen.getByLabelText('编辑结果'), { target: { value: edited } });
     await user.click(screen.getByRole('button', { name: '完成编辑' }));
-    await user.click(screen.getByRole('button', { name: '替换已读取选区' }));
+    await user.click(screen.getByRole('button', { name: '替换选区' }));
     expect(await screen.findByRole('region', { name: '即将写入的结果' })).toHaveTextContent(
       '人工核对后的补充。',
     );

@@ -107,7 +107,7 @@ describe('markup view', () => {
     const bridge = setup();
     await generateRewrite();
     await reject(0);
-    await userEvent.click(screen.getByRole('button', { name: /^(替换已读取选区|替换选区)$/ }));
+    await userEvent.click(screen.getByRole('button', { name: '替换选区' }));
     await waitFor(() => expect(bridge.prepareWrite).toHaveBeenCalled());
     expect(vi.mocked(bridge.prepareWrite).mock.calls[0][2]).toBe('The cat sat on a mat.');
     expect(screen.getByRole('region', { name: '即将写入的结果' })).toHaveTextContent(
@@ -121,7 +121,8 @@ describe('markup view', () => {
     setup();
     await generateRewrite();
     await reject(1);
-    await userEvent.click(screen.getByRole('button', { name: '复制' }));
+    await userEvent.click(screen.getByRole('button', { name: '更多写入方式' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '复制' }));
     expect(writeText).toHaveBeenCalledWith('The dog sat on the mat.');
   });
 
@@ -130,7 +131,7 @@ describe('markup view', () => {
     await generateRewrite();
     await reject(0);
     await reject(1);
-    expect(screen.getByRole('button', { name: /^(替换已读取选区|替换选区)$/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '替换选区' })).toBeDisabled();
   });
 
   it("uses the model's result for follow-ups", async () => {

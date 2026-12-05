@@ -107,7 +107,8 @@ describe('workflow boundaries', () => {
     await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
     await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
     await screen.findByText('固定演示样例 · 未调用 AI');
-    await userEvent.click(screen.getByRole('button', { name: '插入到光标处' }));
+    await userEvent.click(screen.getByRole('button', { name: '更多写入方式' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '插入到光标处' }));
     unmount();
     const dispose = vi.fn().mockResolvedValue(undefined);
     const commit = vi.fn();

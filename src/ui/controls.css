@@ -338,3 +338,15 @@
   gap: 8px;
   padding: 16px 24px 20px;
 }
+/* In a narrow task pane the dialog gives its content the width back. */
+@media (max-width: 480px) {
+  .ui-dialog__title {
+    padding: 16px 16px 8px;
+  }
+  .ui-dialog__body {
+    padding: 0 16px;
+  }
+  .ui-dialog__footer {
+    padding: 12px 16px 16px;
+  }
+}

@@ -161,7 +161,7 @@ describe('multi-turn document editing', () => {
     expect(fixture.bridge.prepareWrite).not.toHaveBeenCalled();
     expect(fixture.commit).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: '替换已读取选区' }));
+    await userEvent.click(screen.getByRole('button', { name: '替换选区' }));
     expect(fixture.bridge.prepareWrite).toHaveBeenCalledWith(
       'replace',
       fixture.snapshot,

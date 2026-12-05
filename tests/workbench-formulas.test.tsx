@@ -180,7 +180,7 @@ describe('formulas for the selected cell', () => {
     const { bridge, commit } = setup();
     await generate();
     await expectResult('=C2/B2');
-    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    await userEvent.click(screen.getByRole('button', { name: '写入 Sheet1!E2' }));
     expect(vi.mocked(bridge.prepareWrite).mock.calls[0][3]).toEqual(target);
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByRole('radio', { name: '只写入 E2' })).toBeChecked();
@@ -206,7 +206,7 @@ describe('formulas for the selected cell', () => {
     setup();
     await generate();
     await expectResult('=C2/B2');
-    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    await userEvent.click(screen.getByRole('button', { name: '写入 Sheet1!E2' }));
     const dialog = await screen.findByRole('dialog');
     const tab = (shiftKey = false) => fireEvent.keyDown(dialog, { key: 'Tab', shiftKey });
     const cancel = within(dialog).getByRole('button', { name: '返回检查' });
@@ -229,7 +229,7 @@ describe('formulas for the selected cell', () => {
     await userEvent.click(screen.getByRole('button', { name: '编辑' }));
     fireEvent.change(screen.getByLabelText('编辑结果'), { target: { value: '=IFERROR(C2/B2,0)' } });
     await userEvent.click(screen.getByRole('button', { name: '完成编辑' }));
-    await userEvent.click(screen.getByRole('button', { name: '写入选中单元格' }));
+    await userEvent.click(screen.getByRole('button', { name: '写入 Sheet1!E2' }));
     await userEvent.click(
       within(await screen.findByRole('dialog')).getByRole('button', { name: '确认写入' }),
     );

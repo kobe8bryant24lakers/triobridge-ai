@@ -53,6 +53,35 @@ describe('SplitButton', () => {
     expect(ref.current).toBe(screen.getByRole('button', { name: 'More ways to write' }));
   });
 
+  it('opens the menu above the button when there is no room below', async () => {
+    // A split button pinned near the bottom of a 768px viewport, with a 120px menu.
+    const rect = (top: number, height: number, left = 0, width = 200) =>
+      ({
+        top,
+        bottom: top + height,
+        height,
+        left,
+        right: left + width,
+        width,
+        x: left,
+        y: top,
+      }) as DOMRect;
+    const spy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
+        if (this.classList.contains('ui-menu')) return rect(740, 120, 8);
+        if (this.classList.contains('ui-menu-button')) return rect(700, 32, 140, 32);
+        return rect(0, 0);
+      });
+    render(
+      <SplitButton label="Write" onClick={vi.fn()} menuLabel="More" entries={alternatives()} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'More' }));
+    // Its bottom moves from 860 to 4px above the button's top, at 696.
+    expect(screen.getByRole('menu').style.transform).toBe('translate(0px, -164px)');
+    spy.mockRestore();
+  });
+
   it('is a plain button without alternatives', () => {
     render(<SplitButton label="Copy" onClick={vi.fn()} menuLabel="More" entries={[]} />);
     expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
