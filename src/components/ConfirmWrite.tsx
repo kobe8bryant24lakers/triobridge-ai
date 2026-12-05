@@ -1,14 +1,37 @@
 import { t } from '../i18n';
 import { uiMessage } from '../i18n-errors';
-import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, LoaderCircle } from '../ui/icons';
-import type { OutputKind, WritePlan } from '../core/types';
+import { useRef, useState } from 'react';
+import { ArrowRight, LoaderCircle } from '../ui/icons';
+import type { OutputKind, WriteKind, WritePlan } from '../core/types';
 import { outlineToText } from '../core/output';
 import { parseReport, parseTable, reportToText, tableToText } from '../core/structured-output';
+import { Button } from '../ui/Button';
+import { Dialog } from '../ui/Dialog';
+import { MessageBar } from '../ui/MessageBar';
 import { WordTextPreview } from './WordTextPreview';
+
+/** The dialog asks the action as a question, as Office does. */
+export function confirmTitle(kind: WriteKind): string {
+  switch (kind) {
+    case 'replace':
+      return t('替换选区？', 'Replace the selection?');
+    case 'insert':
+      return t('插入到光标处？', 'Insert at the cursor?');
+    case 'formula':
+      return t('写入公式？', 'Write the formula?');
+    case 'document':
+      return t('插入报告？', 'Insert the report?');
+    case 'table':
+      return t('创建新工作表？', 'Create the new sheet?');
+    case 'slides':
+      return t('创建幻灯片？', 'Create the slides?');
+  }
+}
 
 interface Props {
   plan: WritePlan;
+  /** The write that was prepared; it names the dialog. */
+  kind: WriteKind;
   output: string;
   outputKind?: OutputKind;
   wordText?: boolean;
@@ -21,6 +44,7 @@ interface Props {
 }
 export function ConfirmWrite({
   plan,
+  kind,
   output,
   outputKind,
   wordText,
@@ -30,51 +54,32 @@ export function ConfirmWrite({
   onCancel,
   onConfirm,
 }: Props) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const [choice, setChoice] = useState(plan.choices?.[0]?.id);
-  useEffect(() => {
-    const previous = returnFocus || (document.activeElement as HTMLElement | null);
-    const element = dialog.current;
-    element?.showModal();
-    cancel.current?.focus();
-    return () => {
-      element?.close();
-      requestAnimationFrame(() => {
-        if (!element?.open && previous?.isConnected) previous.focus();
-      });
-    };
-  }, []);
   return (
-    <dialog
-      ref={dialog}
+    <Dialog
+      title={confirmTitle(kind)}
       className="confirm-dialog"
-      aria-labelledby="confirm-title"
-      onKeyDown={(event) => {
-        if (event.key !== 'Tab') return;
-        // Keep a consistent cycle in Office WebViews, including Safari's default
-        // keyboard policy, which otherwise skips buttons and visits browser chrome.
-        const targets = Array.from(
-          event.currentTarget.querySelectorAll<HTMLElement>(
-            'button:not(:disabled), [tabindex="0"], input[type="radio"]:checked:not(:disabled)',
-          ),
-        );
-        if (!targets.length) return;
-        event.preventDefault();
-        const index = targets.indexOf(document.activeElement as HTMLElement);
-        const next = event.shiftKey
-          ? index <= 0
-            ? targets.length - 1
-            : index - 1
-          : (index + 1) % targets.length;
-        targets[next].focus();
-      }}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) onCancel();
-      }}
+      busy={busy}
+      onCancel={onCancel}
+      initialFocus={cancel}
+      returnFocus={returnFocus}
+      footer={
+        <>
+          <Button ref={cancel} variant="secondary" onClick={onCancel} disabled={busy}>
+            {t('返回检查', 'Back to review')}
+          </Button>
+          <Button
+            variant="primary"
+            icon={busy ? <LoaderCircle size={16} className="spin" /> : undefined}
+            onClick={() => onConfirm(choice)}
+            disabled={busy || Boolean(error)}
+          >
+            {busy ? t('正在写入…', 'Writing…') : t('确认写入', 'Write')}
+          </Button>
+        </>
+      }
     >
-      <h2 id="confirm-title">{t('确认写入', 'Confirm Write')}</h2>
       <p className="target-label">{uiMessage(plan.label)}</p>
       <div className="write-comparison">
         <div>
@@ -154,25 +159,7 @@ export function ConfirmWrite({
               'Check the destination and content. You can undo the change in Office. Adding slides may take more than one Undo.',
             )}
       </p>
-      {error && (
-        <div className="notice error" role="alert">
-          <AlertCircle size={17} />
-          {uiMessage(error)}
-        </div>
-      )}
-      <div className="button-row">
-        <button ref={cancel} className="secondary" onClick={onCancel} disabled={busy}>
-          {t('返回检查', 'Back to Review')}
-        </button>
-        <button
-          className="primary"
-          onClick={() => onConfirm(choice)}
-          disabled={busy || Boolean(error)}
-        >
-          {busy && <LoaderCircle size={16} className="spin" />}
-          {busy ? t('正在写入…', 'Writing…') : t('确认写入', 'Confirm Write')}
-        </button>
-      </div>
-    </dialog>
+      {error && <MessageBar intent="error">{uiMessage(error)}</MessageBar>}
+    </Dialog>
   );
 }

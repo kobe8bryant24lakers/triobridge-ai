@@ -1,0 +1,59 @@
+import type { MouseEvent, ReactNode, Ref } from 'react';
+import { Button } from './Button';
+import { cx } from './cx';
+import { ChevronDown } from './icons';
+import { MenuButton, type MenuEntry } from './MenuButton';
+
+export interface SplitButtonProps {
+  label: string;
+  icon?: ReactNode;
+  onClick: (event: MouseEvent<HTMLButtonElement>) => void;
+  disabled?: boolean;
+  /** Names the menu toggle, such as 更多写入方式. */
+  menuLabel: string;
+  entries: MenuEntry[];
+  menuDisabled?: boolean;
+  /** Exposes the toggle, so a dialog opened from the menu can return focus to it. */
+  toggleRef?: Ref<HTMLButtonElement>;
+}
+
+/** The main action, with the alternatives behind a chevron. Without alternatives, a button. */
+export function SplitButton({
+  label,
+  icon,
+  onClick,
+  disabled,
+  menuLabel,
+  entries,
+  menuDisabled,
+  toggleRef,
+}: SplitButtonProps) {
+  const split = entries.length > 0;
+  return (
+    <div className={cx('ui-split-button', split && 'ui-split-button--split')}>
+      <Button
+        variant="primary"
+        icon={icon}
+        onClick={onClick}
+        disabled={disabled}
+        title={label}
+        className="ui-split-button__main"
+      >
+        <span>{label}</span>
+      </Button>
+      {split && (
+        <MenuButton
+          className="ui-split-button__menu"
+          variant="primary"
+          label={<ChevronDown size={16} />}
+          accessibleLabel={menuLabel}
+          title={menuLabel}
+          entries={entries}
+          align="end"
+          disabled={menuDisabled}
+          triggerRef={toggleRef}
+        />
+      )}
+    </div>
+  );
+}

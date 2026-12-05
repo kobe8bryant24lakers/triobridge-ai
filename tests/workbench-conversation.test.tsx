@@ -107,6 +107,11 @@ async function refine(value: string) {
 }
 
 async function expectPreview(text: string) {
+  // Rewrites open as tracked changes; these checks read the final version.
+  await waitFor(() => expect(screen.getByRole('region', { name: '结果内容' })).toBeInTheDocument());
+  const final = screen.queryByRole('radio', { name: '最终稿' });
+  if (final && !final.hasAttribute('disabled') && final.getAttribute('aria-checked') !== 'true')
+    await userEvent.click(final);
   await waitFor(() =>
     expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent(text),
   );
@@ -156,7 +161,7 @@ describe('multi-turn document editing', () => {
     expect(fixture.bridge.prepareWrite).not.toHaveBeenCalled();
     expect(fixture.commit).not.toHaveBeenCalled();
 
-    await userEvent.click(screen.getByRole('button', { name: '替换已读取选区' }));
+    await userEvent.click(screen.getByRole('button', { name: '替换选区' }));
     expect(fixture.bridge.prepareWrite).toHaveBeenCalledWith(
       'replace',
       fixture.snapshot,
@@ -247,7 +252,7 @@ describe('multi-turn document editing', () => {
     fireEvent.change(screen.getByLabelText('参考内容'), {
       target: { value: '新资料：研发计划已经审批通过。' },
     });
-    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '重新生成' }));
     await expectPreview('新资料初稿。');
     await refine('继续完善新资料。');
     await expectPreview('新资料第二稿。');

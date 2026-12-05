@@ -60,16 +60,16 @@ describe('keyboard focus while generating', () => {
     await waitFor(() => expect(screen.getByRole('region', { name: '结果预览' })).toHaveFocus());
   });
 
-  it('returns focus to Generate after Stop and keeps the previous result', async () => {
+  it('returns focus to Generate again after Stop and keeps the previous result', async () => {
     reply.mockResolvedValueOnce('旧结果').mockImplementationOnce(untilAborted);
     renderWorkbench();
     await userEvent.click(screen.getByRole('button', { name: '读取选区' }));
     await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
     const result = await screen.findByRole('region', { name: '结果内容' });
     expect(result).toHaveTextContent('旧结果');
-    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '重新生成' }));
     await userEvent.click(await screen.findByRole('button', { name: '停止' }));
-    await waitFor(() => expect(screen.getByRole('button', { name: '生成预览' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: '重新生成' })).toHaveFocus());
     expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent('旧结果');
   });
 });

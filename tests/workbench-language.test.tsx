@@ -49,7 +49,7 @@ it('switches Word controls in place and preserves the source, model name, target
   await user.click(screen.getByRole('button', { name: /^Current model: / }));
   expect(screen.getByRole('menuitemradio', { name: /模型设置/ })).toBeInTheDocument();
   await user.keyboard('{Escape}');
-  await user.click(screen.getByRole('button', { name: 'Generate Preview' }));
+  await user.click(screen.getByRole('button', { name: 'Generate' }));
   expect(await screen.findByRole('region', { name: 'Result content' })).toHaveTextContent(
     '模型设置',
   );

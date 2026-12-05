@@ -1,6 +1,7 @@
 @import './ui/tokens.css';
 @import './ui/controls.css';
 @import './shell/shell.css';
+@import './components/workbench/workbench.css';
 .sr-only {
   position: absolute;
   width: 1px;
@@ -747,25 +748,13 @@ pre {
   margin: 12px 0 0;
 }
 .editing-conversation {
-  margin: 20px 0;
-  padding-block: 18px;
-  border-block: 1px solid var(--line);
+  display: grid;
+  gap: 8px;
+  margin: 16px 0 0;
   min-width: 0;
 }
-.editing-conversation-heading,
-.editing-conversation-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-}
-.editing-conversation-heading h3 {
-  margin: 0;
-  font-size: 16px;
-}
 .editing-conversation-history {
-  margin: 12px 0 16px;
+  margin: 0;
   max-height: 260px;
   overflow: auto;
   padding-inline: 4px;
@@ -793,22 +782,12 @@ pre {
   padding: 10px;
   background: var(--surface);
 }
-.editing-conversation label {
-  margin-bottom: 8px;
-  font-size: 13px;
-}
 .editing-conversation textarea {
-  min-height: 88px;
+  min-height: 0;
+  padding: 8px 10px;
   font-size: 14px;
-}
-.editing-conversation-actions {
-  margin-top: 12px;
-}
-.editing-conversation-actions .field-help {
-  margin: 0;
-}
-.editing-conversation-actions button {
-  margin-left: auto;
+  line-height: 1.45;
+  resize: none;
 }
 .editing-conversation .field-help {
   margin-bottom: 0;
@@ -833,15 +812,18 @@ pre {
   color: var(--muted);
   margin: 11px 0 25px;
 }
+/* One column in the pane; from 960px a 400px input column and a flexible result column. */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.96fr);
-  gap: 28px;
-  margin-top: 26px;
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
 }
-.demo-note + .workspace-grid {
-  margin-top: 0;
+@media (min-width: 960px) {
+  .workspace-grid {
+    grid-template-columns: 400px minmax(0, 1fr);
+    gap: 32px;
+  }
 }
 .section-heading {
   display: flex;
@@ -855,38 +837,11 @@ pre {
   margin: 0;
   flex-shrink: 0;
 }
-.task-description {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 10px 0 23px;
-}
-.source-heading {
-  margin-bottom: 8px;
-}
-.source-heading .text-button {
-  font-size: 12px;
-}
 .source-input {
-  min-height: 187px;
+  min-height: 120px;
   font-size: 13px;
-  padding: 14px;
-}
-.source-meta {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 7px 0 23px;
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  flex-wrap: wrap;
-}
-.source-meta > span:first-child {
-  overflow-wrap: anywhere;
-}
-.source-meta > span:last-child {
-  flex: 0 0 auto;
+  padding: 10px 12px;
+  line-height: 1.65;
 }
 .instruction-label {
   font-size: 13px;
@@ -895,27 +850,15 @@ pre {
   justify-content: space-between;
 }
 .instruction-input {
-  min-height: 87px;
-  font-size: 13px;
+  min-height: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
 }
 .language-field {
   margin: 0 0 20px;
   font-size: 13px;
-}
-.generate-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 20px;
-}
-.generate-button {
-  flex: 1;
-  justify-content: center;
-}
-.generate-button svg:last-child {
-  margin-left: auto;
-}
-.generate-button svg:first-child {
-  margin-right: auto;
 }
 .generate-blocker {
   display: flex;
@@ -946,10 +889,6 @@ pre {
   margin-top: 3px;
 }
 .result-area {
-  padding: 18px 20px;
-  background: var(--bg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -961,9 +900,6 @@ pre {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
-.result-area.has-result {
-  background: var(--bg);
-}
 .result-area .section-heading {
   margin-bottom: 0;
 }
@@ -973,73 +909,6 @@ pre {
 .result-area .section-heading .muted {
   font-size: 11px;
 }
-.empty-result {
-  min-height: 450px;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: var(--muted);
-  padding: 30px 0;
-}
-.empty-result h3 {
-  color: var(--ink);
-  font-size: 16px;
-  margin: 24px 0 10px;
-  font-weight: 600;
-}
-.empty-result p {
-  line-height: 1.95;
-  font-size: 12px;
-}
-.preview-symbol {
-  position: relative;
-  display: grid;
-  place-items: center;
-  width: 66px;
-  height: 76px;
-  color: var(--brand);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--brand-tint);
-  transform: rotate(-5deg);
-}
-.preview-symbol::after {
-  content: '';
-  position: absolute;
-  width: 23px;
-  height: 23px;
-  border-radius: 50%;
-  background: var(--mark-1);
-  right: -10px;
-  bottom: 3px;
-  border: 4px solid var(--bg);
-}
-.flow-hint {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 20px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.flow-hint span {
-  padding: 3px 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.result-status {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--warning);
-}
-.result-status.applied {
-  color: var(--brand);
-}
 .result-model {
   font-size: 11px;
   color: var(--muted);
@@ -1047,10 +916,7 @@ pre {
   overflow-wrap: anywhere;
 }
 .result-text {
-  flex: 1;
-  font-size: 13px;
-  line-height: 1.95;
-  margin: 0 0 20px;
+  margin: 0;
 }
 .word-rich-text {
   overflow-wrap: anywhere;
@@ -1074,15 +940,26 @@ pre {
   max-height: 560px;
   overflow: auto;
   scrollbar-gutter: stable;
-  padding: 4px;
-  flex: 1;
+  padding: 12px 16px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 15px;
+  line-height: 1.65;
   overflow-wrap: anywhere;
 }
-.result-summary {
-  color: var(--muted);
-  font-size: 12px;
-  margin: -10px 0 14px;
-  font-variant-numeric: tabular-nums;
+/* Tracked changes flow with the page, so a change's menu is never cut off by the box;
+   the pinned footer keeps the actions in reach. */
+.result-content--markup {
+  max-height: none;
+  overflow: visible;
+}
+/* Editors bring their own fields, so the box steps back while editing. */
+.result-content--editing {
+  padding: 0;
+  border: 0;
+  font-size: 14px;
+  line-height: 1.45;
 }
 .field-error {
   color: var(--danger);
@@ -1271,28 +1148,13 @@ pre {
   flex: 1;
   font-size: 12px;
 }
+/* The draft reads as body text, not as its bold label. */
 .result-editor {
   margin-top: 7px;
   min-height: 320px;
   flex: 1;
   font-size: 13px;
-}
-.result-tools {
-  display: flex;
-  gap: 18px;
-  border-top: 1px solid var(--line);
-  padding: 8px 0;
-  margin-top: 10px;
-  flex-wrap: wrap;
-}
-.result-tools .text-button {
-  font-size: 12px;
-}
-.write-actions {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 3px;
+  font-weight: 400;
 }
 .slide-outline {
   list-style: none;
@@ -1598,23 +1460,6 @@ pre {
 .danger-text {
   color: var(--danger);
 }
-.confirm-dialog {
-  width: min(620px, calc(100vw - 28px));
-  max-height: calc(100dvh - 32px);
-  overflow: auto;
-  padding: 26px;
-  border: 0;
-  border-radius: var(--radius);
-  color: var(--ink);
-  background: var(--bg);
-  box-shadow: var(--shadow-dialog);
-}
-.confirm-dialog::backdrop {
-  background: var(--overlay);
-}
-.confirm-dialog h2 {
-  font-size: 22px;
-}
 .target-label,
 .formula-target {
   color: var(--brand);
@@ -1650,10 +1495,6 @@ pre {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   font-size: 13px;
-}
-.confirm-dialog .button-row {
-  justify-content: flex-end;
-  margin-top: 22px;
 }
 /* 写入方式: one cell or the whole column, each with what it does beneath its label. Rows keep
    the 44px input height as their touch target. */
@@ -1777,32 +1618,6 @@ summary {
     transform: rotate(360deg);
   }
 }
-@media (max-width: 1099px) {
-  .workspace-grid {
-    gap: 20px;
-  }
-}
-@media (max-width: 850px) {
-  .workspace-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .empty-result {
-    min-height: 230px;
-  }
-  .preview-symbol {
-    width: 50px;
-    height: 58px;
-  }
-  .empty-result h3 {
-    margin-top: 16px;
-  }
-  .empty-result br:last-child {
-    display: none;
-  }
-  .flow-hint {
-    margin-top: 6px;
-  }
-}
 @media (max-width: 600px) {
   :root {
     font-size: 14px;
@@ -1833,9 +1648,6 @@ summary {
     font-size: 11px;
     margin-bottom: 22px;
   }
-  .result-area {
-    padding: 17px;
-  }
   .write-comparison {
     grid-template-columns: minmax(0, 1fr);
     gap: 10px;
@@ -1846,20 +1658,6 @@ summary {
   }
   .write-comparison [role='region'] {
     max-height: 170px;
-  }
-  .confirm-dialog {
-    padding: 20px;
-  }
-  .confirm-dialog .button-row {
-    flex-wrap: nowrap;
-  }
-  .confirm-dialog .button-row button {
-    flex: 1;
-    padding-left: 10px;
-    padding-right: 10px;
-  }
-  .source-input {
-    min-height: 165px;
   }
   .source-input,
   .conversation-composer textarea,
