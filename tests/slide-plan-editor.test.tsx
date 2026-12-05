@@ -70,6 +70,29 @@ function renderPlan(
 }
 
 describe('slide plan editor', () => {
+  it('shows each planned slide as one row', () => {
+    renderPlan(plan(['开场', '业务痛点', '收尾']));
+    const list = screen.getAllByRole('list')[0];
+    expect(list).toHaveClass('slide-plan-rows');
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    rows.forEach((row, index) => {
+      const n = index + 1;
+      expect(row).toHaveClass('slide-plan-row');
+      expect(within(row).getByRole('heading', { name: `第 ${n} 页` })).toBeInTheDocument();
+      const takeaway = within(row).getByLabelText(`第 ${n} 页结论`);
+      const layout = within(row).getByLabelText(`第 ${n} 页版式`);
+      const points = within(row).getByLabelText(`第 ${n} 页要点（每行一条）`);
+      expect(
+        takeaway.compareDocumentPosition(layout) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(
+        layout.compareDocumentPosition(points) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+      expect(points).toHaveAttribute('rows', '1');
+    });
+  });
+
   it('edits takeaways, points and the presentation title', async () => {
     const user = userEvent.setup();
     const { last } = renderPlan(plan(['开场', '依据', '行动']));

@@ -53,7 +53,8 @@
     min-width: 0;
     padding-left: 24px;
   }
-  .ppt-flow > .ppt-result {
+  .ppt-flow > :is(.ppt-result, .slide-plan) {
+    margin-top: 0;
     padding-top: 0;
     border-top: 0;
   }
