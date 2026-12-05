@@ -9,13 +9,9 @@ import {
   Copy,
   FileCheck2,
   FileInput,
-  ListOrdered,
   LoaderCircle,
   Pencil,
-  ScanText,
   ShieldCheck,
-  Sparkles,
-  Square,
   X,
 } from '../ui/icons';
 import { complete } from '../core/model-client';
@@ -67,6 +63,9 @@ import { PresentationWorkspace, type PresentationMode } from './PresentationWork
 import { WorkbenchHeader } from './WorkbenchHeader';
 import type { HeaderSlots } from '../shell/header-slots';
 import { Segmented } from '../ui/Segmented';
+import { SourceRow } from './workbench/SourceRow';
+import { GenerateBar, Instructions } from './workbench/Instructions';
+import { chipsFor, withChip } from './workbench/chips';
 import { EditingConversation } from './EditingConversation';
 import { MaterialsPicker } from './MaterialsPicker';
 import { ReportPlan } from './ReportPlan';
@@ -197,6 +196,9 @@ export function Workbench({
     'empty',
   );
   const [instruction, setInstruction] = useState('');
+  const instructionInput = useRef<HTMLTextAreaElement>(null);
+  // The source text shows while it is empty or typed; a read folds it behind 显示原文.
+  const [sourceOpen, setSourceOpen] = useState(true);
   const [language, setLanguage] = useState<string>(TRANSLATION_LANGUAGES[0][0]);
   const [result, setResult] = useState('');
   const [editingTurns, setEditingTurns] = useState<EditingTurn[]>([]);
@@ -276,8 +278,6 @@ export function Workbench({
         ),
       );
   }
-  // Formulas go to the cell selected when generating; say so before the user starts.
-  const formulaHint = task.output === 'formula' && Boolean(bridge.formulaTarget);
 
   // Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
   function focusIsLost() {
@@ -324,6 +324,73 @@ export function Workbench({
       };
   }
   const generateBlocker = findGenerateBlocker();
+  const readName =
+    bridge.mode === 'demo'
+      ? t('读取示例选区', 'Read sample selection')
+      : t('读取选区', 'Read selection');
+  const characters = (count: number) =>
+    `${count.toLocaleString()}${t(' 字符', count === 1 ? ' character' : ' characters')}`;
+  const sourceSummary =
+    sourceStatus === 'read' && snapshot.current
+      ? `${uiMessage(snapshot.current.label)} · ${characters(source.length)}`
+      : sourceStatus === 'written'
+        ? t(
+            '写入完成 · 再次处理前请重新读取',
+            'Write complete · Read the selection again to continue',
+          )
+        : sourceStatus === 'manual'
+          ? `${t('手动输入', 'Typed or pasted')} · ${characters(source.length)}`
+          : !task.needsSource
+            ? t('可选：读取选区作为参考。', 'Optional: read a selection as reference.')
+            : bridge.host === 'excel'
+              ? t(
+                  `在 Excel 中选中数据，然后点「${readName}」。`,
+                  `Select data in Excel, then choose ${readName}.`,
+                )
+              : bridge.host === 'powerpoint'
+                ? t(
+                    `在幻灯片中选中文字，然后点「${readName}」，或直接粘贴。`,
+                    `Select text on a slide, then choose ${readName}, or paste it here.`,
+                  )
+                : t(
+                    `在 Word 中选中文字，然后点「${readName}」，或直接粘贴。`,
+                    `Select text in Word, then choose ${readName}, or paste it here.`,
+                  );
+  const instructionPlaceholder =
+    task.id === 'formula'
+      ? t(
+          '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+          "Example: Calculate each region's margin (profit ÷ revenue).",
+        )
+      : task.id === 'outline'
+        ? t(
+            '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
+            "Example: Create a five-slide outline for the team's quarterly review.",
+          )
+        : task.id === 'ask'
+          ? t(
+              '例如：哪个区域的季度合计最高？',
+              'Example: Which region has the highest quarterly total?',
+            )
+          : task.id === 'generate'
+            ? t(
+                '例如：写一封项目进度邮件，包含已完成事项和下周计划',
+                "Example: Draft a project update email with completed tasks and next week's plan.",
+              )
+            : task.id === 'report'
+              ? t(
+                  '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
+                  'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
+                )
+              : task.id === 'table'
+                ? t(
+                    '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
+                    'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
+                  )
+                : t(
+                    '例如：语气更简洁，保留所有数字与专业术语',
+                    'Example: Use a concise tone and keep all numbers and technical terms.',
+                  );
   const reportPlanPanel = reportPlan && (
     <ReportPlan
       plan={reportPlan}
@@ -424,6 +491,7 @@ export function Workbench({
       snapshot.current = next;
       setSource(next.text);
       setSourceStatus('read');
+      setSourceOpen(false);
       invalidate();
     } catch (error) {
       setNotice({ text: officeError(error), error: true });
@@ -890,77 +958,76 @@ export function Workbench({
                   disabled={active}
                 />
               )}
-              <p className="task-description">{task.description}</p>
-              <div className="section-heading source-heading">
-                <h2>
-                  <label htmlFor="source-text">{t('参考内容', 'Source text')}</label>
-                </h2>
-                <button
-                  className="text-button"
-                  onClick={read}
-                  disabled={active || !bridge.capabilities.read}
-                >
-                  {busy === 'reading' ? (
-                    <LoaderCircle size={16} className="spin" />
-                  ) : (
-                    <ScanText size={16} />
-                  )}
-                  {bridge.mode === 'demo'
-                    ? t('读取示例选区', 'Read Sample Selection')
-                    : t('读取选区', 'Read Selection')}
-                </button>
-              </div>
-              <textarea
-                id="source-text"
-                className="source-input"
-                value={source}
-                disabled={active}
-                onChange={(e) => editSource(e.target.value)}
-                placeholder={
-                  bridge.host === 'excel'
-                    ? t(
-                        '在 Excel 中选中数据或公式，点击「读取选区」。也可以粘贴表格内容。',
-                        'Select data or a formula in Excel, then click Read Selection. You can also paste table data here.',
-                      )
-                    : bridge.host === 'powerpoint'
-                      ? t(
-                          '在幻灯片中进入文本编辑状态并选中文字，点击「读取选区」。也可以直接粘贴文案。',
-                          'Select text in a slide and click Read Selection, or paste text here.',
-                        )
-                      : t(
-                          '选中文档中的一段文字，再点击「读取选区」。也可以直接在这里粘贴内容。',
-                          'Select text in the document and click Read Selection, or paste it here.',
-                        )
+              <SourceRow
+                summary={sourceSummary}
+                target={
+                  task.output === 'formula' && bridge.formulaTarget
+                    ? {
+                        label: t('公式目标：', 'Formula target: '),
+                        value:
+                          formulaTarget?.label ??
+                          t(
+                            '先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。',
+                            'First select the cell for the formula in Excel; generating reads the table around it.',
+                          ),
+                      }
+                    : undefined
                 }
-                aria-invalid={Boolean(sourceError)}
-                aria-describedby={`source-info${sourceError ? ' source-error' : ''}`}
-              />
-              <div className="source-meta" id="source-info">
-                <span>
-                  {sourceStatus === 'read' && snapshot.current
-                    ? uiMessage(snapshot.current.label)
-                    : sourceStatus === 'written'
+                readLabel={
+                  sourceStatus === 'read' || sourceStatus === 'written'
+                    ? t('重新读取', 'Read again')
+                    : readName
+                }
+                reading={busy === 'reading'}
+                readDisabled={active || !bridge.capabilities.read}
+                onRead={read}
+                expanded={!source || sourceOpen}
+                canCollapse={Boolean(source)}
+                onToggle={() => setSourceOpen(!(!source || sourceOpen))}
+                notes={
+                  snapshot.current?.warning && (
+                    <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
+                  )
+                }
+              >
+                <label className="source-label" htmlFor="source-text">
+                  {t('参考内容', 'Source text')}
+                </label>
+                <textarea
+                  id="source-text"
+                  className="source-input"
+                  value={source}
+                  disabled={active}
+                  onChange={(e) => editSource(e.target.value)}
+                  placeholder={
+                    bridge.host === 'excel'
                       ? t(
-                          '写入完成 · 再次处理前请重新读取',
-                          'Write complete · Read the selection again to continue',
+                          '在 Excel 中选中数据或公式，点击「读取选区」。也可以粘贴表格内容。',
+                          'Select data or a formula in Excel, then choose Read selection. You can also paste table data here.',
                         )
-                      : sourceStatus === 'manual'
-                        ? t('手动输入 · 可发送给模型', 'Manual input · Ready to send')
-                        : t('尚未读取选区', 'No selection read yet')}
-                </span>
-                <span>
+                      : bridge.host === 'powerpoint'
+                        ? t(
+                            '在幻灯片中进入文本编辑状态并选中文字，点击「读取选区」。也可以直接粘贴文案。',
+                            'Select text in a slide and choose Read selection, or paste text here.',
+                          )
+                        : t(
+                            '选中文档中的一段文字，再点击「读取选区」。也可以直接在这里粘贴内容。',
+                            'Select text in the document and choose Read selection, or paste it here.',
+                          )
+                  }
+                  aria-invalid={Boolean(sourceError)}
+                  aria-describedby={`source-count${sourceError ? ' source-error' : ''}`}
+                />
+                <p className="source-count" id="source-count">
                   {source.length.toLocaleString()}
                   {t(' / 30,000 字符', ' / 30,000 characters')}
-                </span>
-              </div>
-              {sourceError && (
-                <p id="source-error" className="field-error" role="alert">
-                  {sourceError}
                 </p>
-              )}
-              {snapshot.current?.warning && (
-                <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
-              )}
+                {sourceError && (
+                  <p id="source-error" className="field-error" role="alert">
+                    {sourceError}
+                  </p>
+                )}
+              </SourceRow>
               {bridge.host === 'word' && (
                 <div className="report-files" hidden={task.id !== 'report'}>
                   <MaterialsPicker
@@ -975,139 +1042,63 @@ export function Workbench({
                   />
                 </div>
               )}
-              {task.id === 'translate' && (
-                <label className="language-field">
-                  {t('目标语言', 'Target language')}
-                  <select
-                    value={language}
-                    disabled={active}
-                    onChange={(e) => {
-                      setLanguage(e.target.value);
-                      invalidate();
-                    }}
-                  >
-                    {TRANSLATION_LANGUAGES.map(([id, en]) => (
-                      <option key={id} value={id}>
-                        {t(id, en)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <label className="instruction-label" htmlFor="instruction">
-                {task.needsInstruction
-                  ? t('具体要求', 'Requirements')
-                  : t('补充要求', 'Additional instructions')}{' '}
-                <span className="muted">
-                  {task.needsInstruction ? t('必填', 'Required') : t('可选', 'Optional')}
-                </span>
-              </label>
-              <textarea
-                id="instruction"
-                className="instruction-input"
+              <Instructions
+                required={Boolean(task.needsInstruction)}
                 value={instruction}
-                disabled={active}
-                aria-invalid={Boolean(instructionError)}
-                aria-describedby={
-                  [formulaHint && 'instruction-help', instructionError && 'instruction-error']
-                    .filter(Boolean)
-                    .join(' ') || undefined
-                }
-                onChange={(e) => {
-                  setInstruction(e.target.value);
+                onChange={(value) => {
+                  setInstruction(value);
                   invalidate();
                 }}
-                placeholder={
-                  task.id === 'formula'
-                    ? t(
-                        '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
-                        "Example: Calculate each region's margin (profit ÷ revenue).",
-                      )
-                    : task.id === 'outline'
-                      ? t(
-                          '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
-                          "Example: Create a five-slide outline for the team's quarterly review.",
-                        )
-                      : task.id === 'ask'
-                        ? t(
-                            '例如：哪个区域的季度合计最高？',
-                            'Example: Which region has the highest quarterly total?',
-                          )
-                        : task.id === 'generate'
-                          ? t(
-                              '例如：写一封项目进度邮件，包含已完成事项和下周计划',
-                              "Example: Draft a project update email with completed tasks and next week's plan.",
-                            )
-                          : task.id === 'report'
-                            ? t(
-                                '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
-                                'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
-                              )
-                            : task.id === 'table'
-                              ? t(
-                                  '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
-                                  'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
-                                )
-                              : t(
-                                  '例如：语气更简洁，保留所有数字与专业术语',
-                                  'Example: Use a concise tone and keep all numbers and technical terms.',
-                                )
+                placeholder={instructionPlaceholder}
+                disabled={active}
+                error={instructionError}
+                inputRef={instructionInput}
+                onSubmit={() => void generate()}
+                chips={chipsFor(task.id, bridge.host)}
+                onChip={(chip) => {
+                  setInstruction(withChip(instruction, chip.text));
+                  invalidate();
+                  instructionInput.current?.focus();
+                }}
+                language={
+                  task.id === 'translate' ? (
+                    <label className="language-field">
+                      {t('目标语言', 'Target language')}
+                      <select
+                        value={language}
+                        disabled={active}
+                        onChange={(e) => {
+                          setLanguage(e.target.value);
+                          invalidate();
+                        }}
+                      >
+                        {TRANSLATION_LANGUAGES.map(([id, en]) => (
+                          <option key={id} value={id}>
+                            {t(id, en)}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  ) : undefined
                 }
               />
-              {formulaHint && (
-                <p id="instruction-help" className="field-help">
-                  {t(
-                    '先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。',
-                    'First select the cell for the formula in Excel; generating reads the table around it.',
-                  )}
-                </p>
-              )}
-              {instructionError && (
-                <p id="instruction-error" className="field-error" role="alert">
-                  {instructionError}
-                </p>
-              )}
-              <div className="generate-row">
-                <button
-                  ref={generateButton}
-                  className="primary generate-button"
-                  onClick={() => void generate()}
-                  disabled={active || Boolean(generateBlocker)}
-                  aria-describedby={showBlocker ? 'generate-blocker' : undefined}
-                >
-                  {busy === 'generating' ? (
-                    <LoaderCircle size={18} className="spin" />
-                  ) : (
-                    <Sparkles size={18} />
-                  )}
-                  {busy === 'generating'
-                    ? t('正在生成…', 'Generating…')
-                    : t('生成预览', 'Generate Preview')}
-                  {!busy && <ArrowRight size={17} />}
-                </button>
-                {task.id === 'report' && busy !== 'generating' && (
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => void makeReportPlan()}
-                    disabled={active || Boolean(generateBlocker)}
-                    aria-describedby={showBlocker ? 'generate-blocker' : undefined}
-                  >
-                    <ListOrdered size={17} aria-hidden="true" />
-                    {t('先列提纲', 'Outline first')}
-                  </button>
-                )}
-                {busy === 'generating' && (
-                  <button
-                    ref={stopButton}
-                    className="secondary"
-                    onClick={() => request.current?.abort()}
-                  >
-                    <Square size={14} />
-                    {t('停止', 'Stop')}
-                  </button>
-                )}
-              </div>
+              <GenerateBar
+                state={busy === 'generating' ? 'generating' : hasResult ? 'again' : 'first'}
+                onGenerate={() => void generate()}
+                onStop={() => request.current?.abort()}
+                disabled={active || Boolean(generateBlocker)}
+                describedBy={showBlocker ? 'generate-blocker' : undefined}
+                generateRef={generateButton}
+                stopRef={stopButton}
+                outline={
+                  task.id === 'report'
+                    ? {
+                        onClick: () => void makeReportPlan(),
+                        disabled: active || Boolean(generateBlocker),
+                      }
+                    : undefined
+                }
+              />
               {showBlocker && (
                 <div className="generate-blocker">
                   <p id="generate-blocker">{generateBlocker!.text}</p>

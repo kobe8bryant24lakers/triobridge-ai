@@ -90,7 +90,8 @@ const expectResult = (text: string) =>
   waitFor(() => expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent(text));
 async function generate(requirement = '计算每个区域的毛利率') {
   fireEvent.change(screen.getByLabelText(/具体要求/), { target: { value: requirement } });
-  await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+  // With a result on screen, Generate is the icon button 重新生成.
+  await userEvent.click(screen.getByRole('button', { name: /^(生成预览|重新生成)$/ }));
 }
 
 describe('formulas for the selected cell', () => {

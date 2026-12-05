@@ -1,6 +1,7 @@
 @import './ui/tokens.css';
 @import './ui/controls.css';
 @import './shell/shell.css';
+@import './components/workbench/workbench.css';
 .sr-only {
   position: absolute;
   width: 1px;
@@ -855,38 +856,11 @@ pre {
   margin: 0;
   flex-shrink: 0;
 }
-.task-description {
-  color: var(--muted);
-  font-size: 12px;
-  margin: 10px 0 23px;
-}
-.source-heading {
-  margin-bottom: 8px;
-}
-.source-heading .text-button {
-  font-size: 12px;
-}
 .source-input {
-  min-height: 187px;
+  min-height: 120px;
   font-size: 13px;
-  padding: 14px;
-}
-.source-meta {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 7px 0 23px;
-  color: var(--muted);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  flex-wrap: wrap;
-}
-.source-meta > span:first-child {
-  overflow-wrap: anywhere;
-}
-.source-meta > span:last-child {
-  flex: 0 0 auto;
+  padding: 10px 12px;
+  line-height: 1.65;
 }
 .instruction-label {
   font-size: 13px;
@@ -895,27 +869,15 @@ pre {
   justify-content: space-between;
 }
 .instruction-input {
-  min-height: 87px;
-  font-size: 13px;
+  min-height: 0;
+  padding: 8px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+  resize: none;
 }
 .language-field {
   margin: 0 0 20px;
   font-size: 13px;
-}
-.generate-row {
-  display: flex;
-  gap: 10px;
-  margin-top: 20px;
-}
-.generate-button {
-  flex: 1;
-  justify-content: center;
-}
-.generate-button svg:last-child {
-  margin-left: auto;
-}
-.generate-button svg:first-child {
-  margin-right: auto;
 }
 .generate-blocker {
   display: flex;
@@ -1857,9 +1819,6 @@ summary {
     flex: 1;
     padding-left: 10px;
     padding-right: 10px;
-  }
-  .source-input {
-    min-height: 165px;
   }
   .source-input,
   .conversation-composer textarea,

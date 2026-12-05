@@ -247,7 +247,7 @@ describe('multi-turn document editing', () => {
     fireEvent.change(screen.getByLabelText('参考内容'), {
       target: { value: '新资料：研发计划已经审批通过。' },
     });
-    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '重新生成' }));
     await expectPreview('新资料初稿。');
     await refine('继续完善新资料。');
     await expectPreview('新资料第二稿。');
