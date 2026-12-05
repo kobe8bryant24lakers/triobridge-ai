@@ -122,7 +122,8 @@ describe('editing a generated deck', () => {
     fireEvent.change(preview.getByLabelText('页面标题'), { target: { value: '验证业务结论' } });
     fireEvent.change(preview.getByLabelText('演讲备注'), { target: { value: '保留验收口径' } });
     expect(preview.getByRole('heading', { name: '验证业务结论' })).toBeVisible();
-    await userEvent.click(preview.getByRole('button', { name: '在工作副本中继续编辑' }));
+    await userEvent.click(preview.getByRole('button', { name: '更多使用方式' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '在工作副本中继续编辑' }));
     await waitFor(() => expect(onEditCopy).toHaveBeenCalledTimes(1));
     const file = onEditCopy.mock.calls[0][0];
     expect(file.name).toBe('经验分享.pptx');

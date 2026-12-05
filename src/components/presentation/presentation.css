@@ -148,6 +148,13 @@
 .ppt-insert-bar__actions .ui-split-button {
   flex: 0 1 auto;
 }
+.ppt-insert-bar .ppt-confirm {
+  margin: 0;
+}
+/* What gets focus in a result scrolls clear of the pinned bar. */
+:is(.draft-preview, .ppt-result) :is(input, select, textarea, button, summary, [tabindex]) {
+  scroll-margin-bottom: 160px;
+}
 
 /* Inspector: the selected slide's details. */
 .ppt-inspector {
@@ -237,7 +244,7 @@ details.ppt-inspector[open] > summary {
     padding-left: 24px;
     border-left: 1px solid var(--line);
   }
-  .draft-preview > .deck-bar {
+  .draft-preview > .ppt-insert-bar {
     grid-area: bar;
   }
 }

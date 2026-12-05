@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Download,
+  FileInput,
   FilePenLine,
   ListOrdered,
   Presentation,
@@ -20,6 +21,7 @@ import {
 } from '../ui/icons';
 import { ToolPanel } from './presentation/ToolPanel';
 import { Filmstrip } from './presentation/Filmstrip';
+import { InsertBar } from './presentation/InsertBar';
 import { SlideInspector } from './presentation/SlideInspector';
 import { MessageBar } from '../ui/MessageBar';
 import { useWideLayout } from '../shell/useWideLayout';
@@ -197,6 +199,10 @@ export function DeckGenerator({
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const localPictures = useBackgroundPictures(run);
+  // The split button's toggle, and whichever control opened the insert confirmation,
+  // so 返回预览 can return focus to it.
+  const insertMenu = useRef<HTMLButtonElement>(null);
+  const confirmFrom = useRef<HTMLElement | null>(null);
   // One of the toolbar's deck settings is open at a time.
   const [designPanel, setDesignPanel] = useState<'template' | 'style' | 'size'>();
   const [brief, setBrief] = useState(''),
@@ -691,6 +697,65 @@ export function DeckGenerator({
       listRef={thumbStrip}
     />
   );
+  // Using the draft: the first action the host offers is the main button, the rest sit
+  // behind the split button. Inserting is blocked while busy, outdated or already tried.
+  const insertBlocked = busy || outdated || Boolean(appended);
+  const exportBlocked = busy || outdated;
+  const deckActions = [
+    access?.capabilities.insert &&
+      access.capabilities.selected && {
+        id: 'selected',
+        label: t('插入到选中页后', 'Insert after selected slide'),
+        icon: <FileInput size={16} />,
+        disabled: insertBlocked,
+        run: (trigger: HTMLElement | null) => {
+          confirmFrom.current = trigger;
+          void selectInsertionPoint();
+        },
+      },
+    access?.capabilities.insert && {
+      id: 'append',
+      label: t('插入当前演示稿末尾', 'Append to current deck'),
+      icon: <FileInput size={16} />,
+      disabled: insertBlocked,
+      run: (trigger: HTMLElement | null) => {
+        confirmFrom.current = trigger;
+        setConfirmAppend('end');
+      },
+    },
+    access?.capabilities.create && {
+      id: 'open',
+      label: t('在 PowerPoint 中打开', 'Open in PowerPoint'),
+      icon: <Presentation size={16} />,
+      disabled: exportBlocked,
+      run: () => void exportTo('open'),
+    },
+    onEditCopy && {
+      id: 'edit',
+      label: t('在工作副本中继续编辑', 'Continue editing in a working copy'),
+      icon: <FilePenLine size={16} />,
+      disabled: exportBlocked,
+      run: () => void exportTo('edit'),
+    },
+  ].filter((action) => Boolean(action)) as {
+    id: string;
+    label: string;
+    icon: ReactNode;
+    disabled: boolean;
+    run: (trigger: HTMLElement | null) => void;
+  }[];
+  const [mainAction, ...otherActions] = deckActions;
+  const insertNote = access?.capabilities.insert
+    ? access.capabilities.selected
+      ? t(
+          '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
+          'Inserts after the slide selected in PowerPoint; later slides move down.',
+        )
+      : t('新页面添加在当前演示稿末尾。', 'New slides go at the end of the open presentation.')
+    : t(
+        '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
+        'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
+      );
   // The slide's review findings; its refine tool and fields below are their fixes.
   const findings = draft
     ? (deckFindings(draft).find((item) => item.index === page)?.reasons ?? [])
@@ -1455,66 +1520,34 @@ export function DeckGenerator({
               stale={outdated}
             />
           </section>
-          <div className="deck-bar">
-            <h3 className="draft-delivery-heading">{t('使用这份草稿', 'Use this draft')}</h3>
-            <p className="field-help">
-              {t('下载 PPTX 可保存当前预览。', 'Download the PPTX to save this preview.')}
-              {onEditCopy &&
-                t(
-                  ' 在工作副本中可逐项调整页面对象。',
-                  ' Open a working copy to edit individual slide objects.',
-                )}
-            </p>
-            <div className="button-row ppt-export">
-              {onEditCopy && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy || outdated}
-                  onClick={() => void exportTo('edit')}
-                >
-                  <FilePenLine size={17} />
-                  {t('在工作副本中继续编辑', 'Continue editing in a working copy')}
-                </button>
-              )}
-              <button
-                className="primary"
-                disabled={busy || outdated}
-                onClick={() => void exportTo('download')}
-              >
-                <Download size={17} />
-                {t('下载完整 PPT', 'Download full deck')}
-              </button>
-              {access?.capabilities.create && (
-                <button
-                  className="secondary"
-                  disabled={busy || outdated}
-                  onClick={() => void exportTo('open')}
-                >
-                  <Presentation size={17} />
-                  {t('在 PowerPoint 中打开', 'Open in PowerPoint')}
-                </button>
-              )}
-              {access?.capabilities.insert && access.capabilities.selected && (
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busy || outdated || Boolean(appended)}
-                  onClick={() => void selectInsertionPoint()}
-                >
-                  {t('插入到选中页后', 'Insert after selected slide')}
-                </button>
-              )}
-              {access?.capabilities.insert && (
-                <button
-                  className="secondary"
-                  disabled={busy || outdated || Boolean(appended)}
-                  onClick={() => setConfirmAppend('end')}
-                >
-                  {t('插入当前演示稿末尾', 'Append to current deck')}
-                </button>
-              )}
-            </div>
+          <InsertBar
+            label={t('使用这份草稿', 'Use this draft')}
+            note={insertNote}
+            download={{
+              label: t('下载完整 PPT', 'Download full deck'),
+              icon: <Download size={16} />,
+              onClick: () => void exportTo('download'),
+              disabled: exportBlocked,
+            }}
+            primary={
+              mainAction && {
+                label: mainAction.label,
+                icon: mainAction.icon,
+                disabled: mainAction.disabled,
+                onClick: (event) => mainAction.run(event.currentTarget),
+              }
+            }
+            alternatives={otherActions.map((action) => ({
+              kind: 'item' as const,
+              id: action.id,
+              label: action.label,
+              icon: action.icon,
+              disabled: action.disabled,
+              onSelect: () => action.run(insertMenu.current),
+            }))}
+            menuLabel={t('更多使用方式', 'More ways to use this deck')}
+            toggleRef={insertMenu}
+          >
             {appended === 'check' && (
               <button
                 type="button"
@@ -1527,14 +1560,6 @@ export function DeckGenerator({
                   'I checked the slides. Choose an insertion point again',
                 )}
               </button>
-            )}
-            {!access?.capabilities.insert && (
-              <p className="field-help">
-                {t(
-                  '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
-                  'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
-                )}
-              </p>
             )}
             {confirmAppend && !outdated && (
               <div className="ppt-confirm">
@@ -1561,14 +1586,18 @@ export function DeckGenerator({
                   <button
                     className="secondary"
                     disabled={busy}
-                    onClick={() => setConfirmAppend(false)}
+                    onClick={() => {
+                      setConfirmAppend(false);
+                      // Back where the insert started: the split toggle or the main button.
+                      requestAnimationFrame(() => confirmFrom.current?.focus());
+                    }}
                   >
                     {t('返回预览', 'Back to preview')}
                   </button>
                 </div>
               </div>
             )}
-          </div>
+          </InsertBar>
         </section>
       )}
     </div>

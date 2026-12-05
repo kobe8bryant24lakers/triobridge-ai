@@ -265,7 +265,8 @@ describe('template themes in 素材生成', () => {
     await choose(await template('公司模板.potx', { art: true }));
     await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
     await generate();
-    await userEvent.click(screen.getByRole('button', { name: '插入当前演示稿末尾' }));
+    await userEvent.click(screen.getByRole('button', { name: '更多使用方式' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '插入当前演示稿末尾' }));
     await userEvent.click(screen.getByRole('button', { name: '确认插入 2 页' }));
     await vi.waitFor(() =>
       expect(notify).toHaveBeenCalledWith(

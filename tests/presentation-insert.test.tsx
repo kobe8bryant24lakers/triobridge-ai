@@ -109,7 +109,8 @@ describe('append generated PowerPoint pages independently of selection', () => {
     await user.click(screen.getByRole('button', { name: '生成整套 PPT' }));
     await screen.findByRole('region', { name: '整稿预览' });
     expect(f.access.prepareInsert).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: '插入当前演示稿末尾' }));
+    await user.click(screen.getByRole('button', { name: '更多使用方式' }));
+    await user.click(screen.getByRole('menuitem', { name: '插入当前演示稿末尾' }));
     await user.click(screen.getByRole('button', { name: '确认插入 8 页' }));
     await waitFor(() => expect(f.access.insert).toHaveBeenCalledTimes(1));
     expect(f.access.read).not.toHaveBeenCalled();
@@ -153,7 +154,9 @@ describe('append generated PowerPoint pages independently of selection', () => {
     render(<DeckGenerator {...f.props} />);
     await user.type(screen.getByLabelText('演示要求'), '季度汇报');
     await user.click(screen.getByRole('button', { name: '生成整套 PPT' }));
-    await user.click(await screen.findByRole('button', { name: '插入当前演示稿末尾' }));
+    // Appending sits behind the split button when PowerPoint can insert after a selection.
+    await user.click(await screen.findByRole('button', { name: '更多使用方式' }));
+    await user.click(screen.getByRole('menuitem', { name: '插入当前演示稿末尾' }));
     await user.click(screen.getByRole('button', { name: '确认插入 8 页' }));
     await waitFor(() => expect(f.errors).toHaveBeenCalledTimes(1));
     expect(f.errors.mock.calls[0][0].message).toContain('无法确认当前页面尺寸');
