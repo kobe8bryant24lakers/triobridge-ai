@@ -1,6 +1,6 @@
 import type { PresentationInsertTarget } from '../presentation/types';
 import { t, getUiLanguage } from '../i18n';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Download, Sparkles } from '../ui/icons';
 import { CHART_LABELS, chartData, tableFromText } from '../presentation/charts';
 import { allTables } from '../presentation/content';
@@ -26,7 +26,11 @@ export function DataChart({
   notify,
   modelStamp,
   demo,
-}: PresentationRuntime) {
+  sources,
+}: PresentationRuntime & {
+  /** The sources picker, shown first in the inputs. */
+  sources?: ReactNode;
+}) {
   const tables = allTables(context),
     [source, setSource] = useState('paste'),
     [pasted, setPasted] = useState(''),
@@ -306,6 +310,7 @@ export function DataChart({
   return (
     <div className="ppt-flow">
       <section className="ppt-compose" aria-label={t('数据图表设置', 'Chart settings')}>
+        {sources}
         <h2>{t('把数据变成可编辑图表', 'Create an editable chart')}</h2>
         <p className="field-help">
           {t(

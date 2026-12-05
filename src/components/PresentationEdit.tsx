@@ -1,6 +1,6 @@
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Sparkles } from '../ui/icons';
 import type { EditProposal, PresentationAccess, PresentationSnapshot } from '../presentation/types';
 import {
@@ -74,7 +74,12 @@ export function PresentationEdit({
   modelStamp,
   demo,
   initialCopy,
-}: PresentationRuntime & { initialCopy?: WorkingPresentation }) {
+  sources,
+}: PresentationRuntime & {
+  initialCopy?: WorkingPresentation;
+  /** The sources picker, shown in the inputs before the slide range. */
+  sources?: ReactNode;
+}) {
   const editHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     if (initialCopy) {
@@ -547,6 +552,7 @@ export function PresentationEdit({
             </div>
           </>
         )}
+        {sources}
         {working && (
           <div className="ppt-working-file">
             <strong>{working.name}.pptx</strong>

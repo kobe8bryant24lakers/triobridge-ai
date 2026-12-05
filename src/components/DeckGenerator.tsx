@@ -1,7 +1,7 @@
 import './deck-generator.css';
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -173,9 +173,12 @@ function sizeName(size: PageSize) {
 
 export function DeckGenerator({
   onEditCopy,
+  sources,
   ...runtime
 }: PresentationRuntime & {
   onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
+  /** The sources picker, shown first in the inputs. */
+  sources?: ReactNode;
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const localPictures = useBackgroundPictures(run);
@@ -646,6 +649,7 @@ export function DeckGenerator({
   return (
     <div className="ppt-flow">
       <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
+        {sources}
         <h2>{t('从素材生成整套 PPT', 'Build a deck from files')}</h2>
         <p className="field-help">
           {t(

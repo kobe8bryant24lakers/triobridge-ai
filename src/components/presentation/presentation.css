@@ -1,5 +1,69 @@
 /* PowerPoint workflows (src/components/presentation). Tokens only. */
 
+/* Above the workflow: the GPT-6 Pro option, the progress line and the last notice. */
+.ppt-pro,
+.ppt-messages {
+  margin-bottom: 16px;
+}
+.ppt-messages {
+  display: grid;
+  gap: 8px;
+}
+.ppt-messages .ppt-progress {
+  padding: 0;
+}
+
+/* Buttons inside the workflows take the Office sizes. */
+.presentation-workspace :is(.primary, .secondary, .danger) {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.presentation-workspace .icon-button {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+
+/* From 960px each workflow is two columns under its toolbar: its inputs, then its result.
+   The inputs are 240px wide (300px from 1200px), plus the gap before the divider. */
+@media (min-width: 960px) {
+  .presentation-workspace .ppt-flow {
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-areas:
+      'toolbar toolbar'
+      'compose main';
+    grid-template-rows: auto 1fr;
+    gap: 0;
+    align-items: start;
+  }
+  .ppt-flow > .ppt-toolbar {
+    grid-area: toolbar;
+    margin-bottom: 16px;
+  }
+  .ppt-flow > .ppt-compose {
+    grid-area: compose;
+    align-self: stretch;
+    padding-right: 24px;
+    border-right: 1px solid var(--line);
+  }
+  .ppt-flow > :is(.slide-plan, .ppt-empty, .ppt-result) {
+    grid-area: main;
+    min-width: 0;
+    padding-left: 24px;
+  }
+  .ppt-flow > .ppt-result {
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+@media (min-width: 1200px) {
+  .presentation-workspace .ppt-flow {
+    grid-template-columns: 324px minmax(0, 1fr);
+  }
+}
+
 /* Toolbar: deck settings and whole-draft tools in one row of toggles. Each tool keeps its
    own toggle and sheet; inside the bar their wrappers step aside, so the toggles share
    one row and an open sheet spans the row beneath them. */
