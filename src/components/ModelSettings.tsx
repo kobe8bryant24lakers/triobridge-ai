@@ -14,7 +14,7 @@ import {
   Trash2,
   Upload,
   Wifi,
-} from 'lucide-react';
+} from '../ui/icons';
 import {
   emptyProfile,
   exportProfiles,

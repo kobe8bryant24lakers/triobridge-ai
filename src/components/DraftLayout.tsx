@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PanelsTopLeft } from 'lucide-react';
+import { PanelsTopLeft } from '../ui/icons';
 import { t } from '../i18n';
 import { arrangementName, suggestedArrangement } from '../presentation/layout-optimization';
 import { SlideCanvas } from './SlideCanvas';

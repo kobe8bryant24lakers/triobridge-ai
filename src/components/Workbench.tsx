@@ -18,7 +18,7 @@ import {
   Sparkles,
   Square,
   X,
-} from 'lucide-react';
+} from '../ui/icons';
 import { complete } from '../core/model-client';
 import {
   appendEditingTurn,
@@ -1233,7 +1233,7 @@ export function Workbench({
                 ) : (
                   <>
                     <div className="preview-symbol">
-                      <FileCheck2 size={34} strokeWidth={1.5} />
+                      <FileCheck2 size={34} />
                     </div>
                     <h3>{t('下一稿，从这里开始', 'Your next draft starts here')}</h3>
                     <p>

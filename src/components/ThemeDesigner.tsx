@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Check, Palette, Undo2 } from 'lucide-react';
+import { Check, Palette, Undo2 } from '../ui/icons';
 import { t, getUiLanguage } from '../i18n';
 import {
   builtInThemes,

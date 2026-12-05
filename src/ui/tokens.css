@@ -88,3 +88,16 @@ html {
   outline: 2px solid var(--brand);
   outline-offset: 1px;
 }
+
+/* Fluent System Icons (headless): sized by their artwork, never squeezed by flex rows. */
+:where([data-fui-icon]) {
+  display: inline-block;
+  flex: none;
+  vertical-align: middle;
+}
+
+@media (forced-colors: active) {
+  [data-fui-icon] {
+    forced-color-adjust: auto;
+  }
+}

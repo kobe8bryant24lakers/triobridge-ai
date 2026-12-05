@@ -1,5 +1,5 @@
 import { t } from '../i18n';
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, Trash2 } from '../ui/icons';
 import type { SlideContent } from '../core/types';
 
 interface Props {

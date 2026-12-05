@@ -13,7 +13,7 @@ import {
   Monitor,
   Presentation,
   Settings2,
-} from 'lucide-react';
+} from './ui/icons';
 import { ModelSettings } from './components/ModelSettings';
 import { Workbench } from './components/Workbench';
 import { Conversation } from './components/Conversation';
