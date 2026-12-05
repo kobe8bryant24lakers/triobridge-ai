@@ -255,3 +255,86 @@
 .ui-message-bar--error .ui-message-bar__icon {
   color: var(--danger);
 }
+
+/* Chip */
+.ui-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.ui-chip:hover:not(:disabled) {
+  background: var(--surface-strong);
+}
+
+/* Split button: the main action, then a chevron for the alternatives */
+.ui-split-button {
+  display: inline-flex;
+  align-items: stretch;
+  min-width: 0;
+  max-width: 100%;
+}
+.ui-split-button__main {
+  min-width: 0;
+}
+.ui-split-button__main > span,
+.ui-split-button__main {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ui-split-button--split .ui-split-button__main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.ui-split-button__menu .ui-menu-button__trigger {
+  width: 32px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  box-shadow: inset 1px 0 0 var(--brand-hover);
+}
+.ui-split-button__menu .ui-menu-button__label {
+  display: inline-flex;
+}
+
+/* Dialog */
+.ui-dialog {
+  width: min(640px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--ink);
+  box-shadow: var(--shadow-dialog);
+  overflow: auto;
+}
+.ui-dialog::backdrop {
+  background: var(--overlay);
+}
+.ui-dialog__title {
+  margin: 0;
+  padding: 20px 24px 8px;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+.ui-dialog__body {
+  padding: 0 24px;
+}
+.ui-dialog__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 16px 24px 20px;
+}
