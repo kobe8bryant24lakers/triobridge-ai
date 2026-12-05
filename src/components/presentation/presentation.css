@@ -166,3 +166,83 @@ details.ppt-inspector > summary {
   cursor: pointer;
   padding: 8px 0;
 }
+details.ppt-inspector[open] > summary {
+  margin-bottom: 4px;
+}
+.ppt-inspector__layout {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ppt-inspector__fields {
+  display: grid;
+  gap: 10px;
+}
+.ppt-inspector__fields label {
+  margin: 0;
+}
+/* Fields read as body text, not as their bold labels. */
+.ppt-inspector :is(input, select, textarea),
+.deck-head .field-label input {
+  font-weight: 400;
+}
+.ppt-findings {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.ppt-findings h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ppt-findings ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+/* A deck preview on desktop: the heading across the top, the slide and its filmstrip
+   with the whole-draft refine on the left, the selected slide's inspector on the right,
+   and the bar across the bottom. */
+.deck-stage .deck-thumbnails li {
+  flex-basis: 118px;
+}
+@media (min-width: 960px) {
+  .draft-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-areas:
+      'head head'
+      'stage inspector'
+      'refine inspector'
+      'bar bar';
+    grid-template-rows: auto auto 1fr auto;
+    align-items: start;
+  }
+  .draft-preview > .deck-head {
+    grid-area: head;
+  }
+  .draft-preview > .deck-stage {
+    grid-area: stage;
+    padding-right: 24px;
+  }
+  .draft-preview > .deck-refine {
+    grid-area: refine;
+    margin-right: 24px;
+  }
+  .draft-preview > .ppt-inspector {
+    grid-area: inspector;
+    align-self: stretch;
+    padding-left: 24px;
+    border-left: 1px solid var(--line);
+  }
+  .draft-preview > .deck-bar {
+    grid-area: bar;
+  }
+}
+@media (min-width: 1200px) {
+  .draft-preview {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}

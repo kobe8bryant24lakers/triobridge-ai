@@ -1,8 +1,8 @@
-.draft-preview > .section-heading {
+.deck-head > .section-heading {
   flex-wrap: wrap;
 }
 
-.draft-preview > .section-heading > span {
+.deck-head > .section-heading > span {
   color: var(--muted);
   margin-inline-end: auto;
 }
@@ -12,7 +12,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-/* Whole-deck thumbnails: a sideways strip in narrow panes, a grid when there is room. */
+/* The filmstrip: one sideways row of thumbnails that scrolls inside itself, never the page. */
 .deck-thumbnails {
   position: relative;
   display: flex;
@@ -27,14 +27,6 @@
 .deck-thumbnails li {
   flex: 0 0 118px;
   scroll-snap-align: center;
-}
-
-@container (min-width: 760px) {
-  .deck-thumbnails {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    overflow: visible;
-  }
 }
 
 .deck-thumbnail {
@@ -75,14 +67,6 @@
 
 .deck-preview {
   margin: 12px 0 6px;
-}
-
-.slide-tools {
-  margin-top: 20px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
 }
 
 /* The slide plan: one compact row per slide. Rows are one line when the plan itself has
@@ -221,11 +205,10 @@
   font-weight: 600;
 }
 
-.draft-preview > section + section,
-.draft-preview > .draft-delivery-heading {
+.deck-refine {
   margin-top: 20px;
-  border-top: 1px solid var(--line);
   padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
 /* A company template's colours and fonts, chosen in 字体与主题. */

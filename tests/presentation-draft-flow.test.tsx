@@ -119,7 +119,6 @@ describe('editing a generated deck', () => {
     const open = vi.spyOn(access, 'create');
     expect(preview.getByRole('button', { name: '上一页' })).toBeDisabled();
     await userEvent.click(preview.getByRole('button', { name: '下一页' }));
-    await userEvent.click(preview.getByText('编辑本页文字与备注'));
     fireEvent.change(preview.getByLabelText('页面标题'), { target: { value: '验证业务结论' } });
     fireEvent.change(preview.getByLabelText('演讲备注'), { target: { value: '保留验收口径' } });
     expect(preview.getByRole('heading', { name: '验证业务结论' })).toBeVisible();
