@@ -33,20 +33,20 @@ const SOURCE = 'The cat sat on the mat.';
 const RESULT = 'The dog sat on a mat.';
 const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
 
-function setup() {
+function setup(source = SOURCE) {
   const bridge: HostBridge = {
     host: 'word',
     mode: 'office',
     capabilities: { read: true, replace: true, insert: true, formula: false, slides: false },
     readSelection: vi.fn().mockResolvedValue({
-      text: SOURCE,
+      text: source,
       label: '测试选区',
       replace: vi.fn(),
       dispose: vi.fn().mockResolvedValue(undefined),
     }),
     prepareWrite: vi.fn().mockResolvedValue({
       label: '替换测试选区',
-      before: SOURCE,
+      before: source,
       commit: vi.fn().mockResolvedValue(undefined),
     }),
   };
@@ -134,15 +134,31 @@ describe('markup view', () => {
     expect(screen.getByRole('button', { name: '替换选区' })).toBeDisabled();
   });
 
-  it("uses the model's result for follow-ups", async () => {
+  it('builds follow-ups on the reviewed text', async () => {
     setup();
     await generateRewrite();
     await reject(0);
-    reply.mockResolvedValueOnce('The dog sat on a rug.');
+    reply.mockResolvedValueOnce('The cat sat on a rug.');
     fireEvent.change(screen.getByLabelText('继续调整'), { target: { value: '换个词' } });
     await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
-    expect(JSON.stringify(reply.mock.calls[1][1])).toContain(RESULT);
+    // The rejected change stays rejected: the model revises the merged draft.
+    const request = JSON.stringify(reply.mock.calls[1][1]);
+    expect(request).toContain('The cat sat on a mat.');
+    expect(request).not.toContain(RESULT);
+    await userEvent.click(screen.getByText('历史（2）'));
+    expect(screen.getAllByText('The cat sat on a mat.', { exact: false }).length).toBeGreaterThan(
+      0,
+    );
+  });
+
+  it('checks figures in the text as reviewed', async () => {
+    setup('Revenue was 18 million, said the team in Beijing.');
+    await generateRewrite('Revenue was high, said the team in Shanghai.');
+    expect(panel().getByText('草稿缺少：18')).toBeInTheDocument();
+    await reject(0);
+    expect(panel().getByText('原文中的 1 个数字都已保留')).toBeInTheDocument();
+    expect(panel().queryByText('草稿缺少：18')).not.toBeInTheDocument();
   });
 
   it('turns markup off for formatted results', async () => {

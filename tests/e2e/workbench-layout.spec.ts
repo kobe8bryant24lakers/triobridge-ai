@@ -133,6 +133,25 @@ test('keyboard path through the split button and the confirm dialog', async ({
   await expect(toggle).toBeFocused();
 });
 
+test("the last change's menu shows in full, not cut off by the preview", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await generateSample(page, 'word', 'zh-CN');
+  const changes = page.getByRole('region', { name: '结果内容' }).getByRole('button');
+  await expect(changes.first()).toBeVisible();
+  await changes.last().focus();
+  await page.keyboard.press('Enter');
+  const reject = page.getByRole('menuitemradio', { name: '拒绝' });
+  await expect(reject).toBeVisible();
+  // Hit-test where 拒绝 is drawn; a click would scroll the box to reach a cut-off item.
+  expect(
+    await reject.evaluate((item) => {
+      const box = item.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return hit?.closest('[role="menuitemradio"]') === item;
+    }),
+  ).toBe(true);
+});
+
 test('the result editor shows the draft in regular text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await generateSample(page, 'word', 'zh-CN');

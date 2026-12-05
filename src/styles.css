@@ -948,6 +948,12 @@ pre {
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
+/* Tracked changes flow with the page, so a change's menu is never cut off by the box;
+   the pinned footer keeps the actions in reach. */
+.result-content--markup {
+  max-height: none;
+  overflow: visible;
+}
 /* Editors bring their own fields, so the box steps back while editing. */
 .result-content--editing {
   padding: 0;

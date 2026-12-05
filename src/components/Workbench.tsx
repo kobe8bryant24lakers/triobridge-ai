@@ -632,8 +632,10 @@ export function Workbench({
           ? reportFromPlanMessages(files, reportRequest, fromPlan)
           : reportMessages(files, reportRequest)
         : textMessages;
+      // Refining builds on the draft as reviewed: rejected changes stay rejected, as
+      // manual edits stay edited.
       const messages = continuing
-        ? buildEditingFollowUp(baseMessages, editingTurns, result, followUp)
+        ? buildEditingFollowUp(baseMessages, editingTurns, finalText, followUp)
         : baseMessages;
       checkModel();
       const controller = new AbortController();
@@ -647,7 +649,7 @@ export function Workbench({
       });
       const reply = isDemoModel
         ? continuing
-          ? result
+          ? finalText
           : usesFiles
             ? JSON.stringify(demoReportFromPlan(fromPlan ?? demoReportPlan(files), files), null, 2)
             : await demoComplete(task, source, instruction, controller.signal, demoScenario)
@@ -687,7 +689,7 @@ export function Workbench({
       setReportPlanOpen(false);
       setEditingTurns(
         continuing
-          ? appendEditingTurn(editingTurns, result, followUp, output)
+          ? appendEditingTurn(editingTurns, finalText, followUp, output)
           : [{ instruction: instruction.trim() || task.label, result: output }],
       );
       setFollowUp('');
@@ -1094,12 +1096,13 @@ export function Workbench({
         : []),
     ].join('\n');
     return checkFigures({
-      result: report ? reportToText(report) : result,
+      // The text as reviewed: a rejected change puts its figures back.
+      result: report ? reportToText(report) : finalText,
       source: generatedFrom.source,
       reference,
       keep: keepsFigures,
     });
-  }, [hasResult, generatedFrom, task.output, files, report, result, keepsFigures]);
+  }, [hasResult, generatedFrom, task.output, files, report, finalText, keepsFigures]);
   // The first eight figures; Chinese then gives the total (等 N 个), English what's left.
   const figureList = (figures: string[]) =>
     figures.slice(0, 8).join(t('、', ', ')) +
@@ -1649,7 +1652,7 @@ export function Workbench({
                 </p>
               )}
               <div
-                className={`result-content${editing ? ' result-content--editing' : ''}`}
+                className={`result-content${editing ? ' result-content--editing' : showMarkup && markup ? ' result-content--markup' : ''}`}
                 tabIndex={editing ? undefined : 0}
                 role="region"
                 aria-label={t('结果内容', 'Result content')}
