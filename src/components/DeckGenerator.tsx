@@ -11,9 +11,14 @@ import {
   FilePenLine,
   ListOrdered,
   Presentation,
+  Resize,
+  ShieldCheck,
+  Slides,
   Sparkles,
+  TextFont,
   Trash2,
 } from '../ui/icons';
+import { ToolPanel } from './presentation/ToolPanel';
 import type {
   DeckContent,
   DeckSlide,
@@ -182,6 +187,8 @@ export function DeckGenerator({
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const localPictures = useBackgroundPictures(run);
+  // One of the toolbar's deck settings is open at a time.
+  const [designPanel, setDesignPanel] = useState<'template' | 'style' | 'size'>();
   const [brief, setBrief] = useState(''),
     [countInput, setCountInput] = useState('8'),
     [ratio, setRatio] = useState('wide'),
@@ -646,17 +653,292 @@ export function DeckGenerator({
       headingRef={planHeading}
     />
   );
-  return (
-    <div className="ppt-flow">
-      <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
-        {sources}
-        <h2>{t('从素材生成整套 PPT', 'Build a deck from files')}</h2>
+  // What planning and generating send, said once beside the buttons that send it.
+  const checked = context.materials.length;
+  const sentNote = checked
+    ? t(
+        `规划和生成会发送演示要求和已选的 ${checked} 份素材${context.includeImages ? '（含图片预览）' : ''}。`,
+        `Planning and generating send the brief and ${englishCount(checked, 'selected file')}${context.includeImages ? ', with image previews' : ''}.`,
+      )
+    : t('规划和生成会发送演示要求。', 'Planning and generating send the brief.');
+  const designToggle = (panel: 'template' | 'style' | 'size') => (open: boolean) =>
+    setDesignPanel(open ? panel : undefined);
+  // Deck settings, then the whole-draft tools once a draft exists. Open sheets span the row.
+  const toolbar = (
+    <div className="ppt-toolbar" role="group" aria-label={t('整稿工具', 'Deck tools')}>
+      <ToolPanel
+        id="deck-template"
+        label={t('模板', 'Template')}
+        icon={<Slides size={16} />}
+        open={designPanel === 'template'}
+        onToggle={designToggle('template')}
+      >
+        {template && (
+          <p className="template-theme-status" role="status">
+            {t(
+              `正在使用模板：${template.name}${template.size ? `（${sizeName(template.size)}）` : ''}`,
+              `Using template: ${template.name}${template.size ? ` (${sizeName(template.size)})` : ''}`,
+            )}
+          </p>
+        )}
+        <div className="button-row">
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => templateInput.current?.click()}
+          >
+            {t('使用模板文件…', 'Use a template file…')}
+          </button>
+          {access?.capabilities.backup && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={readOpenPresentation}
+            >
+              {t('使用当前演示稿', 'Use the open presentation')}
+            </button>
+          )}
+          {lastTemplate && !template && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={() => applyLastTemplate(lastTemplate)}
+            >
+              {t(`使用上次的模板：${lastTemplate.name}`, `Use last template: ${lastTemplate.name}`)}
+            </button>
+          )}
+          {template && (
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy}
+              onClick={restoreDefaultTheme}
+            >
+              {t('改回默认主题', 'Restore default theme')}
+            </button>
+          )}
+        </div>
+        <input
+          ref={templateInput}
+          type="file"
+          hidden
+          accept=".pptx,.potx"
+          aria-label={t('选择模板文件', 'Choose a template file')}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            // Reset, so choosing the same file again reads it again.
+            event.target.value = '';
+            if (file) readTemplateFile(file);
+          }}
+        />
+        {templateArt && (
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              checked={includeArt}
+              disabled={busy}
+              onChange={(event) => setIncludeArt(event.target.checked)}
+            />
+            {t(
+              '带入徽标和背景（使用模板版式）',
+              'Include logos and backgrounds (use the template layouts)',
+            )}
+          </label>
+        )}
         <p className="field-help">
           {t(
-            '说明受众、目的和重点。模型规划内容与版式，生成可编辑文字、表格、图表和图片页面。',
-            'Describe the audience, purpose and key points. The model plans the slides and creates editable text, tables, charts and images.',
+            '读取模板的颜色、字体、页面尺寸以及徽标和背景等版式图形，在本机处理，不发送给模型。',
+            'Reads the template’s colours, fonts, page size and layout art such as logos and backgrounds on this device; nothing is sent to a model.',
           )}
         </p>
+      </ToolPanel>
+      <ToolPanel
+        id="deck-style"
+        label={t('样式', 'Style')}
+        icon={<TextFont size={16} />}
+        open={designPanel === 'style'}
+        onToggle={designToggle('style')}
+      >
+        <div className="ppt-field-grid">
+          <label>
+            {t('字体', 'Font')}
+            <select
+              value={theme.font}
+              disabled={busy}
+              onChange={(e) => updateTheme({ ...theme, font: e.target.value })}
+            >
+              {[...new Set([...themeFonts, theme.font])].map((f) => (
+                <option key={f} value={f}>
+                  {f}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t('主题色', 'Accent color')}
+            <input
+              type="color"
+              value={theme.accent}
+              disabled={busy}
+              onChange={(e) => updateTheme({ ...theme, accent: e.target.value })}
+            />
+          </label>
+        </div>
+        <fieldset disabled={busy} className="deck-style-choice">
+          <legend>{t('风格', 'Style')}</legend>
+          {DECK_STYLES.map((style) => (
+            <label key={style}>
+              <input
+                type="radio"
+                name="deck-style"
+                value={style}
+                checked={(theme.style ?? 'classic') === style}
+                onChange={() => updateTheme({ ...theme, style })}
+              />
+              {STYLE_LABELS[style]}
+            </label>
+          ))}
+          <p className="field-help">{STYLE_HINTS[theme.style ?? 'classic']}</p>
+        </fieldset>
+        {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
+        <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
+          <legend>{t('整稿默认背景', 'Deck background')}</legend>
+          {art && (
+            <p className="field-help">
+              {t(
+                '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
+                'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
+              )}
+            </p>
+          )}
+          <BackgroundPicker
+            fill={theme.fill || { kind: 'solid', color: theme.background }}
+            context={localPictures.withPictures(context)}
+            pickPicture={localPictures.pick}
+            defaultColor={theme.background}
+            onChange={(fill) => updateTheme({ ...theme, fill })}
+          />
+        </fieldset>
+        <p className="field-help">
+          {t(
+            '使用本机 Office 可用字体；缺失字体会由 Office 替换。',
+            'Office substitutes fonts that are unavailable on this computer.',
+          )}
+        </p>
+      </ToolPanel>
+      <ToolPanel
+        id="deck-size"
+        label={t('尺寸', 'Size')}
+        icon={<Resize size={16} />}
+        open={designPanel === 'size'}
+        onToggle={designToggle('size')}
+      >
+        <label>
+          {t('页面比例', 'Aspect ratio')}
+          <select
+            value={ratio}
+            disabled={busy || Boolean(art)}
+            onChange={(e) => setRatio(e.target.value)}
+          >
+            <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
+            <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
+            {customSize && (
+              <option value="template">
+                {t(
+                  `模板尺寸（${sizeName(customSize)}）`,
+                  `Template size (${sizeName(customSize)})`,
+                )}
+              </option>
+            )}
+          </select>
+        </label>
+        {art && (
+          <p className="field-help">
+            {t(
+              '使用模板版式时页面尺寸与模板一致。',
+              'With the template layouts, the slide size matches the template.',
+            )}
+          </p>
+        )}
+      </ToolPanel>
+      {draft && current && usedContext && (
+        <>
+          <DeckReview
+            deck={draft}
+            busy={busy}
+            onSelect={(index) => {
+              setPage(index);
+              slidePicker.current?.focus();
+            }}
+          />
+          <ThemeDesigner
+            runtime={runtime}
+            host={access}
+            initialPage={page}
+            disabled={outdated}
+            samples={draft.slides.map((s) => {
+              const chart = s.chart;
+              const table =
+                chart && allTables(usedContext).find((entry) => entry.id === chart.tableId);
+              const data =
+                table && chart && chartData(table, chart.category, chart.series, chart.type);
+              return {
+                title: s.title,
+                detail:
+                  s.subtitle ||
+                  s.bullets?.[0] ||
+                  s.columns?.[0]?.heading ||
+                  s.steps?.[0]?.detail ||
+                  s.metrics?.[0]?.label,
+                values: data?.series[0].values
+                  .flatMap((value, index) =>
+                    value === null ? [] : [{ label: data.categories[index], value }],
+                  )
+                  .slice(0, 3),
+              };
+            })}
+            onApply={(style) =>
+              changeDesign(
+                {
+                  ...draft,
+                  slides: draft.slides.map((s) => {
+                    const { background: previousBackground, ...rest } = s;
+                    return rest;
+                  }),
+                },
+                { ...style, fill: { kind: 'solid', color: style.background } },
+                'theme',
+              )
+            }
+            onUndo={canUndo && undoDesign?.kind === 'theme' ? undoLastDesign : undefined}
+          />
+          <DraftLayout
+            currentPage={page}
+            size={previewSize}
+            context={localPictures.withPictures(usedContext)}
+            theme={deckTheme}
+            art={art?.art}
+            deck={draft}
+            busy={busy || outdated}
+            onApply={(next) => changeDesign(next, theme, 'layout')}
+          />
+          {canUndo && undoDesign?.kind === 'layout' && (
+            <button className="text-button" disabled={busy} onClick={undoLastDesign}>
+              {t('撤销布局优化', 'Undo layout optimization')}
+            </button>
+          )}
+        </>
+      )}
+    </div>
+  );
+  return (
+    <div className="ppt-flow">
+      {toolbar}
+      <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
+        {sources}
         <label className="field-label" htmlFor="deck-brief">
           {t('演示要求', 'Presentation brief')}
         </label>
@@ -672,217 +954,23 @@ export function DeckGenerator({
           )}
           onChange={(e) => setBrief(e.target.value)}
         />
-        <div className="ppt-field-grid">
-          <label>
-            {t('页数', 'Slide count')}
-            <input
-              aria-label={t('生成页数', 'Number of slides')}
-              type="number"
-              min={2}
-              max={20}
-              value={countInput}
-              disabled={busy}
-              onChange={(e) => setCountInput(e.target.value)}
-            />
-          </label>
-          <label>
-            {t('页面比例', 'Aspect ratio')}
-            <select
-              value={ratio}
-              disabled={busy || Boolean(art)}
-              onChange={(e) => setRatio(e.target.value)}
-            >
-              <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
-              <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
-              {customSize && (
-                <option value="template">
-                  {t(
-                    `模板尺寸（${sizeName(customSize)}）`,
-                    `Template size (${sizeName(customSize)})`,
-                  )}
-                </option>
-              )}
-            </select>
-          </label>
-        </div>
+        <label className="ppt-count">
+          {t('页数', 'Slide count')}
+          <input
+            aria-label={t('生成页数', 'Number of slides')}
+            type="number"
+            min={2}
+            max={20}
+            value={countInput}
+            disabled={busy}
+            onChange={(e) => setCountInput(e.target.value)}
+          />
+        </label>
         {!validCount && (
           <p className="notice warning">
             {t('页数请输入 2–20 之间的整数。', 'Enter a whole number from 2 to 20.')}
           </p>
         )}
-        <details className="ppt-options">
-          <summary>{t('字体与主题', 'Font and theme')}</summary>
-          <div className="template-theme">
-            {template && (
-              <p className="template-theme-status" role="status">
-                {t(
-                  `正在使用模板：${template.name}${template.size ? `（${sizeName(template.size)}）` : ''}`,
-                  `Using template: ${template.name}${template.size ? ` (${sizeName(template.size)})` : ''}`,
-                )}
-              </p>
-            )}
-            <div className="button-row">
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy}
-                onClick={() => templateInput.current?.click()}
-              >
-                {t('使用模板文件…', 'Use a template file…')}
-              </button>
-              {access?.capabilities.backup && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={readOpenPresentation}
-                >
-                  {t('使用当前演示稿', 'Use the open presentation')}
-                </button>
-              )}
-              {lastTemplate && !template && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={() => applyLastTemplate(lastTemplate)}
-                >
-                  {t(
-                    `使用上次的模板：${lastTemplate.name}`,
-                    `Use last template: ${lastTemplate.name}`,
-                  )}
-                </button>
-              )}
-              {template && (
-                <button
-                  type="button"
-                  className="secondary"
-                  disabled={busy}
-                  onClick={restoreDefaultTheme}
-                >
-                  {t('改回默认主题', 'Restore default theme')}
-                </button>
-              )}
-            </div>
-            <input
-              ref={templateInput}
-              type="file"
-              hidden
-              accept=".pptx,.potx"
-              aria-label={t('选择模板文件', 'Choose a template file')}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                // Reset, so choosing the same file again reads it again.
-                event.target.value = '';
-                if (file) readTemplateFile(file);
-              }}
-            />
-            {templateArt && (
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={includeArt}
-                  disabled={busy}
-                  onChange={(event) => setIncludeArt(event.target.checked)}
-                />
-                {t(
-                  '带入徽标和背景（使用模板版式）',
-                  'Include logos and backgrounds (use the template layouts)',
-                )}
-              </label>
-            )}
-            {art && (
-              <p className="field-help">
-                {t(
-                  '使用模板版式时页面尺寸与模板一致。',
-                  'With the template layouts, the slide size matches the template.',
-                )}
-              </p>
-            )}
-            <p className="field-help">
-              {t(
-                '读取模板的颜色、字体、页面尺寸以及徽标和背景等版式图形，在本机处理，不发送给模型。',
-                'Reads the template’s colours, fonts, page size and layout art such as logos and backgrounds on this device; nothing is sent to a model.',
-              )}
-            </p>
-          </div>
-          <div className="ppt-field-grid">
-            <label>
-              {t('字体', 'Font')}
-              <select
-                value={theme.font}
-                disabled={busy}
-                onChange={(e) => updateTheme({ ...theme, font: e.target.value })}
-              >
-                {[...new Set([...themeFonts, theme.font])].map((f) => (
-                  <option key={f} value={f}>
-                    {f}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              {t('主题色', 'Accent color')}
-              <input
-                type="color"
-                value={theme.accent}
-                disabled={busy}
-                onChange={(e) => updateTheme({ ...theme, accent: e.target.value })}
-              />
-            </label>
-          </div>
-          <fieldset disabled={busy} className="deck-style-choice">
-            <legend>{t('风格', 'Style')}</legend>
-            {DECK_STYLES.map((style) => (
-              <label key={style}>
-                <input
-                  type="radio"
-                  name="deck-style"
-                  value={style}
-                  checked={(theme.style ?? 'classic') === style}
-                  onChange={() => updateTheme({ ...theme, style })}
-                />
-                {STYLE_LABELS[style]}
-              </label>
-            ))}
-            <p className="field-help">{STYLE_HINTS[theme.style ?? 'classic']}</p>
-          </fieldset>
-          {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
-          <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
-            <legend>{t('整稿默认背景', 'Deck background')}</legend>
-            {art && (
-              <p className="field-help">
-                {t(
-                  '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
-                  'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
-                )}
-              </p>
-            )}
-            <BackgroundPicker
-              fill={theme.fill || { kind: 'solid', color: theme.background }}
-              context={localPictures.withPictures(context)}
-              pickPicture={localPictures.pick}
-              defaultColor={theme.background}
-              onChange={(fill) => updateTheme({ ...theme, fill })}
-            />
-          </fieldset>
-          <p className="field-help">
-            {t(
-              '使用本机 Office 可用字体；缺失字体会由 Office 替换。',
-              'Office substitutes fonts that are unavailable on this computer.',
-            )}
-          </p>
-        </details>
-        <p className="field-help">
-          {t('将使用 ', 'Using ')}
-          {context.materials.length}
-          {t(' 份已选素材', context.materials.length === 1 ? ' selected file' : ' selected files')}
-          {context.includeImages ? t('，包含图片预览', ', including image previews') : ''}
-          {t(
-            '。生成后可逐页检查来源并修改内容。',
-            '. Review the sources and edit each slide after generation.',
-          )}
-        </p>
         <div className="button-row">
           <button
             type="button"
@@ -910,11 +998,9 @@ export function DeckGenerator({
             {t('先填写演示要求。', 'Enter a presentation brief first.')}
           </p>
         )}
-        <p className="field-help">
-          {t(
-            '先规划可以逐页确认结论、版式和数据，再生成整稿；也可以直接生成。规划和生成都会发送所选素材。',
-            'Plan first to confirm each slide’s takeaway, layout and data before the deck is written, or generate it directly. Planning and building both send the selected sources.',
-          )}
+        <p className="privacy-note">
+          <ShieldCheck size={14} />
+          {sentNote}
         </p>
         {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
         {plan && draft && (
@@ -933,6 +1019,14 @@ export function DeckGenerator({
           </details>
         )}
       </section>
+      {!plan && !draft && (
+        <p className="ppt-empty">
+          {t(
+            '填写演示要求后，可先规划页面，或直接生成整套 PPT。',
+            'Describe the deck, then plan the slides or generate the deck directly.',
+          )}
+        </p>
+      )}
       {plan && !draft && slidePlan}
       {draft && current && usedContext && (
         <section className="ppt-result draft-preview" aria-label={t('整稿预览', 'Deck preview')}>
@@ -1436,72 +1530,6 @@ export function DeckGenerator({
           </section>
           <section aria-labelledby="draft-deck-tools-heading">
             <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
-            <div className="post-generation-tools">
-              <DeckReview
-                deck={draft}
-                busy={busy}
-                onSelect={(index) => {
-                  setPage(index);
-                  slidePicker.current?.focus();
-                }}
-              />
-              <ThemeDesigner
-                runtime={runtime}
-                host={access}
-                initialPage={page}
-                disabled={outdated}
-                samples={draft.slides.map((s) => {
-                  const chart = s.chart;
-                  const table =
-                    chart && allTables(usedContext).find((entry) => entry.id === chart.tableId);
-                  const data =
-                    table && chart && chartData(table, chart.category, chart.series, chart.type);
-                  return {
-                    title: s.title,
-                    detail:
-                      s.subtitle ||
-                      s.bullets?.[0] ||
-                      s.columns?.[0]?.heading ||
-                      s.steps?.[0]?.detail ||
-                      s.metrics?.[0]?.label,
-                    values: data?.series[0].values
-                      .flatMap((value, index) =>
-                        value === null ? [] : [{ label: data.categories[index], value }],
-                      )
-                      .slice(0, 3),
-                  };
-                })}
-                onApply={(style) =>
-                  changeDesign(
-                    {
-                      ...draft,
-                      slides: draft.slides.map((s) => {
-                        const { background: previousBackground, ...rest } = s;
-                        return rest;
-                      }),
-                    },
-                    { ...style, fill: { kind: 'solid', color: style.background } },
-                    'theme',
-                  )
-                }
-                onUndo={canUndo && undoDesign?.kind === 'theme' ? undoLastDesign : undefined}
-              />
-              <DraftLayout
-                currentPage={page}
-                size={previewSize}
-                context={localPictures.withPictures(usedContext)}
-                theme={deckTheme}
-                art={art?.art}
-                deck={draft}
-                busy={busy || outdated}
-                onApply={(next) => changeDesign(next, theme, 'layout')}
-              />
-              {canUndo && undoDesign?.kind === 'layout' && (
-                <button className="text-button" disabled={busy} onClick={undoLastDesign}>
-                  {t('撤销布局优化', 'Undo layout optimization')}
-                </button>
-              )}
-            </div>
             <EditingConversation
               id="deck-conversation"
               turns={turns}

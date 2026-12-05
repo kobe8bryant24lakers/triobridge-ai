@@ -89,10 +89,25 @@
   border-radius: var(--radius);
   background: var(--bg);
 }
+/* Settings read better at a form's width, even when the sheet spans the window. */
+.ppt-tool-panel > * {
+  max-width: 640px;
+}
 .ppt-tool__chevron {
   color: var(--muted);
 }
-.ppt-tool__toggle[aria-expanded='true'] {
+/* The existing tools' toggles read as toolbar buttons too; buttons inside sheets keep theirs. */
+.ppt-toolbar > :is(.deck-review, .draft-layout, .ppt-text-tool) > button.secondary,
+.ppt-toolbar > .theme-designer > .button-row > button.secondary {
+  border-color: transparent;
+  background: transparent;
+}
+.ppt-toolbar > :is(.deck-review, .draft-layout, .ppt-text-tool) > button.secondary:hover,
+.ppt-toolbar > .theme-designer > .button-row > button.secondary:hover {
+  background: var(--surface);
+}
+.ppt-tool__toggle[aria-expanded='true'],
+.ppt-toolbar button.secondary[aria-expanded='true'] {
   background: var(--surface-strong);
 }
 

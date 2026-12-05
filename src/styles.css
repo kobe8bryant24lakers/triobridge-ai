@@ -1722,6 +1722,14 @@ summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+}
+/* The base rule makes inputs full width, which squeezed each label to one character. */
+.deck-style-choice input {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0;
 }
 .deck-style-choice .field-help {
   flex-basis: 100%;
@@ -1987,22 +1995,6 @@ summary {
 .refine-diff ins {
   color: var(--brand);
   text-decoration: none;
-}
-.post-generation-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 10px 0 16px;
-}
-.post-generation-tools > * {
-  margin: 0;
-}
-.post-generation-tools > :has(button[aria-expanded='true']) {
-  flex: 1 0 100%;
-}
-.post-generation-tools .secondary {
-  min-height: 33px;
 }
 .deck-review ol {
   margin: 0;

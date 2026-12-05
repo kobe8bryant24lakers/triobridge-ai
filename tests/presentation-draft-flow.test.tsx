@@ -72,25 +72,28 @@ describe('editing a generated deck', () => {
 
   it('targets the previewed slide for layout and adds other slides only by explicit selection', async () => {
     const { preview } = await startDraft();
+    // The whole-draft tools sit in the toolbar, above the preview.
+    const tools = within(screen.getByRole('group', { name: '整稿工具' }));
     await userEvent.selectOptions(preview.getByLabelText('预览页面'), '2');
-    await userEvent.click(preview.getByRole('button', { name: '优化布局' }));
-    expect(preview.getByLabelText('重排效果预览')).toHaveValue('2');
-    expect(preview.getByRole('checkbox', { name: /3\. 工具成效/ })).toBeChecked();
-    expect(preview.getByRole('checkbox', { name: /1\. 开场/ })).not.toBeChecked();
-    await userEvent.click(preview.getByRole('checkbox', { name: /1\. 开场/ }));
-    await userEvent.click(preview.getByRole('button', { name: '应用所选 2 页布局' }));
+    await userEvent.click(tools.getByRole('button', { name: '优化布局' }));
+    expect(tools.getByLabelText('重排效果预览')).toHaveValue('2');
+    expect(tools.getByRole('checkbox', { name: /3\. 工具成效/ })).toBeChecked();
+    expect(tools.getByRole('checkbox', { name: /1\. 开场/ })).not.toBeChecked();
+    await userEvent.click(tools.getByRole('checkbox', { name: /1\. 开场/ }));
+    await userEvent.click(tools.getByRole('button', { name: '应用所选 2 页布局' }));
     await userEvent.selectOptions(preview.getByLabelText('预览页面'), '1');
-    await userEvent.click(preview.getByRole('button', { name: '优化布局' }));
-    expect(preview.getAllByRole('checkbox')).toHaveLength(1);
-    expect(preview.getByRole('checkbox', { name: /2\. 业务痛点/ })).toBeChecked();
+    await userEvent.click(tools.getByRole('button', { name: '优化布局' }));
+    expect(tools.getAllByRole('checkbox')).toHaveLength(1);
+    expect(tools.getByRole('checkbox', { name: /2\. 业务痛点/ })).toBeChecked();
   });
 
   it('reorders only when asked and can restore a removed slide at its original position', async () => {
     const { preview } = await startDraft();
+    const tools = within(screen.getByRole('group', { name: '整稿工具' }));
     const picker = preview.getByLabelText('预览页面');
     expect(preview.getByRole('heading', { name: '整稿预览' })).toHaveFocus();
-    await userEvent.click(preview.getByRole('button', { name: '检查成稿' }));
-    await userEvent.click(preview.getByRole('button', { name: '2. 业务痛点' }));
+    await userEvent.click(tools.getByRole('button', { name: '检查成稿' }));
+    await userEvent.click(tools.getByRole('button', { name: '2. 业务痛点' }));
     expect(picker).toHaveFocus();
     expect(picker).toHaveValue('1');
     await userEvent.click(preview.getByText('调整页序或移除本页'));

@@ -54,11 +54,22 @@ function setup(access: PresentationAccess = createDemoPresentation(vi.fn())) {
   const view = render(<DeckGenerator {...runtime} />);
   return { notify, view };
 }
+// The deck settings sit in the toolbar's 模板, 样式 and 尺寸 panels, one open at a time.
+const TEMPLATE = /^(模板|Template)$/;
+const STYLE = /^(样式|Style)$/;
+const SIZE = /^(尺寸|Size)$/;
+async function open(name: RegExp) {
+  const toggle = screen.getByRole('button', { name });
+  if (toggle.getAttribute('aria-expanded') !== 'true') await userEvent.click(toggle);
+}
 const template = async (name = '公司模板.potx', options?: TemplateFixture) =>
   new File([await templateBytes(options)], name);
 const input = () =>
   screen.getByLabelText(/选择模板文件|Choose a template file/) as HTMLInputElement;
-const choose = (file: File) => fireEvent.change(input(), { target: { files: [file] } });
+async function choose(file: File) {
+  await open(TEMPLATE);
+  fireEvent.change(input(), { target: { files: [file] } });
+}
 async function generate() {
   fireEvent.change(screen.getByRole('textbox', { name: /演示要求|Presentation brief/ }), {
     target: { value: '复盘' },
@@ -77,9 +88,10 @@ afterEach(() => setUiLanguage('zh-CN'));
 describe('template themes in 素材生成', () => {
   it("applies a template file's colours and fonts to the deck", async () => {
     setup();
-    choose(await template());
+    await choose(await template());
     expect(await screen.findByText('正在使用模板：公司模板（16:9）')).toBeInTheDocument();
     expect(input().value).toBe('');
+    await open(STYLE);
     expect(screen.getByLabelText('字体')).toHaveValue('Source Sans 3');
     const preview = await generate();
     const stage = preview.getByRole('figure', { name: '第 1 页预览' });
@@ -89,30 +101,35 @@ describe('template themes in 素材生成', () => {
 
   it('restores the default theme and size', async () => {
     setup();
-    choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
+    await choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
     await screen.findByText(/正在使用模板：宽屏/);
     await userEvent.click(screen.getByRole('button', { name: '改回默认主题' }));
     expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
+    await open(STYLE);
     expect(screen.getByLabelText('字体')).toHaveValue('Aptos');
+    await open(SIZE);
     expect(screen.getByLabelText('页面比例')).toHaveValue('wide');
     expect(screen.queryByRole('option', { name: /模板尺寸/ })).not.toBeInTheDocument();
   });
 
   it('offers the last template again after a reload', async () => {
     const { view } = setup();
-    choose(await template());
+    await choose(await template());
     await screen.findByText(/正在使用模板/);
     view.unmount();
     setup();
+    await open(TEMPLATE);
     await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
     expect(screen.getByText('正在使用模板：公司模板（16:9）')).toBeInTheDocument();
+    await open(STYLE);
     expect(screen.getByLabelText('字体')).toHaveValue('Source Sans 3');
   });
 
   it('adds the template size when it is not 16:9 or 4:3', async () => {
     setup();
-    choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
+    await choose(await template('宽屏.potx', { size: { cx: 9144000, cy: 5715000 } }));
     expect(await screen.findByText('正在使用模板：宽屏（10 × 6.25 英寸）')).toBeInTheDocument();
+    await open(SIZE);
     expect(screen.getByLabelText('页面比例')).toHaveValue('template');
     expect(screen.getByRole('option', { name: '模板尺寸（10 × 6.25 英寸）' })).toBeInTheDocument();
     const preview = await generate();
@@ -123,11 +140,12 @@ describe('template themes in 素材生成', () => {
 
   it('leaves everything unchanged for a file that is not a presentation', async () => {
     const { notify } = setup();
-    choose(new File(['hello'], 'notes.pptx'));
+    await choose(new File(['hello'], 'notes.pptx'));
     await vi.waitFor(() =>
       expect(notify).toHaveBeenCalledWith(expect.stringMatching('不是 PowerPoint 演示稿或模板')),
     );
     expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
+    await open(STYLE);
     expect(screen.getByLabelText('字体')).toHaveValue('Aptos');
   });
 
@@ -139,6 +157,7 @@ describe('template themes in 素材生成', () => {
       capabilities: { ...demo.capabilities, backup: true },
       backup: async () => new Blob([bytes]),
     });
+    await open(TEMPLATE);
     await userEvent.click(screen.getByRole('button', { name: '使用当前演示稿' }));
     expect(await screen.findByText('正在使用模板：当前演示稿（16:9）')).toBeInTheDocument();
   });
@@ -152,6 +171,7 @@ describe('template themes in 素材生成', () => {
         capabilities: { ...demo.capabilities, backup: true },
         backup: () => Promise.reject(new Error('当前 Office 无法导出原稿，请使用“另存为”备份。')),
       });
+      await open(TEMPLATE);
       await userEvent.click(
         screen.getByRole('button', { name: /使用当前演示稿|Use the open presentation/ }),
       );
@@ -164,6 +184,7 @@ describe('template themes in 素材生成', () => {
       );
       expect(notify).not.toHaveBeenCalledWith(expect.stringContaining('备份'));
       expect(screen.queryByText(/正在使用模板|Using template/)).not.toBeInTheDocument();
+      await open(STYLE);
       expect(screen.getByLabelText(/^字体$|^Font$/)).toHaveValue('Aptos');
       view.unmount();
     }
@@ -171,25 +192,28 @@ describe('template themes in 素材生成', () => {
 
   it('drops the template label when the theme designer applies another theme', async () => {
     setup();
-    choose(await template());
+    await choose(await template());
     await screen.findByText(/正在使用模板/);
     await generate();
     await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
     await userEvent.click(screen.getByRole('radio', { name: /夜间讲堂/ }));
     await userEvent.click(screen.getByRole('button', { name: '更新生成预览' }));
+    await open(TEMPLATE);
     expect(screen.queryByText(/正在使用模板/)).not.toBeInTheDocument();
   });
 
-  it('hides the open-presentation choice when PowerPoint cannot export it', () => {
+  it('hides the open-presentation choice when PowerPoint cannot export it', async () => {
     setup();
+    await open(TEMPLATE);
+    expect(screen.getByRole('button', { name: '使用模板文件…' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '使用当前演示稿' })).not.toBeInTheDocument();
   });
 
   it("includes a template's logos and backgrounds by default and locks the page size", async () => {
     setup();
-    choose(await template('公司模板.potx', { art: true }));
-    const include = await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
-    expect(include).toBeChecked();
+    await choose(await template('公司模板.potx', { art: true }));
+    expect(await screen.findByRole('checkbox', { name: /带入徽标和背景/ })).toBeChecked();
+    await open(SIZE);
     expect(screen.getByLabelText('页面比例')).toBeDisabled();
     expect(screen.getByText('使用模板版式时页面尺寸与模板一致。')).toBeInTheDocument();
     const preview = await generate();
@@ -205,15 +229,18 @@ describe('template themes in 素材生成', () => {
         expect.objectContaining({ layouts: expect.anything() }),
       ),
     );
-    await userEvent.click(include);
+    await open(TEMPLATE);
+    await userEvent.click(screen.getByRole('checkbox', { name: /带入徽标和背景/ }));
     expect(figure.querySelector('.slide-canvas-art')).toBeNull();
+    await open(SIZE);
     expect(screen.getByLabelText('页面比例')).not.toBeDisabled();
   });
 
   it("leaves the deck background to the template's layouts while they are used", async () => {
     setup();
-    choose(await template('公司模板.potx', { art: true }));
-    const include = await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    await choose(await template('公司模板.potx', { art: true }));
+    await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
+    await open(STYLE);
     const background = screen.getByRole('group', { name: '整稿默认背景' });
     expect(background).toBeDisabled();
     expect(
@@ -221,8 +248,10 @@ describe('template themes in 素材生成', () => {
         '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
       ),
     ).toBeInTheDocument();
-    await userEvent.click(include);
-    expect(background).not.toBeDisabled();
+    await open(TEMPLATE);
+    await userEvent.click(screen.getByRole('checkbox', { name: /带入徽标和背景/ }));
+    await open(STYLE);
+    expect(screen.getByRole('group', { name: '整稿默认背景' })).not.toBeDisabled();
   });
 
   it('says how to insert into an open deck whose slide size differs from the template', async () => {
@@ -233,7 +262,7 @@ describe('template themes in 素材生成', () => {
         .fn()
         .mockResolvedValue({ slideIds: ['a'], size: { width: 720, height: 540 } }),
     });
-    choose(await template('公司模板.potx', { art: true }));
+    await choose(await template('公司模板.potx', { art: true }));
     await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
     await generate();
     await userEvent.click(screen.getByRole('button', { name: '插入当前演示稿末尾' }));
@@ -247,24 +276,26 @@ describe('template themes in 素材生成', () => {
 
   it('brings back the last template with its logos and backgrounds after a reload', async () => {
     const { view } = setup();
-    choose(await template('公司模板.potx', { art: true }));
+    await choose(await template('公司模板.potx', { art: true }));
     await screen.findByRole('checkbox', { name: /带入徽标和背景/ });
     view.unmount();
     setup();
+    await open(TEMPLATE);
     await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
     expect(await screen.findByRole('checkbox', { name: /带入徽标和背景/ })).toBeChecked();
   });
 
   it("never brings back another template's logos when the last one's were not stored", async () => {
     const { view } = setup();
-    choose(await template('品牌甲.potx', { art: true }));
+    await choose(await template('品牌甲.potx', { art: true }));
     await screen.findByText(/正在使用模板：品牌甲/);
     // The second template's art fails to store, so the store still holds the first one's.
     vi.mocked(saveTemplateFile).mockResolvedValueOnce(false);
-    choose(await template('品牌乙.potx', { art: true }));
+    await choose(await template('品牌乙.potx', { art: true }));
     await screen.findByText(/正在使用模板：品牌乙/);
     view.unmount();
     const { notify } = setup();
+    await open(TEMPLATE);
     await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：品牌乙' }));
     await screen.findByText(/正在使用模板：品牌乙/);
     expect(notify).toHaveBeenCalledWith(
@@ -275,7 +306,7 @@ describe('template themes in 素材生成', () => {
 
   it('offers no art switch for a template without art', async () => {
     setup();
-    choose(await template());
+    await choose(await template());
     await screen.findByText(/正在使用模板/);
     expect(screen.queryByRole('checkbox', { name: /带入徽标和背景/ })).not.toBeInTheDocument();
   });
@@ -283,8 +314,9 @@ describe('template themes in 素材生成', () => {
   it('speaks English', async () => {
     setUiLanguage('en');
     setup();
+    await open(TEMPLATE);
     expect(screen.getByRole('button', { name: 'Use a template file…' })).toBeInTheDocument();
-    choose(await template());
+    await choose(await template());
     expect(await screen.findByText('Using template: 公司模板 (16:9)')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Restore default theme' })).toBeInTheDocument();
   });
