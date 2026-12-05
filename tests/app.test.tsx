@@ -6,6 +6,7 @@ import App from '../src/App';
 import { Workbench } from '../src/components/Workbench';
 import type { HostBridge, SelectionSnapshot, WritePlan } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
+import { openPage } from './helpers/shell';
 
 describe('workflow boundaries', () => {
   it('does not auto-read or generate when the app is opened', async () => {
@@ -46,7 +47,7 @@ describe('workflow boundaries', () => {
   it('saves a model and exposes validation without leaking keys to export', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: '模型设置' }));
+    await openPage(user, '模型设置');
     await user.selectOptions(screen.getByLabelText('模型服务'), 'custom');
     await user.type(screen.getByLabelText('服务名称'), 'My model');
     await user.type(screen.getByLabelText('模型 ID'), 'my-model');

@@ -3,7 +3,6 @@ import { uiMessage } from '../i18n-errors';
 import { nativeWorkbench } from '../offline/transport';
 import { useEffect, useRef, useState } from 'react';
 import {
-  ArrowLeft,
   Check,
   Download,
   Eye,
@@ -112,35 +111,27 @@ interface SettingsStatus {
 interface Props {
   state: ProfileState;
   onSave: (state: LocalProfileState) => void;
-  onBack: () => void;
   sharedActions?: SharedModelActions;
 }
 
-export function ModelSettings({ state, onSave, onBack, sharedActions }: Props) {
+export function ModelSettings({ state, onSave, sharedActions }: Props) {
   if (state.mode === 'checking')
     return (
       <section className="settings-page" aria-labelledby="settings-title">
-        <button className="text-button" onClick={onBack}>
-          <ArrowLeft size={17} />
-          {t('返回工作台', 'Back to workspace')}
-        </button>
         <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
         <p role="status">{t('正在检查共享配置…', 'Checking shared settings…')}</p>
       </section>
     );
-  if (state.mode === 'shared')
-    return <SharedModelSettings state={state} actions={sharedActions} onBack={onBack} />;
-  return <LocalModelSettings state={state} onSave={onSave} onBack={onBack} />;
+  if (state.mode === 'shared') return <SharedModelSettings state={state} actions={sharedActions} />;
+  return <LocalModelSettings state={state} onSave={onSave} />;
 }
 
 function LocalModelSettings({
   state,
   onSave,
-  onBack,
 }: {
   state: LocalProfileState;
   onSave: (state: LocalProfileState) => void;
-  onBack: () => void;
 }) {
   const [draft, setDraft] = useState<ModelProfile>(() => ({
     ...(state.profiles.find((p) => p.id === state.activeId) || emptyProfile()),
@@ -315,10 +306,6 @@ function LocalModelSettings({
   }
   return (
     <section className="settings-page" aria-labelledby="settings-title">
-      <button className="text-button" onClick={onBack} disabled={testing}>
-        <ArrowLeft size={17} />
-        {t('返回工作台', 'Back to workspace')}
-      </button>
       <div className="page-heading">
         <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
         <p>
@@ -665,11 +652,9 @@ function sharedProvider(profile: ModelProfile) {
 function SharedModelSettings({
   state,
   actions,
-  onBack,
 }: {
   state: SharedProfileState;
   actions?: SharedModelActions;
-  onBack: () => void;
 }) {
   const initial =
     state.profiles.find((profile) => profile.id === state.activeId) ?? state.profiles[0];
@@ -993,10 +978,6 @@ function SharedModelSettings({
 
   return (
     <section className="settings-page" aria-labelledby="settings-title">
-      <button className="text-button" onClick={onBack} disabled={!!busy}>
-        <ArrowLeft size={17} />
-        {t('返回工作台', 'Back to workspace')}
-      </button>
       <div className="page-heading">
         <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
         <p>

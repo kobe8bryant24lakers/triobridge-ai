@@ -213,7 +213,7 @@ export function MenuButton({
           id={menuId}
           role="menu"
           aria-label={menuLabel ?? accessibleLabel}
-          aria-labelledby={menuLabel ?? accessibleLabel ? undefined : triggerId}
+          aria-labelledby={(menuLabel ?? accessibleLabel) ? undefined : triggerId}
           className={cx('ui-menu', align === 'end' && 'ui-menu--end')}
           onKeyDown={onMenuKeyDown}
           onBlur={onMenuBlur}

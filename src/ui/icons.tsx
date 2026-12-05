@@ -37,7 +37,6 @@ import {
   ArrowUpload16Regular,
   ArrowUpload20Regular,
 } from '@fluentui/react-icons/headless/svg/arrow-upload';
-import { Board16Regular, Board20Regular } from '@fluentui/react-icons/headless/svg/board';
 import {
   BoardSplit16Regular,
   BoardSplit20Regular,
@@ -67,7 +66,6 @@ import {
 import { Color16Regular, Color20Regular } from '@fluentui/react-icons/headless/svg/color';
 import { Copy16Regular, Copy20Regular } from '@fluentui/react-icons/headless/svg/copy';
 import { Delete16Regular, Delete20Regular } from '@fluentui/react-icons/headless/svg/delete';
-import { Desktop16Regular, Desktop20Regular } from '@fluentui/react-icons/headless/svg/desktop';
 import { Dismiss16Regular, Dismiss20Regular } from '@fluentui/react-icons/headless/svg/dismiss';
 import {
   DocumentAdd16Regular,
@@ -179,12 +177,10 @@ export const Grid2X2 = fluentIcon(Table16Regular, Table20Regular);
 export const Info = fluentIcon(Info16Regular, Info20Regular);
 export const KeyRound = fluentIcon(Key16Regular, Key20Regular);
 export const Languages = fluentIcon(LocalLanguage16Regular, LocalLanguage20Regular);
-export const LayoutDashboard = fluentIcon(Board16Regular, Board20Regular);
 export const ListChecks = fluentIcon(TaskListSquareLtr16Regular, TaskListSquareLtr20Regular);
 export const ListOrdered = fluentIcon(TextNumberListLtr16Regular, TextNumberListLtr20Regular);
 export const LoaderCircle = fluentIcon(SpinnerIos16Regular, SpinnerIos20Regular);
 export const MessageCircle = fluentIcon(Chat16Regular, Chat20Regular);
-export const Monitor = fluentIcon(Desktop16Regular, Desktop20Regular);
 export const MoreHorizontal = fluentIcon(MoreHorizontal16Regular, MoreHorizontal20Regular);
 export const Palette = fluentIcon(Color16Regular, Color20Regular);
 export const PanelsTopLeft = fluentIcon(BoardSplit16Regular, BoardSplit20Regular);

@@ -57,7 +57,13 @@ export function IconButton({
       type={type}
       aria-label={label}
       title={label}
-      className={cx('ui-button', 'ui-button--subtle', `ui-button--${size}`, 'ui-icon-button', className)}
+      className={cx(
+        'ui-button',
+        'ui-button--subtle',
+        `ui-button--${size}`,
+        'ui-icon-button',
+        className,
+      )}
       {...rest}
     >
       {icon}

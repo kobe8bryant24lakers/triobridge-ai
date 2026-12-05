@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App';
+import { APP_VERSION } from '../src/core/version';
 import type { HostBridge, HostKind } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
+import { openOverflow, openPage } from './helpers/shell';
 
 function officeBridge(host: HostKind): HostBridge {
   return {
@@ -21,47 +25,118 @@ function officeBridge(host: HostKind): HostBridge {
   };
 }
 
-afterEach(() => setUiLanguage('zh-CN'));
+afterEach(() => {
+  setUiLanguage('zh-CN');
+  vi.unstubAllGlobals();
+});
+
+const language = () => screen.getByRole('menuitem', { name: /Switch interface language/ });
 
 describe('app shell', () => {
-  it('renders the current app as a label instead of host buttons inside Office', () => {
+  it('inside Office the header has no app buttons', async () => {
+    const user = userEvent.setup();
     render(<App officeBridge={officeBridge('excel')} />);
+    await openOverflow(user);
+    expect(screen.queryByRole('menuitemradio', { name: 'Excel' })).not.toBeInTheDocument();
     for (const name of ['Word', 'Excel', 'PowerPoint'])
       expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
-    expect(screen.getByText('当前应用：').closest('.app-current')).toHaveTextContent('Excel');
   });
 
-  it('keeps host buttons in the browser demo', () => {
+  it('the browser demo lists the apps in the overflow menu', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByRole('button', { name: 'Excel' })).toBeInTheDocument();
-    expect(document.querySelector('.app-current')).toBeNull();
+    await openOverflow(user);
+    expect(screen.getByRole('menuitemradio', { name: 'Word' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await user.click(screen.getByRole('menuitemradio', { name: 'Excel' }));
+    await openOverflow(user);
+    expect(screen.getByRole('menuitemradio', { name: 'Excel' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
   });
 
-  it('keeps full nav names with short visible labels', () => {
+  it('keeps full page names', async () => {
+    const user = userEvent.setup();
     render(<App />);
-    for (const [name, short] of [
-      ['工作台', '工作台'],
-      ['对话模式', '对话'],
-      ['模型设置', '设置'],
-      ['使用指南', '指南'],
-    ])
-      expect(screen.getByRole('button', { name }).textContent?.trim()).toBe(short);
+    await openOverflow(user);
+    for (const name of ['对话模式', '模型设置', '使用指南'])
+      expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
   });
 
   it('toggles the interface language in one tap', async () => {
     const user = userEvent.setup();
     render(<App />);
-    const toggle = () => screen.getByRole('button', { name: /Switch interface language/ });
-    expect(toggle()).toHaveTextContent('English');
-    await user.click(toggle());
+    await openOverflow(user);
+    expect(language()).toHaveTextContent('English');
+    await user.click(language());
     expect(document.documentElement.lang).toBe('en');
-    expect(toggle()).toHaveTextContent('中文');
-    expect(screen.getByRole('button', { name: 'Model Settings' }).textContent?.trim()).toBe(
-      'Settings',
-    );
-    expect(screen.getByRole('button', { name: 'Chat' })).toBeInTheDocument();
-    await user.click(toggle());
+    await openOverflow(user);
+    expect(language()).toHaveTextContent('中文');
+    for (const name of ['Chat', 'Model settings', 'User guide'])
+      expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+    await user.click(language());
     expect(document.documentElement.lang).toBe('zh-CN');
+  });
+
+  it('other pages show back and title, not the task switcher', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openPage(user, '模型设置');
+    const header = screen.getByRole('banner');
+    expect(within(header).getByText('模型设置')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^(任务：|当前模型：)/ })).not.toBeInTheDocument();
+    await user.click(within(header).getByRole('button', { name: '返回工作台' }));
+    expect(screen.getByRole('button', { name: '生成预览' })).toBeInTheDocument();
+    expect(within(screen.getByRole('banner')).queryByText('模型设置')).not.toBeInTheDocument();
+  });
+
+  it('page and app items are disabled while busy', async () => {
+    localStorage.setItem(
+      'triobridge.profiles.v1',
+      JSON.stringify({
+        version: 1,
+        activeId: 'pending',
+        profiles: [
+          {
+            id: 'pending',
+            name: 'Pending',
+            baseUrl: 'https://example.test/v1',
+            model: 'pending',
+            apiKey: '',
+            rememberKey: false,
+            timeoutSeconds: 60,
+          },
+        ],
+      }),
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '读取示例选区' }));
+    await user.click(screen.getByRole('button', { name: '生成预览' }));
+    await openOverflow(user);
+    for (const name of ['对话模式', '模型设置', '使用指南'])
+      expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
+    for (const name of ['Word', 'Excel', 'PowerPoint'])
+      expect(screen.getByRole('menuitemradio', { name })).toHaveAttribute('aria-disabled', 'true');
+    expect(language()).not.toHaveAttribute('aria-disabled');
+    localStorage.removeItem('triobridge.profiles.v1');
+  });
+
+  it('shows the version under Settings › About', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await openPage(user, '模型设置');
+    expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument();
+    expect(screen.getByText('TrioBridge AI 0.15.0')).toBeInTheDocument();
+    const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
+    expect(APP_VERSION).toBe(pkg.version);
   });
 
   it('states demo mode once on the workbench', () => {

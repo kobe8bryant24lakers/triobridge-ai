@@ -65,9 +65,7 @@ function walk(dir: string): string[] {
   return readdirSync(absolute).flatMap((name) => {
     if (['node_modules', 'dist', 'build', '.DS_Store'].includes(name)) return [];
     const path = join(absolute, name);
-    return statSync(path).isDirectory()
-      ? walk(relative(root, path))
-      : [relative(root, path)];
+    return statSync(path).isDirectory() ? walk(relative(root, path)) : [relative(root, path)];
   });
 }
 const uiStylesheets = () =>
@@ -124,9 +122,7 @@ describe('design tokens', () => {
           4.5,
         );
       for (const [fg, bg] of strokes)
-        expect(contrast(value(fg), value(bg)), `${theme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(
-          3,
-        );
+        expect(contrast(value(fg), value(bg)), `${theme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(3);
     }
   });
 
@@ -174,7 +170,9 @@ describe('design tokens', () => {
       'offline.html',
       'manifest.xml',
       'DESIGN.md',
-    ].filter((file) => !/\.(png|jpe?g|gif|ico|icns|woff2?|ttf|pdf|pptx|docx|xlsx|zip)$/i.test(file));
+    ].filter(
+      (file) => !/\.(png|jpe?g|gif|ico|icns|woff2?|ttf|pdf|pptx|docx|xlsx|zip)$/i.test(file),
+    );
     const teal = /126b61|0c544b|e8f2ee|18,\s*107,\s*97/i;
     expect(files.filter((file) => teal.test(read(file)))).toEqual([]);
   });

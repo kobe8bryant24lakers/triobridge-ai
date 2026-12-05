@@ -55,7 +55,7 @@ function setup(state = sharedState(), overrides: Partial<SharedModelActions> = {
     ...overrides,
   };
   const onSave = vi.fn();
-  const props = { state, sharedActions: actions, onSave, onBack: vi.fn() };
+  const props = { state, sharedActions: actions, onSave };
   const view = render(<ModelSettings {...props} />);
   return { ...view, actions, onSave, props, user: userEvent.setup() };
 }
@@ -298,9 +298,7 @@ describe('shared model settings', () => {
   });
 
   it('marks legacy standalone settings as application-only', () => {
-    render(
-      <ModelSettings state={{ profiles: [], activeId: '' }} onSave={vi.fn()} onBack={vi.fn()} />,
-    );
+    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={vi.fn()} />);
     expect(screen.getByText(/仅此应用 · 配置不会自动同步/)).toBeInTheDocument();
   });
 });
