@@ -2,6 +2,7 @@
 @import './ui/controls.css';
 @import './shell/shell.css';
 @import './components/workbench/workbench.css';
+@import './components/presentation/presentation.css';
 .sr-only {
   position: absolute;
   width: 1px;
