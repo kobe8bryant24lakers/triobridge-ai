@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
-import { LoaderCircle, Square, X } from 'lucide-react';
+import { LoaderCircle, Square, X } from '../ui/icons';
 import type {
   ChatMessage,
   CompletionPurpose,

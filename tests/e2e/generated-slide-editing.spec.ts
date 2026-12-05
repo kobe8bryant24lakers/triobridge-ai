@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
+import { chooseTask } from './shell-helpers';
 
 test('compares individual slide suggestions, accepts a subset and exports the edited slides in preview order', async ({
   page,
@@ -62,9 +63,9 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await preview.getByRole('button', { name: '下一页' }).click();
   await expect(preview.getByText('已验证的结论')).toHaveCount(0);
   await expect(preview.getByLabel('第 3 页的修改要求')).toHaveValue('');
-  await button('编辑现有').click();
-  await button('数据图表').click();
-  await button('素材生成').click();
+  await chooseTask(page, '编辑现有');
+  await chooseTask(page, '数据图表');
+  await chooseTask(page, '素材生成');
   await preview.getByRole('button', { name: '上一页' }).click();
   await expect(preview.getByLabel('第 2 页的修改要求')).toHaveValue('先讲结论，保留验证口径。');
   await expect(noteChange).not.toBeChecked();

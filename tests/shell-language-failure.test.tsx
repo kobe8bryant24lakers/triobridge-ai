@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import { setUiLanguage } from '../src/i18n';
+import { openOverflow, toggleLanguage } from './helpers/shell';
 
 // Saving the shared language preference fails, as when the local service is unreachable.
 vi.mock('../src/core/profile-store', async (original) => {
@@ -26,8 +27,11 @@ afterEach(() => setUiLanguage('zh-CN'));
 it('still switches language when saving the shared preference fails', async () => {
   const user = userEvent.setup();
   render(<App />);
-  await user.click(screen.getByRole('button', { name: /Switch interface language/ }));
+  await toggleLanguage(user);
   expect(document.documentElement.lang).toBe('en');
   expect(await screen.findByText(/Check the local service/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: /Switch interface language/ })).toBeEnabled();
+  await openOverflow(user);
+  expect(screen.getByRole('menuitem', { name: /Switch interface language/ })).not.toHaveAttribute(
+    'aria-disabled',
+  );
 });

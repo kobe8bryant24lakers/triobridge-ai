@@ -5,12 +5,13 @@ import App from '../src/App';
 import { ModelSettings } from '../src/components/ModelSettings';
 import { setUiLanguage } from '../src/i18n';
 import { emptyProfile, PROFILE_KEY } from '../src/core/profile-store';
+import { openPage } from './helpers/shell';
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe('quick model setup', () => {
   it('switches validation, service presets and key controls without clearing the current draft', async () => {
-    const props = { state: { profiles: [], activeId: '' }, onSave: vi.fn(), onBack: vi.fn() };
+    const props = { state: { profiles: [], activeId: '' }, onSave: vi.fn() };
     const user = userEvent.setup();
     const view = render(<ModelSettings {...props} />);
     try {
@@ -46,7 +47,7 @@ describe('quick model setup', () => {
     vi.stubGlobal('fetch', fetcher);
     const save = vi.fn();
     const user = userEvent.setup();
-    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} onBack={vi.fn()} />);
+    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} />);
     const key = screen.getByLabelText('API Key');
     await user.type(key, 'synthetic-visibility-key');
     expect(key).toHaveAttribute('type', 'password');
@@ -79,7 +80,7 @@ describe('quick model setup', () => {
       model: 'custom-model',
       apiKey: `${id}-synthetic-key`,
     }));
-    const props = { state: { profiles, activeId: 'first' }, onSave: vi.fn(), onBack: vi.fn() };
+    const props = { state: { profiles, activeId: 'first' }, onSave: vi.fn() };
     const user = userEvent.setup();
     const view = render(<ModelSettings {...props} />);
     await user.click(screen.getByRole('button', { name: '显示密钥' }));
@@ -105,7 +106,7 @@ describe('quick model setup', () => {
     vi.stubGlobal('fetch', fetcher);
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: '模型设置' }));
+    await openPage(user, '模型设置');
     expect(screen.queryByLabelText('API Base URL')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('已保存的模型')).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('模型服务'), 'openai');
@@ -124,7 +125,10 @@ describe('quick model setup', () => {
     expect(JSON.parse(saved).profiles).toHaveLength(1);
     expect(saved).not.toContain('test-private-key');
     await user.click(screen.getByRole('button', { name: '返回工作台' }));
-    expect(screen.getByRole('option', { name: 'OpenAI · gpt-4.1-mini' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /^当前模型：/ }));
+    expect(
+      screen.getByRole('menuitemradio', { name: 'OpenAI · gpt-4.1-mini' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps a failed connection unsaved and clears credentials when changing destinations', async () => {
@@ -132,7 +136,7 @@ describe('quick model setup', () => {
     vi.stubGlobal('fetch', fetcher);
     const save = vi.fn();
     const user = userEvent.setup();
-    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} onBack={vi.fn()} />);
+    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} />);
     await user.selectOptions(screen.getByLabelText('模型服务'), 'deepseek');
     await user.click(screen.getByRole('button', { name: '连接并保存' }));
     expect(fetcher).not.toHaveBeenCalled();
@@ -161,7 +165,7 @@ describe('quick model setup', () => {
     );
     const save = vi.fn();
     const user = userEvent.setup();
-    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} onBack={vi.fn()} />);
+    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} />);
     await user.selectOptions(screen.getByLabelText('模型服务'), 'custom');
     await user.type(screen.getByLabelText('服务名称'), '本机模型');
     await user.type(screen.getByLabelText('API Base URL'), 'http://127.0.0.1:8001/v1');
@@ -191,7 +195,7 @@ describe('quick model setup', () => {
     );
     const save = vi.fn();
     const user = userEvent.setup();
-    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} onBack={vi.fn()} />);
+    render(<ModelSettings state={{ profiles: [], activeId: '' }} onSave={save} />);
     await user.selectOptions(screen.getByLabelText('模型服务'), 'openai');
     await user.type(screen.getByLabelText('API Key'), 'test-key');
     await user.click(screen.getByRole('button', { name: '连接并保存' }));

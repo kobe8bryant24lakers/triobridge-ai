@@ -1,7 +1,7 @@
 import type { PresentationInsertTarget } from '../presentation/types';
 import { t, getUiLanguage } from '../i18n';
 import { useMemo, useState } from 'react';
-import { Download, Sparkles } from 'lucide-react';
+import { Download, Sparkles } from '../ui/icons';
 import { CHART_LABELS, chartData, tableFromText } from '../presentation/charts';
 import { allTables } from '../presentation/content';
 import { materialMessages } from '../presentation/materials';

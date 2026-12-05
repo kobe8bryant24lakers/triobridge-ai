@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { openOverflow, openPage } from './shell-helpers';
 
 const OFFICE_PANE = '/tests/e2e/fixtures/office-pane.html';
 
@@ -8,47 +9,8 @@ async function useLanguage(page: Page, language: 'zh-CN' | 'en') {
     language,
   );
 }
-const headerBottom = (page: Page) =>
-  page.evaluate(() =>
-    Math.round(document.querySelector('.sidebar')!.getBoundingClientRect().bottom),
-  );
-const navRows = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Set(
-        [...document.querySelectorAll('.utility-nav button')].map((button) =>
-          Math.round(button.getBoundingClientRect().top),
-        ),
-      ).size,
-  );
 
-for (const language of ['zh-CN', 'en'] as const)
-  for (const width of [300, 320, 360, 420])
-    test(`${language} ${width}px Office pane keeps the header to one row`, async ({ page }) => {
-      await useLanguage(page, language);
-      await page.setViewportSize({ width, height: 720 });
-      await page.goto(OFFICE_PANE + '?host=word');
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      expect(await headerBottom(page)).toBeLessThanOrEqual(64);
-      expect(await navRows(page)).toBe(1);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
-        true,
-      );
-      // From 320px up, every page fits without scrolling the navigation sideways.
-      if (width >= 320)
-        expect(
-          await page.evaluate(() => {
-            const nav = document.querySelector('.utility-nav')!;
-            return nav.scrollWidth <= nav.clientWidth + 1;
-          }),
-        ).toBe(true);
-      const toggle = page.getByRole('button', { name: /Switch interface language/ });
-      await expect(toggle).toBeVisible();
-      const box = (await toggle.boundingBox())!;
-      expect(box.y + box.height).toBeLessThanOrEqual(64);
-    });
-
-async function useTestModel(page: Page, answer: string) {
+async function useTestModel(page: Page, answer: string, name = '合成测试模型', model = 'test') {
   await page.addInitScript(
     (profiles) => localStorage.setItem('triobridge.profiles.v1', profiles),
     JSON.stringify({
@@ -57,9 +19,9 @@ async function useTestModel(page: Page, answer: string) {
       profiles: [
         {
           id: 'test',
-          name: '合成测试模型',
+          name,
           baseUrl: 'https://example.test/v1',
-          model: 'test',
+          model,
           apiKey: '',
           rememberKey: false,
           timeoutSeconds: 5,
@@ -76,11 +38,114 @@ async function useTestModel(page: Page, answer: string) {
   );
 }
 
+/** Boxes of the header and its direct children, and whether the page scrolls sideways. */
+const headerLayout = (page: Page) =>
+  page.evaluate(() => {
+    const header = document.querySelector('.app-header')!;
+    const box = header.getBoundingClientRect();
+    const outside = [...header.children]
+      .map((child) => child.getBoundingClientRect())
+      .filter((child) => child.width > 0)
+      .filter(
+        (child) =>
+          child.left < box.left - 0.5 ||
+          child.right > box.right + 0.5 ||
+          child.top < box.top - 0.5 ||
+          child.bottom > box.bottom + 0.5,
+      ).length;
+    return {
+      height: Math.round(box.height),
+      bottom: Math.round(box.bottom),
+      outside,
+      sideways: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+
+const menuOnScreen = (page: Page) =>
+  page.getByRole('menu').evaluate((menu) => {
+    const box = menu.getBoundingClientRect();
+    return box.left >= 0 && box.right <= innerWidth;
+  });
+
+for (const language of ['zh-CN', 'en'] as const)
+  for (const width of [300, 320, 360, 420])
+    for (const host of ['word', 'excel', 'powerpoint'] as const)
+      test(`${language} ${width}px ${host}: header fits one row and its menus stay on screen`, async ({
+        page,
+      }) => {
+        await useLanguage(page, language);
+        await useTestModel(page, 'unused', '合成测试模型', 'gpt-4.1-mini');
+        await page.setViewportSize({ width, height: 720 });
+        await page.goto(`${OFFICE_PANE}?host=${host}`);
+        const trigger = page.getByRole('button', { name: /^(任务：|Task: )/ });
+        await expect(trigger).toBeVisible();
+        expect(await headerLayout(page)).toEqual({
+          height: 48,
+          bottom: 48,
+          outside: 0,
+          sideways: false,
+        });
+        if (language === 'zh-CN' && width >= 320)
+          expect(
+            await trigger
+              .locator('.ui-menu-button__label')
+              .evaluate((label) => label.scrollWidth <= label.clientWidth),
+          ).toBe(true);
+        await trigger.click();
+        expect(await menuOnScreen(page)).toBe(true);
+        await page.keyboard.press('Escape');
+        await page.getByRole('button', { name: /^(当前模型：|Current model: )/ }).click();
+        expect(await menuOnScreen(page)).toBe(true);
+        await page.keyboard.press('Escape');
+        await openOverflow(page);
+        expect(await menuOnScreen(page)).toBe(true);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+          true,
+        );
+      });
+
+for (const language of ['zh-CN', 'en'] as const)
+  for (const width of [960, 1280])
+    test(`${language} ${width}px: the top bar shows tabs and page buttons`, async ({ page }) => {
+      await useLanguage(page, language);
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto('/?demo-host=excel');
+      await expect(page.getByRole('tablist')).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: language === 'en' ? 'Chat' : '对话模式', exact: true }),
+      ).toBeVisible();
+      expect(await headerLayout(page)).toEqual({
+        height: 44,
+        bottom: 44,
+        outside: 0,
+        sideways: false,
+      });
+    });
+
+test('the task menu works from the keyboard', async ({ page, browserName }) => {
+  test.skip(
+    browserName === 'webkit',
+    'Safari skips buttons when tabbing without Full Keyboard Access',
+  );
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto(OFFICE_PANE + '?host=word');
+  const trigger = page.getByRole('button', { name: /^任务：/ });
+  for (let i = 0; i < 8 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: '改写润色' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('任务：提炼摘要');
+});
+
 test('the chat input stays pinned and a long answer starts in view', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/');
-  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await openPage(page, '对话模式');
   await page.getByLabel('你的问题').fill('请给一个很长的回答');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   // The answer renders as one block, so its heading marks where the answer starts.
@@ -88,7 +153,7 @@ test('the chat input stays pinned and a long answer starts in view', async ({ pa
   await expect(page.locator('.conversation-answer')).toContainText('第一行');
   await expect
     .poll(async () => (await answerStart.boundingBox())?.y ?? -1)
-    .toBeGreaterThanOrEqual(0);
+    .toBeGreaterThanOrEqual(48);
   const composer = (await page.locator('.conversation-composer').boundingBox())!;
   expect(Math.abs(composer.y + composer.height - 700)).toBeLessThanOrEqual(2);
   const heading = (await answerStart.boundingBox())!;
@@ -98,7 +163,7 @@ test('the chat input stays pinned and a long answer starts in view', async ({ pa
 test('the input does not cover the suggestions before a conversation starts', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto('/');
-  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await openPage(page, '对话模式');
   const suggestions = (await page.getByRole('group', { name: '提问示例' }).boundingBox())!;
   const composer = (await page.locator('.conversation-composer').boundingBox())!;
   expect(suggestions.y + suggestions.height).toBeLessThanOrEqual(composer.y);
@@ -116,7 +181,7 @@ test('notices stay in view at the bottom of a narrow pane', async ({ page }) => 
   await expect
     .poll(async () => {
       const box = (await notice.boundingBox())!;
-      return box.y >= 0 && box.y + box.height <= 700;
+      return box.y >= 48 && box.y + box.height <= 700;
     })
     .toBe(true);
 });
@@ -133,59 +198,67 @@ test('pages open at the top and the workbench keeps its place', async ({ page })
   await expect(page.getByRole('region', { name: '结果预览', exact: true })).toBeFocused();
   const before = await page.evaluate(() => scrollY);
   expect(before).toBeGreaterThan(0);
-  await page.getByRole('button', { name: '模型设置', exact: true }).click();
+  await openPage(page, '模型设置');
   await expect.poll(() => page.evaluate(() => scrollY)).toBe(0);
-  await page.getByRole('button', { name: '工作台', exact: true }).click();
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThanOrEqual(before - 2);
 });
 
-test('narrow nav keeps the whole keyboard focus ring visible', async ({ page, browserName }) => {
+test('the header keeps the whole keyboard focus ring visible', async ({ page, browserName }) => {
   test.skip(
     browserName === 'webkit',
     'Safari skips buttons when tabbing without Full Keyboard Access',
   );
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(OFFICE_PANE + '?host=word');
+  const rings: { label: string | null; inside: boolean }[] = [];
   for (let i = 0; i < 8; i++) {
     await page.keyboard.press('Tab');
-    if (
-      await page.evaluate(() => document.activeElement?.getAttribute('aria-label') === '模型设置')
-    )
-      break;
+    const ring = await page.evaluate(() => {
+      const header = document.querySelector('.app-header')!.getBoundingClientRect();
+      const focused = document.activeElement!;
+      if (!focused.closest('.app-header')) return null;
+      const box = focused.getBoundingClientRect();
+      const style = getComputedStyle(focused);
+      const extent = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
+      return {
+        label: focused.getAttribute('aria-label'),
+        inside:
+          box.top - extent >= header.top - 0.5 &&
+          box.bottom + extent <= header.bottom + 0.5 &&
+          box.left - extent >= -0.5 &&
+          box.right + extent <= innerWidth + 0.5,
+      };
+    });
+    if (ring) rings.push(ring);
   }
-  const ring = await page.evaluate(() => {
-    const nav = document.querySelector('.utility-nav')!.getBoundingClientRect();
-    const button = document.activeElement!;
-    const box = button.getBoundingClientRect();
-    const style = getComputedStyle(button);
-    const extent = Math.max(0, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
-    return {
-      label: button.getAttribute('aria-label'),
-      inside: box.top - extent >= nav.top - 0.5 && box.bottom + extent <= nav.bottom + 0.5,
-    };
-  });
-  expect(ring).toEqual({ label: '模型设置', inside: true });
+  expect(rings.map((ring) => ring.label)).toEqual([
+    expect.stringMatching(/^任务：/),
+    expect.stringMatching(/^当前模型：/),
+    '更多选项',
+  ]);
+  expect(rings.every((ring) => ring.inside)).toBe(true);
 });
 
 test('returning to the chat restores where you were reading', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto(OFFICE_PANE + '?host=word');
-  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await openPage(page, '对话模式');
   await page.getByLabel('你的问题').fill('请给一个很长的回答');
   await page.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.conversation-answer')).toContainText('第一行');
   await page.evaluate(() => window.scrollTo(0, 0));
-  await page.getByRole('button', { name: '模型设置', exact: true }).click();
-  await page.getByRole('button', { name: '对话模式', exact: true }).click();
+  await openPage(page, '模型设置');
+  await openPage(page, '对话模式');
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });
 
-test('360px browser demo keeps its app switcher within 160px', async ({ page }) => {
+test("the browser demo's app choice sits in the overflow menu at 360px", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/');
-  expect(await headerBottom(page)).toBeLessThanOrEqual(160);
-  expect(await navRows(page)).toBe(1);
-  await expect(page.getByRole('button', { name: 'Excel', exact: true })).toBeVisible();
+  await openOverflow(page);
+  await expect(page.getByRole('menuitemradio', { name: 'Excel', exact: true })).toBeVisible();
+  expect(await menuOnScreen(page)).toBe(true);
 });

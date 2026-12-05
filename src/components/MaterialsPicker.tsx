@@ -1,7 +1,7 @@
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
 import { useRef, useState } from 'react';
-import { FolderOpen, FilePlus2, X } from 'lucide-react';
+import { FolderOpen, FilePlus2, X } from '../ui/icons';
 import { readMaterials } from '../presentation/materials';
 import type { Material, MaterialContext, MaterialIssue } from '../presentation/types';
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PencilLine } from 'lucide-react';
+import { PencilLine } from '../ui/icons';
 import { t } from '../i18n';
 import type { EditProposal, PresentationSnapshot } from '../presentation/types';
 

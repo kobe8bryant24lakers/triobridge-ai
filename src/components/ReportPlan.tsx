@@ -1,5 +1,5 @@
 import type { Ref } from 'react';
-import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Sparkles, Trash2 } from '../ui/icons';
 import { t } from '../i18n';
 import {
   cleanReportPlan,

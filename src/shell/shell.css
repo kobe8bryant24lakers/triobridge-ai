@@ -1,0 +1,207 @@
+/* The app shell: header, message bars and the page area. Tokens only. */
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--bg);
+}
+
+/* Pane header (below 960px): mark, task switcher, model, overflow. */
+.app-header {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--header-height);
+  min-height: var(--header-height);
+  padding: 0 8px 0 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+}
+.app-header__mark {
+  display: inline-flex;
+  flex: none;
+  margin-right: 4px;
+}
+.app-header__start {
+  display: flex;
+  align-items: center;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* The model button gives way first, so the task label keeps its full text. */
+.app-header__end {
+  display: flex;
+  align-items: center;
+  flex: 0 1000 auto;
+  min-width: 56px;
+  margin-left: auto;
+}
+.app-header__end:empty {
+  min-width: 0;
+}
+.app-header__page {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.app-header__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 16px;
+  font-weight: 600;
+}
+.app-header__more {
+  flex: none;
+}
+.app-header__more .ui-menu-button__trigger {
+  width: 36px;
+  padding: 0;
+}
+.app-header__more .ui-menu-button__label {
+  display: inline-flex;
+}
+
+/* Desktop top bar (960px and wider). */
+.app-header[data-layout='wide'] {
+  gap: 8px;
+  padding: 0 12px 0 16px;
+}
+.app-header__apps {
+  display: flex;
+  flex: none;
+  gap: 2px;
+  padding-right: 8px;
+  margin-right: 4px;
+  border-right: 1px solid var(--line);
+}
+.app-header__app[aria-pressed='true'] {
+  background: var(--surface-strong);
+  font-weight: 600;
+}
+.app-header__app--word svg {
+  color: var(--host-word);
+}
+.app-header__app--excel svg {
+  color: var(--host-excel);
+}
+.app-header__app--powerpoint svg {
+  color: var(--host-powerpoint);
+}
+.app-header[data-layout='wide'] .app-header__start {
+  flex: 1 1 auto;
+  align-self: stretch;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.app-header[data-layout='wide'] .app-header__start::-webkit-scrollbar {
+  display: none;
+}
+.app-header[data-layout='wide'] .app-header__start .ui-tabs {
+  height: 100%;
+}
+.app-header[data-layout='wide'] .app-header__start .ui-tab {
+  min-height: 100%;
+}
+.app-header[data-layout='wide'] .app-header__end {
+  flex: 0 1 auto;
+  max-width: 220px;
+  margin-left: 0;
+}
+.app-header__pages {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.app-header__pages [aria-current='page'] {
+  background: var(--surface-strong);
+}
+.app-header__language span[lang] {
+  font-weight: 400;
+}
+@media (max-width: 1199px) {
+  .app-header__page-label {
+    display: none;
+  }
+  .app-header__pages .ui-button:not(.app-header__language) {
+    width: 32px;
+    padding: 0;
+  }
+}
+
+/* Anything scrolled into view clears the sticky header. Only page content carries the
+   margin: focusing something in the header itself must never scroll the page. */
+.app-messages *,
+.main-content * {
+  scroll-margin-top: calc(var(--header-height) + 8px);
+}
+
+/* Message bars sit in the flow under the header; they never cover content. */
+.app-messages {
+  display: grid;
+  gap: 8px;
+  padding: 8px 12px 0;
+}
+
+.main-content {
+  flex: 1;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1260px;
+  min-width: 0;
+  margin: 0 auto;
+  padding: 16px;
+}
+@media (min-width: 960px) {
+  .app-messages {
+    padding: 8px 16px 0;
+  }
+  .main-content {
+    padding: 24px 32px 32px;
+  }
+}
+
+.settings-about {
+  max-width: 620px;
+  margin: 32px auto 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+.settings-about h2 {
+  margin: 0 0 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.settings-about p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The workbench's header controls (rendered into the header slots). */
+.workbench-task-menu .ui-menu-button__trigger {
+  padding: 0 6px 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.workbench-model-menu .ui-menu-button__trigger {
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Without the app header (a workbench rendered on its own) the controls sit on top. */
+.workbench-header-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}

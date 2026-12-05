@@ -7,6 +7,7 @@ import { emptyProfile } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { chooseTask } from './helpers/shell';
 
 // Word reports from files, with an outline (piece 4b).
 vi.mock('../src/core/model-client', async (original) => ({
@@ -52,7 +53,7 @@ function setup(bridge: HostBridge = word()) {
 const notes = () => new File(['九月收入 1840 万。'], 'notes.md', { type: 'text/markdown' });
 const csv = () => new File(['月份,收入\n七月,1280\n八月,1560\n'], 'data.csv', { type: 'text/csv' });
 async function chooseReport() {
-  await userEvent.click(screen.getByRole('button', { name: /结构化报告/ }));
+  await chooseTask(userEvent, '结构化报告');
 }
 async function attach(...files: File[]) {
   await userEvent.upload(screen.getByLabelText('选择素材文件'), files);
@@ -210,7 +211,9 @@ describe('reports from files', () => {
     require();
     await userEvent.click(screen.getByRole('button', { name: '先列提纲' }));
     await screen.findByLabelText('第 1 节标题');
-    await userEvent.click(screen.getByRole('button', { name: /^改写润色/ }));
+    // The outline takes focus on the next frame; switch tasks after that, as a person would.
+    await waitFor(() => expect(document.getElementById('report-plan-heading')).toHaveFocus());
+    await chooseTask(userEvent, '改写润色');
     await chooseReport();
     expect(screen.queryByLabelText('第 1 节标题')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '参考文件 · 1 份已选' })).toBeInTheDocument();

@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chooseApp, chooseTask } from './shell-helpers';
 
 test('Word structured report: inspect, edit paragraphs and tables, review readable content and write', async ({
   page,
@@ -6,7 +7,7 @@ test('Word structured report: inspect, edit paragraphs and tables, review readab
   await page.goto('/');
   await page.getByLabel('示例文档').selectOption('complex');
   await page.getByRole('button', { name: '读取示例选区' }).click();
-  await page.getByRole('button', { name: '结构化报告', exact: true }).click();
+  await chooseTask(page, '结构化报告');
   await page.getByLabel('具体要求').fill('生成分节验收报告，保留所有指标和待办表格');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.report-preview section')).toHaveCount(6);
@@ -31,7 +32,7 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
-  await page.getByRole('button', { name: '创建数据表', exact: true }).click();
+  await chooseTask(page, '创建数据表');
   await page.getByLabel('具体要求').fill('48 行运营数据，差额与差额率用公式');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.result-summary')).toHaveText('48 行数据 · 8 列 · 96 个公式');
@@ -66,7 +67,7 @@ test('PowerPoint twelve-page outline can be reordered and repaired without JSON'
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  await page.getByRole('button', { name: '文案与大纲', exact: true }).click();
+  await chooseTask(page, '文案与大纲');
   await page.getByLabel('示例文档').selectOption('complex');
   await page.getByLabel('具体要求').fill('12 页验收汇报');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
@@ -103,7 +104,7 @@ test('settings and help preserve drafts; changing requirements retains a visibly
   await expect(page.getByLabel('参考内容')).toHaveValue(source);
   await expect(page.locator('.result-text')).toHaveText(result!);
   await page.getByRole('button', { name: '使用指南', exact: true }).click();
-  await page.getByRole('button', { name: '工作台', exact: true }).click();
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   await page.getByLabel('补充要求').fill('保留原文数字');
   await expect(page.getByText('旧预览', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: '替换已读取选区' })).toBeDisabled();
@@ -190,8 +191,8 @@ for (const width of [320, 360, 768, 1280]) {
   }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
-    await page.getByRole('button', { name: 'Excel', exact: true }).click();
-    await page.getByRole('button', { name: '创建数据表', exact: true }).click();
+    await chooseApp(page, 'Excel');
+    await chooseTask(page, '创建数据表');
     await page.getByLabel('具体要求').fill('创建复杂数据表');
     await page.getByRole('button', { name: '生成预览', exact: true }).click();
     // Every data row; the demo table also has a totals row.
@@ -215,7 +216,7 @@ for (const width of [320, 360, 768, 1280]) {
 test("Excel: a new sheet's preview shows its totals row and dropdown column", async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
-  await page.getByRole('button', { name: '创建数据表', exact: true }).click();
+  await chooseTask(page, '创建数据表');
   await page.getByLabel('具体要求').fill('48 行运营数据，汇总收入、成本与差额');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   const preview = page.locator('.table-preview');

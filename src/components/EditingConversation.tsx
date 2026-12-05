@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Send, Trash2 } from 'lucide-react';
+import { Send, Trash2 } from '../ui/icons';
 import { MAX_EDITING_FOLLOW_UP_LENGTH, type EditingTurn } from '../core/editing-conversation';
 import { t, useUiLanguage } from '../i18n';
 

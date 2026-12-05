@@ -7,7 +7,7 @@ import {
   ShieldCheck,
   Square,
   Trash2,
-} from 'lucide-react';
+} from '../ui/icons';
 import {
   MAX_CONVERSATION_INPUT_LENGTH,
   replyToConversation,

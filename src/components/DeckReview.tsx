@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ListChecks } from 'lucide-react';
+import { ListChecks } from '../ui/icons';
 import { t } from '../i18n';
 import { WIDE } from '../presentation/render';
 import { titleFit } from '../presentation/slide-scene';
