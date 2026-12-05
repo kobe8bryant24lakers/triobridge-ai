@@ -152,3 +152,67 @@
   flex: 1;
   min-width: 0;
 }
+
+/* Tracked changes: deletions struck through, insertions underlined */
+.markup-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.markup-switch .ui-segmented {
+  width: auto;
+}
+.markup-switch .ui-segmented__option {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.markup-reason {
+  color: var(--muted);
+  font-size: 12px;
+}
+.markup-view {
+  position: relative;
+}
+.markup-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.markup-change {
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.markup-change:hover {
+  background: var(--surface);
+}
+.markup-change:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.markup-change del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.markup-change ins {
+  color: var(--brand);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.markup-change--rejected {
+  text-decoration: underline dashed var(--control-stroke);
+  text-underline-offset: 3px;
+}
+.markup-change__marker {
+  display: inline-block;
+  height: 1em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  border-left: 2px dashed var(--control-stroke);
+}
+.markup-menu {
+  min-width: 140px;
+}

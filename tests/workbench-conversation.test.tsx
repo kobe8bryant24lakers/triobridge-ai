@@ -107,6 +107,11 @@ async function refine(value: string) {
 }
 
 async function expectPreview(text: string) {
+  // Rewrites open as tracked changes; these checks read the final version.
+  await waitFor(() => expect(screen.getByRole('region', { name: '结果内容' })).toBeInTheDocument());
+  const final = screen.queryByRole('radio', { name: '最终稿' });
+  if (final && !final.hasAttribute('disabled') && final.getAttribute('aria-checked') !== 'true')
+    await userEvent.click(final);
   await waitFor(() =>
     expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent(text),
   );

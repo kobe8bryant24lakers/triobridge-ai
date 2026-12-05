@@ -66,6 +66,9 @@ import { SourceRow } from './workbench/SourceRow';
 import { GenerateBar, Instructions } from './workbench/Instructions';
 import { chipsFor, withChip } from './workbench/chips';
 import { ResultPanel } from './workbench/ResultPanel';
+import { MarkupView } from './workbench/MarkupView';
+import { markupOf, mergeMarkup } from '../core/markup';
+import { wordMarkdownFormat } from '../../offline/app/word-markdown.mjs';
 import { checkFigures } from '../core/figures';
 import { Button } from '../ui/Button';
 import { EditingConversation } from './EditingConversation';
@@ -156,6 +159,8 @@ async function copyText(text: string) {
   }
 }
 
+const NO_REJECTIONS: ReadonlySet<number> = new Set();
+
 function presentationModes(): { id: PresentationMode; label: string }[] {
   return [
     { id: 'generate', label: t('素材生成', 'Create from files') },
@@ -231,6 +236,12 @@ export function Workbench({
   const [written, setWritten] = useState(false);
   // The source and instructions a result was generated from, for its markup and figure check.
   const [generatedFrom, setGeneratedFrom] = useState<{ source: string; instruction: string }>();
+  // Accept/reject choices for a rewrite's changes; a new result starts with all accepted.
+  const [decisions, setDecisions] = useState<{ result: string; rejected: ReadonlySet<number> }>({
+    result: '',
+    rejected: NO_REJECTIONS,
+  });
+  const [markupView, setMarkupView] = useState<'markup' | 'final'>('markup');
   // A failed or stopped generation, shown in the result area with 重试.
   const [generationError, setGenerationError] = useState<{
     text: string;
@@ -708,7 +719,12 @@ export function Workbench({
     setNotice(undefined);
     try {
       const wordText = bridge.host === 'word' && task.output === 'text';
-      const text = wordText ? result : kind === 'formula' ? parseFormula(result) : result.trim();
+      const reviewed = task.output === 'text' ? finalText : result;
+      const text = wordText
+        ? reviewed
+        : kind === 'formula'
+          ? parseFormula(reviewed)
+          : reviewed.trim();
       if (kind === 'slides') parseOutline(text);
       if (kind === 'document') parseReport(text);
       if (kind === 'table') parseTable(text);
@@ -796,7 +812,9 @@ export function Workbench({
             ? reportToText(parseReport(result))
             : task.output === 'table'
               ? tableToText(parseTable(result))
-              : result,
+              : task.output === 'text'
+                ? finalText
+                : result,
       );
       setNotice({ text: () => t('结果已复制。', 'Result copied.') });
     } catch (error) {
@@ -804,7 +822,11 @@ export function Workbench({
     }
   }
   function download() {
-    const url = URL.createObjectURL(new Blob([result], { type: 'text/plain;charset=utf-8' }));
+    const url = URL.createObjectURL(
+      new Blob([task.output === 'text' ? finalText : result], {
+        type: 'text/plain;charset=utf-8',
+      }),
+    );
     const a = document.createElement('a');
     a.href = url;
     a.download = `triobridge-${task.id}.${['outline', 'document', 'table'].includes(task.output) ? 'json' : 'txt'}`;
@@ -847,9 +869,45 @@ export function Workbench({
   const canSlides = bridge.capabilities.slides && task.output === 'outline';
   const canDocument = bridge.capabilities.document && task.output === 'document';
   const canTable = bridge.capabilities.table && task.output === 'table';
-  const writeBlocked = active || pendingCell || outdated || written || Boolean(formatError);
   const structured = ['outline', 'document', 'table'].includes(task.output);
   const structuredEditing = Boolean(slideDraft || reportDraft || tableDraft);
+  // A rewrite reads as tracked changes against what it was made from; formatted results,
+  // and diffs with too many edits, show the final version only.
+  const markupEligible =
+    task.id === 'rewrite' && hasResult && !editing && Boolean(generatedFrom?.source.trim());
+  const formattedResult = useMemo(
+    () => markupEligible && wordMarkdownFormat(result) !== null,
+    [markupEligible, result],
+  );
+  const markup = useMemo(
+    () =>
+      markupEligible && !formattedResult ? markupOf(generatedFrom!.source, result) : undefined,
+    [markupEligible, formattedResult, generatedFrom, result],
+  );
+  const markupReason = !markupEligible
+    ? undefined
+    : formattedResult
+      ? t('含格式的结果只显示最终稿', 'Formatted results show the final version only')
+      : !markup
+        ? t('改动太多，无法逐处标注', 'Too many changes to mark up')
+        : undefined;
+  const rejected = decisions.result === result ? decisions.rejected : NO_REJECTIONS;
+  function decide(id: number, accept: boolean) {
+    setDecisions((previous) => {
+      const next = new Set(previous.result === result ? previous.rejected : NO_REJECTIONS);
+      if (accept) next.delete(id);
+      else next.add(id);
+      return { result, rejected: next };
+    });
+  }
+  // What the person reviewed: the model's result with any rejected changes put back.
+  const finalText = markup && rejected.size ? mergeMarkup(markup, rejected) : result;
+  const allRejected = Boolean(
+    markup && markup.changes.length > 0 && rejected.size === markup.changes.length,
+  );
+  const showMarkup = Boolean(markup) && markupView === 'markup';
+  const writeBlocked =
+    active || pendingCell || outdated || written || Boolean(formatError) || allRejected;
   const resultTitle =
     task.output === 'formula'
       ? t('公式', 'Formula')
@@ -1276,7 +1334,40 @@ export function Workbench({
               panelRef={outputRef}
               hasResult={hasResult}
               title={resultTitle}
-              count={resultCount}
+              count={
+                markup
+                  ? markup.changes.length === 0
+                    ? t('没有修改', 'No changes')
+                    : rejected.size
+                      ? t(
+                          `接受 ${markup.changes.length - rejected.size} / ${markup.changes.length} 处修改`,
+                          `${markup.changes.length - rejected.size} of ${markup.changes.length} changes`,
+                        )
+                      : t(
+                          `${markup.changes.length} 处修改`,
+                          markup.changes.length === 1
+                            ? '1 change'
+                            : `${markup.changes.length} changes`,
+                        )
+                  : resultCount
+              }
+              headerExtra={
+                markupEligible && (
+                  <div className="markup-switch">
+                    <Segmented
+                      label={t('视图', 'View')}
+                      items={[
+                        { id: 'markup', label: t('修订', 'Markup') },
+                        { id: 'final', label: t('最终稿', 'Final') },
+                      ]}
+                      selected={markup ? markupView : 'final'}
+                      onSelect={(id) => setMarkupView(id as 'markup' | 'final')}
+                      disabled={!markup}
+                    />
+                    {markupReason && <span className="markup-reason">{markupReason}</span>}
+                  </div>
+                )
+              }
               status={
                 written
                   ? { text: t('已写入', 'Written'), tone: 'done' }
@@ -1590,11 +1681,13 @@ export function Workbench({
                       </li>
                     ))}
                   </ol>
+                ) : showMarkup && markup ? (
+                  <MarkupView markup={markup} rejected={rejected} onDecide={decide} />
                 ) : bridge.host === 'word' && task.output === 'text' ? (
-                  <WordTextPreview text={result} className="result-text" />
+                  <WordTextPreview text={finalText} className="result-text" />
                 ) : (
                   <pre className={`result-text ${task.output === 'formula' ? 'formula-text' : ''}`}>
-                    {result}
+                    {task.output === 'text' ? finalText : result}
                   </pre>
                 )}
               </div>
