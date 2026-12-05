@@ -144,7 +144,8 @@ describe('PowerPoint multi-turn editing', () => {
     expect(third[3].content).toBe('强调结论');
     expect(content(third, 4).title).toBe('第二稿');
     expect(third[5].content).toBe('再简化结尾');
-    expect(screen.getByText('查看 3 轮编辑记录')).toBeInTheDocument();
+    expect(screen.getByText('历史（3）')).toBeInTheDocument();
+    await userEvent.click(screen.getByText('历史（3）'));
     await userEvent.click(screen.getByRole('button', { name: '清空编辑对话' }));
     expect(screen.getByLabelText('文件标题')).toHaveValue('第三稿');
     await followUp('换一个更清晰的标题');
@@ -184,7 +185,7 @@ describe('PowerPoint multi-turn editing', () => {
     });
     expect(screen.getByLabelText('文件标题')).toHaveValue('原预览');
     expect(screen.getByLabelText('继续调整')).toHaveValue('完善结尾');
-    expect(screen.getByText('查看 1 轮编辑记录')).toBeInTheDocument();
+    expect(screen.getByText('历史（1）')).toBeInTheDocument();
     f.request.mockResolvedValueOnce(deck('重试成功'));
     await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
     expect(screen.getByLabelText('文件标题')).toHaveValue('重试成功');

@@ -74,3 +74,81 @@
   align-content: start;
   gap: 16px;
 }
+
+/* Result panel: kind and size, states, content, checks */
+.result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+}
+.result-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.result-count {
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-status {
+  padding: 0 6px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.result-status--done {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.result-status--warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.result-header__spacer {
+  flex: 1;
+}
+.result-edit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.result-generating,
+.result-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-error .ui-button {
+  margin-top: 6px;
+}
+.result-checks {
+  display: grid;
+  gap: 4px;
+}
+.result-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.result-check svg {
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+/* Refine: one growing line and a send button */
+.refine {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.refine__input {
+  flex: 1;
+  min-width: 0;
+}

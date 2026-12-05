@@ -1,5 +1,7 @@
 import { useRef } from 'react';
 import { Send, Trash2 } from '../ui/icons';
+import { AutoGrowTextarea } from '../ui/AutoGrowTextarea';
+import { IconButton } from '../ui/Button';
 import { MAX_EDITING_FOLLOW_UP_LENGTH, type EditingTurn } from '../core/editing-conversation';
 import { t, useUiLanguage } from '../i18n';
 
@@ -15,6 +17,11 @@ interface Props {
   stale?: boolean;
 }
 
+/**
+ * Refine a result: one growing line to ask for a change, with the earlier rounds
+ * behind 历史（n）. Enter sends and Shift+Enter starts a new line, outside an
+ * input-method composition.
+ */
 export function EditingConversation({
   id,
   turns,
@@ -34,91 +41,30 @@ export function EditingConversation({
 
   return (
     <section className="editing-conversation" aria-labelledby={`${id}-heading`}>
-      <div className="editing-conversation-heading">
-        <h3 id={`${id}-heading`}>{t('编辑对话', 'Editing conversation')}</h3>
-        <button
-          type="button"
-          className="text-button"
-          disabled={disabled || !turns.length}
-          onClick={() => {
-            onReset();
-            input.current?.focus();
-          }}
-        >
-          <Trash2 size={14} aria-hidden="true" />
-          {t('清空编辑对话', 'Clear editing conversation')}
-        </button>
-      </div>
-      <p className="field-help">
-        {t(
-          'AI 会结合近期对话继续调整当前预览。确认写入后才修改文档，清空记录会保留当前预览。',
-          'AI uses recent conversation to refine the current preview. Changes require your confirmation. Clearing the history keeps the preview.',
-        )}
-      </p>
-      {turns.length > 0 && (
-        <details className="editing-conversation-history">
-          <summary>
-            {t(
-              `查看 ${turns.length} 轮编辑记录`,
-              `View ${turns.length} editing ${turns.length === 1 ? 'round' : 'rounds'}`,
-            )}
-          </summary>
-          <ol>
-            {turns.map((turn, index) => (
-              <li className="editing-conversation-turn" key={index}>
-                <p>
-                  <strong>{t(`第 ${index + 1} 轮`, `Round ${index + 1}`)}</strong>
-                </p>
-                <p>
-                  {turn.instruction ||
-                    t('按所选任务生成初稿', 'Generate the first draft for the selected task')}
-                </p>
-                <details>
-                  <summary>{t('查看本轮结果', 'View this result')}</summary>
-                  <pre className="editing-conversation-result" tabIndex={0}>
-                    {turn.result}
-                  </pre>
-                </details>
-              </li>
-            ))}
-          </ol>
-        </details>
-      )}
-      {stale && (
-        <p className="field-help" role="status">
-          {t(
-            '资料或任务已改变，请重新读取或生成预览后继续调整。',
-            'The source or task changed. Read it again or generate a new preview before continuing.',
-          )}
-        </p>
-      )}
-      {unavailable && (
-        <p className="field-help" role="status">
-          {t(
-            '请先连接可用模型，再继续编辑对话。',
-            'Connect an available model to continue the editing conversation.',
-          )}
-        </p>
-      )}
+      <h3 id={`${id}-heading`} className="sr-only">
+        {t('编辑对话', 'Editing conversation')}
+      </h3>
       <form
+        className="refine"
         onSubmit={(event) => {
           event.preventDefault();
           if (canSend) onSubmit();
         }}
       >
-        <label htmlFor={`${id}-input`}>{t('继续调整', 'Refine the result')}</label>
-        <textarea
+        <label htmlFor={`${id}-input`} className="sr-only">
+          {t('继续调整', 'Refine the result')}
+        </label>
+        <AutoGrowTextarea
           id={`${id}-input`}
           ref={input}
-          rows={3}
+          className="refine__input"
+          minRows={1}
+          maxRows={4}
           value={value}
           disabled={disabled}
-          placeholder={t(
-            '例如：保留主要结论，把第二段改得更简洁。',
-            'Example: Keep the main conclusion and shorten the second paragraph.',
-          )}
+          placeholder={t('提出修改…', 'Ask for a change…')}
           aria-invalid={tooLong}
-          aria-describedby={`${id}-help${tooLong ? ` ${id}-error` : ''}`}
+          aria-describedby={tooLong ? `${id}-error` : undefined}
           onChange={(event) => onChange(event.target.value)}
           onCompositionStart={() => {
             composing.current = true;
@@ -139,24 +85,73 @@ export function EditingConversation({
             }
           }}
         />
-        {tooLong && (
-          <p className="field-error" role="alert" id={`${id}-error`}>
-            {t(
-              '修改要求超过 4,000 字符。内容已保留，请缩短后发送。',
-              'Your changes exceed 4,000 characters. Your text is intact; shorten it before sending.',
-            )}
-          </p>
-        )}
-        <div className="editing-conversation-actions">
-          <span className="field-help" id={`${id}-help`}>
-            {t('Enter 发送 · Shift + Enter 换行', 'Enter to send · Shift + Enter for a new line')}
-          </span>
-          <button type="submit" className="secondary" disabled={!canSend}>
-            <Send size={15} aria-hidden="true" />
-            {t('发送修改要求', 'Send changes')}
-          </button>
-        </div>
+        <IconButton
+          type="submit"
+          label={t('发送修改要求', 'Send changes')}
+          icon={<Send size={16} />}
+          disabled={!canSend}
+        />
       </form>
+      {tooLong && (
+        <p className="field-error" role="alert" id={`${id}-error`}>
+          {t(
+            '修改要求超过 4,000 字符。内容已保留，请缩短后发送。',
+            'Your changes exceed 4,000 characters. Your text is intact; shorten it before sending.',
+          )}
+        </p>
+      )}
+      {stale && (
+        <p className="field-help" role="status">
+          {t(
+            '资料或任务已改变，请重新读取或生成预览后继续调整。',
+            'The source or task changed. Read it again or generate a new preview before continuing.',
+          )}
+        </p>
+      )}
+      {unavailable && (
+        <p className="field-help" role="status">
+          {t(
+            '请先连接可用模型，再继续编辑对话。',
+            'Connect an available model to continue the editing conversation.',
+          )}
+        </p>
+      )}
+      {turns.length > 0 && (
+        <details className="editing-conversation-history">
+          <summary>{t(`历史（${turns.length}）`, `History (${turns.length})`)}</summary>
+          <ol>
+            {turns.map((turn, index) => (
+              <li className="editing-conversation-turn" key={index}>
+                <p>
+                  <strong>{t(`第 ${index + 1} 轮`, `Round ${index + 1}`)}</strong>
+                </p>
+                <p>
+                  {turn.instruction ||
+                    t('按所选任务生成初稿', 'Generate the first draft for the selected task')}
+                </p>
+                <details>
+                  <summary>{t('查看本轮结果', 'View this result')}</summary>
+                  <pre className="editing-conversation-result" tabIndex={0}>
+                    {turn.result}
+                  </pre>
+                </details>
+              </li>
+            ))}
+          </ol>
+          <button
+            type="button"
+            className="text-button"
+            disabled={disabled}
+            onClick={() => {
+              onReset();
+              input.current?.focus();
+            }}
+          >
+            <Trash2 size={16} aria-hidden="true" />
+            {t('清空编辑对话', 'Clear editing conversation')}
+          </button>
+        </details>
+      )}
     </section>
   );
 }

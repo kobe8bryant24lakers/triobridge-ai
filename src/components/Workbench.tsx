@@ -7,9 +7,8 @@ import {
   Check,
   CheckCheck,
   Copy,
-  FileCheck2,
   FileInput,
-  LoaderCircle,
+  Info,
   Pencil,
   ShieldCheck,
   X,
@@ -66,6 +65,9 @@ import { Segmented } from '../ui/Segmented';
 import { SourceRow } from './workbench/SourceRow';
 import { GenerateBar, Instructions } from './workbench/Instructions';
 import { chipsFor, withChip } from './workbench/chips';
+import { ResultPanel } from './workbench/ResultPanel';
+import { checkFigures } from '../core/figures';
+import { Button } from '../ui/Button';
 import { EditingConversation } from './EditingConversation';
 import { MaterialsPicker } from './MaterialsPicker';
 import { ReportPlan } from './ReportPlan';
@@ -227,6 +229,14 @@ export function Workbench({
     warning?: boolean;
   }>();
   const [written, setWritten] = useState(false);
+  // The source and instructions a result was generated from, for its markup and figure check.
+  const [generatedFrom, setGeneratedFrom] = useState<{ source: string; instruction: string }>();
+  // A failed or stopped generation, shown in the result area with 重试.
+  const [generationError, setGenerationError] = useState<{
+    text: string;
+    stopped: boolean;
+    retry: 'generate' | 'follow-up' | 'outline';
+  }>();
   const [outdated, setOutdated] = useState(false);
   const [plan, setPlan] = useState<WritePlan>();
   const [writeValue, setWriteValue] = useState('');
@@ -445,6 +455,7 @@ export function Workbench({
 
   function invalidate(clear = false) {
     setEditingTurns([]);
+    setGenerationError(undefined);
     setFollowUp('');
     if (clear) {
       setResult('');
@@ -522,6 +533,7 @@ export function Workbench({
     if (operation.current || active || pendingCell) return;
     operation.current = true;
     setNotice(undefined);
+    setGenerationError(undefined);
     try {
       // The same checks as generating: a requirement, and source text within its limit.
       buildMessages(task, source, instruction, languageName);
@@ -553,7 +565,11 @@ export function Workbench({
       requestAnimationFrame(() => reportPlanHeading.current?.focus());
     } catch (error) {
       if (!disposed.current)
-        setNotice({ text: officeError(error), error: !request.current?.signal.aborted });
+        setGenerationError({
+          text: officeError(error),
+          stopped: Boolean(request.current?.signal.aborted),
+          retry: 'outline',
+        });
     } finally {
       if (!disposed.current) setBusy('');
       operation.current = false;
@@ -565,6 +581,7 @@ export function Workbench({
     if (continuing && (!hasResult || outdated || editing || !followUp.trim())) return;
     operation.current = true;
     setNotice(undefined);
+    setGenerationError(undefined);
     let succeeded = false;
     try {
       // A formula is generated for the selected cell, with the table around it as context. The
@@ -640,6 +657,7 @@ export function Workbench({
       }
       setResult(output);
       setFormulaTarget(target);
+      if (!continuing) setGeneratedFrom({ source, instruction: instruction.trim() });
       // Built: the outline folds under the requirement, as the slide plan does.
       setReportPlanOpen(false);
       setEditingTurns(
@@ -667,9 +685,10 @@ export function Workbench({
       succeeded = true;
     } catch (error) {
       if (!disposed.current)
-        setNotice({
+        setGenerationError({
           text: officeError(error),
-          error: !request.current?.signal.aborted,
+          stopped: Boolean(request.current?.signal.aborted),
+          retry: continuing ? 'follow-up' : 'generate',
         });
     } finally {
       if (!disposed.current) setBusy('');
@@ -831,6 +850,114 @@ export function Workbench({
   const writeBlocked = active || pendingCell || outdated || written || Boolean(formatError);
   const structured = ['outline', 'document', 'table'].includes(task.output);
   const structuredEditing = Boolean(slideDraft || reportDraft || tableDraft);
+  const resultTitle =
+    task.output === 'formula'
+      ? t('公式', 'Formula')
+      : task.output === 'document'
+        ? t('报告', 'Report')
+        : task.output === 'table'
+          ? t('新工作表', 'New sheet')
+          : task.output === 'outline'
+            ? t('大纲', 'Outline')
+            : bridge.host === 'excel'
+              ? t('回答', 'Answer')
+              : t('草稿', 'Draft');
+  const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+  const bulletCount = slides?.reduce((count, slide) => count + slide.bullets.length, 0) ?? 0;
+  const tableCount = report?.sections.filter((section) => section.table).length ?? 0;
+  const formulaCount =
+    table?.rows.flat().filter((cell) => cell && typeof cell === 'object').length ?? 0;
+  const resultCount = slides
+    ? t(
+        `${slides.length} 页 · ${bulletCount} 条要点`,
+        `${slides.length} ${plural(slides.length, 'slide', 'slides')} · ${bulletCount} ${plural(bulletCount, 'bullet', 'bullets')}`,
+      )
+    : report
+      ? t(
+          `${report.sections.length} 节 · ${tableCount} 张表`,
+          `${report.sections.length} ${plural(report.sections.length, 'section', 'sections')} · ${tableCount} ${plural(tableCount, 'table', 'tables')}`,
+        )
+      : table
+        ? t(
+            `${table.rows.length} 行 · ${table.headers.length} 列 · ${formulaCount} 个公式`,
+            `${table.rows.length} ${plural(table.rows.length, 'row', 'rows')} · ${table.headers.length} ${plural(table.headers.length, 'column', 'columns')} · ${formulaCount} ${plural(formulaCount, 'formula', 'formulas')}`,
+          )
+        : task.output === 'formula'
+          ? undefined
+          : characters(result.length);
+  // Figures the draft kept, lost or added, checked locally against what it was made from.
+  const keepsFigures = task.id === 'rewrite' || task.id === 'translate';
+  const figureCheck = useMemo(() => {
+    if (!hasResult || !generatedFrom || (task.output !== 'text' && task.output !== 'document'))
+      return undefined;
+    const reference = [
+      generatedFrom.instruction,
+      ...(task.output === 'document'
+        ? files.materials.flatMap((material) => [material.text, JSON.stringify(material.tables)])
+        : []),
+    ].join('\n');
+    return checkFigures({
+      result: report ? reportToText(report) : result,
+      source: generatedFrom.source,
+      reference,
+      keep: keepsFigures,
+    });
+  }, [hasResult, generatedFrom, task.output, files, report, result, keepsFigures]);
+  const figureList = (figures: string[]) =>
+    figures.slice(0, 8).join(t('、', ', ')) +
+    (figures.length > 8
+      ? t(` 等 ${figures.length - 8} 个`, ` and ${figures.length - 8} more`)
+      : '');
+  const resultChecks = [
+    figureCheck && keepsFigures && figureCheck.sourceCount > 0 && !figureCheck.missing.length && (
+      <p key="kept" className="result-check" role="status">
+        <CheckCheck size={16} />
+        {t(
+          `原文中的 ${figureCheck.sourceCount} 个数字都已保留`,
+          `All ${figureCheck.sourceCount} ${plural(figureCheck.sourceCount, 'figure', 'figures')} kept`,
+        )}
+      </p>
+    ),
+    figureCheck && figureCheck.missing.length > 0 && (
+      <p key="missing" className="result-check" role="status">
+        <Info size={16} />
+        {t(
+          `草稿缺少：${figureList(figureCheck.missing)}`,
+          `Missing from the draft: ${figureList(figureCheck.missing)}`,
+        )}
+      </p>
+    ),
+    figureCheck && figureCheck.added.length > 0 && (
+      <p key="added" className="result-check" role="status">
+        <Info size={16} />
+        {t(
+          `原文中没有：${figureList(figureCheck.added)}`,
+          `Not in your source: ${figureList(figureCheck.added)}`,
+        )}
+      </p>
+    ),
+    Boolean(denseSlides?.length) && (
+      <p key="dense" className="write-warning">
+        {t(
+          `第 ${denseSlides!.join('、')} 页文字较多，自动适配可能缩小字号。建议拆分页面或精简要点后创建。`,
+          `Text is dense on slides ${denseSlides!.join(', ')}. Split the slides or shorten the bullets to avoid small text.`,
+        )}
+      </p>
+    ),
+    outdated && (
+      <p key="outdated" className="write-warning" role="status">
+        {t(
+          '参考内容或要求已更改。旧预览已保留，重新生成后才能写入。',
+          'The source or instructions have changed. Generate a new preview before writing.',
+        )}
+      </p>
+    ),
+    formatError && (
+      <div key="format" role="alert" className="notice error">
+        {uiMessage(formatError)}
+      </div>
+    ),
+  ].filter(Boolean);
   function toggleStructuredEditor() {
     if (structuredEditing) {
       setSlideDraft(null);
@@ -1145,213 +1272,104 @@ export function Workbench({
                 </p>
               )}
             </section>
-            <section
-              ref={outputRef}
-              tabIndex={-1}
-              className={`result-area ${hasResult ? 'has-result' : ''}`}
-              aria-labelledby="result-heading"
-              aria-busy={busy === 'generating'}
-            >
-              <div className="section-heading">
-                <h2 id="result-heading">{t('结果预览', 'Result Preview')}</h2>
-                {hasResult ? (
-                  <span className={`result-status ${written ? 'applied' : ''}`}>
-                    {written ? <CheckCheck size={14} /> : <FileCheck2 size={14} />}
-                    {written
-                      ? t('已写入', 'Written')
-                      : outdated
-                        ? t('旧预览', 'Outdated preview')
-                        : formatError
-                          ? t('待修正', 'Needs correction')
-                          : t('待确认', 'Awaiting confirmation')}
-                  </span>
-                ) : (
-                  <span className="muted">{t('生成后由你确认', 'Review before writing')}</span>
-                )}
-              </div>
-              {!hasResult && reportPlan ? (
-                reportPlanPanel
-              ) : !hasResult ? (
-                <div className="empty-result">
-                  {busy === 'generating' ? (
-                    <>
-                      <LoaderCircle size={36} className="spin" />
-                      <h3>{t('正在整理你的内容', 'Preparing your content')}</h3>
-                      <p>
-                        {t('生成过程中不会修改文档。', 'Generating will not change your document.')}
-                        <br />
-                        {t('你可以随时停止请求。', 'You can stop the request at any time.')}
-                      </p>
-                    </>
-                  ) : (
-                    <>
-                      <div className="preview-symbol">
-                        <FileCheck2 size={34} />
-                      </div>
-                      <h3>{t('下一稿，从这里开始', 'Your next draft starts here')}</h3>
-                      <p>
-                        {t('读取内容，选择任务。', 'Read the source and choose a task.')}
-                        <br />
-                        {t('AI 结果会先显示在这里，', 'Your result will appear here.')}
-                        <br />
-                        {t('检查后再写入文档。', 'Review it before writing to the document.')}
-                      </p>
-                      <div className="flow-hint">
-                        <span>{t('读取', 'Read')}</span>
-                        <ArrowRight size={13} />
-                        <span>{t('预览', 'Preview')}</span>
-                        <ArrowRight size={13} />
-                        <span>{t('确认', 'Confirm')}</span>
-                      </div>
-                    </>
+            <ResultPanel
+              panelRef={outputRef}
+              hasResult={hasResult}
+              title={resultTitle}
+              count={resultCount}
+              status={
+                written
+                  ? { text: t('已写入', 'Written'), tone: 'done' }
+                  : outdated
+                    ? { text: t('旧预览', 'Outdated'), tone: 'warning' }
+                    : formatError
+                      ? { text: t('待修正', 'Needs correction'), tone: 'warning' }
+                      : undefined
+              }
+              provenance={
+                resultModel === 'demo'
+                  ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
+                  : resultModel?.label
+              }
+              generating={
+                busy === 'generating'
+                  ? `${t('正在生成…', 'Generating…')} · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}`
+                  : undefined
+              }
+              error={
+                generationError && {
+                  text: uiMessage(generationError.text),
+                  stopped: generationError.stopped,
+                  retryDisabled: active || Boolean(generateBlocker),
+                  onRetry: () =>
+                    void (generationError.retry === 'outline'
+                      ? makeReportPlan()
+                      : generate(generationError.retry === 'follow-up')),
+                }
+              }
+              emptyText={t(
+                '结果会显示在这里，写入前由你检查。',
+                'Your result appears here for review before anything is written.',
+              )}
+              editControls={
+                <div className="result-edit-controls">
+                  <Button
+                    variant="subtle"
+                    size="compact"
+                    icon={editing ? <Check size={16} /> : <Pencil size={16} />}
+                    disabled={active || pendingCell}
+                    onClick={() => {
+                      if (!editing) {
+                        editOriginal.current = { text: result, written };
+                        setSlideDraft(slides || null);
+                        setReportDraft(report || null);
+                        setTableDraft(table || null);
+                      }
+                      setEditing(!editing);
+                    }}
+                  >
+                    {editing ? t('完成编辑', 'Done') : t('编辑', 'Edit')}
+                  </Button>
+                  {editing && (
+                    <Button
+                      variant="subtle"
+                      size="compact"
+                      disabled={active}
+                      onClick={() => {
+                        setResult(editOriginal.current.text);
+                        setWritten(editOriginal.current.written);
+                        setEditing(false);
+                        setPendingCell(false);
+                        setSlideDraft(null);
+                        setReportDraft(null);
+                        setTableDraft(null);
+                      }}
+                    >
+                      {t('取消本轮编辑', 'Cancel')}
+                    </Button>
+                  )}
+                  {editing && structured && (
+                    <Button
+                      variant="subtle"
+                      size="compact"
+                      disabled={
+                        active ||
+                        pendingCell ||
+                        (!structuredEditing && !slides && !report && !table)
+                      }
+                      onClick={toggleStructuredEditor}
+                    >
+                      {structuredEditing
+                        ? t('编辑 JSON', 'Edit JSON')
+                        : t('可视化编辑', 'Visual editor')}
+                    </Button>
                   )}
                 </div>
-              ) : (
+              }
+              placeholder={!hasResult && reportPlan ? reportPlanPanel : undefined}
+              checks={resultChecks}
+              after={
                 <>
-                  <p className="result-model">
-                    {resultModel === 'demo'
-                      ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
-                      : resultModel?.label}
-                  </p>
-                  {outdated && (
-                    <p className="write-warning" role="status">
-                      {t(
-                        '参考内容或要求已更改。旧预览已保留，重新生成后才能写入。',
-                        'The source or instructions have changed. Generate a new preview before writing.',
-                      )}
-                    </p>
-                  )}
-                  {busy === 'generating' && (
-                    <p className="field-help" role="status">
-                      {t(
-                        '正在重新生成，当前预览已保留…',
-                        'Generating again. Your current preview is still available…',
-                      )}
-                    </p>
-                  )}
-                  <p className="result-summary">
-                    {slides
-                      ? t(
-                          `${slides.length} 页 · ${slides.reduce((count, slide) => count + slide.bullets.length, 0)} 条要点`,
-                          `Slides: ${slides.length} · Bullets: ${slides.reduce((count, slide) => count + slide.bullets.length, 0)}`,
-                        )
-                      : report
-                        ? t(
-                            `${report.sections.length} 节 · ${report.sections.filter((section) => section.table).length} 张表格`,
-                            `Sections: ${report.sections.length} · Tables: ${report.sections.filter((section) => section.table).length}`,
-                          )
-                        : table
-                          ? t(
-                              `${table.rows.length} 行数据 · ${table.headers.length} 列 · ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length} 个公式`,
-                              `Data rows: ${table.rows.length} · Columns: ${table.headers.length} · Formulas: ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length}`,
-                            )
-                          : t(
-                              `${result.length.toLocaleString()} 字符`,
-                              `Characters: ${result.length.toLocaleString()}`,
-                            )}
-                  </p>
-                  {task.output === 'formula' && formulaTarget && (
-                    <p className="formula-target">
-                      {t('公式目标：', 'Formula target: ')}
-                      {formulaTarget.label}
-                    </p>
-                  )}
-                  <div
-                    className="result-content"
-                    tabIndex={editing ? undefined : 0}
-                    role="region"
-                    aria-label={t('结果内容', 'Result content')}
-                  >
-                    {editing ? (
-                      task.output === 'document' && reportDraft ? (
-                        <ReportEditor
-                          report={reportDraft}
-                          disabled={active}
-                          onChange={(next) => {
-                            setReportDraft(next);
-                            setResult(JSON.stringify(next, null, 2));
-                            setWritten(false);
-                          }}
-                        />
-                      ) : task.output === 'table' && tableDraft ? (
-                        <TableEditor
-                          table={tableDraft}
-                          disabled={active}
-                          onPendingChange={setPendingCell}
-                          onChange={(next) => {
-                            setTableDraft(next);
-                            setResult(JSON.stringify(next, null, 2));
-                            setWritten(false);
-                          }}
-                        />
-                      ) : task.output === 'outline' && slideDraft ? (
-                        <OutlineEditor
-                          slides={slideDraft}
-                          disabled={active}
-                          onChange={(next) => {
-                            setSlideDraft(next);
-                            setResult(JSON.stringify({ slides: next }, null, 2));
-                            setWritten(false);
-                          }}
-                        />
-                      ) : (
-                        <label className="result-edit-label">
-                          {t('编辑结果', 'Edit result')}
-                          <textarea
-                            className="result-editor"
-                            value={result}
-                            disabled={active}
-                            aria-invalid={Boolean(formatError)}
-                            onChange={(e) => {
-                              setResult(e.target.value);
-                              setWritten(false);
-                            }}
-                          />
-                        </label>
-                      )
-                    ) : report ? (
-                      <ReportPreview report={report} />
-                    ) : table ? (
-                      <TablePreview table={table} />
-                    ) : slides ? (
-                      <ol className="slide-outline">
-                        {slides.map((slide, i) => (
-                          <li key={i}>
-                            <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
-                            <div>
-                              <h3>{slide.title}</h3>
-                              <ul>
-                                {slide.bullets.map((bullet, b) => (
-                                  <li key={b}>{bullet}</li>
-                                ))}
-                              </ul>
-                            </div>
-                          </li>
-                        ))}
-                      </ol>
-                    ) : bridge.host === 'word' && task.output === 'text' ? (
-                      <WordTextPreview text={result} className="result-text" />
-                    ) : (
-                      <pre
-                        className={`result-text ${task.output === 'formula' ? 'formula-text' : ''}`}
-                      >
-                        {result}
-                      </pre>
-                    )}
-                  </div>
-                  {Boolean(denseSlides?.length) && (
-                    <p className="write-warning">
-                      {t(
-                        `第 ${denseSlides!.join('、')} 页文字较多，自动适配可能缩小字号。建议拆分页面或精简要点后创建。`,
-                        `Text is dense on slides ${denseSlides!.join(', ')}. Split the slides or shorten the bullets to avoid small text.`,
-                      )}
-                    </p>
-                  )}
-                  {formatError && (
-                    <div role="alert" className="notice error">
-                      {uiMessage(formatError)}
-                    </div>
-                  )}
                   <div className="result-tools">
                     <button
                       className="text-button"
@@ -1361,54 +1379,6 @@ export function Workbench({
                       <Copy size={16} />
                       {t('复制', 'Copy')}
                     </button>
-                    <button
-                      className="text-button"
-                      onClick={() => {
-                        if (!editing) {
-                          editOriginal.current = { text: result, written };
-                          setSlideDraft(slides || null);
-                          setReportDraft(report || null);
-                          setTableDraft(table || null);
-                        }
-                        setEditing(!editing);
-                      }}
-                      disabled={active || pendingCell}
-                    >
-                      {editing ? <Check size={16} /> : <Pencil size={16} />}
-                      {editing ? t('完成编辑', 'Done Editing') : t('编辑', 'Edit')}
-                    </button>
-                    {editing && (
-                      <button
-                        className="text-button"
-                        disabled={active}
-                        onClick={() => {
-                          setResult(editOriginal.current.text);
-                          setWritten(editOriginal.current.written);
-                          setEditing(false);
-                          setPendingCell(false);
-                          setSlideDraft(null);
-                          setReportDraft(null);
-                          setTableDraft(null);
-                        }}
-                      >
-                        {t('取消本轮编辑', 'Cancel Edits')}
-                      </button>
-                    )}
-                    {editing && structured && (
-                      <button
-                        className="text-button"
-                        disabled={
-                          active ||
-                          pendingCell ||
-                          (!structuredEditing && !slides && !report && !table)
-                        }
-                        onClick={toggleStructuredEditor}
-                      >
-                        {structuredEditing
-                          ? t('编辑 JSON', 'Edit JSON')
-                          : t('可视化编辑', 'Visual Editor')}
-                      </button>
-                    )}
                     <button
                       className="text-button"
                       onClick={download}
@@ -1539,8 +1509,96 @@ export function Workbench({
                     stale={outdated}
                   />
                 </>
+              }
+            >
+              {task.output === 'formula' && formulaTarget && (
+                <p className="formula-target">
+                  {t('公式目标：', 'Formula target: ')}
+                  {formulaTarget.label}
+                </p>
               )}
-            </section>
+              <div
+                className="result-content"
+                tabIndex={editing ? undefined : 0}
+                role="region"
+                aria-label={t('结果内容', 'Result content')}
+              >
+                {editing ? (
+                  task.output === 'document' && reportDraft ? (
+                    <ReportEditor
+                      report={reportDraft}
+                      disabled={active}
+                      onChange={(next) => {
+                        setReportDraft(next);
+                        setResult(JSON.stringify(next, null, 2));
+                        setWritten(false);
+                      }}
+                    />
+                  ) : task.output === 'table' && tableDraft ? (
+                    <TableEditor
+                      table={tableDraft}
+                      disabled={active}
+                      onPendingChange={setPendingCell}
+                      onChange={(next) => {
+                        setTableDraft(next);
+                        setResult(JSON.stringify(next, null, 2));
+                        setWritten(false);
+                      }}
+                    />
+                  ) : task.output === 'outline' && slideDraft ? (
+                    <OutlineEditor
+                      slides={slideDraft}
+                      disabled={active}
+                      onChange={(next) => {
+                        setSlideDraft(next);
+                        setResult(JSON.stringify({ slides: next }, null, 2));
+                        setWritten(false);
+                      }}
+                    />
+                  ) : (
+                    <label className="result-edit-label">
+                      {t('编辑结果', 'Edit result')}
+                      <textarea
+                        className="result-editor"
+                        value={result}
+                        disabled={active}
+                        aria-invalid={Boolean(formatError)}
+                        onChange={(e) => {
+                          setResult(e.target.value);
+                          setWritten(false);
+                        }}
+                      />
+                    </label>
+                  )
+                ) : report ? (
+                  <ReportPreview report={report} />
+                ) : table ? (
+                  <TablePreview table={table} />
+                ) : slides ? (
+                  <ol className="slide-outline">
+                    {slides.map((slide, i) => (
+                      <li key={i}>
+                        <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
+                        <div>
+                          <h3>{slide.title}</h3>
+                          <ul>
+                            {slide.bullets.map((bullet, b) => (
+                              <li key={b}>{bullet}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                ) : bridge.host === 'word' && task.output === 'text' ? (
+                  <WordTextPreview text={result} className="result-text" />
+                ) : (
+                  <pre className={`result-text ${task.output === 'formula' ? 'formula-text' : ''}`}>
+                    {result}
+                  </pre>
+                )}
+              </div>
+            </ResultPanel>
           </div>
         </div>
         {notice && (
