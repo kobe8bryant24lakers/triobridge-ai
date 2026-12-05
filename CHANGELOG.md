@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **The illustrated user guides match v0.15.0.** Every screenshot is new: the current task pane with its tab row and 文A language button, the shared model settings, and the fictional writing-workshop examples.
+  - Flows that changed are rewritten: formulas start from the cell they go in and name their target, single-slide edits apply at once, decks can be inserted after a selected slide, and new sheets get a totals row, a dropdown and a frozen header.
+  - Four new slides in each guide: Word reports from files with an outline and cited sources, filling a formula down a column, planning slides before building, and company templates with a style.
+  - The English guide now has 44 slides and the Chinese guide 48. The Pages homepage and the READMEs give the new counts.
+
+### 简体中文
+
+- **图文使用指南已与 v0.15.0 一致。** 截图全部更新：当前侧边栏的标签行与 文A 语言按钮、共享模型设置，以及虚构的写作工作坊示例。
+  - 改写了流程有变化的页面：公式从要放公式的单元格开始并标出目标；单页改动一次应用；整稿可插入到选中页后；新建工作表带合计行、下拉选项并冻结表头。
+  - 每份指南新增四页：依据文件先列提纲并注明来源的 Word 报告、把公式填充到整列、先规划页面再生成整稿、用公司模板和风格生成整稿。
+  - 英文指南现为 44 页，中文指南为 48 页；Pages 首页和 README 已更新页数。
+
 ## 0.15.0 — 2026-12-04
 
 - **New sheets you can use right away.**
