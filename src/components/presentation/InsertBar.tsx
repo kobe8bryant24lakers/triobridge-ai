@@ -15,10 +15,11 @@ export interface InsertBarProps {
     onClick: (event: MouseEvent<HTMLButtonElement>) => void;
     disabled: boolean;
   };
-  /** The other ways to use the result, behind the split button's chevron. */
-  alternatives: MenuEntry[];
-  menuLabel: string;
-  toggleRef: RefObject<HTMLButtonElement | null>;
+  /** The other ways to use the result, behind the split button's chevron. Without them,
+      the main action is a plain button. */
+  alternatives?: MenuEntry[];
+  menuLabel?: string;
+  toggleRef?: RefObject<HTMLButtonElement | null>;
   /** A confirmation shown above the actions. */
   children?: ReactNode;
 }
@@ -29,8 +30,8 @@ export function InsertBar({
   note,
   download,
   primary,
-  alternatives,
-  menuLabel,
+  alternatives = [],
+  menuLabel = '',
   toggleRef,
   children,
 }: InsertBarProps) {

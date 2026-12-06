@@ -76,9 +76,16 @@
   padding-bottom: 8px;
   border-bottom: 1px solid var(--line);
 }
-.ppt-toolbar > :is(.ppt-tool, .deck-review, .draft-layout, .theme-designer, .ppt-text-tool),
+.ppt-toolbar
+  > :is(.ppt-tool, .deck-review, .draft-layout, .theme-designer, .ppt-text-tool, .ppt-layout-tool),
 .ppt-toolbar > .theme-designer > .button-row {
   display: contents;
+}
+/* Why a tool is missing, under the toggles. */
+.ppt-toolbar__note {
+  order: 2;
+  flex: 1 0 100%;
+  margin: 4px 0 0;
 }
 .ppt-toolbar .theme-sheet {
   order: 1;
@@ -98,12 +105,16 @@
   color: var(--muted);
 }
 /* The existing tools' toggles read as toolbar buttons too; buttons inside sheets keep theirs. */
-.ppt-toolbar > :is(.deck-review, .draft-layout, .ppt-text-tool) > button.secondary,
+.ppt-toolbar
+  > :is(.deck-review, .draft-layout, .ppt-text-tool, .ppt-layout-tool)
+  > button.secondary,
 .ppt-toolbar > .theme-designer > .button-row > button.secondary {
   border-color: transparent;
   background: transparent;
 }
-.ppt-toolbar > :is(.deck-review, .draft-layout, .ppt-text-tool) > button.secondary:hover,
+.ppt-toolbar
+  > :is(.deck-review, .draft-layout, .ppt-text-tool, .ppt-layout-tool)
+  > button.secondary:hover,
 .ppt-toolbar > .theme-designer > .button-row > button.secondary:hover {
   background: var(--surface);
 }

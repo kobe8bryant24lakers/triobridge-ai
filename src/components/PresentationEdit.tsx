@@ -36,6 +36,8 @@ import { ExistingSlideTextEditor } from './ExistingSlideTextEditor';
 import { ThemeDesigner, themeSamples } from './ThemeDesigner';
 import { slideThemeEdits } from '../presentation/design-themes';
 import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optimization';
+import { MessageBar } from '../ui/MessageBar';
+import { InsertBar } from './presentation/InsertBar';
 
 function displayChange(value: unknown, empty: string) {
   if (typeof value === 'number')
@@ -81,12 +83,16 @@ export function PresentationEdit({
   sources?: ReactNode;
 }) {
   const editHeading = useRef<HTMLHeadingElement>(null);
+  // The workflow's top: the slide tools, then the inputs under their heading.
+  const flowTop = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (initialCopy) {
       editHeading.current?.focus({ preventScroll: true });
-      editHeading.current?.scrollIntoView?.({ block: 'start' });
+      flowTop.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [initialCopy]);
+  // 返回检查 returns focus to the button that opened the confirmation.
+  const applyFrom = useRef<HTMLElement | null>(null);
   const localPictures = useBackgroundPictures(run);
   const visualContext = localPictures.withPictures(context);
   const [working, setWorking] = useState<WorkingPresentation | undefined>(initialCopy);
@@ -515,42 +521,154 @@ export function PresentationEdit({
   );
   const confirmApply = changesStructure || (!working && affected.size > 1);
   return (
-    <div className="ppt-flow">
-      <section className="ppt-compose" aria-label={t('已有页面编辑', 'Edit existing slides')}>
-        <h2 ref={editHeading} tabIndex={-1}>
-          {initialCopy
-            ? t('编辑生成稿工作副本', 'Edit the generated working copy')
-            : t('编辑现有 PPT', 'Edit an existing deck')}
-        </h2>
-        {!initialCopy && (
-          <>
-            <p className="field-help">
+    <div className="ppt-flow" ref={flowTop}>
+      {snapshot && (
+        <div className="ppt-toolbar" role="group" aria-label={t('页面工具', 'Slide tools')}>
+          {draftView && (
+            <ExistingSlideTextEditor
+              key={'text-' + readKey}
+              initialSlide={initialCopy?.startSlideId}
+              source={snapshot}
+              preview={draftView}
+              disabled={busy || needsRead || scope !== snapshot.scope}
+              stage={quick}
+            />
+          )}
+          {(working || access?.capabilities.backgrounds) && (
+            <ThemeDesigner
+              key={readKey}
+              kind={working ? 'copy' : 'host'}
+              snapshot={snapshot}
+              runtime={{ busy, run, request, notify, demo }}
+              disabled={
+                needsRead ||
+                snapshot.scope !== scope ||
+                Boolean(proposal && (chosen.size || actionSelection.size || proposal.slideOrder))
+              }
+              samples={themeSamples(snapshot.slides)}
+              onApply={async (style, onlySlideId) => {
+                if (!working) {
+                  if (!access) return;
+                  setNeedsRead(true);
+                  finishWrite(await access.apply(snapshot, slideThemeEdits(snapshot, style)));
+                  return;
+                }
+                const previous = working;
+                const copy = working.file.themed(snapshot, style, onlySlideId);
+                const applied = await showDesignedCopy({ ...working, file: copy });
+                setThemeUndo({ previous, applied });
+              }}
+              onUndo={
+                working && themeUndo?.applied === snapshot && !needsRead
+                  ? async () => {
+                      await showDesignedCopy(themeUndo.previous);
+                      setThemeUndo(undefined);
+                    }
+                  : undefined
+              }
+            />
+          )}
+          <div className="ppt-layout-tool">
+            <button
+              className="secondary"
+              disabled={busy || needsRead || scope !== snapshot.scope}
+              aria-expanded={layoutOpen}
+              onClick={() => setLayoutOpen(!layoutOpen)}
+            >
+              {t('优化布局', 'Optimize layout')}
+            </button>
+            {layoutOpen && (
+              <div className="theme-sheet">
+                <div className="ppt-field-grid">
+                  <label>
+                    {t('布局范围', 'Layout scope')}
+                    <select
+                      disabled={busy}
+                      value={layoutTarget}
+                      onChange={(e) => setLayoutTarget(e.target.value)}
+                    >
+                      <option value="all">{t('已读取的全部页', 'All slides in scope')}</option>
+                      {snapshot.slides.map((s) => (
+                        <option key={s.id} value={s.id}>
+                          {s.index + 1}. {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label>
+                    {t('布局调整', 'Layout adjustment')}
+                    <select
+                      disabled={busy}
+                      value={layoutAction}
+                      onChange={(e) => setLayoutAction(e.target.value)}
+                    >
+                      <option value="align">
+                        {t('对齐、越界与轻微重叠', 'Alignment, overflow and shallow overlaps')}
+                      </option>
+                      <option value="swap">
+                        {t('交换图文位置', 'Swap image and text columns')}
+                      </option>
+                    </select>
+                  </label>
+                </div>
+                <button
+                  className="secondary"
+                  disabled={busy || needsRead || scope !== snapshot.scope}
+                  onClick={() =>
+                    void quick(() => {
+                      const view = draftView!;
+                      const scoped =
+                        layoutTarget === 'all'
+                          ? view
+                          : { ...view, slides: view.slides.filter((s) => s.id === layoutTarget) };
+                      return (layoutAction === 'swap' ? swapPictureColumns : optimizeLayout)(
+                        scoped,
+                      );
+                    })
+                  }
+                >
+                  {t('预览布局改动', 'Preview layout changes')}
+                </button>
+              </div>
+            )}
+          </div>
+          {!(working || access?.capabilities.backgrounds) && (
+            <p className="field-help ppt-toolbar__note">
               {t(
-                '读取当前演示稿，或打开本地 PPTX 工作副本。可按页调整背景、内容和图表，预览后确认应用。',
-                'Read the open presentation or choose a local PPTX. Review changes to backgrounds, content and charts before applying them.',
+                '此 PowerPoint 入口不支持直接应用主题。请打开 PPTX 工作副本后换主题。',
+                'This PowerPoint entry cannot apply a theme in place. Open a PPTX working copy to change themes.',
               )}
             </p>
-            <div className="ppt-file-actions">
-              <label className="secondary ppt-file-button">
-                {t('打开 PPTX 工作副本', 'Open a PPTX working copy')}
-                <input
-                  type="file"
-                  accept=".pptx"
-                  disabled={busy}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0];
-                    e.target.value = '';
-                    if (f) void openCopy(f);
-                  }}
-                />
-              </label>
-              {host?.capabilities.backup && (
-                <button className="text-button" disabled={busy} onClick={() => void openCopy()}>
-                  {t('读取当前稿为工作副本', 'Use a copy of the open deck')}
-                </button>
-              )}
-            </div>
-          </>
+          )}
+        </div>
+      )}
+      <section className="ppt-compose" aria-label={t('已有页面编辑', 'Edit existing slides')}>
+        {initialCopy && (
+          <h2 ref={editHeading} tabIndex={-1}>
+            {t('编辑生成稿工作副本', 'Edit the generated working copy')}
+          </h2>
+        )}
+        {!initialCopy && (
+          <div className="ppt-file-actions">
+            <label className="secondary ppt-file-button">
+              {t('打开 PPTX 工作副本', 'Open a PPTX working copy')}
+              <input
+                type="file"
+                accept=".pptx"
+                disabled={busy}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = '';
+                  if (f) void openCopy(f);
+                }}
+              />
+            </label>
+            {host?.capabilities.backup && (
+              <button className="text-button" disabled={busy} onClick={() => void openCopy()}>
+                {t('读取当前稿为工作副本', 'Use a copy of the open deck')}
+              </button>
+            )}
+          </div>
         )}
         {sources}
         {working && (
@@ -616,20 +734,20 @@ export function PresentationEdit({
           </button>
         </div>
         {needsRead && !proposal && (
-          <p className="notice warning" role="status">
+          <MessageBar intent="warning">
             {t(
               '请重新读取页面，确认当前演示稿和编辑范围。',
               'Read the slides again to confirm the presentation and editing range.',
             )}
-          </p>
+          </MessageBar>
         )}
         {!access?.capabilities.read && (
-          <p className="notice warning">
+          <MessageBar intent="warning">
             {t(
               '可打开本地 PPTX 工作副本读取并编辑页面。',
               'Open a local PPTX working copy to read and edit its slides.',
             )}
-          </p>
+          </MessageBar>
         )}
         {snapshot && (
           <>
@@ -645,123 +763,6 @@ export function PresentationEdit({
                   )
                 : t('页面尺寸不可用', 'Slide size unavailable')}
             </p>
-            <div className="ppt-editor-actions">
-              {draftView && (
-                <ExistingSlideTextEditor
-                  key={'text-' + readKey}
-                  initialSlide={initialCopy?.startSlideId}
-                  source={snapshot}
-                  preview={draftView}
-                  disabled={busy || needsRead || scope !== snapshot.scope}
-                  stage={quick}
-                />
-              )}
-              {working || access?.capabilities.backgrounds ? (
-                <ThemeDesigner
-                  key={readKey}
-                  kind={working ? 'copy' : 'host'}
-                  snapshot={snapshot}
-                  runtime={{ busy, run, request, notify, demo }}
-                  disabled={
-                    needsRead ||
-                    snapshot.scope !== scope ||
-                    Boolean(
-                      proposal && (chosen.size || actionSelection.size || proposal.slideOrder),
-                    )
-                  }
-                  samples={themeSamples(snapshot.slides)}
-                  onApply={async (style, onlySlideId) => {
-                    if (!working) {
-                      if (!access) return;
-                      setNeedsRead(true);
-                      finishWrite(await access.apply(snapshot, slideThemeEdits(snapshot, style)));
-                      return;
-                    }
-                    const previous = working;
-                    const copy = working.file.themed(snapshot, style, onlySlideId);
-                    const applied = await showDesignedCopy({ ...working, file: copy });
-                    setThemeUndo({ previous, applied });
-                  }}
-                  onUndo={
-                    working && themeUndo?.applied === snapshot && !needsRead
-                      ? async () => {
-                          await showDesignedCopy(themeUndo.previous);
-                          setThemeUndo(undefined);
-                        }
-                      : undefined
-                  }
-                />
-              ) : (
-                <p className="field-help">
-                  {t(
-                    '此 PowerPoint 入口不支持直接应用主题。请打开 PPTX 工作副本后换主题。',
-                    'This PowerPoint entry cannot apply a theme in place. Open a PPTX working copy to change themes.',
-                  )}
-                </p>
-              )}
-              <button
-                className="secondary"
-                disabled={busy || needsRead || scope !== snapshot.scope}
-                aria-expanded={layoutOpen}
-                onClick={() => setLayoutOpen(!layoutOpen)}
-              >
-                {t('优化布局', 'Optimize layout')}
-              </button>
-              {layoutOpen && (
-                <div className="theme-sheet">
-                  <div className="ppt-field-grid">
-                    <label>
-                      {t('布局范围', 'Layout scope')}
-                      <select
-                        disabled={busy}
-                        value={layoutTarget}
-                        onChange={(e) => setLayoutTarget(e.target.value)}
-                      >
-                        <option value="all">{t('已读取的全部页', 'All slides in scope')}</option>
-                        {snapshot.slides.map((s) => (
-                          <option key={s.id} value={s.id}>
-                            {s.index + 1}. {s.title}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label>
-                      {t('布局调整', 'Layout adjustment')}
-                      <select
-                        disabled={busy}
-                        value={layoutAction}
-                        onChange={(e) => setLayoutAction(e.target.value)}
-                      >
-                        <option value="align">
-                          {t('对齐、越界与轻微重叠', 'Alignment, overflow and shallow overlaps')}
-                        </option>
-                        <option value="swap">
-                          {t('交换图文位置', 'Swap image and text columns')}
-                        </option>
-                      </select>
-                    </label>
-                  </div>
-                  <button
-                    className="secondary"
-                    disabled={busy || needsRead || scope !== snapshot.scope}
-                    onClick={() =>
-                      void quick(() => {
-                        const view = draftView!;
-                        const scoped =
-                          layoutTarget === 'all'
-                            ? view
-                            : { ...view, slides: view.slides.filter((s) => s.id === layoutTarget) };
-                        return (layoutAction === 'swap' ? swapPictureColumns : optimizeLayout)(
-                          scoped,
-                        );
-                      })
-                    }
-                  >
-                    {t('预览布局改动', 'Preview layout changes')}
-                  </button>
-                </div>
-              )}
-            </div>
             <details className="ppt-page-list">
               <summary>{t('查看读取范围与检查结果', 'Review slides and findings')}</summary>
               <ol>
@@ -1056,12 +1057,12 @@ export function PresentationEdit({
             <p>{t('请选择要应用的改动。', 'Select changes to apply.')}</p>
           )}
           {outdated && (
-            <p className="notice warning" role="status">
+            <MessageBar intent="warning">
               {t(
                 '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
                 'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
               )}
-            </p>
+            </MessageBar>
           )}
           {draftView && !outdated && (
             <GeometryComparison
@@ -1235,88 +1236,6 @@ export function PresentationEdit({
               </span>
             </label>
           )}
-          <p className="field-help">
-            {working
-              ? t(
-                  '改动将保存到工作副本。可下载编辑结果，或重新打开原始 PPTX 重新开始。',
-                  'Changes are saved in the working copy. Download your edits, or reopen the original PPTX to start over.',
-                )
-              : t(
-                  '改写文字可能影响框内局部格式；统一字体会替换混合样式。应用前建议备份原稿，应用后可使用 Office 撤销。',
-                  'Rewriting can change local formatting. Applying one font replaces mixed styles. Save a backup first. Use Office Undo to revert.',
-                )}
-          </p>
-          {selectedCount > 0 && (
-            <p className="field-help">
-              {working
-                ? t(
-                    `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
-                    `Apply to slides ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
-                  )
-                : t(
-                    `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
-                    `Apply to slides ${ranges.join(', ')} in the open PowerPoint presentation.`,
-                  )}
-            </p>
-          )}
-          <div className="button-row">
-            <button
-              className="primary"
-              disabled={busy || confirmed || outdated || selectedCount === 0}
-              onClick={() => (confirmApply ? setConfirmed(true) : void apply())}
-            >
-              {t(
-                `应用所选 ${selectedCount} 项改动`,
-                `Apply ${englishCount(selectedCount, 'selected change')}`,
-              )}
-            </button>
-            {!working && access?.capabilities.backup && (
-              <button
-                className="secondary"
-                disabled={busy}
-                onClick={() =>
-                  void run(t('导出原稿备份', 'Exporting a backup'), async () => {
-                    downloadBlob(
-                      await access.backup(),
-                      t('TrioBridge-原稿备份.pptx', 'TrioBridge-Original.pptx'),
-                    );
-                    notify(
-                      t(
-                        '已请求下载原稿备份，请确认文件已保存。',
-                        'The backup download was requested. Check that the file was saved.',
-                      ),
-                    );
-                  })
-                }
-              >
-                <Download size={16} />
-                {t('下载原稿备份', 'Download original backup')}
-              </button>
-            )}
-          </div>
-          {confirmed && !outdated && (
-            <div className="ppt-confirm">
-              <p>
-                {actionSelection.size
-                  ? t(
-                      `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
-                      `Apply ${selectedCount} selected edits to the ${working ? 'working copy' : 'open presentation'}?`,
-                    )
-                  : t(
-                      `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
-                      `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
-                    )}
-              </p>
-              <div className="button-row">
-                <button className="primary" disabled={busy} onClick={() => void apply()}>
-                  {t('确认应用改动', 'Confirm changes')}
-                </button>
-                <button className="secondary" disabled={busy} onClick={() => setConfirmed(false)}>
-                  {t('返回检查', 'Back to review')}
-                </button>
-              </div>
-            </div>
-          )}
           <EditingConversation
             id={initialCopy ? 'generated-copy-conversation' : 'slides-conversation'}
             turns={turns}
@@ -1330,6 +1249,98 @@ export function PresentationEdit({
             disabled={busy}
             stale={outdated}
           />
+          <p className="field-help">
+            {working
+              ? t(
+                  '改动将保存到工作副本。可下载编辑结果，或重新打开原始 PPTX 重新开始。',
+                  'Changes are saved in the working copy. Download your edits, or reopen the original PPTX to start over.',
+                )
+              : t(
+                  '改写文字可能影响框内局部格式；统一字体会替换混合样式。应用前建议备份原稿，应用后可使用 Office 撤销。',
+                  'Rewriting can change local formatting. Applying one font replaces mixed styles. Save a backup first. Use Office Undo to revert.',
+                )}
+          </p>
+          <InsertBar
+            label={t('应用改动', 'Apply changes')}
+            note={
+              selectedCount > 0 &&
+              (working
+                ? t(
+                    `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
+                    `Apply to slides ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
+                  )
+                : t(
+                    `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
+                    `Apply to slides ${ranges.join(', ')} in the open PowerPoint presentation.`,
+                  ))
+            }
+            download={
+              !working && access?.capabilities.backup
+                ? {
+                    label: t('下载原稿备份', 'Download original backup'),
+                    icon: <Download size={16} />,
+                    disabled: busy,
+                    onClick: () =>
+                      void run(t('导出原稿备份', 'Exporting a backup'), async () => {
+                        downloadBlob(
+                          await access.backup(),
+                          t('TrioBridge-原稿备份.pptx', 'TrioBridge-Original.pptx'),
+                        );
+                        notify(
+                          t(
+                            '已请求下载原稿备份，请确认文件已保存。',
+                            'The backup download was requested. Check that the file was saved.',
+                          ),
+                        );
+                      }),
+                  }
+                : undefined
+            }
+            primary={{
+              label: t(
+                `应用所选 ${selectedCount} 项改动`,
+                `Apply ${englishCount(selectedCount, 'selected change')}`,
+              ),
+              disabled: busy || confirmed || outdated || selectedCount === 0,
+              onClick: (event) => {
+                if (confirmApply) {
+                  applyFrom.current = event.currentTarget;
+                  setConfirmed(true);
+                } else void apply();
+              },
+            }}
+          >
+            {confirmed && !outdated && (
+              <div className="ppt-confirm">
+                <p>
+                  {actionSelection.size
+                    ? t(
+                        `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
+                        `Apply ${selectedCount} selected edits to the ${working ? 'working copy' : 'open presentation'}?`,
+                      )
+                    : t(
+                        `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
+                        `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
+                      )}
+                </p>
+                <div className="button-row">
+                  <button className="primary" disabled={busy} onClick={() => void apply()}>
+                    {t('确认应用改动', 'Confirm changes')}
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirmed(false);
+                      requestAnimationFrame(() => applyFrom.current?.focus());
+                    }}
+                  >
+                    {t('返回检查', 'Back to review')}
+                  </button>
+                </div>
+              </div>
+            )}
+          </InsertBar>
         </section>
       )}
     </div>
