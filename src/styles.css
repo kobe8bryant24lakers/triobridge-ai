@@ -442,6 +442,10 @@ label {
   display: block;
   font-weight: 600;
 }
+/* A field inside its label reads as body text, not in the label's bold. */
+label :is(input, select, textarea) {
+  font-weight: 400;
+}
 label input,
 label select {
   margin-top: 7px;
