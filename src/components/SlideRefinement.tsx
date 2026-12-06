@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PencilLine } from 'lucide-react';
+import { PencilLine } from '../ui/icons';
 import { t } from '../i18n';
 import { json, list, object, text } from '../presentation/validation';
 import { checkWidth, fieldLimits } from '../presentation/content';

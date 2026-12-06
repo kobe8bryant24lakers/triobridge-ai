@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
+import { chooseApp, chooseTask, expectTask } from './shell-helpers';
 
 test('edit a generated working copy twice, keep other sessions, and download the reviewed slides', async ({
   page,
@@ -8,19 +9,19 @@ test('edit a generated working copy twice, keep other sessions, and download the
   await page.setViewportSize({ width: 375, height: 820 });
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  await button('PowerPoint').click();
+  await chooseApp(page, 'PowerPoint');
   // An open presentation can already have a pending edit when a generated copy is opened.
-  await button('编辑现有').click();
+  await chooseTask(page, '编辑现有');
   await button('读取页面与对象').click();
   await button('直接改文字').click();
   await page.getByLabel('修改后的文字').fill('宿主中等待预览的文字');
-  await button('素材生成').click();
+  await chooseTask(page, '素材生成');
   await page.getByLabel('演示要求', { exact: true }).fill('季度项目复盘');
   await page.getByLabel('生成页数', { exact: true }).fill('3');
   await button('生成整套 PPT').click();
   await button('下一页').click();
   await button('在工作副本中继续编辑').click();
-  await expect(button('编辑现有')).toHaveAttribute('aria-pressed', 'true');
+  await expectTask(page, '编辑现有');
   const editor = page.getByRole('region', { name: '已有页面编辑' });
   await expect(editor.getByRole('heading', { name: '编辑生成稿工作副本' })).toBeVisible();
   await expect(editor.getByRole('button', { name: '直接改文字' })).toHaveAttribute(
@@ -45,7 +46,7 @@ test('edit a generated working copy twice, keep other sessions, and download the
   await expect(review).toBeHidden();
   await button('其他演示稿').click();
   await expect(editor.getByLabel('修改后的文字')).toHaveValue('宿主中等待预览的文字');
-  await button('素材生成').click();
+  await chooseTask(page, '素材生成');
   await button('在工作副本中继续编辑').click();
   await button('继续编辑已有副本').click();
   await expect(input).toHaveValue('已验收的最终标题');

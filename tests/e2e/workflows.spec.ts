@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test';
+import { chooseTask, openPage } from './shell-helpers';
 
 test('Word previews the edited Markdown as headings and lists through confirmation', async ({
   page,
@@ -61,7 +62,7 @@ test('Excel: generate formula and write to the reviewed cell', async ({ page }) 
 test('PowerPoint: structured outline, edit validation, and slide creation', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  await page.getByRole('button', { name: '文案与大纲', exact: true }).click();
+  await chooseTask(page, '文案与大纲');
   await page.getByLabel('具体要求').fill('季度工作回顾');
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await expect(page.locator('.slide-outline > li')).toHaveCount(4);
@@ -83,7 +84,7 @@ test('cancellation and model HTTP errors remain recoverable', async ({ page }) =
   await page.getByRole('button', { name: '生成预览', exact: true }).click();
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: '模型设置', exact: true }).click();
+  await openPage(page, '模型设置');
   await page.getByLabel('模型服务').selectOption('custom');
   await page.getByLabel('服务名称').fill('Test model');
   await page.getByLabel('API Base URL').fill('https://example.test/v1');
@@ -110,7 +111,7 @@ test('360px Office pane has no horizontal overflow in workbench or settings', as
   await page.setViewportSize({ width: 360, height: 800 });
   await page.goto('/');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('button', { name: '模型设置', exact: true }).click();
+  await openPage(page, '模型设置');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.getByRole('button', { name: '连接并保存' })).toBeAttached();
 });
@@ -159,7 +160,7 @@ test('keyboard users can inspect both overflowing confirmation previews', async 
 
 test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {
   await page.goto('/?demo-host=word');
-  await page.getByRole('button', { name: '结构化报告', exact: true }).click();
+  await chooseTask(page, '结构化报告');
   await page.getByLabel('选择素材文件', { exact: true }).setInputFiles({
     name: 'notes.md',
     mimeType: 'text/markdown',

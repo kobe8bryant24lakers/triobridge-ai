@@ -13,7 +13,7 @@ import {
   Presentation,
   Sparkles,
   Trash2,
-} from 'lucide-react';
+} from '../ui/icons';
 import type {
   DeckContent,
   DeckSlide,

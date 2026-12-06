@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { uiMessage } from '../i18n-errors';
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, ArrowRight, LoaderCircle } from 'lucide-react';
+import { AlertCircle, ArrowRight, LoaderCircle } from '../ui/icons';
 import type { OutputKind, WritePlan } from '../core/types';
 import { outlineToText } from '../core/output';
 import { parseReport, parseTable, reportToText, tableToText } from '../core/structured-output';

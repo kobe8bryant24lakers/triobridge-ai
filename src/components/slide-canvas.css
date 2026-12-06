@@ -5,8 +5,8 @@
   margin: 0;
   overflow: hidden;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #fff;
+  border-radius: var(--radius);
+  background: #fff; /* token-exempt: slide content */
 }
 
 .slide-canvas-stage {
@@ -77,7 +77,7 @@
 .slide-canvas-table th,
 .slide-canvas-table td {
   padding: 5px;
-  border: 0.5px solid #dde5de;
+  border: 0.5px solid #dde5de; /* token-exempt: slide content */
   text-align: left;
   vertical-align: middle;
   overflow-wrap: anywhere;
@@ -88,9 +88,9 @@
   align-items: center;
   justify-content: center;
   padding: 16px;
-  border: 3px dashed #b07a1c;
-  background: #fff8e8;
-  color: #70551a;
+  border: 3px dashed var(--warning);
+  background: var(--warning-bg);
+  color: var(--warning);
   font-size: 20px;
   text-align: center;
 }
@@ -104,16 +104,16 @@
   width: 20px;
   height: 20px;
   border-radius: 50%;
-  background: #fff8e8;
-  color: #70551a;
-  border: 1px solid #b07a1c;
+  background: var(--warning-bg);
+  color: var(--warning);
+  border: 1px solid var(--warning);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
 }
 
 .slide-canvas-problems {
   margin: 8px 0 0;
   padding-left: 18px;
-  color: #70551a;
+  color: var(--warning);
   font-size: 12px;
 }

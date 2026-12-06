@@ -7,6 +7,7 @@ import { complete } from '../src/core/model-client';
 import { emptyProfile, saveProfiles } from '../src/core/profile-store';
 import type { ChatMessage, HostBridge, HostKind, SelectionSnapshot } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
+import { openPage } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -328,13 +329,13 @@ describe('multi-turn document editing', () => {
     fireEvent.change(screen.getByLabelText('继续调整'), {
       target: { value: '保留在文档模式的修改要求。' },
     });
-    await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+    await openPage(userEvent, '对话模式');
     fireEvent.change(screen.getByLabelText('你的问题'), {
       target: { value: '插件支持哪些模型？' },
     });
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await screen.findByText('这是对话模式的回答。');
-    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
+    await userEvent.click(screen.getByRole('button', { name: '返回工作台' }));
     expect(screen.getByLabelText('继续调整')).toHaveValue('保留在文档模式的修改要求。');
     await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
     await expectPreview('文档模式第二稿。');
@@ -342,7 +343,7 @@ describe('multi-turn document editing', () => {
     expect(request).toContain('文档模式初稿。');
     expect(request).not.toContain('插件支持哪些模型');
     expect(request).not.toContain('这是对话模式的回答');
-    await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+    await openPage(userEvent, '对话模式');
     expect(screen.getByRole('log', { name: '对话记录' })).toHaveTextContent('这是对话模式的回答。');
   });
 });

@@ -9,6 +9,7 @@ import { parseSharedState } from '../src/core/shared-model-client';
 import type { HostKind } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { openPage } from './helpers/shell';
 
 vi.mock('../src/core/conversation', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/core/conversation')>()),
@@ -241,7 +242,7 @@ describe('read-only conversation', () => {
         : [];
       reply.mockResolvedValueOnce('可以先讨论修改方案。当前对话不会修改文档。');
       render(<App officeBridge={bridge} />);
-      await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+      await openPage(userEvent, '对话模式');
       await send('直接删除当前文档并重新生成全部内容。');
       expect(
         await screen.findByText('可以先讨论修改方案。当前对话不会修改文档。'),
@@ -259,16 +260,16 @@ describe('read-only conversation', () => {
     saveProfiles(modelState());
     reply.mockResolvedValueOnce('建议先明确听众最关心的问题。');
     render(<App />);
-    await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+    await openPage(userEvent, '对话模式');
     await send('我的演讲该如何开场？');
     expect(await screen.findByText('建议先明确听众最关心的问题。')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('你的问题'), { target: { value: '还没发送的追问。' } });
-    await userEvent.click(screen.getByRole('button', { name: '模型设置' }));
-    await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+    await openPage(userEvent, '模型设置');
+    await openPage(userEvent, '对话模式');
     expect(screen.getByLabelText('你的问题')).toHaveValue('还没发送的追问。');
     expect(screen.getByText('建议先明确听众最关心的问题。')).toBeVisible();
-    await userEvent.click(screen.getByRole('button', { name: '工作台' }));
-    await userEvent.click(screen.getByRole('button', { name: '对话模式' }));
+    await userEvent.click(screen.getByRole('button', { name: '返回工作台' }));
+    await openPage(userEvent, '对话模式');
     expect(screen.getByLabelText('你的问题')).toHaveValue('还没发送的追问。');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
   });

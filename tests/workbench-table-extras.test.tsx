@@ -6,6 +6,7 @@ import { complete } from '../src/core/model-client';
 import { emptyProfile } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
+import { chooseTask } from './helpers/shell';
 
 // A model's table keeps its rows when a total or dropdown it proposed doesn't fit (piece 4c).
 vi.mock('../src/core/model-client', async (original) => ({
@@ -62,7 +63,7 @@ describe('tables from a model', () => {
         onBusyChange={vi.fn()}
       />,
     );
-    await userEvent.click(screen.getByRole('button', { name: /^创建数据表/ }));
+    await chooseTask(userEvent, '创建数据表');
     fireEvent.change(screen.getByLabelText(/具体要求/), { target: { value: '任务进度表' } });
     await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
     const result = () => screen.getByRole('region', { name: '结果内容' });

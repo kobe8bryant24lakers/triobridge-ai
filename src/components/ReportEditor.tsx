@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { X } from '../ui/icons';
 import { t } from '../i18n';
 import type { ReportContent, ReportSection } from '../core/types';
 

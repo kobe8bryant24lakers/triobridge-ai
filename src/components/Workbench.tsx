@@ -13,12 +13,11 @@ import {
   LoaderCircle,
   Pencil,
   ScanText,
-  Settings2,
   ShieldCheck,
   Sparkles,
   Square,
   X,
-} from 'lucide-react';
+} from '../ui/icons';
 import { complete } from '../core/model-client';
 import {
   appendEditingTurn,
@@ -65,6 +64,9 @@ import { ReportEditor } from './ReportEditor';
 import { TableEditor } from './TableEditor';
 import { getComplexSamples, type DemoScenario } from '../office/complex-samples';
 import { PresentationWorkspace, type PresentationMode } from './PresentationWorkspace';
+import { WorkbenchHeader } from './WorkbenchHeader';
+import type { HeaderSlots } from '../shell/header-slots';
+import { Segmented } from '../ui/Segmented';
 import { EditingConversation } from './EditingConversation';
 import { MaterialsPicker } from './MaterialsPicker';
 import { ReportPlan } from './ReportPlan';
@@ -91,6 +93,8 @@ interface Props {
   onDemoScenarioChange?: (scenario: DemoScenario) => void;
   presentationMode?: PresentationMode;
   onPresentationModeChange?: (mode: PresentationMode) => void;
+  /** The app header's slots; undefined renders the controls inline, null hides them. */
+  header?: HeaderSlots | null;
 }
 
 const TRANSLATION_LANGUAGES = [
@@ -151,6 +155,15 @@ async function copyText(text: string) {
   }
 }
 
+function presentationModes(): { id: PresentationMode; label: string }[] {
+  return [
+    { id: 'generate', label: t('素材生成', 'Create from files') },
+    { id: 'edit', label: t('编辑现有', 'Edit slides') },
+    { id: 'chart', label: t('数据图表', 'Charts') },
+    { id: 'text', label: t('文案与大纲', 'Text') },
+  ];
+}
+
 export function Workbench({
   bridge,
   profiles,
@@ -161,6 +174,7 @@ export function Workbench({
   onDemoScenarioChange,
   presentationMode: savedPresentationMode,
   onPresentationModeChange,
+  header,
 }: Props) {
   const uiLanguage = useUiLanguage();
   const tasks = useMemo(() => TASKS[bridge.host], [bridge.host, uiLanguage]);
@@ -377,6 +391,13 @@ export function Workbench({
     setWritten(false);
     setEditing(false);
     setNotice(undefined);
+  }
+  function selectTask(id: string) {
+    setTaskId(id);
+    setFormulaTarget(undefined);
+    setReportPlan(undefined);
+    setPreviousReportPlan(undefined);
+    invalidate(true);
   }
   function releaseSource() {
     void snapshot.current?.dispose?.().catch(() => {});
@@ -756,137 +777,97 @@ export function Workbench({
 
   return (
     <>
-      <div className="page-heading work-heading">
-        <div>
-          <h1>
-            {HOST_NAMES[bridge.host]}
-            {t(' 工作台', ' Workspace')}
-          </h1>
-          <p>
-            {bridge.host === 'word'
+      <h1 className="sr-only">
+        {HOST_NAMES[bridge.host]}
+        {t(' 工作台', ' Workspace')}
+      </h1>
+      <WorkbenchHeader
+        slots={header}
+        choiceLabel={
+          bridge.host === 'powerpoint' ? t('PPT 工作模式', 'PowerPoint mode') : t('任务', 'Tasks')
+        }
+        choices={bridge.host === 'powerpoint' ? presentationModes() : tasks}
+        selected={bridge.host === 'powerpoint' ? presentationMode : taskId}
+        onSelect={(id) =>
+          bridge.host === 'powerpoint'
+            ? setPresentationMode(id as PresentationMode)
+            : selectTask(id)
+        }
+        models={[
+          ...(bridge.mode === 'demo'
+            ? [
+                {
+                  id: '__demo__',
+                  label: t('演示模型 · 无需 API Key', 'Demo model · No API key required'),
+                  short: t('演示模型', 'Demo model'),
+                },
+              ]
+            : []),
+          ...profiles.profiles.map((p) => ({
+            id: p.id,
+            label: `${p.name} · ${p.model}${customFormatSuffix(p)}`,
+            short: p.name,
+          })),
+        ]}
+        modelId={modelId}
+        onChooseModel={(id) => void chooseModel(id)}
+        onSettings={onSettings}
+        disabled={active}
+        panelId="workbench-panel"
+      />
+      <div
+        id="workbench-panel"
+        role={header?.wide ? 'tabpanel' : undefined}
+        aria-labelledby={
+          header?.wide
+            ? `task-${bridge.host === 'powerpoint' ? presentationMode : taskId}`
+            : undefined
+        }
+      >
+        {bridge.mode === 'demo' && (
+          <p className="demo-note">
+            <ShieldCheck size={16} />
+            {isDemoModel
               ? t(
-                  '从你的文字出发，让下一稿更好。',
-                  'Start with your text and shape the next draft.',
+                  '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
+                  'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
                 )
-              : bridge.host === 'excel'
-                ? t('理解表格，让计算更有把握。', 'Explore your data and check your calculations.')
-                : t(
-                    '从素材生成整稿，也能直接编辑现有页面。',
-                    'Create a deck from source files or edit existing slides.',
-                  )}
+              : t(
+                  '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
+                  'This document is simulated. Generating will call the selected model service.',
+                )}
           </p>
-        </div>
-        {bridge.mode === 'office' && (
-          <span className="connection-badge">
-            <span />
-            {t('已连接 Office', 'Connected to Office')}
-          </span>
         )}
-      </div>
-      <div className="model-strip">
-        <div className="model-select">
-          <label htmlFor="active-model">{t('当前模型', 'Current Model')}</label>
-          <select
-            id="active-model"
-            value={modelId}
-            disabled={active}
-            onChange={(e) => chooseModel(e.target.value)}
-          >
-            <option value="" disabled>
-              {t('请添加模型', 'Add a model')}
-            </option>
-            {bridge.mode === 'demo' && (
-              <option value="__demo__">
-                {t('演示模型 · 无需 API Key', 'Demo model · No API key required')}
-              </option>
-            )}
-            {profiles.profiles.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.model}
-                {customFormatSuffix(p)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button
-          className="icon-button"
-          aria-label={t('打开模型设置', 'Open Model Settings')}
-          title={t('模型设置', 'Model Settings')}
-          onClick={onSettings}
-          disabled={active}
-        >
-          <Settings2 size={19} />
-        </button>
-      </div>
-      {bridge.mode === 'demo' && (
-        <p className="demo-note">
-          <ShieldCheck size={16} />
-          {isDemoModel
-            ? t(
-                '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
-                'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
-              )
-            : t(
-                '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
-                'This document is simulated. Generating will call the selected model service.',
-              )}
-        </p>
-      )}
-      {bridge.mode === 'demo' &&
-        onDemoScenarioChange &&
-        (bridge.host !== 'powerpoint' || presentationMode === 'text') && (
-          <div className="demo-scenario">
-            <label>
-              {t('示例文档', 'Sample document')}
-              <select
-                disabled={active || pendingCell}
-                value={demoScenario}
-                onChange={(e) => onDemoScenarioChange(e.target.value as DemoScenario)}
-              >
-                <option value="basic">{t('基础示例', 'Basic example')}</option>
-                <option value="complex">{t('复杂文档示例', 'Complex example')}</option>
-              </select>
-            </label>
-            <p className="field-help">
-              {demoScenario === 'complex'
-                ? getComplexSamples().descriptions[bridge.host]
-                : t(
-                    '使用简短内容熟悉读取、预览和写入。',
-                    'Practice reading, previewing, and writing with a short example.',
-                  )}{' '}
-              {t(
-                '切换示例会重置当前演示工作稿。',
-                'Switching examples resets the current demo draft.',
-              )}
-            </p>
-          </div>
-        )}
-      {bridge.host === 'powerpoint' && (
-        <>
-          <div
-            className="ppt-mode-nav"
-            role="group"
-            aria-label={t('PPT 工作模式', 'PowerPoint mode')}
-          >
-            {(
-              [
-                ['generate', t('素材生成', 'Create from Files')],
-                ['edit', t('编辑现有', 'Edit Slides')],
-                ['chart', t('数据图表', 'Data Charts')],
-                ['text', t('文案与大纲', 'Text and Outlines')],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                disabled={active}
-                className={presentationMode === id ? 'selected' : ''}
-                aria-pressed={presentationMode === id}
-                onClick={() => setPresentationMode(id)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+        {bridge.mode === 'demo' &&
+          onDemoScenarioChange &&
+          (bridge.host !== 'powerpoint' || presentationMode === 'text') && (
+            <div className="demo-scenario">
+              <label>
+                {t('示例文档', 'Sample document')}
+                <select
+                  disabled={active || pendingCell}
+                  value={demoScenario}
+                  onChange={(e) => onDemoScenarioChange(e.target.value as DemoScenario)}
+                >
+                  <option value="basic">{t('基础示例', 'Basic example')}</option>
+                  <option value="complex">{t('复杂文档示例', 'Complex example')}</option>
+                </select>
+              </label>
+              <p className="field-help">
+                {demoScenario === 'complex'
+                  ? getComplexSamples().descriptions[bridge.host]
+                  : t(
+                      '使用简短内容熟悉读取、预览和写入。',
+                      'Practice reading, previewing, and writing with a short example.',
+                    )}{' '}
+                {t(
+                  '切换示例会重置当前演示工作稿。',
+                  'Switching examples resets the current demo draft.',
+                )}
+              </p>
+            </div>
+          )}
+        {bridge.host === 'powerpoint' && (
           <PresentationWorkspace
             bridge={bridge}
             model={model}
@@ -896,726 +877,712 @@ export function Workbench({
             onModeChange={setPresentationMode}
             onBusyChange={setPresentationBusy}
           />
-        </>
-      )}
-      <div hidden={bridge.host === 'powerpoint' && presentationMode !== 'text'}>
-        <div className="workspace-grid">
-          <section className="compose-area" aria-label={t('输入与任务', 'Input and tasks')}>
-            <div className="section-heading">
-              <h2>{t('选择任务', 'Choose a task')}</h2>
-              <span className="muted">
-                {tasks.length}
-                {t(' 项能力', ' tasks')}
-              </span>
-            </div>
-            <div className="task-options" role="group" aria-label={t('选择任务', 'Choose a task')}>
-              {tasks.map((item) => (
-                <button
-                  key={item.id}
+        )}
+        <div hidden={bridge.host === 'powerpoint' && presentationMode !== 'text'}>
+          <div className="workspace-grid">
+            <section className="compose-area" aria-label={t('输入与任务', 'Input and tasks')}>
+              {bridge.host === 'powerpoint' && (
+                <Segmented
+                  label={t('文案任务', 'Text task')}
+                  items={tasks}
+                  selected={taskId}
+                  onSelect={selectTask}
                   disabled={active}
-                  aria-pressed={taskId === item.id}
-                  className={taskId === item.id ? 'task-option selected' : 'task-option'}
-                  onClick={() => {
-                    setTaskId(item.id);
-                    setFormulaTarget(undefined);
-                    setReportPlan(undefined);
-                    setPreviousReportPlan(undefined);
-                    invalidate(true);
-                  }}
-                >
-                  {item.label}
-                  {taskId === item.id && <Check size={14} />}
-                </button>
-              ))}
-            </div>
-            <p className="task-description">{task.description}</p>
-            <div className="section-heading source-heading">
-              <h2>
-                <label htmlFor="source-text">{t('参考内容', 'Source text')}</label>
-              </h2>
-              <button
-                className="text-button"
-                onClick={read}
-                disabled={active || !bridge.capabilities.read}
-              >
-                {busy === 'reading' ? (
-                  <LoaderCircle size={16} className="spin" />
-                ) : (
-                  <ScanText size={16} />
-                )}
-                {bridge.mode === 'demo'
-                  ? t('读取示例选区', 'Read Sample Selection')
-                  : t('读取选区', 'Read Selection')}
-              </button>
-            </div>
-            <textarea
-              id="source-text"
-              className="source-input"
-              value={source}
-              disabled={active}
-              onChange={(e) => editSource(e.target.value)}
-              placeholder={
-                bridge.host === 'excel'
-                  ? t(
-                      '在 Excel 中选中数据或公式，点击「读取选区」。也可以粘贴表格内容。',
-                      'Select data or a formula in Excel, then click Read Selection. You can also paste table data here.',
-                    )
-                  : bridge.host === 'powerpoint'
-                    ? t(
-                        '在幻灯片中进入文本编辑状态并选中文字，点击「读取选区」。也可以直接粘贴文案。',
-                        'Select text in a slide and click Read Selection, or paste text here.',
-                      )
-                    : t(
-                        '选中文档中的一段文字，再点击「读取选区」。也可以直接在这里粘贴内容。',
-                        'Select text in the document and click Read Selection, or paste it here.',
-                      )
-              }
-              aria-invalid={Boolean(sourceError)}
-              aria-describedby={`source-info${sourceError ? ' source-error' : ''}`}
-            />
-            <div className="source-meta" id="source-info">
-              <span>
-                {sourceStatus === 'read' && snapshot.current
-                  ? uiMessage(snapshot.current.label)
-                  : sourceStatus === 'written'
-                    ? t(
-                        '写入完成 · 再次处理前请重新读取',
-                        'Write complete · Read the selection again to continue',
-                      )
-                    : sourceStatus === 'manual'
-                      ? t('手动输入 · 可发送给模型', 'Manual input · Ready to send')
-                      : t('尚未读取选区', 'No selection read yet')}
-              </span>
-              <span>
-                {source.length.toLocaleString()}
-                {t(' / 30,000 字符', ' / 30,000 characters')}
-              </span>
-            </div>
-            {sourceError && (
-              <p id="source-error" className="field-error" role="alert">
-                {sourceError}
-              </p>
-            )}
-            {snapshot.current?.warning && (
-              <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
-            )}
-            {bridge.host === 'word' && (
-              <div className="report-files" hidden={task.id !== 'report'}>
-                <MaterialsPicker
-                  purpose="report"
-                  context={files}
-                  busy={active}
-                  run={runFiles}
-                  onChange={(next) => {
-                    setFiles(next);
-                    invalidate();
-                  }}
                 />
-              </div>
-            )}
-            {task.id === 'translate' && (
-              <label className="language-field">
-                {t('目标语言', 'Target language')}
-                <select
-                  value={language}
-                  disabled={active}
-                  onChange={(e) => {
-                    setLanguage(e.target.value);
-                    invalidate();
-                  }}
-                >
-                  {TRANSLATION_LANGUAGES.map(([id, en]) => (
-                    <option key={id} value={id}>
-                      {t(id, en)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className="instruction-label" htmlFor="instruction">
-              {task.needsInstruction
-                ? t('具体要求', 'Requirements')
-                : t('补充要求', 'Additional instructions')}{' '}
-              <span className="muted">
-                {task.needsInstruction ? t('必填', 'Required') : t('可选', 'Optional')}
-              </span>
-            </label>
-            <textarea
-              id="instruction"
-              className="instruction-input"
-              value={instruction}
-              disabled={active}
-              aria-invalid={Boolean(instructionError)}
-              aria-describedby={
-                [formulaHint && 'instruction-help', instructionError && 'instruction-error']
-                  .filter(Boolean)
-                  .join(' ') || undefined
-              }
-              onChange={(e) => {
-                setInstruction(e.target.value);
-                invalidate();
-              }}
-              placeholder={
-                task.id === 'formula'
-                  ? t(
-                      '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
-                      "Example: Calculate each region's margin (profit ÷ revenue).",
-                    )
-                  : task.id === 'outline'
-                    ? t(
-                        '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
-                        "Example: Create a five-slide outline for the team's quarterly review.",
-                      )
-                    : task.id === 'ask'
-                      ? t(
-                          '例如：哪个区域的季度合计最高？',
-                          'Example: Which region has the highest quarterly total?',
-                        )
-                      : task.id === 'generate'
-                        ? t(
-                            '例如：写一封项目进度邮件，包含已完成事项和下周计划',
-                            "Example: Draft a project update email with completed tasks and next week's plan.",
-                          )
-                        : task.id === 'report'
-                          ? t(
-                              '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
-                              'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
-                            )
-                          : task.id === 'table'
-                            ? t(
-                                '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
-                                'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
-                              )
-                            : t(
-                                '例如：语气更简洁，保留所有数字与专业术语',
-                                'Example: Use a concise tone and keep all numbers and technical terms.',
-                              )
-              }
-            />
-            {formulaHint && (
-              <p id="instruction-help" className="field-help">
-                {t(
-                  '先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。',
-                  'First select the cell for the formula in Excel; generating reads the table around it.',
-                )}
-              </p>
-            )}
-            {instructionError && (
-              <p id="instruction-error" className="field-error" role="alert">
-                {instructionError}
-              </p>
-            )}
-            <div className="generate-row">
-              <button
-                ref={generateButton}
-                className="primary generate-button"
-                onClick={() => void generate()}
-                disabled={active || Boolean(generateBlocker)}
-                aria-describedby={showBlocker ? 'generate-blocker' : undefined}
-              >
-                {busy === 'generating' ? (
-                  <LoaderCircle size={18} className="spin" />
-                ) : (
-                  <Sparkles size={18} />
-                )}
-                {busy === 'generating'
-                  ? t('正在生成…', 'Generating…')
-                  : t('生成预览', 'Generate Preview')}
-                {!busy && <ArrowRight size={17} />}
-              </button>
-              {task.id === 'report' && busy !== 'generating' && (
+              )}
+              <p className="task-description">{task.description}</p>
+              <div className="section-heading source-heading">
+                <h2>
+                  <label htmlFor="source-text">{t('参考内容', 'Source text')}</label>
+                </h2>
                 <button
-                  type="button"
-                  className="secondary"
-                  onClick={() => void makeReportPlan()}
+                  className="text-button"
+                  onClick={read}
+                  disabled={active || !bridge.capabilities.read}
+                >
+                  {busy === 'reading' ? (
+                    <LoaderCircle size={16} className="spin" />
+                  ) : (
+                    <ScanText size={16} />
+                  )}
+                  {bridge.mode === 'demo'
+                    ? t('读取示例选区', 'Read Sample Selection')
+                    : t('读取选区', 'Read Selection')}
+                </button>
+              </div>
+              <textarea
+                id="source-text"
+                className="source-input"
+                value={source}
+                disabled={active}
+                onChange={(e) => editSource(e.target.value)}
+                placeholder={
+                  bridge.host === 'excel'
+                    ? t(
+                        '在 Excel 中选中数据或公式，点击「读取选区」。也可以粘贴表格内容。',
+                        'Select data or a formula in Excel, then click Read Selection. You can also paste table data here.',
+                      )
+                    : bridge.host === 'powerpoint'
+                      ? t(
+                          '在幻灯片中进入文本编辑状态并选中文字，点击「读取选区」。也可以直接粘贴文案。',
+                          'Select text in a slide and click Read Selection, or paste text here.',
+                        )
+                      : t(
+                          '选中文档中的一段文字，再点击「读取选区」。也可以直接在这里粘贴内容。',
+                          'Select text in the document and click Read Selection, or paste it here.',
+                        )
+                }
+                aria-invalid={Boolean(sourceError)}
+                aria-describedby={`source-info${sourceError ? ' source-error' : ''}`}
+              />
+              <div className="source-meta" id="source-info">
+                <span>
+                  {sourceStatus === 'read' && snapshot.current
+                    ? uiMessage(snapshot.current.label)
+                    : sourceStatus === 'written'
+                      ? t(
+                          '写入完成 · 再次处理前请重新读取',
+                          'Write complete · Read the selection again to continue',
+                        )
+                      : sourceStatus === 'manual'
+                        ? t('手动输入 · 可发送给模型', 'Manual input · Ready to send')
+                        : t('尚未读取选区', 'No selection read yet')}
+                </span>
+                <span>
+                  {source.length.toLocaleString()}
+                  {t(' / 30,000 字符', ' / 30,000 characters')}
+                </span>
+              </div>
+              {sourceError && (
+                <p id="source-error" className="field-error" role="alert">
+                  {sourceError}
+                </p>
+              )}
+              {snapshot.current?.warning && (
+                <p className="write-warning">{uiMessage(snapshot.current.warning)}</p>
+              )}
+              {bridge.host === 'word' && (
+                <div className="report-files" hidden={task.id !== 'report'}>
+                  <MaterialsPicker
+                    purpose="report"
+                    context={files}
+                    busy={active}
+                    run={runFiles}
+                    onChange={(next) => {
+                      setFiles(next);
+                      invalidate();
+                    }}
+                  />
+                </div>
+              )}
+              {task.id === 'translate' && (
+                <label className="language-field">
+                  {t('目标语言', 'Target language')}
+                  <select
+                    value={language}
+                    disabled={active}
+                    onChange={(e) => {
+                      setLanguage(e.target.value);
+                      invalidate();
+                    }}
+                  >
+                    {TRANSLATION_LANGUAGES.map(([id, en]) => (
+                      <option key={id} value={id}>
+                        {t(id, en)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <label className="instruction-label" htmlFor="instruction">
+                {task.needsInstruction
+                  ? t('具体要求', 'Requirements')
+                  : t('补充要求', 'Additional instructions')}{' '}
+                <span className="muted">
+                  {task.needsInstruction ? t('必填', 'Required') : t('可选', 'Optional')}
+                </span>
+              </label>
+              <textarea
+                id="instruction"
+                className="instruction-input"
+                value={instruction}
+                disabled={active}
+                aria-invalid={Boolean(instructionError)}
+                aria-describedby={
+                  [formulaHint && 'instruction-help', instructionError && 'instruction-error']
+                    .filter(Boolean)
+                    .join(' ') || undefined
+                }
+                onChange={(e) => {
+                  setInstruction(e.target.value);
+                  invalidate();
+                }}
+                placeholder={
+                  task.id === 'formula'
+                    ? t(
+                        '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+                        "Example: Calculate each region's margin (profit ÷ revenue).",
+                      )
+                    : task.id === 'outline'
+                      ? t(
+                          '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
+                          "Example: Create a five-slide outline for the team's quarterly review.",
+                        )
+                      : task.id === 'ask'
+                        ? t(
+                            '例如：哪个区域的季度合计最高？',
+                            'Example: Which region has the highest quarterly total?',
+                          )
+                        : task.id === 'generate'
+                          ? t(
+                              '例如：写一封项目进度邮件，包含已完成事项和下周计划',
+                              "Example: Draft a project update email with completed tasks and next week's plan.",
+                            )
+                          : task.id === 'report'
+                            ? t(
+                                '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
+                                'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
+                              )
+                            : task.id === 'table'
+                              ? t(
+                                  '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
+                                  'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
+                                )
+                              : t(
+                                  '例如：语气更简洁，保留所有数字与专业术语',
+                                  'Example: Use a concise tone and keep all numbers and technical terms.',
+                                )
+                }
+              />
+              {formulaHint && (
+                <p id="instruction-help" className="field-help">
+                  {t(
+                    '先在 Excel 中选中要放公式的单元格，生成时会读取它周围的表格。',
+                    'First select the cell for the formula in Excel; generating reads the table around it.',
+                  )}
+                </p>
+              )}
+              {instructionError && (
+                <p id="instruction-error" className="field-error" role="alert">
+                  {instructionError}
+                </p>
+              )}
+              <div className="generate-row">
+                <button
+                  ref={generateButton}
+                  className="primary generate-button"
+                  onClick={() => void generate()}
                   disabled={active || Boolean(generateBlocker)}
                   aria-describedby={showBlocker ? 'generate-blocker' : undefined}
                 >
-                  <ListOrdered size={17} aria-hidden="true" />
-                  {t('先列提纲', 'Outline first')}
+                  {busy === 'generating' ? (
+                    <LoaderCircle size={18} className="spin" />
+                  ) : (
+                    <Sparkles size={18} />
+                  )}
+                  {busy === 'generating'
+                    ? t('正在生成…', 'Generating…')
+                    : t('生成预览', 'Generate Preview')}
+                  {!busy && <ArrowRight size={17} />}
                 </button>
-              )}
-              {busy === 'generating' && (
-                <button
-                  ref={stopButton}
-                  className="secondary"
-                  onClick={() => request.current?.abort()}
-                >
-                  <Square size={14} />
-                  {t('停止', 'Stop')}
-                </button>
-              )}
-            </div>
-            {showBlocker && (
-              <div className="generate-blocker">
-                <p id="generate-blocker">{generateBlocker!.text}</p>
-                {generateBlocker!.settings && (
+                {task.id === 'report' && busy !== 'generating' && (
                   <button
                     type="button"
-                    className="text-button"
-                    disabled={active}
-                    onClick={onSettings}
+                    className="secondary"
+                    onClick={() => void makeReportPlan()}
+                    disabled={active || Boolean(generateBlocker)}
+                    aria-describedby={showBlocker ? 'generate-blocker' : undefined}
                   >
-                    {t('添加模型', 'Add a model')}
-                    <ArrowRight size={14} aria-hidden="true" />
+                    <ListOrdered size={17} aria-hidden="true" />
+                    {t('先列提纲', 'Outline first')}
+                  </button>
+                )}
+                {busy === 'generating' && (
+                  <button
+                    ref={stopButton}
+                    className="secondary"
+                    onClick={() => request.current?.abort()}
+                  >
+                    <Square size={14} />
+                    {t('停止', 'Stop')}
                   </button>
                 )}
               </div>
-            )}
-            {reportPlan && hasResult && (
-              <details
-                className="report-plan-details"
-                open={reportPlanOpen}
-                onToggle={(event) => setReportPlanOpen(event.currentTarget.open)}
-              >
-                <summary>
-                  {t(
-                    `报告提纲（${reportPlan.sections.length} 节）`,
-                    `Report outline (${reportPlan.sections.length === 1 ? '1 section' : `${reportPlan.sections.length} sections`})`,
+              {showBlocker && (
+                <div className="generate-blocker">
+                  <p id="generate-blocker">{generateBlocker!.text}</p>
+                  {generateBlocker!.settings && (
+                    <button
+                      type="button"
+                      className="text-button"
+                      disabled={active}
+                      onClick={onSettings}
+                    >
+                      {t('添加模型', 'Add a model')}
+                      <ArrowRight size={14} aria-hidden="true" />
+                    </button>
                   )}
-                </summary>
-                {reportPlanPanel}
-              </details>
-            )}
-            {!isDemoModel && (
-              <p className="privacy-note">
-                <ShieldCheck size={14} />
-                {task.id === 'report' && files.materials.length > 0
-                  ? t(
-                      '生成时发送参考内容、要求和勾选的参考文件；继续调整时还会发送当前预览与近期编辑对话。',
-                      'Generation sends the source, instructions and checked files. Follow-ups also send the current preview and recent editing conversation.',
-                    )
-                  : t(
-                      '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
-                      'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
-                    )}
-              </p>
-            )}
-          </section>
-          <section
-            ref={outputRef}
-            tabIndex={-1}
-            className={`result-area ${hasResult ? 'has-result' : ''}`}
-            aria-labelledby="result-heading"
-            aria-busy={busy === 'generating'}
-          >
-            <div className="section-heading">
-              <h2 id="result-heading">{t('结果预览', 'Result Preview')}</h2>
-              {hasResult ? (
-                <span className={`result-status ${written ? 'applied' : ''}`}>
-                  {written ? <CheckCheck size={14} /> : <FileCheck2 size={14} />}
-                  {written
-                    ? t('已写入', 'Written')
-                    : outdated
-                      ? t('旧预览', 'Outdated preview')
-                      : formatError
-                        ? t('待修正', 'Needs correction')
-                        : t('待确认', 'Awaiting confirmation')}
-                </span>
-              ) : (
-                <span className="muted">{t('生成后由你确认', 'Review before writing')}</span>
+                </div>
               )}
-            </div>
-            {!hasResult && reportPlan ? (
-              reportPlanPanel
-            ) : !hasResult ? (
-              <div className="empty-result">
-                {busy === 'generating' ? (
-                  <>
-                    <LoaderCircle size={36} className="spin" />
-                    <h3>{t('正在整理你的内容', 'Preparing your content')}</h3>
-                    <p>
-                      {t('生成过程中不会修改文档。', 'Generating will not change your document.')}
-                      <br />
-                      {t('你可以随时停止请求。', 'You can stop the request at any time.')}
-                    </p>
-                  </>
+              {reportPlan && hasResult && (
+                <details
+                  className="report-plan-details"
+                  open={reportPlanOpen}
+                  onToggle={(event) => setReportPlanOpen(event.currentTarget.open)}
+                >
+                  <summary>
+                    {t(
+                      `报告提纲（${reportPlan.sections.length} 节）`,
+                      `Report outline (${reportPlan.sections.length === 1 ? '1 section' : `${reportPlan.sections.length} sections`})`,
+                    )}
+                  </summary>
+                  {reportPlanPanel}
+                </details>
+              )}
+              {!isDemoModel && (
+                <p className="privacy-note">
+                  <ShieldCheck size={14} />
+                  {task.id === 'report' && files.materials.length > 0
+                    ? t(
+                        '生成时发送参考内容、要求和勾选的参考文件；继续调整时还会发送当前预览与近期编辑对话。',
+                        'Generation sends the source, instructions and checked files. Follow-ups also send the current preview and recent editing conversation.',
+                      )
+                    : t(
+                        '生成时发送参考内容和要求；继续调整时还会发送当前预览与近期编辑对话。',
+                        'Generation sends the source and instructions. Follow-ups also send the current preview and recent editing conversation.',
+                      )}
+                </p>
+              )}
+            </section>
+            <section
+              ref={outputRef}
+              tabIndex={-1}
+              className={`result-area ${hasResult ? 'has-result' : ''}`}
+              aria-labelledby="result-heading"
+              aria-busy={busy === 'generating'}
+            >
+              <div className="section-heading">
+                <h2 id="result-heading">{t('结果预览', 'Result Preview')}</h2>
+                {hasResult ? (
+                  <span className={`result-status ${written ? 'applied' : ''}`}>
+                    {written ? <CheckCheck size={14} /> : <FileCheck2 size={14} />}
+                    {written
+                      ? t('已写入', 'Written')
+                      : outdated
+                        ? t('旧预览', 'Outdated preview')
+                        : formatError
+                          ? t('待修正', 'Needs correction')
+                          : t('待确认', 'Awaiting confirmation')}
+                  </span>
                 ) : (
-                  <>
-                    <div className="preview-symbol">
-                      <FileCheck2 size={34} strokeWidth={1.5} />
-                    </div>
-                    <h3>{t('下一稿，从这里开始', 'Your next draft starts here')}</h3>
-                    <p>
-                      {t('读取内容，选择任务。', 'Read the source and choose a task.')}
-                      <br />
-                      {t('AI 结果会先显示在这里，', 'Your result will appear here.')}
-                      <br />
-                      {t('检查后再写入文档。', 'Review it before writing to the document.')}
-                    </p>
-                    <div className="flow-hint">
-                      <span>{t('读取', 'Read')}</span>
-                      <ArrowRight size={13} />
-                      <span>{t('预览', 'Preview')}</span>
-                      <ArrowRight size={13} />
-                      <span>{t('确认', 'Confirm')}</span>
-                    </div>
-                  </>
+                  <span className="muted">{t('生成后由你确认', 'Review before writing')}</span>
                 )}
               </div>
-            ) : (
-              <>
-                <p className="result-model">
-                  {resultModel === 'demo'
-                    ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
-                    : resultModel?.label}
-                </p>
-                {outdated && (
-                  <p className="write-warning" role="status">
-                    {t(
-                      '参考内容或要求已更改。旧预览已保留，重新生成后才能写入。',
-                      'The source or instructions have changed. Generate a new preview before writing.',
-                    )}
+              {!hasResult && reportPlan ? (
+                reportPlanPanel
+              ) : !hasResult ? (
+                <div className="empty-result">
+                  {busy === 'generating' ? (
+                    <>
+                      <LoaderCircle size={36} className="spin" />
+                      <h3>{t('正在整理你的内容', 'Preparing your content')}</h3>
+                      <p>
+                        {t('生成过程中不会修改文档。', 'Generating will not change your document.')}
+                        <br />
+                        {t('你可以随时停止请求。', 'You can stop the request at any time.')}
+                      </p>
+                    </>
+                  ) : (
+                    <>
+                      <div className="preview-symbol">
+                        <FileCheck2 size={34} />
+                      </div>
+                      <h3>{t('下一稿，从这里开始', 'Your next draft starts here')}</h3>
+                      <p>
+                        {t('读取内容，选择任务。', 'Read the source and choose a task.')}
+                        <br />
+                        {t('AI 结果会先显示在这里，', 'Your result will appear here.')}
+                        <br />
+                        {t('检查后再写入文档。', 'Review it before writing to the document.')}
+                      </p>
+                      <div className="flow-hint">
+                        <span>{t('读取', 'Read')}</span>
+                        <ArrowRight size={13} />
+                        <span>{t('预览', 'Preview')}</span>
+                        <ArrowRight size={13} />
+                        <span>{t('确认', 'Confirm')}</span>
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <p className="result-model">
+                    {resultModel === 'demo'
+                      ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
+                      : resultModel?.label}
                   </p>
-                )}
-                {busy === 'generating' && (
-                  <p className="field-help" role="status">
-                    {t(
-                      '正在重新生成，当前预览已保留…',
-                      'Generating again. Your current preview is still available…',
-                    )}
-                  </p>
-                )}
-                <p className="result-summary">
-                  {slides
-                    ? t(
-                        `${slides.length} 页 · ${slides.reduce((count, slide) => count + slide.bullets.length, 0)} 条要点`,
-                        `Slides: ${slides.length} · Bullets: ${slides.reduce((count, slide) => count + slide.bullets.length, 0)}`,
-                      )
-                    : report
+                  {outdated && (
+                    <p className="write-warning" role="status">
+                      {t(
+                        '参考内容或要求已更改。旧预览已保留，重新生成后才能写入。',
+                        'The source or instructions have changed. Generate a new preview before writing.',
+                      )}
+                    </p>
+                  )}
+                  {busy === 'generating' && (
+                    <p className="field-help" role="status">
+                      {t(
+                        '正在重新生成，当前预览已保留…',
+                        'Generating again. Your current preview is still available…',
+                      )}
+                    </p>
+                  )}
+                  <p className="result-summary">
+                    {slides
                       ? t(
-                          `${report.sections.length} 节 · ${report.sections.filter((section) => section.table).length} 张表格`,
-                          `Sections: ${report.sections.length} · Tables: ${report.sections.filter((section) => section.table).length}`,
+                          `${slides.length} 页 · ${slides.reduce((count, slide) => count + slide.bullets.length, 0)} 条要点`,
+                          `Slides: ${slides.length} · Bullets: ${slides.reduce((count, slide) => count + slide.bullets.length, 0)}`,
                         )
-                      : table
+                      : report
                         ? t(
-                            `${table.rows.length} 行数据 · ${table.headers.length} 列 · ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length} 个公式`,
-                            `Data rows: ${table.rows.length} · Columns: ${table.headers.length} · Formulas: ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length}`,
+                            `${report.sections.length} 节 · ${report.sections.filter((section) => section.table).length} 张表格`,
+                            `Sections: ${report.sections.length} · Tables: ${report.sections.filter((section) => section.table).length}`,
                           )
-                        : t(
-                            `${result.length.toLocaleString()} 字符`,
-                            `Characters: ${result.length.toLocaleString()}`,
-                          )}
-                </p>
-                {task.output === 'formula' && formulaTarget && (
-                  <p className="formula-target">
-                    {t('公式目标：', 'Formula target: ')}
-                    {formulaTarget.label}
+                        : table
+                          ? t(
+                              `${table.rows.length} 行数据 · ${table.headers.length} 列 · ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length} 个公式`,
+                              `Data rows: ${table.rows.length} · Columns: ${table.headers.length} · Formulas: ${table.rows.flat().filter((cell) => cell && typeof cell === 'object').length}`,
+                            )
+                          : t(
+                              `${result.length.toLocaleString()} 字符`,
+                              `Characters: ${result.length.toLocaleString()}`,
+                            )}
                   </p>
-                )}
-                <div
-                  className="result-content"
-                  tabIndex={editing ? undefined : 0}
-                  role="region"
-                  aria-label={t('结果内容', 'Result content')}
-                >
-                  {editing ? (
-                    task.output === 'document' && reportDraft ? (
-                      <ReportEditor
-                        report={reportDraft}
-                        disabled={active}
-                        onChange={(next) => {
-                          setReportDraft(next);
-                          setResult(JSON.stringify(next, null, 2));
-                          setWritten(false);
-                        }}
-                      />
-                    ) : task.output === 'table' && tableDraft ? (
-                      <TableEditor
-                        table={tableDraft}
-                        disabled={active}
-                        onPendingChange={setPendingCell}
-                        onChange={(next) => {
-                          setTableDraft(next);
-                          setResult(JSON.stringify(next, null, 2));
-                          setWritten(false);
-                        }}
-                      />
-                    ) : task.output === 'outline' && slideDraft ? (
-                      <OutlineEditor
-                        slides={slideDraft}
-                        disabled={active}
-                        onChange={(next) => {
-                          setSlideDraft(next);
-                          setResult(JSON.stringify({ slides: next }, null, 2));
-                          setWritten(false);
-                        }}
-                      />
-                    ) : (
-                      <label className="result-edit-label">
-                        {t('编辑结果', 'Edit result')}
-                        <textarea
-                          className="result-editor"
-                          value={result}
+                  {task.output === 'formula' && formulaTarget && (
+                    <p className="formula-target">
+                      {t('公式目标：', 'Formula target: ')}
+                      {formulaTarget.label}
+                    </p>
+                  )}
+                  <div
+                    className="result-content"
+                    tabIndex={editing ? undefined : 0}
+                    role="region"
+                    aria-label={t('结果内容', 'Result content')}
+                  >
+                    {editing ? (
+                      task.output === 'document' && reportDraft ? (
+                        <ReportEditor
+                          report={reportDraft}
                           disabled={active}
-                          aria-invalid={Boolean(formatError)}
-                          onChange={(e) => {
-                            setResult(e.target.value);
+                          onChange={(next) => {
+                            setReportDraft(next);
+                            setResult(JSON.stringify(next, null, 2));
                             setWritten(false);
                           }}
                         />
-                      </label>
-                    )
-                  ) : report ? (
-                    <ReportPreview report={report} />
-                  ) : table ? (
-                    <TablePreview table={table} />
-                  ) : slides ? (
-                    <ol className="slide-outline">
-                      {slides.map((slide, i) => (
-                        <li key={i}>
-                          <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
-                          <div>
-                            <h3>{slide.title}</h3>
-                            <ul>
-                              {slide.bullets.map((bullet, b) => (
-                                <li key={b}>{bullet}</li>
-                              ))}
-                            </ul>
-                          </div>
-                        </li>
-                      ))}
-                    </ol>
-                  ) : bridge.host === 'word' && task.output === 'text' ? (
-                    <WordTextPreview text={result} className="result-text" />
-                  ) : (
-                    <pre
-                      className={`result-text ${task.output === 'formula' ? 'formula-text' : ''}`}
-                    >
-                      {result}
-                    </pre>
-                  )}
-                </div>
-                {Boolean(denseSlides?.length) && (
-                  <p className="write-warning">
-                    {t(
-                      `第 ${denseSlides!.join('、')} 页文字较多，自动适配可能缩小字号。建议拆分页面或精简要点后创建。`,
-                      `Text is dense on slides ${denseSlides!.join(', ')}. Split the slides or shorten the bullets to avoid small text.`,
-                    )}
-                  </p>
-                )}
-                {formatError && (
-                  <div role="alert" className="notice error">
-                    {uiMessage(formatError)}
-                  </div>
-                )}
-                <div className="result-tools">
-                  <button
-                    className="text-button"
-                    onClick={copy}
-                    disabled={active || pendingCell || Boolean(formatError)}
-                  >
-                    <Copy size={16} />
-                    {t('复制', 'Copy')}
-                  </button>
-                  <button
-                    className="text-button"
-                    onClick={() => {
-                      if (!editing) {
-                        editOriginal.current = { text: result, written };
-                        setSlideDraft(slides || null);
-                        setReportDraft(report || null);
-                        setTableDraft(table || null);
-                      }
-                      setEditing(!editing);
-                    }}
-                    disabled={active || pendingCell}
-                  >
-                    {editing ? <Check size={16} /> : <Pencil size={16} />}
-                    {editing ? t('完成编辑', 'Done Editing') : t('编辑', 'Edit')}
-                  </button>
-                  {editing && (
-                    <button
-                      className="text-button"
-                      disabled={active}
-                      onClick={() => {
-                        setResult(editOriginal.current.text);
-                        setWritten(editOriginal.current.written);
-                        setEditing(false);
-                        setPendingCell(false);
-                        setSlideDraft(null);
-                        setReportDraft(null);
-                        setTableDraft(null);
-                      }}
-                    >
-                      {t('取消本轮编辑', 'Cancel Edits')}
-                    </button>
-                  )}
-                  {editing && structured && (
-                    <button
-                      className="text-button"
-                      disabled={
-                        active ||
-                        pendingCell ||
-                        (!structuredEditing && !slides && !report && !table)
-                      }
-                      onClick={toggleStructuredEditor}
-                    >
-                      {structuredEditing
-                        ? t('编辑 JSON', 'Edit JSON')
-                        : t('可视化编辑', 'Visual Editor')}
-                    </button>
-                  )}
-                  <button
-                    className="text-button"
-                    onClick={download}
-                    disabled={active || pendingCell}
-                  >
-                    <ArrowDownToLine size={16} />
-                    {structured ? t('下载 JSON', 'Download JSON') : t('下载文本', 'Download Text')}
-                  </button>
-                </div>
-                <div className="write-actions">
-                  {canDocument && (
-                    <button
-                      className="primary"
-                      disabled={writeBlocked}
-                      onClick={(event) => prepare('document', event.currentTarget)}
-                    >
-                      <FileInput size={17} />
-                      {t('插入排版报告', 'Insert Formatted Report')}
-                    </button>
-                  )}
-                  {canTable && (
-                    <button
-                      className="primary"
-                      disabled={writeBlocked}
-                      onClick={(event) => prepare('table', event.currentTarget)}
-                    >
-                      <FileInput size={17} />
-                      {t('创建新工作表', 'Create New Sheet')}
-                    </button>
-                  )}
-                  {canReplace && (
-                    <button
-                      className="primary"
-                      onClick={(event) => prepare('replace', event.currentTarget)}
-                      disabled={writeBlocked}
-                    >
-                      <FileInput size={17} />
-                      {t('替换已读取选区', 'Replace Read Selection')}
-                    </button>
-                  )}
-                  {canInsert && (
-                    <button
-                      className={canReplace ? 'secondary' : 'primary'}
-                      onClick={(event) => prepare('insert', event.currentTarget)}
-                      disabled={writeBlocked}
-                    >
-                      {t('插入到光标处', 'Insert at Cursor')}
-                    </button>
-                  )}
-                  {canFormula && (
-                    <button
-                      className="primary"
-                      onClick={(event) => prepare('formula', event.currentTarget)}
-                      disabled={writeBlocked}
-                    >
-                      <FileInput size={17} />
-                      {t('写入选中单元格', 'Write to Selected Cell')}
-                    </button>
-                  )}
-                  {canSlides && (
-                    <button
-                      className="primary"
-                      onClick={(event) => prepare('slides', event.currentTarget)}
-                      disabled={writeBlocked}
-                    >
-                      <FileInput size={17} />
-                      {t('创建幻灯片', 'Create Slides')}
-                    </button>
-                  )}
-                </div>
-                <p className="field-help">
-                  {canDocument
-                    ? t(
-                        '在当前光标或选区后新起段落，插入标题、正文和表格。原文保留，可在 Word 中继续排版。',
-                        'Insert headings, text, and tables in a new paragraph after the cursor or selection. The original stays in place. Continue formatting in Word.',
+                      ) : task.output === 'table' && tableDraft ? (
+                        <TableEditor
+                          table={tableDraft}
+                          disabled={active}
+                          onPendingChange={setPendingCell}
+                          onChange={(next) => {
+                            setTableDraft(next);
+                            setResult(JSON.stringify(next, null, 2));
+                            setWritten(false);
+                          }}
+                        />
+                      ) : task.output === 'outline' && slideDraft ? (
+                        <OutlineEditor
+                          slides={slideDraft}
+                          disabled={active}
+                          onChange={(next) => {
+                            setSlideDraft(next);
+                            setResult(JSON.stringify({ slides: next }, null, 2));
+                            setWritten(false);
+                          }}
+                        />
+                      ) : (
+                        <label className="result-edit-label">
+                          {t('编辑结果', 'Edit result')}
+                          <textarea
+                            className="result-editor"
+                            value={result}
+                            disabled={active}
+                            aria-invalid={Boolean(formatError)}
+                            onChange={(e) => {
+                              setResult(e.target.value);
+                              setWritten(false);
+                            }}
+                          />
+                        </label>
                       )
-                    : canTable
+                    ) : report ? (
+                      <ReportPreview report={report} />
+                    ) : table ? (
+                      <TablePreview table={table} />
+                    ) : slides ? (
+                      <ol className="slide-outline">
+                        {slides.map((slide, i) => (
+                          <li key={i}>
+                            <span className="slide-number">{String(i + 1).padStart(2, '0')}</span>
+                            <div>
+                              <h3>{slide.title}</h3>
+                              <ul>
+                                {slide.bullets.map((bullet, b) => (
+                                  <li key={b}>{bullet}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : bridge.host === 'word' && task.output === 'text' ? (
+                      <WordTextPreview text={result} className="result-text" />
+                    ) : (
+                      <pre
+                        className={`result-text ${task.output === 'formula' ? 'formula-text' : ''}`}
+                      >
+                        {result}
+                      </pre>
+                    )}
+                  </div>
+                  {Boolean(denseSlides?.length) && (
+                    <p className="write-warning">
+                      {t(
+                        `第 ${denseSlides!.join('、')} 页文字较多，自动适配可能缩小字号。建议拆分页面或精简要点后创建。`,
+                        `Text is dense on slides ${denseSlides!.join(', ')}. Split the slides or shorten the bullets to avoid small text.`,
+                      )}
+                    </p>
+                  )}
+                  {formatError && (
+                    <div role="alert" className="notice error">
+                      {uiMessage(formatError)}
+                    </div>
+                  )}
+                  <div className="result-tools">
+                    <button
+                      className="text-button"
+                      onClick={copy}
+                      disabled={active || pendingCell || Boolean(formatError)}
+                    >
+                      <Copy size={16} />
+                      {t('复制', 'Copy')}
+                    </button>
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        if (!editing) {
+                          editOriginal.current = { text: result, written };
+                          setSlideDraft(slides || null);
+                          setReportDraft(report || null);
+                          setTableDraft(table || null);
+                        }
+                        setEditing(!editing);
+                      }}
+                      disabled={active || pendingCell}
+                    >
+                      {editing ? <Check size={16} /> : <Pencil size={16} />}
+                      {editing ? t('完成编辑', 'Done Editing') : t('编辑', 'Edit')}
+                    </button>
+                    {editing && (
+                      <button
+                        className="text-button"
+                        disabled={active}
+                        onClick={() => {
+                          setResult(editOriginal.current.text);
+                          setWritten(editOriginal.current.written);
+                          setEditing(false);
+                          setPendingCell(false);
+                          setSlideDraft(null);
+                          setReportDraft(null);
+                          setTableDraft(null);
+                        }}
+                      >
+                        {t('取消本轮编辑', 'Cancel Edits')}
+                      </button>
+                    )}
+                    {editing && structured && (
+                      <button
+                        className="text-button"
+                        disabled={
+                          active ||
+                          pendingCell ||
+                          (!structuredEditing && !slides && !report && !table)
+                        }
+                        onClick={toggleStructuredEditor}
+                      >
+                        {structuredEditing
+                          ? t('编辑 JSON', 'Edit JSON')
+                          : t('可视化编辑', 'Visual Editor')}
+                      </button>
+                    )}
+                    <button
+                      className="text-button"
+                      onClick={download}
+                      disabled={active || pendingCell}
+                    >
+                      <ArrowDownToLine size={16} />
+                      {structured
+                        ? t('下载 JSON', 'Download JSON')
+                        : t('下载文本', 'Download Text')}
+                    </button>
+                  </div>
+                  <div className="write-actions">
+                    {canDocument && (
+                      <button
+                        className="primary"
+                        disabled={writeBlocked}
+                        onClick={(event) => prepare('document', event.currentTarget)}
+                      >
+                        <FileInput size={17} />
+                        {t('插入排版报告', 'Insert Formatted Report')}
+                      </button>
+                    )}
+                    {canTable && (
+                      <button
+                        className="primary"
+                        disabled={writeBlocked}
+                        onClick={(event) => prepare('table', event.currentTarget)}
+                      >
+                        <FileInput size={17} />
+                        {t('创建新工作表', 'Create New Sheet')}
+                      </button>
+                    )}
+                    {canReplace && (
+                      <button
+                        className="primary"
+                        onClick={(event) => prepare('replace', event.currentTarget)}
+                        disabled={writeBlocked}
+                      >
+                        <FileInput size={17} />
+                        {t('替换已读取选区', 'Replace Read Selection')}
+                      </button>
+                    )}
+                    {canInsert && (
+                      <button
+                        className={canReplace ? 'secondary' : 'primary'}
+                        onClick={(event) => prepare('insert', event.currentTarget)}
+                        disabled={writeBlocked}
+                      >
+                        {t('插入到光标处', 'Insert at Cursor')}
+                      </button>
+                    )}
+                    {canFormula && (
+                      <button
+                        className="primary"
+                        onClick={(event) => prepare('formula', event.currentTarget)}
+                        disabled={writeBlocked}
+                      >
+                        <FileInput size={17} />
+                        {t('写入选中单元格', 'Write to Selected Cell')}
+                      </button>
+                    )}
+                    {canSlides && (
+                      <button
+                        className="primary"
+                        onClick={(event) => prepare('slides', event.currentTarget)}
+                        disabled={writeBlocked}
+                      >
+                        <FileInput size={17} />
+                        {t('创建幻灯片', 'Create Slides')}
+                      </button>
+                    )}
+                  </div>
+                  <p className="field-help">
+                    {canDocument
                       ? t(
-                          '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
-                          'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
+                          '在当前光标或选区后新起段落，插入标题、正文和表格。原文保留，可在 Word 中继续排版。',
+                          'Insert headings, text, and tables in a new paragraph after the cursor or selection. The original stays in place. Continue formatting in Word.',
                         )
-                      : canFormula && formulaTarget
+                      : canTable
                         ? t(
-                            '公式会写入上方的公式目标。确认时会显示位置和原内容。',
-                            'The formula goes to the target shown above. You can check its address and current contents before writing.',
+                            '确认名称和范围后创建独立工作表，不覆盖原表。公式会在 Excel 中计算并检查错误。',
+                            'Check the sheet name and range. Excel creates a separate sheet, calculates its formulas, and checks for errors.',
                           )
-                        : canFormula
+                        : canFormula && formulaTarget
                           ? t(
-                              '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
-                              'Select one destination cell in Excel. You can check its address and current contents before writing.',
+                              '公式会写入上方的公式目标。确认时会显示位置和原内容。',
+                              'The formula goes to the target shown above. You can check its address and current contents before writing.',
                             )
-                          : canSlides
+                          : canFormula
                             ? t(
-                                '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
-                                'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
+                                '先在 Excel 中选中一个目标单元格。确认时会显示位置和原内容。',
+                                'Select one destination cell in Excel. You can check its address and current contents before writing.',
                               )
-                            : canReplace || canInsert
+                            : canSlides
                               ? t(
-                                  '点击写入按钮后，还会展示目标和内容供你确认。',
-                                  'The next step shows the destination and content for you to confirm.',
+                                  '确认后在演示文稿末尾添加页面；生成的是基础文字页，可在 Office 中排版。',
+                                  'Confirmation adds basic text slides at the end of the presentation. Format them in PowerPoint.',
                                 )
-                              : bridge.host === 'excel' && task.output === 'text'
+                              : canReplace || canInsert
                                 ? t(
-                                    '分析和解释供参考，可复制到你的工作记录。',
-                                    'Copy the analysis or explanation to your notes.',
+                                    '点击写入按钮后，还会展示目标和内容供你确认。',
+                                    'The next step shows the destination and content for you to confirm.',
                                   )
-                                : t(
-                                    '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
-                                    'This app or selection does not support writing here. Copy and paste the result manually.',
-                                  )}
-                </p>
-                <EditingConversation
-                  id="workbench-editing"
-                  turns={editingTurns}
-                  value={followUp}
-                  onChange={setFollowUp}
-                  onSubmit={() => {
-                    if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
-                  }}
-                  onReset={() => {
-                    setEditingTurns([]);
-                    setFollowUp('');
-                  }}
-                  disabled={active || pendingCell || editing}
-                  unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
-                  stale={outdated}
-                />
-              </>
-            )}
-          </section>
+                                : bridge.host === 'excel' && task.output === 'text'
+                                  ? t(
+                                      '分析和解释供参考，可复制到你的工作记录。',
+                                      'Copy the analysis or explanation to your notes.',
+                                    )
+                                  : t(
+                                      '当前宿主或选区不支持自动写入，可复制结果后手动粘贴。',
+                                      'This app or selection does not support writing here. Copy and paste the result manually.',
+                                    )}
+                  </p>
+                  <EditingConversation
+                    id="workbench-editing"
+                    turns={editingTurns}
+                    value={followUp}
+                    onChange={setFollowUp}
+                    onSubmit={() => {
+                      if (followUp.length <= MAX_EDITING_FOLLOW_UP_LENGTH) void generate(true);
+                    }}
+                    onReset={() => {
+                      setEditingTurns([]);
+                      setFollowUp('');
+                    }}
+                    disabled={active || pendingCell || editing}
+                    unavailable={(!model && !isDemoModel) || (!isDemoModel && sharedUnavailable)}
+                    stale={outdated}
+                  />
+                </>
+              )}
+            </section>
+          </div>
         </div>
-      </div>
-      {notice && (
-        <div
-          className={`notice global-notice ${notice.error ? 'error' : notice.warning ? 'warning' : 'success'}`}
-          role={notice.error ? 'alert' : 'status'}
-        >
-          <span>{uiMessage(typeof notice.text === 'function' ? notice.text() : notice.text)}</span>
-          <button
-            className="icon-button"
-            aria-label={t('关闭提示', 'Dismiss notification')}
-            onClick={() => setNotice(undefined)}
+        {notice && (
+          <div
+            className={`notice global-notice ${notice.error ? 'error' : notice.warning ? 'warning' : 'success'}`}
+            role={notice.error ? 'alert' : 'status'}
           >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-      {plan && (
-        <ConfirmWrite
-          plan={plan}
-          output={writeValue}
-          outputKind={task.output}
-          wordText={bridge.host === 'word' && task.output === 'text'}
-          returnFocus={writeTrigger.current}
-          busy={busy === 'writing'}
-          error={uiMessage(writeError)}
-          onCancel={dismissPlan}
-          onConfirm={commit}
-        />
-      )}
+            <span>
+              {uiMessage(typeof notice.text === 'function' ? notice.text() : notice.text)}
+            </span>
+            <button
+              className="icon-button"
+              aria-label={t('关闭提示', 'Dismiss notification')}
+              onClick={() => setNotice(undefined)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        )}
+        {plan && (
+          <ConfirmWrite
+            plan={plan}
+            output={writeValue}
+            outputKind={task.output}
+            wordText={bridge.host === 'word' && task.output === 'text'}
+            returnFocus={writeTrigger.current}
+            busy={busy === 'writing'}
+            error={uiMessage(writeError)}
+            onCancel={dismissPlan}
+            onConfirm={commit}
+          />
+        )}
+      </div>
     </>
   );
 }

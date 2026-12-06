@@ -1,7 +1,7 @@
 import { englishCount } from './presentation-runtime';
 import { t } from '../i18n';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Download, RefreshCw, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, RefreshCw, Sparkles } from '../ui/icons';
 import type { EditProposal, PresentationAccess, PresentationSnapshot } from '../presentation/types';
 import {
   alignProposal,

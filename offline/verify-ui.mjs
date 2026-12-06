@@ -85,7 +85,7 @@ try {
         await page.waitForFunction(
           () =>
             document.documentElement.lang === 'zh-CN' &&
-            !document.querySelector('.language-toggle').disabled,
+            !document.querySelector('.app-header__language').disabled,
         );
       }
       await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 20000 });
@@ -195,8 +195,8 @@ try {
       }
       if (testModel && host === 'word') {
         await page.getByRole('button', { name: /Switch interface language/ }).click();
-        await page.getByRole('button', { name: 'Back to workspace' }).waitFor();
-        await page.waitForFunction(() => !document.querySelector('.language-toggle').disabled);
+        await page.getByRole('button', { name: 'Back to workbench' }).waitFor();
+        await page.waitForFunction(() => !document.querySelector('.app-header__language').disabled);
         const language = await page.evaluate(
           async () =>
             (await window.trioWorkbench.model(crypto.randomUUID(), 'state', '{}')).body.uiLanguage,

@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
 import { templateBytes } from '../template-fixture';
+import { chooseTask } from './shell-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -32,7 +33,7 @@ test('downloads a working copy with a theme on the chosen example slide only', a
   deck.addSlide().addText('Restyle second').addNotes('Second notes');
   const source = (await deck.write({ outputType: 'nodebuffer' })) as Buffer;
   const before = unzipSync(new Uint8Array(source));
-  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await chooseTask(page, '编辑现有');
   await page.getByLabel('打开 PPTX 工作副本').setInputFiles({
     name: 'two.pptx',
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -74,7 +75,7 @@ test('compares a saved slide using its embedded picture and follows the selected
     objectName: '案例图片',
   });
   const data = await deck.write({ outputType: 'nodebuffer' });
-  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await chooseTask(page, '编辑现有');
   await page.getByLabel('打开 PPTX 工作副本').setInputFiles({
     name: 'example.pptx',
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
@@ -164,7 +165,7 @@ test('materials are reviewed locally and full decks export editable native pages
 test('existing pages support selective real object changes, quick replacements and stale protection in demo bridge', async ({
   page,
 }) => {
-  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await chooseTask(page, '编辑现有');
   await page.getByRole('button', { name: '读取页面与对象', exact: true }).click();
   await page.getByText('批量编辑与排版工具', { exact: true }).click();
   await page.getByLabel('查找文字', { exact: true }).fill('24 小时');
@@ -191,7 +192,7 @@ test('existing pages support selective real object changes, quick replacements a
 test('data charts preserve underlying zero/negative/missing values and reject invalid pie data', async ({
   page,
 }) => {
-  await page.getByRole('button', { name: '数据图表', exact: true }).click();
+  await chooseTask(page, '数据图表');
   await page
     .getByLabel('含表头的数据', { exact: true })
     .fill('月份\t营收\t利润率\n一月\t0\t12.5%\n二月\t-2.5\t20%\n三月\t\t27.5%');
@@ -226,7 +227,7 @@ test('narrow Office pane keeps workflows and previews reachable without horizont
   await page.getByRole('combobox', { name: '预览页面', exact: true }).selectOption('1');
   await expect(page.locator('.deck-preview .slide-canvas')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await chooseTask(page, '编辑现有');
   await page.getByRole('button', { name: '读取页面与对象', exact: true }).click();
   await page.getByLabel('编辑要求', { exact: true }).fill('精简标题');
   await page.getByRole('button', { name: '生成局部修改方案', exact: true }).click();
@@ -274,7 +275,7 @@ test('a new local picture can be used on one generated slide without regeneratin
 test('background instructions can name the whole deck from the selected-slide entry', async ({
   page,
 }) => {
-  await page.getByRole('button', { name: '编辑现有', exact: true }).click();
+  await chooseTask(page, '编辑现有');
   await page.getByRole('button', { name: '读取页面与对象', exact: true }).click();
   await page
     .getByLabel('编辑要求', { exact: true })
