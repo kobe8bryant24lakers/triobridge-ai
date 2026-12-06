@@ -211,7 +211,7 @@
   border-top: 1px solid var(--line);
 }
 
-/* A company template's colours and fonts, chosen in 字体与主题. */
+/* A company template's colours and fonts, chosen under 模板. */
 .template-theme {
   display: grid;
   gap: 8px;

@@ -24,7 +24,7 @@ export interface InsertBarProps {
   children?: ReactNode;
 }
 
-/** The element that scrolls `element`: its nearest scrolling ancestor, or the page. */
+/** The element `element` scrolls with: its nearest scrolling ancestor, or the page. */
 function scrollerOf(element: Element): Element {
   for (let node = element.parentElement; node; node = node.parentElement) {
     const { overflowY } = getComputedStyle(node);
@@ -37,7 +37,8 @@ function scrollerOf(element: Element): Element {
 /**
  * Keeps a focused field in the result clear of the pinned bar. A browser won't scroll to a
  * field it already counts as visible, even when the bar covers it, so once its own focus
- * scrolling is done, the field is moved up by what the bar covers.
+ * scrolling is done, the field is moved up by what the bar covers. What scrolls is the
+ * container the bar sticks to, not one the field sits in, such as the filmstrip.
  */
 function useKeepFocusClear(bar: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
@@ -50,7 +51,7 @@ function useKeepFocusClear(bar: RefObject<HTMLDivElement | null>) {
         if (!bar.current || document.activeElement !== field) return;
         const covered =
           field.getBoundingClientRect().bottom - bar.current.getBoundingClientRect().top;
-        if (covered > 0) scrollerOf(field).scrollBy?.({ top: covered + 8 });
+        if (covered > 0) scrollerOf(bar.current).scrollBy?.({ top: covered + 8 });
       });
     }
     result.addEventListener('focusin', keepClear);
