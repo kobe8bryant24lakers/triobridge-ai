@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+## 0.16.0 — 2026-12-06
+
+- **A workbench that looks at home in Office.**
+  - Porcelain indigo replaces teal, with Office-sized controls, 1px lines, 4px corners and Fluent icons. One header holds the task, the model and the pages: a 48px bar in the task pane and, from 960px wide, a 44px top bar with task tabs.
+  - **Light and dark.** In Office the pane follows Office's theme; the standalone window and the browser demo follow the system. Previews keep their output colours, so a slide or a Word paragraph doesn't turn dark.
+  - After you open a page, its heading takes focus, and every page fits a 320px pane without scrolling sideways.
+- **Word and Excel: review a rewrite like Word's Review tab.**
+  - A plain-text rewrite shows as tracked changes against the text it was made from. Accept or reject each change, or switch between 修订 and 最终稿; copying, writing and refining use the result as you left it.
+  - A figure check under the result says whether the source's figures were kept, and which are missing or new. It runs on this device.
+  - A source row says what the work starts from. Chips add common requests, and Ctrl+Enter (⌘↵ on a Mac) generates.
+  - One footer, pinned to the bottom, holds the write as a split button, with the other ways to use the result behind its chevron, and 放弃草稿. The confirmation asks the action as a question, such as 替换选区？
+  - From 960px the instructions sit in a 400px column beside the result.
+  - Renamed: 替换已读取选区 → 替换选区, 插入排版报告 → 插入报告, and 写入选中单元格 → 写入 {cell} once a formula has a target.
+- **PowerPoint: the slide large, its details beside it.**
+  - A toolbar holds the deck tools: 模板, 样式 and 尺寸 (formerly 字体与主题), 检查成稿, 快速换主题 and 优化布局. In 编辑现有 it holds the slide tools.
+  - From 960px the inputs sit in a column beside the result. A deck preview shows the selected slide large, with a filmstrip you can move through with the arrow keys and an inspector, 修改第 N 页, for the slide's fields, review findings and refinement.
+  - The slide plan is compact rows, one line per slide on a wide plan.
+  - Each result ends in one pinned bar: 使用这份草稿, with the other ways to use the deck behind 更多使用方式; 应用改动; or 使用这张图表.
+- **Settings, Chat and the guide.**
+  - Settings reads as sections, 模型, 连接, 配置管理 and 关于, with labels beside fields in wide windows and the model in use marked 当前使用.
+  - Chat chooses its model from the same menu as the workbench and shows a plain message list.
+  - The guide is short sections ending with links to both illustrated guides.
 - **The illustrated user guides match v0.15.0.** Every screenshot is new: the current task pane with its tab row and 文A language button, the shared model settings, and the fictional writing-workshop examples.
   - Flows that changed are rewritten: formulas start from the cell they go in and name their target, single-slide edits apply at once, decks can be inserted after a selected slide, and new sheets get a totals row, a dropdown and a frozen header.
   - Four new slides in each guide: Word reports from files with an outline and cited sources, filling a formula down a column, planning slides before building, and company templates with a style.
@@ -9,6 +31,26 @@
 
 ### 简体中文
 
+- **工作台全新设计，与 Office 风格一致。**
+  - 青花蓝取代原来的青绿色；控件尺寸与 Office 一致，使用 1px 线条、4px 圆角和 Fluent 图标。标题栏集中放置任务、模型和页面：侧边栏中为 48px 标题栏，窗口宽度达到 960px 时为带任务标签的 44px 顶栏。
+  - **浅色与深色。** 在 Office 中，侧边栏跟随 Office 主题；独立窗口和浏览器演示跟随系统设置。预览保持输出效果，幻灯片和 Word 段落不会变暗。
+  - 打开页面后，焦点移到该页标题；每个页面在 320px 宽的侧边栏中都不必横向滚动。
+- **Word 与 Excel：像 Word 审阅那样检查改写。**
+  - 纯文本改写以修订形式显示与原文的差异，可逐处接受或拒绝，也可在“修订”与“最终稿”之间切换；复制、写入和继续调整都使用你确认后的结果。
+  - 结果下方在本机核对原文中的数字是否保留，并列出缺少或新增的数字。
+  - 来源行说明本次工作基于什么内容；常用要求可一键加入；Ctrl+Enter（Mac 上为 ⌘↵）即可生成。
+  - 底部固定一条操作栏：拆分按钮执行主要写入，其他用法收在箭头之后，另有“放弃草稿”。确认对话框以问句说明操作，如“替换选区？”。
+  - 窗口宽度达到 960px 时，要求输入区以 400px 宽的一列显示在结果旁。
+  - 名称调整：“替换已读取选区”改为“替换选区”，“插入排版报告”改为“插入报告”，公式有目标后“写入选中单元格”改为“写入 {单元格}”。
+- **PowerPoint：大图看当前页，详情放在旁边。**
+  - 工具栏汇集整稿工具：模板、样式和尺寸（原“字体与主题”）、检查成稿、快速换主题、优化布局；“编辑现有”中为页面工具。
+  - 窗口宽度达到 960px 时，输入区成列显示在结果旁。整稿预览以大图显示当前页，配有可用方向键切换的缩略图，旁边的“修改第 N 页”集中显示本页字段、检查结果和优化。
+  - 页面规划改为紧凑的行，宽屏时每页一行。
+  - 每个结果底部固定一条操作栏：“使用这份草稿”（其他用法收在“更多使用方式”中）、“应用改动”或“使用这张图表”。
+- **设置、对话与指南。**
+  - 模型设置分为“模型”“连接”“配置管理”“关于”几部分；宽窗口中标签与字段左右并排，正在使用的模型标为“当前使用”。
+  - 对话模式与工作台使用同一个模型菜单，消息以简洁的列表显示。
+  - 使用指南改为几个简短的部分，最后附两份图文指南的下载链接。
 - **图文使用指南已与 v0.15.0 一致。** 截图全部更新：当前侧边栏的标签行与 文A 语言按钮、共享模型设置，以及虚构的写作工作坊示例。
   - 改写了流程有变化的页面：公式从要放公式的单元格开始并标出目标；单页改动一次应用；整稿可插入到选中页后；新建工作表带合计行、下拉选项并冻结表头。
   - 每份指南新增四页：依据文件先列提纲并注明来源的 Word 报告、把公式填充到整列、先规划页面再生成整稿、用公司模板和风格生成整稿。
