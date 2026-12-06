@@ -71,7 +71,7 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await expect(noteChange).not.toBeChecked();
   await preview.getByRole('button', { name: '采用所选 1 处修改' }).click();
   await expect(preview.getByRole('heading', { name: '已验证的结论' })).toBeVisible();
-  await preview.getByText('编辑本页文字与备注', { exact: true }).click();
+  // The slide's fields show directly in its inspector.
   await expect(preview.getByLabel('演讲备注')).toHaveValue('原始备注1');
   await preview.getByLabel('演讲备注').fill('最终审阅的讲稿');
   await preview.getByText('调整页序或移除本页', { exact: true }).click();
@@ -79,14 +79,17 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await expect(current).toHaveValue('2');
   await expect(current.locator('option')).toHaveText(['1. 开始', '2. 结果', '3. 已验证的结论']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // Delivery sits directly under the drawn preview, ahead of the editing tools.
-  const delivery = preview.getByRole('heading', { name: '使用这份草稿' });
-  await expect(delivery).toBeVisible();
+  // Delivery ends the preview in its pinned bar, after the slide's inspector.
+  await expect(preview.getByRole('group', { name: '使用这份草稿' })).toBeVisible();
+  const delivery = await preview.getByRole('heading', { name: '使用这份草稿' }).elementHandle();
   expect(
-    await delivery.evaluate((heading) => {
-      const tools = document.getElementById('draft-slide-tools-heading')!;
-      return Boolean(heading.compareDocumentPosition(tools) & Node.DOCUMENT_POSITION_FOLLOWING);
-    }),
+    await preview
+      .getByRole('heading', { name: /^修改第 \d+ 页$/ })
+      .evaluate(
+        (inspector, bar) =>
+          Boolean(inspector.compareDocumentPosition(bar!) & Node.DOCUMENT_POSITION_FOLLOWING),
+        delivery,
+      ),
   ).toBe(true);
   const downloadPromise = page.waitForEvent('download');
   await preview.getByRole('button', { name: '下载完整 PPT' }).click();

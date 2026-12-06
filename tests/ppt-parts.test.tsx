@@ -39,6 +39,17 @@ describe('ToolPanel', () => {
     expect(screen.queryByRole('region', { name: '模板' })).not.toBeInTheDocument();
     expect(toggle).toHaveFocus();
   });
+
+  it('closes on Escape while its toggle has focus', async () => {
+    render(<ToolHarness />);
+    const toggle = screen.getByRole('button', { name: '模板' });
+    toggle.focus();
+    await userEvent.keyboard('{Enter}');
+    expect(screen.getByRole('region', { name: '模板' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('region', { name: '模板' })).not.toBeInTheDocument();
+    expect(toggle).toHaveFocus();
+  });
 });
 
 describe('Filmstrip', () => {
