@@ -55,6 +55,38 @@ for (const language of ['zh-CN', 'en'] as const)
     expect(Math.abs(input.y + input.height - 640)).toBeLessThanOrEqual(2);
   });
 
+/** The box of a field's label text and of the field itself. */
+async function labelAndField(page: Page, field: Locator) {
+  return field.evaluate((input) => {
+    const label = input.closest('label')!;
+    const range = document.createRange();
+    range.selectNodeContents(label.firstChild!);
+    const text = range.getBoundingClientRect();
+    const box = input.getBoundingClientRect();
+    return {
+      text: { right: text.right, bottom: text.bottom },
+      field: { left: box.left, top: box.top },
+    };
+  });
+}
+
+for (const [width, layout] of [
+  [1280, 'puts labels beside fields on desktop'],
+  [360, 'stacks labels over fields in the pane'],
+] as const)
+  test(`settings ${layout}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await openPage(page, '模型设置');
+    await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+    const { text, field } = await labelAndField(
+      page,
+      page.getByRole('textbox', { name: 'API Base URL' }),
+    );
+    if (width >= 960) expect(text.right).toBeLessThanOrEqual(field.left);
+    else expect(text.bottom).toBeLessThanOrEqual(field.top);
+  });
+
 test('chat keeps no bubbles', async ({ page }) => {
   await useTestModel(page, '回答。');
   await page.setViewportSize({ width: 1280, height: 860 });

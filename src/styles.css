@@ -1260,20 +1260,27 @@ pre {
   height: 28px;
   flex-basis: 28px;
 }
-.settings-page {
-  max-width: 620px;
-  margin: 0 auto;
+/* Settings: sections under headings, each set off by a 1px line; About is the last. */
+.settings-page,
+.settings-about {
+  max-width: 760px;
+  margin-inline: auto;
 }
 .settings-page > .text-button {
   margin-bottom: 18px;
+}
+.settings-section {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.settings-section > h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
 }
 .settings-toolbar {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding-bottom: 23px;
-  margin-bottom: 23px;
-  border-bottom: 1px solid var(--line);
 }
 .model-scope-note {
   color: var(--muted);
@@ -1332,11 +1339,39 @@ pre {
 .advanced-settings > label {
   margin-bottom: 18px;
 }
-.settings-page fieldset > label:has(+ .field-help) {
-  margin-bottom: 0;
+/* A help line sits close under its field; it pulls itself up rather than relying on :has(). */
+.settings-page fieldset > label + .field-help,
+.advanced-settings > label + .field-help {
+  margin-top: -12px;
 }
 .settings-page fieldset .field-help {
   margin-bottom: 20px;
+}
+/* From 960px labels sit in a column beside their fields; help lines and actions line up
+   under the fields. In the pane they stack. */
+@media (min-width: 960px) {
+  .settings-section {
+    --settings-label: 180px;
+  }
+  .settings-section :is(fieldset, .advanced-settings) > label:not(.checkbox-label),
+  .settings-section .settings-toolbar > label,
+  .settings-section .api-key-field {
+    display: grid;
+    grid-template-columns: var(--settings-label) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+  }
+  .settings-section :is(fieldset, .advanced-settings) > label > :is(input, select),
+  .settings-section .settings-toolbar > label > select,
+  .settings-section .api-key-controls {
+    margin-top: 0;
+  }
+  .settings-section
+    :is(fieldset, .advanced-settings)
+    > :is(.field-help, .checkbox-label, .advanced-toggle, .text-button),
+  .settings-section form > :is(.notice, .button-row, .field-help) {
+    margin-left: calc(var(--settings-label) + 16px);
+  }
 }
 .settings-page label {
   font-size: 13px;
@@ -1390,11 +1425,6 @@ pre {
   height: 17px;
   min-height: 17px;
   flex-shrink: 0;
-}
-.settings-footer {
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-  margin-top: 30px;
 }
 .delete-area {
   margin-top: 24px;

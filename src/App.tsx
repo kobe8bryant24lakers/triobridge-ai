@@ -147,7 +147,7 @@ export default function App({ officeBridge }: Props) {
               onSave={save}
               sharedActions={profileController.actions}
             />
-            <section className="settings-about" aria-labelledby="about-title">
+            <section className="settings-section settings-about" aria-labelledby="about-title">
               <h2 id="about-title">{t('关于', 'About')}</h2>
               <p>TrioBridge AI {APP_VERSION}</p>
             </section>

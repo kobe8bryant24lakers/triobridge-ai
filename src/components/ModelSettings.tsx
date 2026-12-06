@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { uiMessage } from '../i18n-errors';
 import { nativeWorkbench } from '../offline/transport';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Check,
   Download,
@@ -112,6 +112,24 @@ interface Props {
   state: ProfileState;
   onSave: (state: LocalProfileState) => void;
   sharedActions?: SharedModelActions;
+}
+
+/** One part of the page under its heading, set off by a 1px line. */
+function SettingsSection({
+  id,
+  title,
+  children,
+}: {
+  id: string;
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="settings-section" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      {children}
+    </section>
+  );
 }
 
 /** The page's h1. The header shows the title, so it is for screen readers and focus. */
@@ -323,250 +341,260 @@ function LocalModelSettings({
         )}
       </p>
       {state.profiles.length > 0 && (
-        <div className="settings-toolbar">
-          <label className="grow">
-            {t('已保存的模型', 'Saved models')}
-            <select
-              value={existing ? draft.id : ''}
+        <SettingsSection id="settings-models" title={t('模型', 'Models')}>
+          <div className="settings-toolbar">
+            <label className="grow">
+              {t('已保存的模型', 'Saved models')}
+              <select
+                value={existing ? draft.id : ''}
+                disabled={testing}
+                onChange={(e) => {
+                  selectProfile(state.profiles.find((p) => p.id === e.target.value)!);
+                }}
+              >
+                <option value="" disabled>
+                  {t('新模型配置', 'New model profile')}
+                </option>
+                {state.profiles.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                    {customFormatSuffix(p)}
+                    {p.id === state.activeId ? t(' · 当前使用', ' · active') : ''}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              className="secondary"
               disabled={testing}
-              onChange={(e) => {
-                selectProfile(state.profiles.find((p) => p.id === e.target.value)!);
+              onClick={() => {
+                selectProfile(emptyProfile());
               }}
             >
-              <option value="" disabled>
-                {t('新模型配置', 'New model profile')}
-              </option>
-              {state.profiles.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                  {customFormatSuffix(p)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <button
-            className="secondary"
-            disabled={testing}
-            onClick={() => {
-              selectProfile(emptyProfile());
-            }}
-          >
-            <Plus size={17} />
-            {t('新增', 'Add')}
-          </button>
-        </div>
+              <Plus size={17} />
+              {t('新增', 'Add')}
+            </button>
+          </div>
+        </SettingsSection>
       )}
-      <form
-        noValidate
-        onSubmit={(e) => {
-          e.preventDefault();
-          void connectAndSave();
-        }}
-      >
-        <fieldset disabled={testing}>
-          <label>
-            {t('模型服务', 'Model service')}
-            <select value={provider} onChange={(e) => selectProvider(e.target.value)}>
-              <option value="" disabled>
-                {t('请选择你使用的服务', 'Select a service')}
-              </option>
-              {MODEL_PRESETS.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
+      <SettingsSection id="settings-connection" title={t('连接', 'Connection')}>
+        <form
+          noValidate
+          onSubmit={(e) => {
+            e.preventDefault();
+            void connectAndSave();
+          }}
+        >
+          <fieldset disabled={testing}>
+            <label>
+              {t('模型服务', 'Model service')}
+              <select value={provider} onChange={(e) => selectProvider(e.target.value)}>
+                <option value="" disabled>
+                  {t('请选择你使用的服务', 'Select a service')}
                 </option>
-              ))}
-              <option value="custom">{t('自定义 / 本地模型', 'Custom / Local Model')}</option>
-            </select>
-          </label>
-          {provider === 'custom' ? (
-            <ApiFormatField profile={draft} onChange={(value) => field('apiFormat', value)} />
-          ) : (
-            provider && (
-              <p className="field-help connection-summary">
-                {t('请求发送至', 'Requests go to')} <span>{draft.baseUrl}</span>
-                {draft.model && (
-                  <>
-                    {' '}
-                    {t('· 模型', '· model')} {draft.model}
-                  </>
-                )}
-                {preset && (
-                  <>
-                    {' '}
-                    ·{' '}
-                    <a href={preset.docsUrl} target="_blank" rel="noreferrer">
-                      {t('服务说明', 'Service documentation')}
-                    </a>
-                  </>
-                )}
-              </p>
-            )
-          )}
-          <div className="api-key-field">
-            <label className="inline-label" htmlFor="model-api-key">
-              <KeyRound size={15} aria-hidden="true" />
-              API Key{' '}
-              {provider === 'custom' && (
-                <span className="muted">
-                  {t('本地无鉴权服务可留空', 'Optional for a local service without authentication')}
-                </span>
-              )}
+                {MODEL_PRESETS.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+                <option value="custom">{t('自定义 / 本地模型', 'Custom / Local Model')}</option>
+              </select>
             </label>
-            <div className="api-key-controls">
+            {provider === 'custom' ? (
+              <ApiFormatField profile={draft} onChange={(value) => field('apiFormat', value)} />
+            ) : (
+              provider && (
+                <p className="field-help connection-summary">
+                  {t('请求发送至', 'Requests go to')} <span>{draft.baseUrl}</span>
+                  {draft.model && (
+                    <>
+                      {' '}
+                      {t('· 模型', '· model')} {draft.model}
+                    </>
+                  )}
+                  {preset && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <a href={preset.docsUrl} target="_blank" rel="noreferrer">
+                        {t('服务说明', 'Service documentation')}
+                      </a>
+                    </>
+                  )}
+                </p>
+              )
+            )}
+            <div className="api-key-field">
+              <label className="inline-label" htmlFor="model-api-key">
+                <KeyRound size={15} aria-hidden="true" />
+                API Key{' '}
+                {provider === 'custom' && (
+                  <span className="muted">
+                    {t(
+                      '本地无鉴权服务可留空',
+                      'Optional for a local service without authentication',
+                    )}
+                  </span>
+                )}
+              </label>
+              <div className="api-key-controls">
+                <input
+                  id="model-api-key"
+                  type={showApiKey ? 'text' : 'password'}
+                  value={draft.apiKey}
+                  onChange={(e) => field('apiKey', e.target.value)}
+                  maxLength={4096}
+                  placeholder={t('粘贴所选服务的 API Key', 'Paste the API key for this service')}
+                  autoComplete="new-password"
+                  spellCheck={false}
+                />
+                <button
+                  type="button"
+                  className="text-button"
+                  aria-label={
+                    showApiKey ? t('隐藏密钥', 'Hide API key') : t('显示密钥', 'Show API key')
+                  }
+                  aria-pressed={showApiKey}
+                  aria-controls="model-api-key"
+                  onClick={() => setShowApiKey((visible) => !visible)}
+                >
+                  {showApiKey ? (
+                    <EyeOff size={17} aria-hidden="true" />
+                  ) : (
+                    <Eye size={17} aria-hidden="true" />
+                  )}
+                  {showApiKey ? t('隐藏', 'Hide') : t('显示', 'Show')}
+                </button>
+              </div>
+            </div>
+            <label className="checkbox-label">
               <input
-                id="model-api-key"
-                type={showApiKey ? 'text' : 'password'}
-                value={draft.apiKey}
-                onChange={(e) => field('apiKey', e.target.value)}
-                maxLength={4096}
-                placeholder={t('粘贴所选服务的 API Key', 'Paste the API key for this service')}
-                autoComplete="new-password"
-                spellCheck={false}
+                type="checkbox"
+                checked={draft.rememberKey}
+                onChange={(e) => field('rememberKey', e.target.checked)}
               />
+              {t('在本机记住 API Key', 'Remember the API key on this device')}
+            </label>
+            <p className="field-help">
+              {t(
+                '默认仅当前会话有效。勾选后会明文保存在此 Office / 浏览器中。',
+                'By default, the key lasts only for this session. If selected, this Office app or browser saves it in plain text.',
+              )}
+            </p>
+            <button
+              type="button"
+              className="text-button advanced-toggle"
+              aria-expanded={advanced}
+              aria-controls="advanced-model-settings"
+              onClick={() => setAdvanced((open) => !open)}
+            >
+              {advanced
+                ? t('收起高级设置', 'Hide Advanced Settings')
+                : t('高级设置：地址、模型与超时', 'Advanced settings: address, model and timeout')}
+            </button>
+            {advanced && (
+              <div id="advanced-model-settings" className="advanced-settings">
+                <label>
+                  {t('服务名称', 'Service name')}
+                  <input
+                    required
+                    maxLength={100}
+                    value={draft.name}
+                    onChange={(e) => field('name', e.target.value)}
+                    placeholder={t('例如：我的本地模型', 'Example: My local model')}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  API Base URL
+                  <input
+                    required
+                    value={draft.baseUrl}
+                    onChange={(e) => field('baseUrl', e.target.value)}
+                    placeholder="https://api.example.com/v1"
+                    spellCheck={false}
+                    autoComplete="off"
+                    aria-describedby={
+                      provider === 'custom' ? 'url-help model-endpoint' : 'url-help'
+                    }
+                  />
+                </label>
+                <p className="field-help" id="url-help">
+                  {t(
+                    '可填写基础地址或完整接口地址。更换地址或接口格式后需重新填写密钥。',
+                    'Enter a base URL or a full endpoint URL. Enter the key again after changing the address or API format.',
+                  )}
+                </p>
+                <label>
+                  {t('模型 ID', 'Model ID')}
+                  <input
+                    required
+                    maxLength={200}
+                    value={draft.model}
+                    onChange={(e) => field('model', e.target.value)}
+                    placeholder={t(
+                      '填写服务提供的模型名称',
+                      'Enter the model ID listed by the service',
+                    )}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  {t('请求超时（秒）', 'Request timeout (seconds)')}
+                  <input
+                    type="number"
+                    required
+                    min={5}
+                    max={300}
+                    step={1}
+                    value={Number.isNaN(draft.timeoutSeconds) ? '' : draft.timeoutSeconds}
+                    onChange={(e) => field('timeoutSeconds', e.target.valueAsNumber)}
+                  />
+                </label>
+                <button type="button" className="text-button" onClick={save}>
+                  {t('仅保存配置', 'Save Settings Only')}
+                </button>
+              </div>
+            )}
+          </fieldset>
+          {status && (
+            <div
+              className={`notice ${status.error ? 'error' : 'success'}`}
+              role={status.error ? 'alert' : 'status'}
+            >
+              {status.error ? null : <Check size={17} />}
+              {status.message()}
+            </div>
+          )}
+          <div className="button-row">
+            <button type="submit" className="primary" disabled={testing}>
+              {testing ? (
+                <LoaderCircle size={17} className="spin" aria-hidden="true" />
+              ) : (
+                <Wifi size={17} aria-hidden="true" />
+              )}
+              {testing ? t('正在连接…', 'Connecting…') : t('连接并保存', 'Connect and Save')}
+            </button>
+            {testing && (
               <button
                 type="button"
                 className="text-button"
-                aria-label={
-                  showApiKey ? t('隐藏密钥', 'Hide API key') : t('显示密钥', 'Show API key')
-                }
-                aria-pressed={showApiKey}
-                aria-controls="model-api-key"
-                onClick={() => setShowApiKey((visible) => !visible)}
+                onClick={() => controller.current?.abort()}
               >
-                {showApiKey ? (
-                  <EyeOff size={17} aria-hidden="true" />
-                ) : (
-                  <Eye size={17} aria-hidden="true" />
-                )}
-                {showApiKey ? t('隐藏', 'Hide') : t('显示', 'Show')}
+                {t('取消测试', 'Cancel test')}
               </button>
-            </div>
+            )}
           </div>
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={draft.rememberKey}
-              onChange={(e) => field('rememberKey', e.target.checked)}
-            />
-            {t('在本机记住 API Key', 'Remember the API key on this device')}
-          </label>
           <p className="field-help">
             {t(
-              '默认仅当前会话有效。勾选后会明文保存在此 Office / 浏览器中。',
-              'By default, the key lasts only for this session. If selected, this Office app or browser saves it in plain text.',
+              '仅发送一句测试文字，成功后保存。可能产生少量调用费用。',
+              'The test sends one short message and saves the settings if it succeeds. A small usage charge may apply.',
             )}
           </p>
-          <button
-            type="button"
-            className="text-button advanced-toggle"
-            aria-expanded={advanced}
-            aria-controls="advanced-model-settings"
-            onClick={() => setAdvanced((open) => !open)}
-          >
-            {advanced
-              ? t('收起高级设置', 'Hide Advanced Settings')
-              : t('高级设置：地址、模型与超时', 'Advanced settings: address, model and timeout')}
-          </button>
-          {advanced && (
-            <div id="advanced-model-settings" className="advanced-settings">
-              <label>
-                {t('服务名称', 'Service name')}
-                <input
-                  required
-                  maxLength={100}
-                  value={draft.name}
-                  onChange={(e) => field('name', e.target.value)}
-                  placeholder={t('例如：我的本地模型', 'Example: My local model')}
-                  autoComplete="off"
-                />
-              </label>
-              <label>
-                API Base URL
-                <input
-                  required
-                  value={draft.baseUrl}
-                  onChange={(e) => field('baseUrl', e.target.value)}
-                  placeholder="https://api.example.com/v1"
-                  spellCheck={false}
-                  autoComplete="off"
-                  aria-describedby={provider === 'custom' ? 'url-help model-endpoint' : 'url-help'}
-                />
-              </label>
-              <p className="field-help" id="url-help">
-                {t(
-                  '可填写基础地址或完整接口地址。更换地址或接口格式后需重新填写密钥。',
-                  'Enter a base URL or a full endpoint URL. Enter the key again after changing the address or API format.',
-                )}
-              </p>
-              <label>
-                {t('模型 ID', 'Model ID')}
-                <input
-                  required
-                  maxLength={200}
-                  value={draft.model}
-                  onChange={(e) => field('model', e.target.value)}
-                  placeholder={t(
-                    '填写服务提供的模型名称',
-                    'Enter the model ID listed by the service',
-                  )}
-                  spellCheck={false}
-                  autoComplete="off"
-                />
-              </label>
-              <label>
-                {t('请求超时（秒）', 'Request timeout (seconds)')}
-                <input
-                  type="number"
-                  required
-                  min={5}
-                  max={300}
-                  step={1}
-                  value={Number.isNaN(draft.timeoutSeconds) ? '' : draft.timeoutSeconds}
-                  onChange={(e) => field('timeoutSeconds', e.target.valueAsNumber)}
-                />
-              </label>
-              <button type="button" className="text-button" onClick={save}>
-                {t('仅保存配置', 'Save Settings Only')}
-              </button>
-            </div>
-          )}
-        </fieldset>
-        {status && (
-          <div
-            className={`notice ${status.error ? 'error' : 'success'}`}
-            role={status.error ? 'alert' : 'status'}
-          >
-            {status.error ? null : <Check size={17} />}
-            {status.message()}
-          </div>
-        )}
-        <div className="button-row">
-          <button type="submit" className="primary" disabled={testing}>
-            {testing ? (
-              <LoaderCircle size={17} className="spin" aria-hidden="true" />
-            ) : (
-              <Wifi size={17} aria-hidden="true" />
-            )}
-            {testing ? t('正在连接…', 'Connecting…') : t('连接并保存', 'Connect and Save')}
-          </button>
-          {testing && (
-            <button
-              type="button"
-              className="text-button"
-              onClick={() => controller.current?.abort()}
-            >
-              {t('取消测试', 'Cancel test')}
-            </button>
-          )}
-        </div>
-        <p className="field-help">
-          {t(
-            '仅发送一句测试文字，成功后保存。可能产生少量调用费用。',
-            'The test sends one short message and saves the settings if it succeeds. A small usage charge may apply.',
-          )}
-        </p>
-      </form>
-      <div className="settings-footer">
+        </form>
+      </SettingsSection>
+      <SettingsSection id="settings-manage" title={t('配置管理', 'Manage settings')}>
         <div className="button-row">
           <button
             className="text-button"
@@ -633,7 +661,7 @@ function LocalModelSettings({
             )}
           </div>
         )}
-      </div>
+      </SettingsSection>
     </section>
   );
 }
@@ -1126,307 +1154,318 @@ function SharedModelSettings({
           )}
         </div>
       )}
-      <div className="settings-toolbar">
-        <label className="grow">
-          {t('本机共享模型', 'Shared models')}
-          <select
-            aria-label={t('本机共享模型', 'Shared models')}
-            value={existing ? draft.id : ''}
-            disabled={blocked}
-            onChange={(event) =>
-              loadDraft(
-                state.profiles.find((profile) => profile.id === event.target.value),
-                state,
-              )
-            }
-          >
-            <option value="" disabled>
-              {t('新模型配置', 'New model profile')}
-            </option>
-            {state.profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name}
-                {customFormatSuffix(profile)}
-                {profile.id === state.activeId ? t(' · 当前使用', ' · active') : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button
-          type="button"
-          className="secondary"
-          disabled={blocked}
-          onClick={() => loadDraft(undefined, state)}
-        >
-          <Plus size={17} />
-          {t('新增', 'Add')}
-        </button>
-      </div>
-      <form
-        noValidate
-        onSubmit={(event) => {
-          event.preventDefault();
-          save(true);
-        }}
-      >
-        <fieldset disabled={blocked}>
-          <label>
-            {t('模型服务', 'Model service')}
+      <SettingsSection id="settings-models" title={t('模型', 'Models')}>
+        <div className="settings-toolbar">
+          <label className="grow">
+            {t('本机共享模型', 'Shared models')}
             <select
-              aria-label={t('模型服务', 'Model service')}
-              value={provider}
-              onChange={(event) => selectProvider(event.target.value)}
+              aria-label={t('本机共享模型', 'Shared models')}
+              value={existing ? draft.id : ''}
+              disabled={blocked}
+              onChange={(event) =>
+                loadDraft(
+                  state.profiles.find((profile) => profile.id === event.target.value),
+                  state,
+                )
+              }
             >
               <option value="" disabled>
-                {t('请选择你使用的服务', 'Select a service')}
+                {t('新模型配置', 'New model profile')}
               </option>
-              {MODEL_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.name}
+              {state.profiles.map((profile) => (
+                <option key={profile.id} value={profile.id}>
+                  {profile.name}
+                  {customFormatSuffix(profile)}
+                  {profile.id === state.activeId ? t(' · 当前使用', ' · active') : ''}
                 </option>
               ))}
-              {nativeWorkbench() && (
-                <option value="device">
-                  {t('本机 API（127.0.0.1）', 'Local API (127.0.0.1)')}
-                </option>
-              )}
-              <option value="custom">{t('自定义 / 本地模型', 'Custom / Local Model')}</option>
             </select>
           </label>
-          {provider === 'custom' || provider === 'device' ? (
-            <ApiFormatField profile={draft} onChange={(value) => field('apiFormat', value)} />
-          ) : (
-            provider && (
-              <p className="field-help connection-summary">
-                {t('请求发送至', 'Requests go to')} <span>{draft.baseUrl}</span>
-                {draft.model && (
-                  <>
-                    {' '}
-                    {t('· 模型', '· model')} {draft.model}
-                  </>
-                )}
-              </p>
-            )
-          )}
-          <div className="shared-key-status">
-            <KeyRound size={16} aria-hidden="true" />
-            <span>
-              {baseline.hasKey ? t('已保存密钥', 'Key saved') : t('尚未保存密钥', 'No key saved')}
-            </span>
-          </div>
-          <label>
-            {t('密钥操作', 'API key options')}
-            <select
-              aria-label={t('密钥操作', 'API key options')}
-              value={credential}
-              onChange={(event) => {
-                setCredential(event.target.value as typeof credential);
-                setDraft((value) => ({ ...value, apiKey: '' }));
-                setShowApiKey(false);
-                setDirty(true);
-                setStatus(undefined);
-              }}
-            >
-              {baseline.hasKey &&
-                draft.baseUrl === baseline.baseUrl &&
-                draft.apiFormat === baseline.apiFormat && (
-                  <option value="keep">{t('保留已保存的密钥', 'Keep saved key')}</option>
-                )}
-              <option value="replace">
-                {baseline.hasKey ? t('替换密钥', 'Replace key') : t('填写密钥', 'Enter a key')}
-              </option>
-              <option value="remove">
-                {baseline.hasKey
-                  ? t('删除已保存的密钥', 'Remove saved key')
-                  : t('不使用密钥', 'No Key')}
-              </option>
-            </select>
-          </label>
-          {credential === 'replace' && (
-            <div className="api-key-field">
-              <label htmlFor="shared-api-key">
-                {baseline.hasKey ? t('新 API Key', 'New API key') : 'API Key'}
-              </label>
-              <div className="api-key-controls">
-                <input
-                  id="shared-api-key"
-                  type={showApiKey ? 'text' : 'password'}
-                  value={draft.apiKey}
-                  onChange={(event) => field('apiKey', event.target.value)}
-                  maxLength={4096}
-                  placeholder={t('粘贴所选服务的 API Key', 'Paste the API key for this service')}
-                  autoComplete="new-password"
-                  spellCheck={false}
-                />
-                <button
-                  type="button"
-                  className="text-button"
-                  aria-label={
-                    showApiKey ? t('隐藏密钥', 'Hide API key') : t('显示密钥', 'Show API key')
-                  }
-                  aria-pressed={showApiKey}
-                  aria-controls="shared-api-key"
-                  onClick={() => setShowApiKey((value) => !value)}
-                >
-                  {showApiKey ? (
-                    <EyeOff size={17} aria-hidden="true" />
-                  ) : (
-                    <Eye size={17} aria-hidden="true" />
-                  )}
-                  {showApiKey ? t('隐藏', 'Hide') : t('显示', 'Show')}
-                </button>
-              </div>
-            </div>
-          )}
-          <p className="field-help">
-            {credential === 'remove' && baseline.hasKey
-              ? t(
-                  '保存后会删除此模型的共享密钥，三个应用都会受到影响。',
-                  'Saving removes this model’s shared key from all three apps.',
-                )
-              : t(
-                  '已保存的密钥不会显示或返回到 Office 页面。',
-                  'Saved keys are never shown or returned to the Office page.',
-                )}
-          </p>
-          {state.storage === 'macos-keychain' && credential !== 'remove' && (
-            <p className="field-help">
-              {t(
-                '首次使用或升级后，macOS 可能请求允许三桥 AI 访问钥匙串。请在系统窗口确认，无需在插件中重新填写已保存的密钥。',
-                'The first time you use TrioBridge AI or after an update, macOS may ask for Keychain access. Approve the system prompt to use your saved key.',
-              )}
-            </p>
-          )}
-          <button
-            type="button"
-            className="text-button advanced-toggle"
-            aria-expanded={advanced}
-            aria-controls="shared-advanced-settings"
-            onClick={() => setAdvanced((value) => !value)}
-          >
-            {advanced
-              ? t('收起高级设置', 'Hide Advanced Settings')
-              : t('高级设置：地址、模型与超时', 'Advanced settings: address, model and timeout')}
-          </button>
-          {advanced && (
-            <div className="advanced-settings" id="shared-advanced-settings">
-              <label>
-                {t('服务名称', 'Service name')}
-                <input
-                  required
-                  maxLength={100}
-                  value={draft.name}
-                  onChange={(event) => field('name', event.target.value)}
-                  placeholder={t('例如：我的模型服务', 'Example: My model service')}
-                  autoComplete="off"
-                />
-              </label>
-              <label>
-                API Base URL
-                <input
-                  required
-                  aria-label="API Base URL"
-                  value={draft.baseUrl}
-                  onChange={(event) => field('baseUrl', event.target.value)}
-                  placeholder="https://api.example.com/v1"
-                  autoComplete="off"
-                  spellCheck={false}
-                  aria-describedby={
-                    provider === 'custom' || provider === 'device'
-                      ? 'shared-url-help model-endpoint'
-                      : 'shared-url-help'
-                  }
-                />
-              </label>
-              <p id="shared-url-help" className="field-help">
-                {t(
-                  '可填写基础地址或完整接口地址。更换地址或接口格式后，请重新填写密钥或选择“不使用密钥”。',
-                  'Enter the base URL or full endpoint. If you change the URL or API format, re-enter your key or choose No Key.',
-                )}
-              </p>
-              <label>
-                {t('模型 ID', 'Model ID')}
-                <input
-                  required
-                  maxLength={200}
-                  aria-label={t('模型 ID', 'Model ID')}
-                  value={draft.model}
-                  onChange={(event) => field('model', event.target.value)}
-                  placeholder={t(
-                    '填写服务提供的模型名称',
-                    'Enter the model ID listed by the service',
-                  )}
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-              </label>
-              <label>
-                {t('请求超时（秒）', 'Request timeout (seconds)')}
-                <input
-                  type="number"
-                  min={5}
-                  max={300}
-                  step={1}
-                  value={Number.isNaN(draft.timeoutSeconds) ? '' : draft.timeoutSeconds}
-                  onChange={(event) => field('timeoutSeconds', event.target.valueAsNumber)}
-                />
-              </label>
-            </div>
-          )}
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={activate}
-              onChange={(event) => {
-                setActivate(event.target.checked);
-                setDirty(true);
-              }}
-            />
-            {t('保存后在三个应用中使用此模型', 'Use this model across all three apps after saving')}
-          </label>
-        </fieldset>
-        {status && (
-          <div
-            className={`notice ${status.error ? 'error' : 'success'}`}
-            role={status.error ? 'alert' : 'status'}
-          >
-            {!status.error && <Check size={17} />}
-            {status.message()}
-          </div>
-        )}
-        <div className="button-row">
-          <button type="submit" className="primary" disabled={blocked}>
-            {busy === 'connect' ? <LoaderCircle size={17} className="spin" /> : <Wifi size={17} />}
-            {busy === 'connect'
-              ? t('正在连接…', 'Connecting…')
-              : t('连接并保存', 'Connect and Save')}
-          </button>
           <button
             type="button"
             className="secondary"
             disabled={blocked}
-            onClick={() => save(false)}
+            onClick={() => loadDraft(undefined, state)}
           >
-            {busy === 'save' ? t('正在保存…', 'Saving…') : t('仅保存配置', 'Save Settings Only')}
+            <Plus size={17} />
+            {t('新增', 'Add')}
           </button>
-          {busy === 'connect' && (
+        </div>
+      </SettingsSection>
+      <SettingsSection id="settings-connection" title={t('连接', 'Connection')}>
+        <form
+          noValidate
+          onSubmit={(event) => {
+            event.preventDefault();
+            save(true);
+          }}
+        >
+          <fieldset disabled={blocked}>
+            <label>
+              {t('模型服务', 'Model service')}
+              <select
+                aria-label={t('模型服务', 'Model service')}
+                value={provider}
+                onChange={(event) => selectProvider(event.target.value)}
+              >
+                <option value="" disabled>
+                  {t('请选择你使用的服务', 'Select a service')}
+                </option>
+                {MODEL_PRESETS.map((preset) => (
+                  <option key={preset.id} value={preset.id}>
+                    {preset.name}
+                  </option>
+                ))}
+                {nativeWorkbench() && (
+                  <option value="device">
+                    {t('本机 API（127.0.0.1）', 'Local API (127.0.0.1)')}
+                  </option>
+                )}
+                <option value="custom">{t('自定义 / 本地模型', 'Custom / Local Model')}</option>
+              </select>
+            </label>
+            {provider === 'custom' || provider === 'device' ? (
+              <ApiFormatField profile={draft} onChange={(value) => field('apiFormat', value)} />
+            ) : (
+              provider && (
+                <p className="field-help connection-summary">
+                  {t('请求发送至', 'Requests go to')} <span>{draft.baseUrl}</span>
+                  {draft.model && (
+                    <>
+                      {' '}
+                      {t('· 模型', '· model')} {draft.model}
+                    </>
+                  )}
+                </p>
+              )
+            )}
+            <div className="shared-key-status">
+              <KeyRound size={16} aria-hidden="true" />
+              <span>
+                {baseline.hasKey ? t('已保存密钥', 'Key saved') : t('尚未保存密钥', 'No key saved')}
+              </span>
+            </div>
+            <label>
+              {t('密钥操作', 'API key options')}
+              <select
+                aria-label={t('密钥操作', 'API key options')}
+                value={credential}
+                onChange={(event) => {
+                  setCredential(event.target.value as typeof credential);
+                  setDraft((value) => ({ ...value, apiKey: '' }));
+                  setShowApiKey(false);
+                  setDirty(true);
+                  setStatus(undefined);
+                }}
+              >
+                {baseline.hasKey &&
+                  draft.baseUrl === baseline.baseUrl &&
+                  draft.apiFormat === baseline.apiFormat && (
+                    <option value="keep">{t('保留已保存的密钥', 'Keep saved key')}</option>
+                  )}
+                <option value="replace">
+                  {baseline.hasKey ? t('替换密钥', 'Replace key') : t('填写密钥', 'Enter a key')}
+                </option>
+                <option value="remove">
+                  {baseline.hasKey
+                    ? t('删除已保存的密钥', 'Remove saved key')
+                    : t('不使用密钥', 'No Key')}
+                </option>
+              </select>
+            </label>
+            {credential === 'replace' && (
+              <div className="api-key-field">
+                <label htmlFor="shared-api-key">
+                  {baseline.hasKey ? t('新 API Key', 'New API key') : 'API Key'}
+                </label>
+                <div className="api-key-controls">
+                  <input
+                    id="shared-api-key"
+                    type={showApiKey ? 'text' : 'password'}
+                    value={draft.apiKey}
+                    onChange={(event) => field('apiKey', event.target.value)}
+                    maxLength={4096}
+                    placeholder={t('粘贴所选服务的 API Key', 'Paste the API key for this service')}
+                    autoComplete="new-password"
+                    spellCheck={false}
+                  />
+                  <button
+                    type="button"
+                    className="text-button"
+                    aria-label={
+                      showApiKey ? t('隐藏密钥', 'Hide API key') : t('显示密钥', 'Show API key')
+                    }
+                    aria-pressed={showApiKey}
+                    aria-controls="shared-api-key"
+                    onClick={() => setShowApiKey((value) => !value)}
+                  >
+                    {showApiKey ? (
+                      <EyeOff size={17} aria-hidden="true" />
+                    ) : (
+                      <Eye size={17} aria-hidden="true" />
+                    )}
+                    {showApiKey ? t('隐藏', 'Hide') : t('显示', 'Show')}
+                  </button>
+                </div>
+              </div>
+            )}
+            <p className="field-help">
+              {credential === 'remove' && baseline.hasKey
+                ? t(
+                    '保存后会删除此模型的共享密钥，三个应用都会受到影响。',
+                    'Saving removes this model’s shared key from all three apps.',
+                  )
+                : t(
+                    '已保存的密钥不会显示或返回到 Office 页面。',
+                    'Saved keys are never shown or returned to the Office page.',
+                  )}
+            </p>
+            {state.storage === 'macos-keychain' && credential !== 'remove' && (
+              <p className="field-help">
+                {t(
+                  '首次使用或升级后，macOS 可能请求允许三桥 AI 访问钥匙串。请在系统窗口确认，无需在插件中重新填写已保存的密钥。',
+                  'The first time you use TrioBridge AI or after an update, macOS may ask for Keychain access. Approve the system prompt to use your saved key.',
+                )}
+              </p>
+            )}
             <button
               type="button"
-              className="text-button"
-              onClick={() => controller.current?.abort()}
+              className="text-button advanced-toggle"
+              aria-expanded={advanced}
+              aria-controls="shared-advanced-settings"
+              onClick={() => setAdvanced((value) => !value)}
             >
-              {t('取消测试', 'Cancel test')}
+              {advanced
+                ? t('收起高级设置', 'Hide Advanced Settings')
+                : t('高级设置：地址、模型与超时', 'Advanced settings: address, model and timeout')}
             </button>
+            {advanced && (
+              <div className="advanced-settings" id="shared-advanced-settings">
+                <label>
+                  {t('服务名称', 'Service name')}
+                  <input
+                    required
+                    maxLength={100}
+                    value={draft.name}
+                    onChange={(event) => field('name', event.target.value)}
+                    placeholder={t('例如：我的模型服务', 'Example: My model service')}
+                    autoComplete="off"
+                  />
+                </label>
+                <label>
+                  API Base URL
+                  <input
+                    required
+                    aria-label="API Base URL"
+                    value={draft.baseUrl}
+                    onChange={(event) => field('baseUrl', event.target.value)}
+                    placeholder="https://api.example.com/v1"
+                    autoComplete="off"
+                    spellCheck={false}
+                    aria-describedby={
+                      provider === 'custom' || provider === 'device'
+                        ? 'shared-url-help model-endpoint'
+                        : 'shared-url-help'
+                    }
+                  />
+                </label>
+                <p id="shared-url-help" className="field-help">
+                  {t(
+                    '可填写基础地址或完整接口地址。更换地址或接口格式后，请重新填写密钥或选择“不使用密钥”。',
+                    'Enter the base URL or full endpoint. If you change the URL or API format, re-enter your key or choose No Key.',
+                  )}
+                </p>
+                <label>
+                  {t('模型 ID', 'Model ID')}
+                  <input
+                    required
+                    maxLength={200}
+                    aria-label={t('模型 ID', 'Model ID')}
+                    value={draft.model}
+                    onChange={(event) => field('model', event.target.value)}
+                    placeholder={t(
+                      '填写服务提供的模型名称',
+                      'Enter the model ID listed by the service',
+                    )}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </label>
+                <label>
+                  {t('请求超时（秒）', 'Request timeout (seconds)')}
+                  <input
+                    type="number"
+                    min={5}
+                    max={300}
+                    step={1}
+                    value={Number.isNaN(draft.timeoutSeconds) ? '' : draft.timeoutSeconds}
+                    onChange={(event) => field('timeoutSeconds', event.target.valueAsNumber)}
+                  />
+                </label>
+              </div>
+            )}
+            <label className="checkbox-label">
+              <input
+                type="checkbox"
+                checked={activate}
+                onChange={(event) => {
+                  setActivate(event.target.checked);
+                  setDirty(true);
+                }}
+              />
+              {t(
+                '保存后在三个应用中使用此模型',
+                'Use this model across all three apps after saving',
+              )}
+            </label>
+          </fieldset>
+          {status && (
+            <div
+              className={`notice ${status.error ? 'error' : 'success'}`}
+              role={status.error ? 'alert' : 'status'}
+            >
+              {!status.error && <Check size={17} />}
+              {status.message()}
+            </div>
           )}
-        </div>
-        <p className="field-help">
-          {t(
-            '连接测试仅发送一句测试文字，成功后保存。可能产生少量调用费用。',
-            'The connection test sends one short message and saves on success. A small usage charge may apply.',
-          )}
-        </p>
-      </form>
-      <div className="settings-footer">
+          <div className="button-row">
+            <button type="submit" className="primary" disabled={blocked}>
+              {busy === 'connect' ? (
+                <LoaderCircle size={17} className="spin" />
+              ) : (
+                <Wifi size={17} />
+              )}
+              {busy === 'connect'
+                ? t('正在连接…', 'Connecting…')
+                : t('连接并保存', 'Connect and Save')}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={blocked}
+              onClick={() => save(false)}
+            >
+              {busy === 'save' ? t('正在保存…', 'Saving…') : t('仅保存配置', 'Save Settings Only')}
+            </button>
+            {busy === 'connect' && (
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => controller.current?.abort()}
+              >
+                {t('取消测试', 'Cancel test')}
+              </button>
+            )}
+          </div>
+          <p className="field-help">
+            {t(
+              '连接测试仅发送一句测试文字，成功后保存。可能产生少量调用费用。',
+              'The connection test sends one short message and saves on success. A small usage charge may apply.',
+            )}
+          </p>
+        </form>
+      </SettingsSection>
+      <SettingsSection id="settings-manage" title={t('配置管理', 'Manage settings')}>
         <div className="button-row">
           <button
             type="button"
@@ -1529,7 +1568,7 @@ function SharedModelSettings({
             )}
           </div>
         )}
-      </div>
+      </SettingsSection>
     </section>
   );
 }
