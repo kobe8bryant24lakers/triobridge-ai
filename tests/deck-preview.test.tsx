@@ -62,12 +62,12 @@ describe('drawn deck preview', () => {
     expect(preview.queryByText(/内容与版式概览/)).not.toBeInTheDocument();
   });
 
-  it('puts delivery right under the preview', async () => {
+  it('ends the preview with delivery, after the slide inspector', async () => {
     const preview = await startDraft();
     const delivery = preview.getByRole('heading', { name: '使用这份草稿' });
     const slideTools = preview.getByRole('heading', { name: '修改第 1 页' });
     expect(
-      delivery.compareDocumentPosition(slideTools) & Node.DOCUMENT_POSITION_FOLLOWING,
+      slideTools.compareDocumentPosition(delivery) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(preview.queryByRole('button', { name: '下载与使用' })).not.toBeInTheDocument();
   });

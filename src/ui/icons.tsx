@@ -119,6 +119,11 @@ import {
   ShieldCheckmark16Regular,
   ShieldCheckmark20Regular,
 } from '@fluentui/react-icons/headless/svg/shield-checkmark';
+import { Resize16Regular, Resize20Regular } from '@fluentui/react-icons/headless/svg/resize';
+import {
+  SlideMultiple16Regular,
+  SlideMultiple20Regular,
+} from '@fluentui/react-icons/headless/svg/slide-multiple';
 import {
   SlideText16Regular,
   SlideText20Regular,
@@ -134,6 +139,7 @@ import {
   TaskListSquareLtr16Regular,
   TaskListSquareLtr20Regular,
 } from '@fluentui/react-icons/headless/svg/task-list-square-ltr';
+import { TextFont16Regular, TextFont20Regular } from '@fluentui/react-icons/headless/svg/text-font';
 import {
   TextNumberListLtr16Regular,
   TextNumberListLtr20Regular,
@@ -189,13 +195,16 @@ export const PencilLine = fluentIcon(Edit16Regular, Edit20Regular);
 export const Plus = fluentIcon(Add16Regular, Add20Regular);
 export const Presentation = fluentIcon(SlideText16Regular, SlideText20Regular);
 export const RefreshCw = fluentIcon(ArrowClockwise16Regular, ArrowClockwise20Regular);
+export const Resize = fluentIcon(Resize16Regular, Resize20Regular);
 export const RotateCcw = fluentIcon(ArrowCounterclockwise16Regular, ArrowCounterclockwise20Regular);
 export const ScanText = fluentIcon(ScanText16Regular, ScanText20Regular);
 export const Send = fluentIcon(Send16Regular, Send20Regular);
 export const Settings2 = fluentIcon(Settings16Regular, Settings20Regular);
 export const ShieldCheck = fluentIcon(ShieldCheckmark16Regular, ShieldCheckmark20Regular);
+export const Slides = fluentIcon(SlideMultiple16Regular, SlideMultiple20Regular);
 export const Sparkles = fluentIcon(Sparkle16Regular, Sparkle20Regular);
 export const Square = fluentIcon(Stop16Regular, Stop20Regular);
+export const TextFont = fluentIcon(TextFont16Regular, TextFont20Regular);
 export const Trash2 = fluentIcon(Delete16Regular, Delete20Regular);
 export const Undo2 = fluentIcon(ArrowUndo16Regular, ArrowUndo20Regular);
 export const Upload = fluentIcon(ArrowUpload16Regular, ArrowUpload20Regular);

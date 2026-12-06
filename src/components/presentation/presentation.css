@@ -1,0 +1,287 @@
+/* PowerPoint workflows (src/components/presentation). Tokens only. */
+
+/* Above the workflow: the GPT-6 Pro option, the progress line and the last notice. */
+.ppt-pro,
+.ppt-messages {
+  margin-bottom: 16px;
+}
+.ppt-messages {
+  display: grid;
+  gap: 8px;
+}
+.ppt-messages .ppt-progress {
+  padding: 0;
+}
+
+/* Buttons inside the workflows take the Office sizes. */
+.presentation-workspace :is(.primary, .secondary, .danger) {
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: 14px;
+  line-height: 1.2;
+}
+.presentation-workspace .icon-button {
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+/* A file picker is a label styled as a button: centre its text like a button's. */
+.presentation-workspace label:is(.primary, .secondary, .danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Fields read as body text, not in their labels' bold. */
+.presentation-workspace label :is(input, select, textarea) {
+  font-weight: 400;
+}
+
+/* From 960px each workflow is two columns under its toolbar: its inputs, then its result.
+   The inputs are 240px wide (300px from 1200px), plus the gap before the divider. */
+@media (min-width: 960px) {
+  .presentation-workspace .ppt-flow {
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-areas:
+      'toolbar toolbar'
+      'compose main';
+    grid-template-rows: auto 1fr;
+    gap: 0;
+    align-items: start;
+  }
+  .ppt-flow > .ppt-toolbar {
+    grid-area: toolbar;
+    margin-bottom: 16px;
+  }
+  .ppt-flow > .ppt-compose {
+    grid-area: compose;
+    align-self: stretch;
+    padding-right: 24px;
+    border-right: 1px solid var(--line);
+  }
+  .ppt-flow > :is(.slide-plan, .ppt-empty, .ppt-result) {
+    grid-area: main;
+    min-width: 0;
+    padding-left: 24px;
+  }
+  .ppt-flow > :is(.ppt-result, .slide-plan) {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+}
+@media (min-width: 1200px) {
+  .presentation-workspace .ppt-flow {
+    grid-template-columns: 324px minmax(0, 1fr);
+  }
+}
+
+/* Toolbar: deck settings and whole-draft tools in one row of toggles. Each tool keeps its
+   own toggle and sheet; inside the bar their wrappers step aside, so the toggles share
+   one row and an open sheet spans the row beneath them. */
+.ppt-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.ppt-toolbar
+  > :is(.ppt-tool, .deck-review, .draft-layout, .theme-designer, .ppt-text-tool, .ppt-layout-tool),
+.ppt-toolbar > .theme-designer > .button-row {
+  display: contents;
+}
+/* Why a tool is missing, under the toggles. */
+.ppt-toolbar__note {
+  order: 2;
+  flex: 1 0 100%;
+  margin: 4px 0 0;
+}
+.ppt-toolbar .theme-sheet {
+  order: 1;
+  flex: 1 0 100%;
+  min-width: 0;
+  margin-top: 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+/* Settings read better at a form's width, even when the sheet spans the window. */
+.ppt-tool-panel > * {
+  max-width: 640px;
+}
+.ppt-tool__chevron {
+  color: var(--muted);
+}
+/* The existing tools' toggles read as toolbar buttons too; buttons inside sheets keep theirs. */
+.ppt-toolbar
+  > :is(.deck-review, .draft-layout, .ppt-text-tool, .ppt-layout-tool)
+  > button.secondary,
+.ppt-toolbar > .theme-designer > .button-row > button.secondary {
+  border-color: transparent;
+  background: transparent;
+}
+.ppt-toolbar
+  > :is(.deck-review, .draft-layout, .ppt-text-tool, .ppt-layout-tool)
+  > button.secondary:hover,
+.ppt-toolbar > .theme-designer > .button-row > button.secondary:hover {
+  background: var(--surface);
+}
+.ppt-tool__toggle[aria-expanded='true'],
+.ppt-toolbar button.secondary[aria-expanded='true'] {
+  background: var(--surface-strong);
+}
+
+/* Insert bar: pinned to the bottom of its result while the result scrolls under it. */
+.ppt-insert-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  padding: 12px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.ppt-insert-bar__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+.ppt-insert-bar__note {
+  flex: 1 1 200px;
+  min-width: 0;
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* The bar never grows past its result: at narrow widths its buttons wrap, right-aligned. */
+.ppt-insert-bar > * {
+  min-width: 0;
+}
+.ppt-insert-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-left: auto;
+}
+.ppt-insert-bar__actions .ui-split-button {
+  flex: 0 1 auto;
+}
+.ppt-insert-bar .ppt-confirm {
+  margin: 0;
+}
+/* A slide number needs a short field. */
+.ppt-insert-after {
+  max-width: 200px;
+  margin: 0;
+}
+/* What gets focus in a result scrolls clear of the pinned bar. */
+:is(.draft-preview, .ppt-result) :is(input, select, textarea, button, summary, [tabindex]) {
+  scroll-margin-bottom: 160px;
+}
+
+/* Inspector: the selected slide's details. */
+.ppt-inspector {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+.ppt-inspector__title {
+  display: inline;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+details.ppt-inspector > summary {
+  cursor: pointer;
+  padding: 8px 0;
+}
+details.ppt-inspector[open] > summary {
+  margin-bottom: 4px;
+}
+.ppt-inspector__layout {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.ppt-inspector__fields {
+  display: grid;
+  gap: 10px;
+}
+.ppt-inspector__fields label {
+  margin: 0;
+}
+/* Fields read as body text, not as their bold labels. */
+.ppt-inspector :is(input, select, textarea),
+.deck-head .field-label input {
+  font-weight: 400;
+}
+.ppt-findings {
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+.ppt-findings h4 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.ppt-findings ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+
+/* A deck preview on desktop: the heading across the top, the slide and its filmstrip
+   with the whole-draft refine on the left, the selected slide's inspector on the right,
+   and the bar across the bottom. */
+.deck-stage .deck-thumbnails li {
+  flex-basis: 118px;
+}
+@media (min-width: 960px) {
+  .draft-preview {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    grid-template-areas:
+      'head head'
+      'stage inspector'
+      'refine inspector'
+      'bar bar';
+    grid-template-rows: auto auto 1fr auto;
+    align-items: start;
+  }
+  .draft-preview > .deck-head {
+    grid-area: head;
+  }
+  .draft-preview > .deck-stage {
+    grid-area: stage;
+    padding-right: 24px;
+  }
+  .draft-preview > .deck-refine {
+    grid-area: refine;
+    margin-right: 24px;
+  }
+  .draft-preview > .ppt-inspector {
+    grid-area: inspector;
+    align-self: stretch;
+    padding-left: 24px;
+    border-left: 1px solid var(--line);
+  }
+  .draft-preview > .ppt-insert-bar {
+    grid-area: bar;
+  }
+}
+@media (min-width: 1200px) {
+  .draft-preview {
+    grid-template-columns: minmax(0, 1fr) 300px;
+  }
+}

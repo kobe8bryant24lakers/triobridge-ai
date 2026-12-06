@@ -2,6 +2,7 @@
 @import './ui/controls.css';
 @import './shell/shell.css';
 @import './components/workbench/workbench.css';
+@import './components/presentation/presentation.css';
 .sr-only {
   position: absolute;
   width: 1px;
@@ -100,7 +101,7 @@
 }
 .ppt-flow {
   display: grid;
-  gap: 32px;
+  gap: 16px;
 }
 .ppt-compose,
 .ppt-result {
@@ -155,15 +156,9 @@
 .ppt-progress .text-button {
   margin-left: auto;
 }
-.presentation-workspace > .notice > span {
-  flex: 1;
-}
 .ppt-result {
   padding-top: 25px;
   border-top: 1px solid var(--line);
-}
-.ppt-result > .field-label {
-  margin: 16px 0;
 }
 .page-picker {
   display: flex;
@@ -244,9 +239,6 @@
 }
 .ppt-page-editor {
   margin: 14px 0;
-}
-.ppt-export {
-  margin-top: 20px;
 }
 .ppt-confirm {
   border: 1px solid var(--line);
@@ -334,20 +326,6 @@
   padding: 7px 9px;
   border-radius: var(--radius);
 }
-@container (min-width: 760px) {
-  .ppt-flow:has(.ppt-result) {
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
-    align-items: start;
-  }
-  .ppt-flow:not(:has(.ppt-result)) .ppt-compose {
-    max-width: 650px;
-  }
-  .ppt-result {
-    padding: 0 0 0 26px;
-    border-top: 0;
-    border-left: 1px solid var(--line);
-  }
-}
 @container (max-width: 350px) {
   .ppt-field-grid {
     grid-template-columns: 1fr;
@@ -357,9 +335,6 @@
   }
   .page-picker > label {
     flex-basis: 100%;
-  }
-  .ppt-export > button {
-    width: 100%;
   }
 }
 * {
@@ -1738,6 +1713,14 @@ summary {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  white-space: nowrap;
+}
+/* The base rule makes inputs full width, which squeezed each label to one character. */
+.deck-style-choice input {
+  flex: none;
+  width: auto;
+  min-height: 0;
+  margin: 0;
 }
 .deck-style-choice .field-help {
   flex-basis: 100%;
@@ -2004,22 +1987,6 @@ summary {
   color: var(--brand);
   text-decoration: none;
 }
-.post-generation-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 10px 0 16px;
-}
-.post-generation-tools > * {
-  margin: 0;
-}
-.post-generation-tools > :has(button[aria-expanded='true']) {
-  flex: 1 0 100%;
-}
-.post-generation-tools .secondary {
-  min-height: 33px;
-}
 .deck-review ol {
   margin: 0;
   padding-left: 22px;
@@ -2028,22 +1995,12 @@ summary {
   margin: 0 0 8px;
 }
 
-.ppt-editor-actions,
 .ppt-edit-session {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-start;
   gap: 8px;
   margin: 12px 0;
-}
-.ppt-editor-actions .theme-designer {
-  min-width: 0;
-  margin: 0;
-}
-.ppt-editor-actions > :is(.ppt-text-tool, .theme-designer):has(.theme-sheet),
-.ppt-editor-actions > .theme-sheet {
-  flex: 1 0 100%;
-  min-width: 0;
 }
 .ppt-text-tool textarea {
   width: 100%;

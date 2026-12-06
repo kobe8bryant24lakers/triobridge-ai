@@ -50,7 +50,13 @@ const coverBackdrop = (preview: ReturnType<typeof within>) =>
   (preview.getByRole('figure', { name: '第 1 页预览' }) as HTMLElement).querySelector(
     '.slide-canvas-stage > div',
   ) as HTMLElement;
+// The deck settings sit in the toolbar's 模板 and 样式 panels, one open at a time.
+async function open(name: '模板' | '样式') {
+  const toggle = screen.getByRole('button', { name });
+  if (toggle.getAttribute('aria-expanded') !== 'true') await userEvent.click(toggle);
+}
 const chooseTemplate = async (name: string) => {
+  await open('模板');
   fireEvent.change(screen.getByLabelText('选择模板文件'), {
     target: { files: [new File([await templateBytes({})], name)] },
   });
@@ -82,11 +88,12 @@ describe('deck styles in quick themes', () => {
   });
 });
 
-describe('choosing a deck style in 字体与主题', () => {
+describe('choosing a deck style in 样式', () => {
   it('redraws the cover in the chosen style', async () => {
     setup();
     const preview = await generate();
     expect(parseFloat(coverBackdrop(preview).style.width)).toBeCloseTo(345.6, 3); // the classic band
+    await open('样式');
     await userEvent.click(screen.getByRole('radio', { name: '醒目' }));
     expect(parseFloat(coverBackdrop(preview).style.width)).toBeCloseTo(960, 3); // the whole slide
     await userEvent.click(screen.getByRole('radio', { name: '经典' }));
@@ -99,24 +106,31 @@ describe('choosing a deck style in 字体与主题', () => {
     await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
     await userEvent.click(screen.getByRole('radio', { name: '夜间讲堂' }));
     await userEvent.click(screen.getByRole('button', { name: '更新生成预览' }));
+    await open('样式');
     expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
   });
 
   it('keeps the chosen style when a template is picked or used again', async () => {
     const { unmount } = setup();
+    await open('样式');
     await userEvent.click(screen.getByRole('radio', { name: '简约' }));
     await chooseTemplate('公司模板.potx');
+    await open('样式');
     expect(screen.getByRole('radio', { name: '简约' })).toBeChecked();
     unmount();
     setup();
+    await open('样式');
     await userEvent.click(screen.getByRole('radio', { name: '醒目' }));
+    await open('模板');
     await userEvent.click(screen.getByRole('button', { name: '使用上次的模板：公司模板' }));
+    await open('样式');
     expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
   });
 
   it('exports in the chosen style', async () => {
     setup();
     const preview = await generate();
+    await open('样式');
     await userEvent.click(screen.getByRole('radio', { name: '简约' }));
     await userEvent.click(preview.getByRole('button', { name: '下载完整 PPT' }));
     await vi.waitFor(() =>

@@ -65,8 +65,13 @@ async function generate() {
   const preview = within(await screen.findByRole('region', { name: '整稿预览' }));
   const show = (slide: number) =>
     userEvent.selectOptions(preview.getByLabelText('预览页面'), String(slide - 1));
+  // The slide's fields sit in its inspector.
   const editor = () =>
-    within(preview.getByText('编辑本页文字与备注').closest('details') as HTMLElement);
+    within(
+      preview
+        .getByRole('heading', { name: /^修改第 \d+ 页$/ })
+        .closest('.ppt-inspector') as HTMLElement,
+    );
   return { preview, show, editor, request: vi.mocked(runtime.request), notify: runtime.notify };
 }
 

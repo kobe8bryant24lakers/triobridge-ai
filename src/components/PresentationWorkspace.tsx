@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { useEffect, useRef, useState } from 'react';
-import { LoaderCircle, Square, X } from '../ui/icons';
+import { LoaderCircle, Square } from '../ui/icons';
+import { MessageBar } from '../ui/MessageBar';
 import type {
   ChatMessage,
   CompletionPurpose,
@@ -11,7 +12,7 @@ import type { MaterialContext } from '../presentation/types';
 import { complete } from '../core/model-client';
 import { supportsPresentationPro } from '../../scripts/model-protocol.mjs';
 import { officeError } from '../office/bridge';
-import { MaterialsPicker } from './MaterialsPicker';
+import { MaterialsPicker, type MaterialLibrary } from './MaterialsPicker';
 import { DeckGenerator } from './DeckGenerator';
 import {
   openWorkingPresentation,
@@ -40,6 +41,8 @@ export function PresentationWorkspace({
   onModeChange?: (mode: PresentationMode) => void;
 }) {
   const [context, setContext] = useState<MaterialContext>({ materials: [], includeImages: false }),
+    // Every file read, checked or not, so each workflow's picker shows the same list.
+    [library, setLibrary] = useState<MaterialLibrary>({ materials: [], issues: [] }),
     [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
     [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [draftCopy, setDraftCopy] = useState<WorkingPresentation>();
@@ -142,6 +145,18 @@ export function PresentationWorkspace({
       if (alive.current) setNotice({ text });
     },
   };
+  // The sources picker sits first in the visible workflow's inputs; only one is mounted.
+  const sources = (compact = false) => (
+    <MaterialsPicker
+      compact={compact}
+      context={context}
+      onChange={setContext}
+      library={library}
+      onLibraryChange={setLibrary}
+      busy={Boolean(busy)}
+      run={run}
+    />
+  );
   return (
     <div
       className="presentation-workspace"
@@ -151,7 +166,7 @@ export function PresentationWorkspace({
       }}
     >
       {proAvailable && (
-        <div>
+        <div className="ppt-pro">
           <label className="checkbox-label">
             <input
               type="checkbox"
@@ -169,44 +184,38 @@ export function PresentationWorkspace({
           </p>
         </div>
       )}
-      <MaterialsPicker
-        compact={mode === 'edit'}
-        context={context}
-        onChange={setContext}
-        busy={Boolean(busy)}
-        run={run}
-      />
-      {busy && (
-        <div className="ppt-progress" role="status">
-          <LoaderCircle size={18} className="spin" />
-          <span>{busy.label}…</span>
-          {busy.cancellable && (
-            <button className="text-button" onClick={() => operation.current?.abort()}>
-              <Square size={13} />
-              {t('停止', 'Stop')}
-            </button>
+      {(busy || notice) && (
+        <div className="ppt-messages">
+          {busy && (
+            <div className="ppt-progress" role="status">
+              <LoaderCircle size={18} className="spin" />
+              <span>{busy.label}…</span>
+              {busy.cancellable && (
+                <button className="text-button" onClick={() => operation.current?.abort()}>
+                  <Square size={13} />
+                  {t('停止', 'Stop')}
+                </button>
+              )}
+            </div>
+          )}
+          {notice && (
+            <MessageBar
+              intent={notice.error ? 'error' : 'success'}
+              onDismiss={() => setNotice(undefined)}
+            >
+              {notice.text}
+            </MessageBar>
           )}
         </div>
       )}
-      {notice && (
-        <div
-          className={`notice ${notice.error ? 'error' : 'success'}`}
-          role={notice.error ? 'alert' : 'status'}
-        >
-          <span>{notice.text}</span>
-          <button
-            className="icon-button"
-            aria-label={t('关闭 PPT 提示', 'Dismiss PowerPoint notice')}
-            onClick={() => setNotice(undefined)}
-          >
-            <X size={16} />
-          </button>
-        </div>
-      )}
-      <div hidden={mode !== 'generate'} aria-hidden={mode !== 'generate'}>
-        <DeckGenerator {...runtime} onEditCopy={onModeChange ? editGenerated : undefined} />
+      <div className="ppt-mode" hidden={mode !== 'generate'} aria-hidden={mode !== 'generate'}>
+        <DeckGenerator
+          {...runtime}
+          sources={mode === 'generate' ? sources() : undefined}
+          onEditCopy={onModeChange ? editGenerated : undefined}
+        />
       </div>
-      <div hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
+      <div className="ppt-mode" hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
         {draftCopy && (
           <div
             className="ppt-edit-session"
@@ -265,16 +274,24 @@ export function PresentationWorkspace({
           </div>
         )}
         <div hidden={editingDraft}>
-          <PresentationEdit {...runtime} />
+          <PresentationEdit
+            {...runtime}
+            sources={mode === 'edit' && !editingDraft ? sources(true) : undefined}
+          />
         </div>
         {draftCopy && (
           <div hidden={!editingDraft}>
-            <PresentationEdit key={draftCopy.id} {...runtime} initialCopy={draftCopy} />
+            <PresentationEdit
+              key={draftCopy.id}
+              {...runtime}
+              sources={mode === 'edit' && editingDraft ? sources(true) : undefined}
+              initialCopy={draftCopy}
+            />
           </div>
         )}
       </div>
-      <div hidden={mode !== 'chart'} aria-hidden={mode !== 'chart'}>
-        <DataChart {...runtime} />
+      <div className="ppt-mode" hidden={mode !== 'chart'} aria-hidden={mode !== 'chart'}>
+        <DataChart {...runtime} sources={mode === 'chart' ? sources() : undefined} />
       </div>
     </div>
   );

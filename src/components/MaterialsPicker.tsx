@@ -5,12 +5,22 @@ import { FolderOpen, FilePlus2, X } from '../ui/icons';
 import { readMaterials } from '../presentation/materials';
 import type { Material, MaterialContext, MaterialIssue } from '../presentation/types';
 
+/** Every file read this time, checked or not, and the notes about files that weren't. */
+export interface MaterialLibrary {
+  materials: Material[];
+  issues: MaterialIssue[];
+}
+const EMPTY_LIBRARY: MaterialLibrary = { materials: [], issues: [] };
+
 interface Props {
   compact?: boolean;
   /** Who reads the files: a deck (the default) or a Word report, which words the title and notes. */
   purpose?: 'deck' | 'report';
   context: MaterialContext;
   onChange: (value: MaterialContext) => void;
+  /** Held by the owner when the picker appears in more than one place; otherwise kept here. */
+  library?: MaterialLibrary;
+  onLibraryChange?: (next: MaterialLibrary) => void;
   busy: boolean;
   run: (
     label: string,
@@ -21,15 +31,18 @@ interface Props {
 export function MaterialsPicker({
   context,
   onChange,
+  library,
+  onLibraryChange,
   busy,
   run,
   compact = false,
   purpose = 'deck',
 }: Props) {
   const report = purpose === 'report';
-  const [materials, setMaterials] = useState<Material[]>([]),
-    [issues, setIssues] = useState<MaterialIssue[]>([]),
-    [progress, setProgress] = useState('');
+  const [ownLibrary, setOwnLibrary] = useState<MaterialLibrary>(EMPTY_LIBRARY);
+  const { materials, issues } = library ?? ownLibrary;
+  const setLibrary = onLibraryChange ?? setOwnLibrary;
+  const [progress, setProgress] = useState('');
   const folder = useRef<HTMLInputElement>(null),
     files = useRef<HTMLInputElement>(null);
   const [expanded, setExpanded] = useState(true);
@@ -46,8 +59,7 @@ export function MaterialsPicker({
           const result = await readMaterials(chosen, signal, (name, i, total) =>
             setProgress(`${i} / ${total} · ${name}`),
           );
-          setMaterials(result.materials);
-          setIssues(result.issues);
+          setLibrary({ materials: result.materials, issues: result.issues });
           onChange({ materials: result.materials, includeImages: false });
           setOpen(true);
         } finally {
@@ -82,8 +94,7 @@ export function MaterialsPicker({
             aria-label={t('清空素材', 'Clear sources')}
             disabled={busy}
             onClick={() => {
-              setMaterials([]);
-              setIssues([]);
+              setLibrary(EMPTY_LIBRARY);
               onChange({ materials: [], includeImages: false });
             }}
           >

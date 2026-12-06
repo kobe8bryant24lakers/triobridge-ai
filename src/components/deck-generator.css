@@ -1,8 +1,8 @@
-.draft-preview > .section-heading {
+.deck-head > .section-heading {
   flex-wrap: wrap;
 }
 
-.draft-preview > .section-heading > span {
+.deck-head > .section-heading > span {
   color: var(--muted);
   margin-inline-end: auto;
 }
@@ -12,7 +12,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-/* Whole-deck thumbnails: a sideways strip in narrow panes, a grid when there is room. */
+/* The filmstrip: one sideways row of thumbnails that scrolls inside itself, never the page. */
 .deck-thumbnails {
   position: relative;
   display: flex;
@@ -27,14 +27,6 @@
 .deck-thumbnails li {
   flex: 0 0 118px;
   scroll-snap-align: center;
-}
-
-@container (min-width: 760px) {
-  .deck-thumbnails {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(108px, 1fr));
-    overflow: visible;
-  }
 }
 
 .deck-thumbnail {
@@ -77,81 +69,125 @@
   margin: 12px 0 6px;
 }
 
-.slide-tools {
-  margin-top: 20px;
-  padding: 14px 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
+/* The slide plan: one compact row per slide. Rows are one line when the plan itself has
+   at least 760px; narrower, each row wraps under its number. */
 .slide-plan {
+  container: plan / inline-size;
   margin-top: 24px;
   padding-top: 20px;
   border-top: 1px solid var(--line);
 }
 
-.slide-plan-list {
+.slide-plan > .field-label input {
+  font-weight: 400;
+}
+
+.slide-plan-columns {
+  display: none;
+}
+
+.slide-plan-rows {
   display: grid;
-  gap: 12px;
-  margin: 14px 0;
+  margin: 12px 0;
   padding: 0;
   list-style: none;
+  border-top: 1px solid var(--line);
 }
 
-.slide-plan-card {
+.slide-plan-row {
   display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  grid-template-areas:
+    'number . actions'
+    'takeaway takeaway takeaway'
+    'layout layout layout'
+    'points points points';
+  gap: 6px 8px;
+  align-items: start;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
 }
 
-.slide-plan-card label {
+.slide-plan-row__number {
+  grid-area: number;
   margin: 0;
+  padding-top: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-/* Layout and data on the left, points on the right when the workspace is wide enough. */
-.slide-plan-card-body {
+.slide-plan-row label {
   display: grid;
-  gap: 10px;
-}
-
-.slide-plan-fields {
-  display: grid;
-  gap: 10px;
-  align-content: start;
-}
-
-@container (min-width: 560px) {
-  .slide-plan-card-body {
-    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
-    align-items: start;
-  }
-}
-
-.slide-plan-card-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.slide-plan-card-head h3 {
+  gap: 2px;
   margin: 0;
-  font-size: 14px;
+  min-width: 0;
+}
+
+.slide-plan-row__label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* Fields read as body text, not as their bold labels. */
+.slide-plan-row :is(input, select, textarea) {
+  min-height: 36px;
+  margin: 0;
+  font-weight: 400;
+}
+
+.slide-plan-row__takeaway {
+  grid-area: takeaway;
+}
+
+.slide-plan-row__layout {
+  grid-area: layout;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 6px;
+}
+
+.slide-plan-row__points {
+  grid-area: points;
+}
+
+.slide-plan-row .slide-plan-actions {
+  grid-area: actions;
 }
 
 .slide-plan-actions {
   display: flex;
-  gap: 2px;
+  gap: 0;
 }
 
 .slide-plan-actions .icon-button {
-  width: 34px;
-  height: 34px;
-  flex-basis: 34px;
+  width: 32px;
+  height: 32px;
+  flex-basis: 32px;
+}
+
+@container plan (min-width: 760px) {
+  .slide-plan-columns,
+  .slide-plan-row {
+    grid-template-columns: 28px minmax(0, 1.3fr) minmax(130px, 0.7fr) minmax(0, 1.6fr) 128px;
+  }
+  .slide-plan-columns {
+    display: grid;
+    gap: 8px;
+    padding-bottom: 4px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .slide-plan-row {
+    grid-template-areas: 'number takeaway layout points actions';
+  }
+  .slide-plan-row__label {
+    display: none;
+  }
+  .slide-plan-row__layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .slide-plan-problems {
@@ -169,14 +205,13 @@
   font-weight: 600;
 }
 
-.draft-preview > section + section,
-.draft-preview > .draft-delivery-heading {
+.deck-refine {
   margin-top: 20px;
-  border-top: 1px solid var(--line);
   padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 
-/* A company template's colours and fonts, chosen in 字体与主题. */
+/* A company template's colours and fonts, chosen under 模板. */
 .template-theme {
   display: grid;
   gap: 8px;
