@@ -1,0 +1,257 @@
+/* The Word and Excel workbench body (src/components/workbench). Tokens only. */
+
+/* Source row: what the work starts from, with Read and the text behind a toggle */
+.source-row {
+  display: grid;
+  gap: 8px;
+}
+.source-row__bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+.source-row__summary {
+  display: grid;
+  gap: 2px;
+  flex: 1 1 160px;
+  min-width: 0;
+}
+.source-row__text,
+.source-row__target {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.source-row__text {
+  color: var(--muted);
+}
+.source-row__target span:first-child {
+  font-weight: 600;
+}
+.source-row__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-left: auto;
+}
+.source-row__panel {
+  display: grid;
+  gap: 4px;
+}
+.source-label {
+  font-size: 13px;
+  font-weight: 600;
+}
+.source-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* Instructions, chips and the Generate bar */
+.instructions {
+  display: grid;
+  gap: 6px;
+}
+.instruction-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.generate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.compose-area {
+  display: grid;
+  align-content: start;
+  gap: 16px;
+}
+
+/* Result panel: kind and size, states, content, checks */
+.result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-height: 36px;
+}
+.result-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.result-count {
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-status {
+  padding: 0 6px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  line-height: 20px;
+  font-weight: 600;
+}
+.result-status--done {
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.result-status--warning {
+  background: var(--warning-bg);
+  color: var(--warning);
+}
+.result-header__spacer {
+  flex: 1;
+}
+.result-edit-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+}
+.result-generating,
+.result-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.result-error .ui-button {
+  margin-top: 6px;
+}
+.result-checks {
+  display: grid;
+  gap: 4px;
+}
+.result-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.result-check svg {
+  margin-top: 2px;
+  color: var(--brand);
+}
+
+/* Action footer: the split button and Discard, the last action's message, and notes.
+   It stays pinned to the bottom of the view while the result scrolls under it. */
+.action-footer {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding: 12px 0;
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+}
+.action-footer__row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+/* A long target, such as a sheet name, shortens the main label before anything wraps. */
+.action-footer__row .ui-split-button {
+  flex: 0 1 auto;
+}
+.action-footer__discard {
+  flex: none;
+  margin-left: auto;
+}
+.action-footer__note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+/* A notice with no result in view sits under the header, above the work. */
+.workbench-notice {
+  margin-bottom: 12px;
+}
+
+/* Refine: one growing line and a send button */
+.refine {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.refine__input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Tracked changes: deletions struck through, insertions underlined */
+.markup-switch {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.markup-switch .ui-segmented {
+  width: auto;
+}
+.markup-switch .ui-segmented__option {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+.markup-reason {
+  color: var(--muted);
+  font-size: 12px;
+}
+.markup-view {
+  position: relative;
+}
+.markup-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.markup-change {
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+.markup-change:hover {
+  background: var(--surface);
+}
+.markup-change:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 1px;
+}
+.markup-change del {
+  color: var(--danger);
+  text-decoration: line-through;
+}
+.markup-change ins {
+  color: var(--brand);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+.markup-change--rejected {
+  text-decoration: underline dashed var(--control-stroke);
+  text-underline-offset: 3px;
+}
+.markup-change__marker {
+  display: inline-block;
+  height: 1em;
+  margin: 0 1px;
+  vertical-align: text-bottom;
+  border-left: 2px dashed var(--control-stroke);
+}
+.markup-menu {
+  min-width: 140px;
+}

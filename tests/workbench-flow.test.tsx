@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Workbench } from '../src/components/Workbench';
 import { DeckGenerator } from '../src/components/DeckGenerator';
@@ -25,14 +25,17 @@ const demo = (host: HostKind) => createDemoBridge(host, vi.fn());
 const generate = () => screen.getByRole('button', { name: '生成预览' });
 
 describe('result and write flow', () => {
-  it('puts write actions above the follow-up panel', async () => {
+  it('ends the result with the write footer, after the one-line refine', async () => {
     const user = userEvent.setup();
     renderWorkbench(demo('word'));
     await user.click(screen.getByRole('button', { name: '读取示例选区' }));
     await user.click(generate());
-    const write = await screen.findByRole('button', { name: '替换已读取选区' });
+    const footer = await screen.findByRole('group', { name: '写入' });
     const followUp = screen.getByLabelText('继续调整');
-    expect(write.compareDocumentPosition(followUp) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      followUp.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(within(footer).getByRole('button', { name: '替换选区' })).toBeInTheDocument();
   });
 });
 
