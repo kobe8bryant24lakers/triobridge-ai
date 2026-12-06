@@ -179,8 +179,10 @@
   flex-basis: 34px;
   width: 34px;
 }
+/* The chart is drawn for a light slide, so it keeps a light page in dark mode. */
 .chart-preview {
   margin: 12px 0;
+  background: var(--bg);
 }
 .chart-preview svg {
   display: block;
@@ -422,7 +424,7 @@ select {
   -webkit-appearance: none;
   min-height: 44px;
   padding-right: 32px;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23586178' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-image: var(--select-chevron);
   background-repeat: no-repeat;
   background-position: right 10px center;
 }
@@ -439,6 +441,10 @@ textarea::placeholder {
 label {
   display: block;
   font-weight: 600;
+}
+/* A field inside its label reads as body text, not in the label's bold. */
+label :is(input, select, textarea) {
+  font-weight: 400;
 }
 label input,
 label select {
@@ -483,13 +489,22 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Office-sized buttons on every page: 36px, like the controls in src/ui. */
 .primary,
 .secondary,
 .danger {
-  min-height: 44px;
-  padding: 11px 16px;
+  min-height: 36px;
+  padding: 0 12px;
   border-radius: var(--radius);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.2;
+}
+/* A file picker is a label styled as a button: it centres its text like a button. */
+label:is(.primary, .secondary, .danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .primary {
   background: var(--brand);
@@ -561,35 +576,6 @@ pre {
   flex: 1;
   min-width: 0;
 }
-.page-heading {
-  margin-bottom: 26px;
-}
-.page-heading p {
-  font-size: 13px;
-  color: var(--muted);
-  margin-bottom: 0;
-}
-.model-strip {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 7px 10px 7px 15px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.model-select {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 17px;
-  min-width: 0;
-}
-.model-select label {
-  color: var(--muted);
-  font-size: 12px;
-  flex: 0 0 auto;
-}
 .conversation {
   max-width: 880px;
   margin-inline: auto;
@@ -616,10 +602,7 @@ pre {
   gap: 8px 16px;
 }
 .conversation-toolbar {
-  margin-bottom: 12px;
-}
-.conversation-toolbar h2 {
-  margin: 0;
+  margin-bottom: 4px;
 }
 .conversation-empty {
   padding: 28px 0 32px;
@@ -647,9 +630,10 @@ pre {
 .conversation-exchange + .conversation-exchange {
   border-top: 1px solid var(--line);
 }
+/* A plain list: your messages on the surface, answers on the page. */
 .conversation-question {
   padding: 12px 16px;
-  background: var(--brand-tint);
+  background: var(--surface);
   border-radius: var(--radius);
 }
 .conversation-question p {
@@ -697,12 +681,13 @@ pre {
   margin-top: 12px;
   padding: 12px 0;
   background: var(--bg);
+  border-top: 1px solid var(--line);
 }
+/* Once there is a conversation, the input stays pinned to the bottom of the view. */
 .conversation-composer.pinned {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  border-top: 1px solid var(--line);
 }
 .conversation-composer label {
   margin-bottom: 8px;
@@ -771,13 +756,6 @@ pre {
 .editing-conversation-result:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
-}
-.model-select select {
-  border: 0;
-  background-color: transparent;
-  font-size: 13px;
-  min-width: 0;
-  padding-left: 0;
 }
 .demo-note {
   display: flex;
@@ -1293,20 +1271,27 @@ pre {
   height: 28px;
   flex-basis: 28px;
 }
-.settings-page {
-  max-width: 620px;
-  margin: 0 auto;
+/* Settings: sections under headings, each set off by a 1px line; About is the last. */
+.settings-page,
+.settings-about {
+  max-width: 760px;
+  margin-inline: auto;
 }
 .settings-page > .text-button {
   margin-bottom: 18px;
+}
+.settings-section {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.settings-section > h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
 }
 .settings-toolbar {
   display: flex;
   align-items: flex-end;
   gap: 10px;
-  padding-bottom: 23px;
-  margin-bottom: 23px;
-  border-bottom: 1px solid var(--line);
 }
 .model-scope-note {
   color: var(--muted);
@@ -1365,11 +1350,39 @@ pre {
 .advanced-settings > label {
   margin-bottom: 18px;
 }
-.settings-page fieldset > label:has(+ .field-help) {
-  margin-bottom: 0;
+/* A help line sits close under its field; it pulls itself up rather than relying on :has(). */
+.settings-page fieldset > label + .field-help,
+.advanced-settings > label + .field-help {
+  margin-top: -12px;
 }
 .settings-page fieldset .field-help {
   margin-bottom: 20px;
+}
+/* From 960px labels sit in a column beside their fields; help lines and actions line up
+   under the fields. In the pane they stack. */
+@media (min-width: 960px) {
+  .settings-section {
+    --settings-label: 180px;
+  }
+  .settings-section :is(fieldset, .advanced-settings) > label:not(.checkbox-label),
+  .settings-section .settings-toolbar > label,
+  .settings-section .api-key-field {
+    display: grid;
+    grid-template-columns: var(--settings-label) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+  }
+  .settings-section :is(fieldset, .advanced-settings) > label > :is(input, select),
+  .settings-section .settings-toolbar > label > select,
+  .settings-section .api-key-controls {
+    margin-top: 0;
+  }
+  .settings-section
+    :is(fieldset, .advanced-settings)
+    > :is(.field-help, .checkbox-label, .advanced-toggle, .text-button),
+  .settings-section form > :is(.notice, .button-row, .field-help) {
+    margin-left: calc(var(--settings-label) + 16px);
+  }
 }
 .settings-page label {
   font-size: 13px;
@@ -1423,11 +1436,6 @@ pre {
   height: 17px;
   min-height: 17px;
   flex-shrink: 0;
-}
-.settings-footer {
-  border-top: 1px solid var(--line);
-  padding-top: 20px;
-  margin-top: 30px;
 }
 .delete-area {
   margin-top: 24px;
@@ -1497,35 +1505,45 @@ pre {
   grid-column: 2;
   margin: 2px 0 0;
 }
+/* The guide: the three steps, then short sections, each under a 1px line. */
 .help-page {
   max-width: 650px;
 }
-.help-page > p,
-.help-steps p {
+.help-page p {
   color: var(--muted);
   font-size: 13px;
   line-height: 1.9;
 }
-.help-page > h2 {
-  margin-top: 30px;
+.help-page h2 {
+  margin: 0 0 6px;
+  font-size: 15px;
 }
 .help-steps {
-  margin: 30px 0;
+  margin: 0 0 4px;
   padding-left: 24px;
 }
 .help-steps li {
   padding-left: 6px;
   margin-bottom: 20px;
 }
-.help-steps h2 {
-  font-size: 15px;
-  margin-bottom: 6px;
+.help-section {
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
 }
-.doc-link {
+.help-section p {
+  margin: 0 0 8px;
+}
+.help-links {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.help-links a {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  margin-top: 18px;
+  gap: 6px;
 }
 .demo-document {
   border-top: 1px solid var(--line);
@@ -1537,6 +1555,10 @@ summary {
   cursor: pointer;
   color: var(--brand);
   padding: 5px 0;
+}
+/* The demo document reads as the document it stands for, light in dark mode too. */
+.demo-document .word-rich-text {
+  background: var(--bg);
 }
 .demo-document pre {
   max-height: 300px;
@@ -1600,25 +1622,6 @@ summary {
   h1 {
     font-size: 24px;
   }
-  .page-heading {
-    margin-bottom: 21px;
-  }
-  .page-heading p {
-    font-size: 12px;
-  }
-  .model-strip {
-    padding-left: 11px;
-    gap: 4px;
-  }
-  .model-select {
-    gap: 9px;
-  }
-  .model-select label {
-    font-size: 11px;
-  }
-  .model-select select {
-    font-size: 12px;
-  }
   .demo-note {
     font-size: 11px;
     margin-bottom: 22px;
@@ -1645,8 +1648,7 @@ summary {
   .table-editor textarea {
     font-size: 16px;
   }
-  select,
-  .model-select select {
+  select {
     font-size: 16px;
   }
   .inline-label .muted {

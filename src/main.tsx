@@ -5,6 +5,7 @@ import { initializeOffice } from './office/runtime';
 import { bootstrapLocalCapability } from './core/local-capability';
 import { getUiLanguage, t } from './i18n';
 import { uiMessage } from './i18n-errors';
+import { followOfficeTheme, followSystemTheme } from './shell/theme';
 import './styles.css';
 
 document.documentElement.lang = getUiLanguage();
@@ -39,6 +40,8 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean
 const root = createRoot(document.getElementById('root')!);
 async function start() {
   if (new URLSearchParams(location.search).get('office') !== '1') {
+    // The browser demo and the standalone window follow the system theme from the first frame.
+    followSystemTheme();
     root.render(
       <ErrorBoundary>
         <App />
@@ -57,6 +60,8 @@ async function start() {
   );
   try {
     const bridge = await initializeOffice();
+    // Inside Office the pane follows Office's theme, never the system's; light until it's known.
+    followOfficeTheme();
     root.render(
       <ErrorBoundary>
         <App officeBridge={bridge} />

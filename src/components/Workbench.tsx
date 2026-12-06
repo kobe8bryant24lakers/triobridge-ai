@@ -1171,7 +1171,7 @@ export function Workbench({
 
   return (
     <>
-      <h1 className="sr-only">
+      <h1 id="page-title-work" className="sr-only" tabIndex={-1}>
         {HOST_NAMES[bridge.host]}
         {t(' 工作台', ' Workspace')}
       </h1>
@@ -1652,6 +1652,7 @@ export function Workbench({
                 </p>
               )}
               <div
+                data-theme="light"
                 className={`result-content${editing ? ' result-content--editing' : showMarkup && markup ? ' result-content--markup' : ''}`}
                 tabIndex={editing ? undefined : 0}
                 role="region"

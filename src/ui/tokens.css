@@ -1,9 +1,14 @@
 /*
  * Porcelain indigo design tokens: the one place colours are written down.
  * Every other stylesheet reads these custom properties (tests/design-tokens.test.ts).
- * Dark values apply under [data-theme='dark'], which Phase 4 starts setting.
+ * Dark values apply under :root[data-theme='dark'] (src/shell/theme.ts sets it). A preview
+ * marked data-theme="light" keeps the light values inside a dark page, as its output looks;
+ * it also sets its own text colour, since an inherited colour arrives already resolved.
  */
-:root {
+:root,
+[data-theme='light'] {
+  color: var(--ink);
+  color-scheme: light;
   --bg: #ffffff;
   --surface: #f3f5fa;
   --surface-strong: #e9edf4;
@@ -28,6 +33,7 @@
   --host-word: #185abd;
   --host-excel: #107c41;
   --host-powerpoint: #c43e1c;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23586178' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   --font-ui:
     'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC',
     'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
@@ -61,6 +67,7 @@
   --host-word: #5b9bea;
   --host-excel: #4cb07a;
   --host-powerpoint: #f07a57;
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239aa4bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 

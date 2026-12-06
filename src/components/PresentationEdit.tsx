@@ -1025,6 +1025,14 @@ export function PresentationEdit({
           </>
         )}
       </section>
+      {!(proposal && snapshot) && (
+        <p className="ppt-empty">
+          {t(
+            '读取页面后，填写编辑要求并生成修改方案。',
+            'Read the slides, then describe the edit and generate a proposal.',
+          )}
+        </p>
+      )}
       {proposal && snapshot && (
         <section className="ppt-result" aria-label={t('改动预览', 'Change preview')}>
           <div className="section-heading">

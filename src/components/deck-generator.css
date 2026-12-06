@@ -78,10 +78,6 @@
   border-top: 1px solid var(--line);
 }
 
-.slide-plan > .field-label input {
-  font-weight: 400;
-}
-
 .slide-plan-columns {
   display: none;
 }
@@ -134,7 +130,6 @@
 .slide-plan-row :is(input, select, textarea) {
   min-height: 36px;
   margin: 0;
-  font-weight: 400;
 }
 
 .slide-plan-row__takeaway {

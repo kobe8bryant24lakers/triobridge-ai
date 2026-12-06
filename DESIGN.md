@@ -132,6 +132,7 @@ The confirmed identity is TrioBridge AI / 三桥 AI with Chinese as the primary 
 - White panes, quiet `surface` fills, 1px `line` dividers and indigo actions.
 - Explicit selection, pending review, applied, error and focus states.
 - One column in the task pane; columns from 960px.
+- Light and dark, following Office; previews keep their output colours.
 
 The frontmatter records the light theme. Every colour is a CSS custom property in `src/ui/tokens.css`, and `tests/design-tokens.test.ts` keeps colour literals out of every other stylesheet (slide and preview content lines are marked `token-exempt`).
 
@@ -151,7 +152,7 @@ Errors and deletions use `danger` (on `danger-tint` for message bars); warnings 
 
 ### Dark theme
 
-Each token has a dark value under `:root[data-theme='dark']` (pane `#0F1524`, brand `#8FA8F0`, text on brand `#0F1524`). The workbench follows Office's theme from Phase 4. Previews keep their output colours: a slide or a Word paragraph doesn't turn dark.
+Each token has a dark value under `:root[data-theme='dark']` (pane `#0F1524`, brand `#8FA8F0`, text on brand `#0F1524`), which `src/shell/theme.ts` sets before the first render. Inside Office the pane follows Office's theme: `officeTheme.isDarkTheme`, else the luminance of its body colour, else light; Word, Excel and PowerPoint raise no theme-change event, so the theme is read again when the pane regains focus. The pane never falls back to the system's theme, which can disagree with Office's. The browser demo and the standalone window follow `prefers-color-scheme` as it changes. Previews keep their output colours: an element marked `data-theme="light"` (the Word and Excel result box, slides and their thumbnails, the chart, the report, slide maps, the theme sample and the demo document) takes the light tokens, its own text colour and `color-scheme: light` inside a dark page. The select chevron is a token with a stroke for each theme.
 
 **The Visible State Rule.** Retain the text and icon cues accompanying color: selected tasks have a check, and results say “待确认” or “已写入”.
 
@@ -185,17 +186,19 @@ Every corner is `--radius` (4px); only circles use 50%. Controls are 32px (compa
 
 ### Buttons
 
-The shell and the Word and Excel workbench use the Office-sized controls in `src/ui`: primary (`brand` fill), secondary (a `line` border) and subtle (no border until hover) buttons, 36px tall or 32px compact, and icon buttons with a tooltip name. A split button pairs the main action with a chevron that opens the other choices as a menu; a long main label, such as a sheet name, ends in an ellipsis before anything wraps, and the menu opens above the button when there is no room below. Chips (更简短, 求和…) are compact secondary buttons that add a common request to the instructions. Disabled buttons use opacity 0.48 and a not-allowed cursor. PowerPoint's workflows size their `.primary`, `.secondary` and `.danger` buttons to 36px and icon buttons to 32px; a file picker drawn as a button is a label around a hidden file input and centres its text like a button. The pages not yet redesigned (Settings, Guide, Chat) keep the 44px buttons until their phase.
+The shell and the Word and Excel workbench use the Office-sized controls in `src/ui`: primary (`brand` fill), secondary (a `line` border) and subtle (no border until hover) buttons, 36px tall or 32px compact, and icon buttons with a tooltip name. A split button pairs the main action with a chevron that opens the other choices as a menu; a long main label, such as a sheet name, ends in an ellipsis before anything wraps, and the menu opens above the button when there is no room below. Chips (更简短, 求和…) are compact secondary buttons that add a common request to the instructions. Disabled buttons use opacity 0.48 and a not-allowed cursor. Every page's `.primary`, `.secondary` and `.danger` buttons are 36px, and PowerPoint's icon buttons 32px; a file picker drawn as a button is a label around a hidden file input and centres its text like a button.
 
 ### Inputs / Fields
 
-Inputs and selects have a 44px minimum height, a `line` border with a `control-stroke` bottom edge, and a `bg` fill. Native select behavior is retained with a standard chevron and normalized appearance so WebKit respects the control height. Textareas resize vertically and use a 1.85 line height, except in the workbench: the source text is 13px at 1.65 with a 120px minimum height, and the instructions and the refine line grow from one line to four instead of resizing. Ctrl+Enter (⌘↵ on a Mac) in the instructions generates, but not while an input method is composing. Narrow document inputs use 16px type. Disabled fields use muted text on `surface`; invalid fields have an error border plus an associated message. Length limits report the excess without truncating pasted content.
+Inputs and selects have a 44px minimum height, a `line` border with a `control-stroke` bottom edge, and a `bg` fill. Native select behavior is retained with a standard chevron and normalized appearance so WebKit respects the control height. Textareas resize vertically and use a 1.85 line height, except in the workbench: the source text is 13px at 1.65 with a 120px minimum height, and the instructions and the refine line grow from one line to four instead of resizing. Ctrl+Enter (⌘↵ on a Mac) in the instructions generates, but not while an input method is composing. Narrow document inputs use 16px type. A field inside its label reads at weight 400 under the label's 600. Disabled fields use muted text on `surface`; invalid fields have an error border plus an associated message. Length limits report the excess without truncating pasted content.
 
 Model connection starts with a provider selector and API key. Presets fill the service name, endpoint and model without sending a request; the destination remains visible as wrapping help text. A single “连接并保存” action tests before saving. Advanced settings disclose editable names, endpoints, model IDs, timeouts and an offline save action. Custom profiles open these fields immediately; existing saved values remain intact. The saved-profile toolbar appears only after at least one profile exists. Changing the provider or endpoint clears its credential and remember-key choice.
 
 ### Navigation
 
 The header owns navigation. The task switcher (current task and a chevron) opens a menu of this app's tasks, or of PowerPoint's four workflows; PowerPoint's three text tasks then sit in a segmented control. The model button names the current model and opens a menu of models plus "Model settings…". The overflow menu holds Chat, Model settings and User guide, the language item (named in the language it switches to, so a reader of either language can find it) and, in the browser demo, the app choice. From 960px the tasks are pivot tabs and the pages are buttons. Other pages show a back button (返回工作台) and their title. Inside Office the app is fixed, so it isn't shown. Menus follow the ARIA menu-button pattern; tabs use manual activation, because switching a task clears its result. Busy work disables the switchers, the page items and back, as before.
+
+After navigating, focus moves to the new page's h1 without scrolling, so the page is announced and its remembered scroll position kept; it never moves on first load. Each page's h1 is visually hidden, because the header shows the title, and Back focuses the work page's.
 
 Within a PowerPoint workflow, the toolbar holds tools, not navigation. Each toggle opens its panel under the row of toggles; Escape on the toggle or inside the panel closes it and returns focus to the toggle. The filmstrip selects slides with the arrow keys, Home and End, and the selected thumbnail carries `aria-current`.
 
@@ -234,6 +237,16 @@ Slide preview numbers reserve two nonshrinking characters so narrow Office panes
 **Pinned bar.** Every result ends with one bar, a group named for what it does: 使用这份草稿, 应用改动 or 使用这张图表. A muted note says where the main action puts the result; Download comes next, then the main action. A deck's main action is the first one PowerPoint allows (insert after the selected slide, append, open in PowerPoint, edit a working copy), and the others sit behind 更多使用方式. Confirmations open inside the bar, as does 插在第几页之后 for a chart; 返回预览 and 返回检查 return focus to the button or toggle that opened them. The bar sticks to the bottom of the view while its result scrolls under it. A field that takes focus in the result moves clear of it, and its buttons wrap, right-aligned, before a label is cut short. While busy, out of date or after an insert attempt, inserting is disabled, as before.
 
 **Messages.** The last notice and the progress line sit above the workflow as message bars, dismissed with 关闭; warnings about the inputs or a result appear where they apply.
+
+### Settings, Chat and Guide
+
+**Settings** reads as sections under headings, each under a 1px line, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接 (the service, the key, Advanced as a disclosure, and 连接并保存), 配置管理 (import, export and delete) and 关于 (the version). From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
+
+**Chat** has the workbench's model menu (src/shell/ModelMenu.tsx) and 清空对话 in one row, then a plain list: your messages on `surface`, answers on the page, with no avatars or bubbles. Once a conversation starts the input is pinned to the bottom of the view, and a new exchange is revealed above it; before that it follows the suggestions, so a short pane never hides them. The menu is disabled while a reply runs; when the shared service is unavailable only its models are, so 模型设置… stays reachable.
+
+**Guide** has no hero: the three steps, then short sections under 1px lines, ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
+
+**Empty states** are one sentence with the next action, such as Edit slides' 读取页面后，填写编辑要求并生成修改方案。
 
 ### Cards / Containers
 

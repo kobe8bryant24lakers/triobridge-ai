@@ -32,15 +32,26 @@ const THEME_TOKENS = [
   'host-word',
   'host-excel',
   'host-powerpoint',
+  // The select's chevron, drawn in the muted colour of each theme.
+  'select-chevron',
 ];
 
-/** The custom properties declared in the first top-level block matching `selector`. */
+/** The body of the first top-level block whose selector list includes `selector`. */
+function blockBody(selector: string): string {
+  const css = (existsSync(join(root, TOKEN_FILE)) ? read(TOKEN_FILE) : '').replace(
+    /\/\*[\s\S]*?\*\//g,
+    '',
+  );
+  for (const [, selectors, body] of css.matchAll(/(?:^|\n)([^{}@\s][^{}]*?)\s*\{([^{}]*)\}/g))
+    if (selectors.split(',').some((item) => item.trim() === selector)) return body;
+  return '';
+}
+/** The custom properties declared in that block. */
 function block(selector: string): Map<string, string> {
-  const css = existsSync(join(root, TOKEN_FILE)) ? read(TOKEN_FILE) : '';
-  const escaped = selector.replace(/[[\]'"]/g, (c) => `\\${c}`);
-  const match = new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`).exec(css);
   const tokens = new Map<string, string>();
-  for (const [, name, value] of (match?.[1] ?? '').matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g))
+  for (const [, name, value] of blockBody(selector).matchAll(
+    /--([a-z0-9-]+)\s*:\s*((?:"[^"]*"|'[^']*'|[^;'"])+);/g,
+  ))
     tokens.set(name, value.trim());
   return tokens;
 }
@@ -90,6 +101,18 @@ describe('design tokens', () => {
   it('defines every colour token in light and dark', () => {
     expect([...dark().keys()].sort()).toEqual([...THEME_TOKENS].sort());
     for (const name of THEME_TOKENS) expect(light().has(name), `--${name} in light`).toBe(true);
+  });
+
+  it('applies the light tokens to light islands inside a dark page', () => {
+    // A preview marked data-theme="light" keeps its output colours in dark mode.
+    expect(block("[data-theme='light']")).toEqual(light());
+    expect(light().size).toBeGreaterThan(THEME_TOKENS.length);
+    expect(blockBody("[data-theme='light']")).toMatch(/color-scheme:\s*light/);
+  });
+
+  it('draws the select chevron in the muted colour of each theme', () => {
+    expect(light().get('select-chevron')).toMatch(/^url\("data:image\/svg\+xml,.*%23586178/);
+    expect(dark().get('select-chevron')).toMatch(/^url\("data:image\/svg\+xml,.*%239aa4bc/i);
   });
 
   it('meets WCAG AA contrast in both themes', () => {

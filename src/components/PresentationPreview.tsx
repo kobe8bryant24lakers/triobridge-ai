@@ -35,7 +35,7 @@ export function ChartPreview({
   let angle = -Math.PI / 2;
   const pie = kind === 'pie' || kind === 'doughnut';
   return (
-    <figure className="chart-preview">
+    <figure className="chart-preview" data-theme="light">
       <svg
         viewBox="0 0 560 290"
         role="img"

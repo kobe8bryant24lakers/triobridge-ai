@@ -538,6 +538,7 @@ export function ThemeDesigner({
               {saved.includes(selected!) && (
                 <div
                   className="theme-saved-preview"
+                  data-theme="light"
                   style={{
                     background: selectedTheme.background,
                     color: selectedTheme.ink,

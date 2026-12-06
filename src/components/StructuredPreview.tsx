@@ -13,7 +13,7 @@ export function ReportPreview({ report }: { report: ReportContent }) {
   const labels = reportSourceLabels(report);
   const references = reportReferences(report);
   return (
-    <article className="report-preview">
+    <article className="report-preview" data-theme="light">
       <h3>{report.title}</h3>
       {report.sections.map((section, i) => (
         <section key={i}>

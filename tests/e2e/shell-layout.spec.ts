@@ -1,42 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
-import { openOverflow, openPage } from './shell-helpers';
+import { openOverflow, openPage, useLanguage, useTestModel } from './shell-helpers';
 
 const OFFICE_PANE = '/tests/e2e/fixtures/office-pane.html';
-
-async function useLanguage(page: Page, language: 'zh-CN' | 'en') {
-  await page.addInitScript(
-    (value) => localStorage.setItem('triobridge.ui-language.v1', value),
-    language,
-  );
-}
-
-async function useTestModel(page: Page, answer: string, name = '合成测试模型', model = 'test') {
-  await page.addInitScript(
-    (profiles) => localStorage.setItem('triobridge.profiles.v1', profiles),
-    JSON.stringify({
-      version: 1,
-      activeId: 'test',
-      profiles: [
-        {
-          id: 'test',
-          name,
-          baseUrl: 'https://example.test/v1',
-          model,
-          apiKey: '',
-          rememberKey: false,
-          timeoutSeconds: 5,
-        },
-      ],
-    }),
-  );
-  await page.route('https://example.test/v1/chat/completions', (route) =>
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ choices: [{ message: { content: answer } }] }),
-    }),
-  );
-}
 
 /** Boxes of the header and its direct children, and whether the page scrolls sideways. */
 const headerLayout = (page: Page) =>
@@ -161,7 +126,8 @@ test('the chat input stays pinned and a long answer starts in view', async ({ pa
 });
 
 test('the input does not cover the suggestions before a conversation starts', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 760 });
+  // A short pane, where a pinned input would sit over the suggestions.
+  await page.setViewportSize({ width: 360, height: 560 });
   await page.goto('/');
   await openPage(page, '对话模式');
   const suggestions = (await page.getByRole('group', { name: '提问示例' }).boundingBox())!;

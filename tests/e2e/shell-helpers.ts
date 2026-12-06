@@ -49,3 +49,45 @@ export async function expectTask(page: Page, name: string): Promise<void> {
     );
   else await expect(taskTrigger(page)).toHaveAccessibleName(new RegExp(`(：|: )${name}$`));
 }
+
+/** Sets the interface language before the page loads. */
+export async function useLanguage(page: Page, language: 'zh-CN' | 'en'): Promise<void> {
+  await page.addInitScript(
+    (value) => localStorage.setItem('triobridge.ui-language.v1', value),
+    language,
+  );
+}
+
+/** Saves one local model profile whose chat completions always return `answer`. */
+export async function useTestModel(
+  page: Page,
+  answer: string,
+  name = '合成测试模型',
+  model = 'test',
+): Promise<void> {
+  await page.addInitScript(
+    (profiles) => localStorage.setItem('triobridge.profiles.v1', profiles),
+    JSON.stringify({
+      version: 1,
+      activeId: 'test',
+      profiles: [
+        {
+          id: 'test',
+          name,
+          baseUrl: 'https://example.test/v1',
+          model,
+          apiKey: '',
+          rememberKey: false,
+          timeoutSeconds: 5,
+        },
+      ],
+    }),
+  );
+  await page.route('https://example.test/v1/chat/completions', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ choices: [{ message: { content: answer } }] }),
+    }),
+  );
+}
