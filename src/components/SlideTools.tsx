@@ -681,6 +681,7 @@ function SlideMap({
   return (
     <svg
       className="ppt-slide-map"
+      data-theme="light"
       viewBox={`0 0 ${size.width} ${size.height}`}
       aria-hidden="true"
       style={fillStyle(background, image)}

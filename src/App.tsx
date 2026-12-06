@@ -247,9 +247,9 @@ export default function App({ officeBridge }: Props) {
                 {t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}
               </summary>
               {host === 'word' ? (
-                <WordTextPreview text={demoDocument} />
+                <WordTextPreview text={demoDocument} data-theme="light" />
               ) : (
-                <pre>{demoDocument}</pre>
+                <pre data-theme="light">{demoDocument}</pre>
               )}
             </details>
           )}

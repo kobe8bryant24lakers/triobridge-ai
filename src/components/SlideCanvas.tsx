@@ -270,6 +270,7 @@ export function SceneCanvas({
       <figure
         ref={frame}
         className="slide-canvas"
+        data-theme="light"
         aria-label={decorative ? undefined : label}
         aria-hidden={decorative ? true : undefined}
         style={{ aspectRatio: `${size.width} / ${size.height}` }}

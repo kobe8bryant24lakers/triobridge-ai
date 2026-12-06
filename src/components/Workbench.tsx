@@ -1652,6 +1652,7 @@ export function Workbench({
                 </p>
               )}
               <div
+                data-theme="light"
                 className={`result-content${editing ? ' result-content--editing' : showMarkup && markup ? ' result-content--markup' : ''}`}
                 tabIndex={editing ? undefined : 0}
                 role="region"
