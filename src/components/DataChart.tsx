@@ -506,6 +506,14 @@ export function DataChart({
           <MessageBar intent="warning">{parsed.error}</MessageBar>
         )}
       </section>
+      {!(parsed.table && parsed.data) && (
+        <p className="ppt-empty">
+          {t(
+            '粘贴含表头的数据，或选择素材中的表格。',
+            'Paste data with headers, or choose a table from your files.',
+          )}
+        </p>
+      )}
       {parsed.table && parsed.data && (
         <section className="ppt-result" aria-label={t('图表预览', 'Chart preview')}>
           <h2>{title || t('图表预览', 'Chart preview')}</h2>
