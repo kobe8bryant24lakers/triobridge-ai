@@ -32,6 +32,9 @@ test('edit a generated working copy twice, keep other sessions, and download the
   const tools = page.getByRole('group', { name: '页面工具' });
   await expect(editor.getByRole('heading', { name: '编辑生成稿工作副本' })).toBeVisible();
   await expect(tools).toBeInViewport({ ratio: 1 });
+  // ...and not under the sticky header.
+  const header = (await page.getByRole('banner').boundingBox())!;
+  expect((await tools.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
   await expect(tools.getByRole('button', { name: '直接改文字' })).toHaveAttribute(
     'aria-expanded',
     'true',
