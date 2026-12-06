@@ -4,9 +4,12 @@ import { getUiLanguage, t } from '../i18n';
 import { HOST_NAMES } from '../core/tasks';
 import { createNativeBridge } from './office';
 import { nativeWorkbench } from './transport';
+import { followSystemTheme } from '../shell/theme';
 import '../styles.css';
 
 document.documentElement.lang = getUiLanguage();
+// The standalone window follows the system theme from the first frame.
+followSystemTheme();
 const native = nativeWorkbench();
 if (native)
   document.title = HOST_NAMES[native.host] + t(' 工作台 · 三桥 AI', ' Workbench · TrioBridge AI');
