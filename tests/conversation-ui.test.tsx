@@ -58,6 +58,27 @@ afterEach(() => {
 });
 
 describe('read-only conversation', () => {
+  it('disables the model menu while a reply runs, and keeps Model settings in it', async () => {
+    let answer!: (text: string) => void;
+    reply.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { onSettings } = renderConversation();
+    const menu = screen.getByRole('button', { name: /^当前模型：Test model · test-model/ });
+    await send('第一个问题');
+    expect(menu).toBeDisabled();
+    await act(async () => answer('回答。'));
+    expect(menu).toBeEnabled();
+    await userEvent.click(menu);
+    await userEvent.click(screen.getByRole('menuitem', { name: '模型设置…' }));
+    expect(onSettings).toHaveBeenCalled();
+  });
+
+  it('keeps the old model controls out of the page', () => {
+    renderConversation();
+    expect(screen.queryByLabelText('对话模型')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '打开对话模型设置' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: '本次对话' })).not.toBeInTheDocument();
+  });
+
   it('keeps focus in the chat input after clicking Send', async () => {
     reply.mockResolvedValueOnce('回答。');
     renderConversation();
@@ -192,11 +213,15 @@ describe('read-only conversation', () => {
       onBusyChange: vi.fn(),
     };
     const { rerender } = render(<Conversation {...props} />);
-    await userEvent.selectOptions(screen.getByLabelText('对话模型'), 'b');
+    // Chat chooses its model from the same menu as the workbench.
+    await userEvent.click(screen.getByRole('button', { name: /^当前模型：/ }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: /^b · b/ }));
+    expect(onChooseModel).toHaveBeenCalledWith('b');
     const latest = { ...props.profiles, activeId: 'c', revision: 3 };
     rerender(<Conversation {...props} profiles={latest} />);
     await act(async () => finish());
-    expect(screen.getByLabelText('对话模型')).toHaveValue('c');
+    // The shared state wins: the menu shows the model it says is active.
+    expect(screen.getByRole('button', { name: /^当前模型：c · c/ })).toBeInTheDocument();
     reply.mockResolvedValueOnce('使用最新模型回答。');
     await send('请解释这个概念。');
     expect(await screen.findByText('使用最新模型回答。')).toBeInTheDocument();

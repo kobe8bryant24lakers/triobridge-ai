@@ -1,13 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  ArrowRight,
-  LoaderCircle,
-  Send,
-  Settings2,
-  ShieldCheck,
-  Square,
-  Trash2,
-} from '../ui/icons';
+import { ArrowRight, LoaderCircle, Send, ShieldCheck, Square, Trash2 } from '../ui/icons';
 import {
   MAX_CONVERSATION_INPUT_LENGTH,
   replyToConversation,
@@ -20,6 +12,7 @@ import { t, useUiLanguage } from '../i18n';
 import { uiMessage } from '../i18n-errors';
 import { officeError } from '../office/bridge';
 import { WordTextPreview } from './WordTextPreview';
+import { ModelMenu } from '../shell/ModelMenu';
 
 interface Props {
   host: HostKind;
@@ -199,34 +192,30 @@ export function Conversation({
       <h1 id="page-title-conversation" className="sr-only" tabIndex={-1}>
         {t('对话模式', 'Chat')}
       </h1>
-      <div className="model-strip">
-        <div className="model-select">
-          <label htmlFor="conversation-model">{t('对话模型', 'Conversation model')}</label>
-          <select
-            id="conversation-model"
-            value={modelId}
-            disabled={active || unavailable}
-            onChange={(event) => void chooseModel(event.target.value)}
-          >
-            <option value="" disabled>
-              {t('请添加模型', 'Add a model')}
-            </option>
-            {profiles.profiles.map((profile) => (
-              <option key={profile.id} value={profile.id}>
-                {profile.name} · {profile.model}
-                {customFormatSuffix(profile)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <button
-          className="icon-button"
-          onClick={onSettings}
+      <div className="conversation-toolbar">
+        {/* The workbench's model menu; Model settings… stays reachable while models aren't. */}
+        <ModelMenu
+          models={profiles.profiles.map((profile) => ({
+            id: profile.id,
+            label: `${profile.name} · ${profile.model}${customFormatSuffix(profile)}`,
+            short: profile.name,
+          }))}
+          modelId={modelId}
+          onChooseModel={(id) => void chooseModel(id)}
+          onSettings={onSettings}
           disabled={active}
-          aria-label={t('打开对话模型设置', 'Open conversation model settings')}
-          title={t('模型设置', 'Model Settings')}
+          modelsDisabled={unavailable}
+        />
+        <button
+          className="text-button"
+          disabled={active || !exchanges.length}
+          onClick={() => {
+            setExchanges([]);
+            input.current?.focus();
+          }}
         >
-          <Settings2 size={19} aria-hidden="true" />
+          <Trash2 size={15} aria-hidden="true" />
+          {t('清空对话', 'Clear conversation')}
         </button>
       </div>
       <p className="conversation-boundary">
@@ -263,20 +252,6 @@ export function Conversation({
           {uiMessage(modelError)}
         </p>
       )}
-      <div className="conversation-toolbar">
-        <h2>{t('本次对话', 'This conversation')}</h2>
-        <button
-          className="text-button"
-          disabled={active || !exchanges.length}
-          onClick={() => {
-            setExchanges([]);
-            input.current?.focus();
-          }}
-        >
-          <Trash2 size={15} aria-hidden="true" />
-          {t('清空对话', 'Clear conversation')}
-        </button>
-      </div>
       {exchanges.length ? (
         <div
           className="conversation-transcript"
@@ -355,8 +330,8 @@ export function Conversation({
       )}
       <form
         ref={composer}
-        // Pin only once there is a conversation to scroll; before that it would cover the suggestions.
-        className={`conversation-composer${exchanges.length ? ' pinned' : ''}`}
+        // Pinned to the bottom of the view; the newest exchange is revealed above it.
+        className="conversation-composer"
         onSubmit={(event) => {
           event.preventDefault();
           void send();

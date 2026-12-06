@@ -1,5 +1,6 @@
 import { t } from '../i18n';
 import { HeaderPortal, type HeaderSlots } from '../shell/header-slots';
+import { ModelMenu, type ModelChoice } from '../shell/ModelMenu';
 import { MenuButton, type MenuEntry } from '../ui/MenuButton';
 import { Tabs } from '../ui/Tabs';
 
@@ -8,13 +9,7 @@ export interface WorkbenchChoice {
   label: string;
 }
 
-export interface WorkbenchModel {
-  id: string;
-  /** The full name in the menu, such as "Name · model-id". */
-  label: string;
-  /** The short name on the button. */
-  short: string;
-}
+export type WorkbenchModel = ModelChoice;
 
 export interface WorkbenchHeaderProps {
   slots: HeaderSlots | null | undefined;
@@ -48,11 +43,6 @@ export function WorkbenchHeader({
   panelId,
 }: WorkbenchHeaderProps) {
   const choice = choices.find((item) => item.id === selected)?.label ?? '';
-  const current = models.find((model) => model.id === modelId);
-  const short =
-    current?.short ??
-    (models.length ? t('选择模型', 'Choose a model') : t('添加模型', 'Add a model'));
-  const full = current?.label ?? short;
 
   const switcher = slots?.wide ? (
     <Tabs
@@ -86,35 +76,12 @@ export function WorkbenchHeader({
   );
 
   const modelMenu = (
-    <MenuButton
-      className="workbench-model-menu"
-      variant="secondary"
-      size="compact"
-      align="end"
-      label={short}
-      accessibleLabel={t('当前模型：', 'Current model: ') + full}
-      title={full}
-      menuLabel={t('模型', 'Models')}
-      chevron
+    <ModelMenu
+      models={models}
+      modelId={modelId}
+      onChooseModel={onChooseModel}
+      onSettings={onSettings}
       disabled={disabled}
-      entries={[
-        ...models.map((model): MenuEntry => ({
-          kind: 'radio',
-          id: model.id,
-          label: model.label,
-          checked: model.id === modelId,
-          onSelect: () => {
-            if (model.id !== modelId) onChooseModel(model.id);
-          },
-        })),
-        ...(models.length ? [{ kind: 'separator', id: 'models-end' } as const] : []),
-        {
-          kind: 'item',
-          id: 'model-settings',
-          label: t('模型设置…', 'Model settings…'),
-          onSelect: onSettings,
-        },
-      ]}
     />
   );
 

@@ -567,27 +567,6 @@ pre {
   flex: 1;
   min-width: 0;
 }
-.model-strip {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 7px 10px 7px 15px;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.model-select {
-  display: flex;
-  flex: 1;
-  align-items: center;
-  gap: 17px;
-  min-width: 0;
-}
-.model-select label {
-  color: var(--muted);
-  font-size: 12px;
-  flex: 0 0 auto;
-}
 .conversation {
   max-width: 880px;
   margin-inline: auto;
@@ -614,10 +593,7 @@ pre {
   gap: 8px 16px;
 }
 .conversation-toolbar {
-  margin-bottom: 12px;
-}
-.conversation-toolbar h2 {
-  margin: 0;
+  margin-bottom: 4px;
 }
 .conversation-empty {
   padding: 28px 0 32px;
@@ -645,9 +621,10 @@ pre {
 .conversation-exchange + .conversation-exchange {
   border-top: 1px solid var(--line);
 }
+/* A plain list: your messages on the surface, answers on the page. */
 .conversation-question {
   padding: 12px 16px;
-  background: var(--brand-tint);
+  background: var(--surface);
   border-radius: var(--radius);
 }
 .conversation-question p {
@@ -691,15 +668,14 @@ pre {
   gap: 8px;
   color: var(--muted);
 }
+/* The input stays pinned to the bottom of the view while the conversation scrolls. */
 .conversation-composer {
-  margin-top: 12px;
-  padding: 12px 0;
-  background: var(--bg);
-}
-.conversation-composer.pinned {
   position: sticky;
   bottom: 0;
   z-index: 3;
+  margin-top: 12px;
+  padding: 12px 0;
+  background: var(--bg);
   border-top: 1px solid var(--line);
 }
 .conversation-composer label {
@@ -769,13 +745,6 @@ pre {
 .editing-conversation-result:focus-visible {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
-}
-.model-select select {
-  border: 0;
-  background-color: transparent;
-  font-size: 13px;
-  min-width: 0;
-  padding-left: 0;
 }
 .demo-note {
   display: flex;
@@ -1612,19 +1581,6 @@ summary {
   h1 {
     font-size: 24px;
   }
-  .model-strip {
-    padding-left: 11px;
-    gap: 4px;
-  }
-  .model-select {
-    gap: 9px;
-  }
-  .model-select label {
-    font-size: 11px;
-  }
-  .model-select select {
-    font-size: 12px;
-  }
   .demo-note {
     font-size: 11px;
     margin-bottom: 22px;
@@ -1651,8 +1607,7 @@ summary {
   .table-editor textarea {
     font-size: 16px;
   }
-  select,
-  .model-select select {
+  select {
     font-size: 16px;
   }
   .inline-label .muted {
