@@ -13,23 +13,11 @@
   padding: 0;
 }
 
-/* Buttons inside the workflows take the Office sizes. */
-.presentation-workspace :is(.primary, .secondary, .danger) {
-  min-height: 36px;
-  padding: 0 12px;
-  font-size: 14px;
-  line-height: 1.2;
-}
+/* Icon buttons inside the workflows take the Office size. */
 .presentation-workspace .icon-button {
   width: 32px;
   height: 32px;
   flex-basis: 32px;
-}
-/* A file picker is a label styled as a button: centre its text like a button's. */
-.presentation-workspace label:is(.primary, .secondary, .danger) {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
 }
 
 /* From 960px each workflow is two columns under its toolbar: its inputs, then its result.

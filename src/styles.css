@@ -489,13 +489,22 @@ pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+/* Office-sized buttons on every page: 36px, like the controls in src/ui. */
 .primary,
 .secondary,
 .danger {
-  min-height: 44px;
-  padding: 11px 16px;
+  min-height: 36px;
+  padding: 0 12px;
   border-radius: var(--radius);
+  font-size: 14px;
   font-weight: 600;
+  line-height: 1.2;
+}
+/* A file picker is a label styled as a button: it centres its text like a button. */
+label:is(.primary, .secondary, .danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 .primary {
   background: var(--brand);
