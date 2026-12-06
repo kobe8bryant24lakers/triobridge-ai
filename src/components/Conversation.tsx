@@ -330,8 +330,9 @@ export function Conversation({
       )}
       <form
         ref={composer}
-        // Pinned to the bottom of the view; the newest exchange is revealed above it.
-        className="conversation-composer"
+        // Pinned once there is a conversation, with the newest exchange revealed above it.
+        // Before that it follows the suggestions, so in a short pane it never covers them.
+        className={`conversation-composer${exchanges.length ? ' pinned' : ''}`}
         onSubmit={(event) => {
           event.preventDefault();
           void send();

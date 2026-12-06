@@ -242,7 +242,7 @@ Slide preview numbers reserve two nonshrinking characters so narrow Office panes
 
 **Settings** reads as sections under headings, each under a 1px line, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接 (the service, the key, Advanced as a disclosure, and 连接并保存), 配置管理 (import, export and delete) and 关于 (the version). From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
 
-**Chat** has the workbench's model menu (src/shell/ModelMenu.tsx) and 清空对话 in one row, then a plain list: your messages on `surface`, answers on the page, with no avatars or bubbles. The input is always pinned to the bottom of the view, and a new exchange is revealed above it. The menu is disabled while a reply runs; when the shared service is unavailable only its models are, so 模型设置… stays reachable.
+**Chat** has the workbench's model menu (src/shell/ModelMenu.tsx) and 清空对话 in one row, then a plain list: your messages on `surface`, answers on the page, with no avatars or bubbles. Once a conversation starts the input is pinned to the bottom of the view, and a new exchange is revealed above it; before that it follows the suggestions, so a short pane never hides them. The menu is disabled while a reply runs; when the shared service is unavailable only its models are, so 模型设置… stays reachable.
 
 **Guide** has no hero: the three steps, then short sections under 1px lines, ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
 

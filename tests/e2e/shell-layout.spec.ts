@@ -126,7 +126,8 @@ test('the chat input stays pinned and a long answer starts in view', async ({ pa
 });
 
 test('the input does not cover the suggestions before a conversation starts', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 760 });
+  // A short pane, where a pinned input would sit over the suggestions.
+  await page.setViewportSize({ width: 360, height: 560 });
   await page.goto('/');
   await openPage(page, '对话模式');
   const suggestions = (await page.getByRole('group', { name: '提问示例' }).boundingBox())!;

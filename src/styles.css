@@ -677,15 +677,17 @@ label:is(.primary, .secondary, .danger) {
   gap: 8px;
   color: var(--muted);
 }
-/* The input stays pinned to the bottom of the view while the conversation scrolls. */
 .conversation-composer {
-  position: sticky;
-  bottom: 0;
-  z-index: 3;
   margin-top: 12px;
   padding: 12px 0;
   background: var(--bg);
   border-top: 1px solid var(--line);
+}
+/* Once there is a conversation, the input stays pinned to the bottom of the view. */
+.conversation-composer.pinned {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
 }
 .conversation-composer label {
   margin-bottom: 8px;
