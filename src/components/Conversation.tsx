@@ -195,15 +195,10 @@ export function Conversation({
 
   return (
     <section className="conversation" aria-label={t('对话工作区', 'Conversation workspace')}>
-      <div className="page-heading">
-        <h1>{t('对话模式', 'Chat')}</h1>
-        <p>
-          {t(
-            '了解插件用法、梳理 PPT 思路，或聊聊其他问题。',
-            'Get help with the add-in, plan a presentation, or ask about anything else.',
-          )}
-        </p>
-      </div>
+      {/* The header shows the title; this h1 is for screen readers and focus. */}
+      <h1 id="page-title-conversation" className="sr-only" tabIndex={-1}>
+        {t('对话模式', 'Chat')}
+      </h1>
       <div className="model-strip">
         <div className="model-select">
           <label htmlFor="conversation-model">{t('对话模型', 'Conversation model')}</label>

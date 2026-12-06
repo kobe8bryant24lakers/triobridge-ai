@@ -567,14 +567,6 @@ pre {
   flex: 1;
   min-width: 0;
 }
-.page-heading {
-  margin-bottom: 26px;
-}
-.page-heading p {
-  font-size: 13px;
-  color: var(--muted);
-  margin-bottom: 0;
-}
 .model-strip {
   display: flex;
   gap: 10px;
@@ -1609,12 +1601,6 @@ summary {
   }
   h1 {
     font-size: 24px;
-  }
-  .page-heading {
-    margin-bottom: 21px;
-  }
-  .page-heading p {
-    font-size: 12px;
   }
   .model-strip {
     padding-left: 11px;

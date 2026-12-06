@@ -79,12 +79,22 @@ export default function App({ officeBridge }: Props) {
   // Each page keeps its own scroll position; a page not visited yet opens at the top.
   const scrollMemory = useRef<Partial<Record<Page, number>>>({});
   const scrollRoot = () => document.scrollingElement ?? document.documentElement;
+  // After navigating (never on first load), focus moves to the new page's h1, so a screen
+  // reader announces the page and the keyboard continues from its top.
+  const focusHeading = useRef(false);
   function navigate(next: Page) {
     scrollMemory.current[page] = scrollRoot().scrollTop;
+    focusHeading.current = true;
     setPage(next);
   }
   useLayoutEffect(() => {
     scrollRoot().scrollTop = scrollMemory.current[page] ?? 0;
+  }, [page]);
+  useEffect(() => {
+    if (!focusHeading.current) return;
+    focusHeading.current = false;
+    // preventScroll keeps the page's remembered scroll position.
+    document.getElementById(`page-title-${page}`)?.focus({ preventScroll: true });
   }, [page]);
   function switchHost(next: HostKind) {
     if (next === host) {
@@ -145,7 +155,9 @@ export default function App({ officeBridge }: Props) {
           </>
         ) : page === 'help' ? (
           <section className="help-page">
-            <h1>{t('把 AI 接入你的工作', 'Using TrioBridge AI in Office')}</h1>
+            <h1 id="page-title-help" className="sr-only" tabIndex={-1}>
+              {t('使用指南', 'User guide')}
+            </h1>
             <p>
               {t(
                 '支持 Mac 与 Windows，不要求订阅 Microsoft 365。永久授权版 Office 的可用功能由版本和运行环境决定。',

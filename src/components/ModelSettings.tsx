@@ -114,11 +114,20 @@ interface Props {
   sharedActions?: SharedModelActions;
 }
 
+/** The page's h1. The header shows the title, so it is for screen readers and focus. */
+function SettingsHeading() {
+  return (
+    <h1 id="page-title-settings" className="sr-only" tabIndex={-1}>
+      {t('模型设置', 'Model settings')}
+    </h1>
+  );
+}
+
 export function ModelSettings({ state, onSave, sharedActions }: Props) {
   if (state.mode === 'checking')
     return (
-      <section className="settings-page" aria-labelledby="settings-title">
-        <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
+      <section className="settings-page" aria-labelledby="page-title-settings">
+        <SettingsHeading />
         <p role="status">{t('正在检查共享配置…', 'Checking shared settings…')}</p>
       </section>
     );
@@ -305,16 +314,8 @@ function LocalModelSettings({
     });
   }
   return (
-    <section className="settings-page" aria-labelledby="settings-title">
-      <div className="page-heading">
-        <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
-        <p>
-          {t(
-            '选择服务，填入 API Key，即可连接。',
-            'Choose a service and enter its API key to connect.',
-          )}
-        </p>
-      </div>
+    <section className="settings-page" aria-labelledby="page-title-settings">
+      <SettingsHeading />
       <p className="model-scope-note">
         {t(
           '仅此应用 · 配置不会自动同步到其他 Office 应用。',
@@ -977,16 +978,8 @@ function SharedModelSettings({
   }
 
   return (
-    <section className="settings-page" aria-labelledby="settings-title">
-      <div className="page-heading">
-        <h1 id="settings-title">{t('连接你的模型', 'Connect your model')}</h1>
-        <p>
-          {t(
-            '配置一次，在 Word、Excel 和 PowerPoint 中使用。',
-            'Set up a model once to use it in Word, Excel and PowerPoint.',
-          )}
-        </p>
-      </div>
+    <section className="settings-page" aria-labelledby="page-title-settings">
+      <SettingsHeading />
       <p className="model-scope-note">
         <strong>{t('本机共享', 'Shared on this device')}</strong>{' '}
         {t(
