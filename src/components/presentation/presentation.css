@@ -25,6 +25,16 @@
   height: 32px;
   flex-basis: 32px;
 }
+/* A file picker is a label styled as a button: centre its text like a button's. */
+.presentation-workspace label:is(.primary, .secondary, .danger) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+/* Fields read as body text, not in their labels' bold. */
+.presentation-workspace label :is(input, select, textarea) {
+  font-weight: 400;
+}
 
 /* From 960px each workflow is two columns under its toolbar: its inputs, then its result.
    The inputs are 240px wide (300px from 1200px), plus the gap before the divider. */
@@ -160,6 +170,11 @@
   flex: 0 1 auto;
 }
 .ppt-insert-bar .ppt-confirm {
+  margin: 0;
+}
+/* A slide number needs a short field. */
+.ppt-insert-after {
+  max-width: 200px;
   margin: 0;
 }
 /* What gets focus in a result scrolls clear of the pinned bar. */

@@ -1,6 +1,6 @@
 import type { PresentationInsertTarget } from '../presentation/types';
 import { t, getUiLanguage } from '../i18n';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Download, Sparkles } from '../ui/icons';
 import { CHART_LABELS, chartData, tableFromText } from '../presentation/charts';
 import { allTables } from '../presentation/content';
@@ -16,6 +16,8 @@ import {
   type EditingTurn,
 } from '../core/editing-conversation';
 import { EditingConversation } from './EditingConversation';
+import { MessageBar } from '../ui/MessageBar';
+import { InsertBar } from './presentation/InsertBar';
 
 export function DataChart({
   context,
@@ -46,6 +48,8 @@ export function DataChart({
     [inserted, setInserted] = useState('');
   const [after, setAfter] = useState(''),
     [location, setLocation] = useState<{ target: PresentationInsertTarget; id: string }>();
+  // 返回预览 returns focus to the button that opened the confirmation.
+  const insertFrom = useRef<HTMLElement | null>(null);
   async function reviewInsertion() {
     if (!after || !access) {
       setLocation(undefined);
@@ -311,13 +315,6 @@ export function DataChart({
     <div className="ppt-flow">
       <section className="ppt-compose" aria-label={t('数据图表设置', 'Chart settings')}>
         {sources}
-        <h2>{t('把数据变成可编辑图表', 'Create an editable chart')}</h2>
-        <p className="field-help">
-          {t(
-            '使用素材中的表格，或粘贴 Excel 区域。图表与内嵌数据一同写入 PPT，可继续编辑。',
-            'Select a source table or paste cells from Excel. The slide includes the chart and its editable data.',
-          )}
-        </p>
         <label>
           {t('数据来源', 'Data source')}
           <select
@@ -506,9 +503,7 @@ export function DataChart({
         </button>
         {reason && <p className="field-help">{reason}</p>}
         {parsed.error && (pasted || source !== 'paste') && (
-          <p className="notice warning" role="status">
-            {parsed.error}
-          </p>
+          <MessageBar intent="warning">{parsed.error}</MessageBar>
         )}
       </section>
       {parsed.table && parsed.data && (
@@ -566,71 +561,82 @@ export function DataChart({
               stale={conversationOutdated}
             />
           )}
-          <div className="button-row ppt-export">
-            <button
-              className="primary"
-              disabled={busy || !title.trim()}
-              onClick={() => void exportChart('download')}
-            >
-              <Download size={16} />
-              {t('下载图表 PPT', 'Download chart slide')}
-            </button>
+          <InsertBar
+            label={t('使用这张图表', 'Use this chart')}
+            download={{
+              label: t('下载图表 PPT', 'Download chart slide'),
+              icon: <Download size={16} />,
+              disabled: busy || !title.trim(),
+              onClick: () => void exportChart('download'),
+            }}
+            primary={
+              access?.capabilities.insert
+                ? {
+                    label:
+                      inserted === fingerprint
+                        ? t('已尝试插入，请检查末尾', 'Insertion attempted. Check the last slide.')
+                        : t('插入可编辑图表', 'Insert editable chart'),
+                    disabled: busy || !title.trim() || inserted === fingerprint,
+                    onClick: (event) => {
+                      insertFrom.current = event.currentTarget;
+                      void reviewInsertion();
+                    },
+                  }
+                : undefined
+            }
+          >
             {access?.capabilities.insert && (
-              <button
-                className="secondary"
-                disabled={busy || !title.trim() || inserted === fingerprint}
-                onClick={() => void reviewInsertion()}
-              >
-                {inserted === fingerprint
-                  ? t('已尝试插入，请检查末尾', 'Insertion attempted. Check the last slide.')
-                  : t('插入可编辑图表', 'Insert editable chart')}
-              </button>
-            )}
-          </div>
-          {access?.capabilities.insert && (
-            <label className="field-label">
-              {t('插在第几页之后', 'Insert after slide')}
-              <input
-                type="number"
-                min={1}
-                value={after}
-                disabled={busy}
-                placeholder={t('默认在末尾', 'End of deck by default')}
-                onChange={(e) => {
-                  setAfter(e.target.value);
-                  setConfirm(false);
-                  setLocation(undefined);
-                }}
-              />
-            </label>
-          )}
-          {confirm && (
-            <div className="ppt-confirm">
-              <p>
-                {location
-                  ? t(
-                      `在第 ${after} 页后新增 1 页可编辑图表。`,
-                      `Insert one editable chart after slide ${after}.`,
-                    )
-                  : t(
-                      '在当前演示稿末尾新增 1 页图表。图表可继续编辑，原有页面保留。',
-                      'Append one editable chart slide to the end of the current deck.',
-                    )}
-              </p>
-              <div className="button-row">
-                <button
-                  className="primary"
+              <label className="field-label ppt-insert-after">
+                {t('插在第几页之后', 'Insert after slide')}
+                <input
+                  type="number"
+                  min={1}
+                  value={after}
                   disabled={busy}
-                  onClick={() => void exportChart('insert')}
-                >
-                  {t('确认插入图表页', 'Confirm chart insertion')}
-                </button>
-                <button className="secondary" disabled={busy} onClick={() => setConfirm(false)}>
-                  {t('返回预览', 'Back to preview')}
-                </button>
+                  placeholder={t('默认在末尾', 'End of deck by default')}
+                  onChange={(e) => {
+                    setAfter(e.target.value);
+                    setConfirm(false);
+                    setLocation(undefined);
+                  }}
+                />
+              </label>
+            )}
+            {confirm && (
+              <div className="ppt-confirm">
+                <p>
+                  {location
+                    ? t(
+                        `在第 ${after} 页后新增 1 页可编辑图表。`,
+                        `Insert one editable chart after slide ${after}.`,
+                      )
+                    : t(
+                        '在当前演示稿末尾新增 1 页图表。图表可继续编辑，原有页面保留。',
+                        'Append one editable chart slide to the end of the current deck.',
+                      )}
+                </p>
+                <div className="button-row">
+                  <button
+                    className="primary"
+                    disabled={busy}
+                    onClick={() => void exportChart('insert')}
+                  >
+                    {t('确认插入图表页', 'Confirm chart insertion')}
+                  </button>
+                  <button
+                    className="secondary"
+                    disabled={busy}
+                    onClick={() => {
+                      setConfirm(false);
+                      requestAnimationFrame(() => insertFrom.current?.focus());
+                    }}
+                  >
+                    {t('返回预览', 'Back to preview')}
+                  </button>
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </InsertBar>
         </section>
       )}
     </div>

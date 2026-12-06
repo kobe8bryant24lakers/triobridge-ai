@@ -160,9 +160,6 @@
   padding-top: 25px;
   border-top: 1px solid var(--line);
 }
-.ppt-result > .field-label {
-  margin: 16px 0;
-}
 .page-picker {
   display: flex;
   gap: 8px;
@@ -242,9 +239,6 @@
 }
 .ppt-page-editor {
   margin: 14px 0;
-}
-.ppt-export {
-  margin-top: 20px;
 }
 .ppt-confirm {
   border: 1px solid var(--line);
@@ -341,9 +335,6 @@
   }
   .page-picker > label {
     flex-basis: 100%;
-  }
-  .ppt-export > button {
-    width: 100%;
   }
 }
 * {
