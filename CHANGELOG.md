@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **The illustrated user guides and the Pages homepage show the v0.16.0 workbench.** Every screenshot is new and in the light theme: the redesigned task pane and window, the sectioned model settings, tracked changes with the figure check, the pinned write footer, and PowerPoint's toolbar, deck preview and insert bar, with the same fictional writing-workshop examples.
+  - Steps and speaker notes use the new names (Replace selection, Insert report, Write to Sessions!B6, the Template, Style and Size toolbar, Edit slide N) and say where the language button and the model menu are now.
+  - A new slide in each guide reviews a rewrite as tracked changes: accept or reject each change, and keep the figures with the check on this device.
+  - The English guide now has 45 slides and the Chinese guide 49. The Pages homepage lists the v0.16.0 features and shows the new workbench, and the READMEs give the new counts.
+
+### 简体中文
+
+- **图文使用指南和 Pages 首页换成 v0.16.0 的工作台。** 截图全部重拍，均为浅色界面：新的侧边栏和窗口、分为几部分的模型设置、修订视图与数字核对、固定在底部的写入操作栏，以及 PowerPoint 的工具栏、整稿预览和插入栏，示例仍是虚构的写作工作坊。
+  - 步骤和演讲备注改用新名称（“替换选区”“插入报告”“写入 场次统计!B6”、“模板”“样式”“尺寸”工具栏、“修改第 N 页”），并说明语言按钮和模型菜单的新位置。
+  - 两份指南各新增一页，介绍如何像审阅修订一样检查改写：逐处接受或拒绝，并用本机数字核对守住数字。
+  - 英文指南现为 45 页，中文指南为 49 页；Pages 首页列出 v0.16.0 的功能并换上新工作台截图，README 已更新页数。
+
 ## 0.16.0 — 2026-12-06
 
 - **A workbench that looks at home in Office.**
