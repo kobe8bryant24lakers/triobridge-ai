@@ -21,6 +21,22 @@ describe('figures', () => {
     expect(extractFigures(list).map((figure) => figure.key)).toEqual(['12', '30', '1.5', '2025']);
   });
 
+  it('keeps the first figure of an enumeration that opens a line', () => {
+    expect(extractFigures('18、24 和 30 人次参与。').map((figure) => figure.key)).toEqual([
+      '18',
+      '24',
+      '30',
+    ]);
+    expect(
+      checkFigures({
+        source: '三场活动的参与人数依次为 18、24 和 30 人次。',
+        result: '18、24 和 30 人次参与了三场活动。',
+        reference: '',
+        keep: true,
+      }),
+    ).toEqual({ sourceCount: 3, missing: [], added: [] });
+  });
+
   it('does not flag list numbers that only the result has', () => {
     expect(
       checkFigures({
