@@ -84,6 +84,25 @@ describe('reports from files', () => {
     expect(within(result()).getByRole('heading', { name: '参考资料' })).toBeInTheDocument();
   });
 
+  it("checks the report's own figures, not the numbers of its reference list", async () => {
+    reply.mockResolvedValueOnce(
+      report([
+        { heading: '收入', paragraphs: ['九月收入 1840 万。'], sources: ['m1'] },
+        { heading: '趋势', paragraphs: ['八月收入 1560 万。'], sources: ['m2'] },
+      ]),
+    );
+    setup();
+    await chooseReport();
+    await attach(notes(), csv());
+    require();
+    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await waitFor(() =>
+      expect(within(result()).getByRole('heading', { name: '参考资料' })).toBeInTheDocument(),
+    );
+    expect(result()).toHaveTextContent('来源：data.csv');
+    expect(screen.queryByText(/原文中没有/)).not.toBeInTheDocument();
+  });
+
   it('shows no sources for a report made without files, refinements included', async () => {
     const claimed = report([
       { heading: '收入', paragraphs: ['九月收入 1840 万。'], sources: ['国家统计局 2025'] },

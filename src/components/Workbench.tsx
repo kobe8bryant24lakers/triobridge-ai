@@ -50,6 +50,7 @@ import {
   dropReportSources,
   parseReport,
   parseTable,
+  reportFigureText,
   reportToText,
   tableToText,
 } from '../core/structured-output';
@@ -1097,7 +1098,7 @@ export function Workbench({
     ].join('\n');
     return checkFigures({
       // The text as reviewed: a rejected change puts its figures back.
-      result: report ? reportToText(report) : finalText,
+      result: report ? reportFigureText(report) : finalText,
       source: generatedFrom.source,
       reference,
       keep: keepsFigures,

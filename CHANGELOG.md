@@ -6,6 +6,13 @@
   - Steps and speaker notes use the new names (Replace selection, Insert report, Write to Sessions!B6, the Template, Style and Size toolbar, Edit slide N) and say where the language button and the model menu are now.
   - A new slide in each guide reviews a rewrite as tracked changes: accept or reject each change, and keep the figures with the check on this device.
   - The English guide now has 45 slides and the Chinese guide 49. The Pages homepage lists the v0.16.0 features and shows the new workbench, and the READMEs give the new counts.
+- **Fixes.**
+  - The figure check no longer counts list numbers ("1.", "2)" or "3、" at the start of a line) or a report's References list as figures, so a cited report or a numbered list no longer shows "Not in your source: 1, 2".
+  - Word and Excel confirmations no longer say that adding slides may take more than one Undo. Only slide writes do.
+  - While you confirm another way to use a deck, the PowerPoint insert bar no longer shows the note for its main action.
+  - English counts in Edit slides use the singular for one: "1 selected edit on slide 1", "Apply to slide 1…" and "1 slide edit".
+  - A Bold tile in Quick themes keeps its first data bar visible; it used to match the tile's fill.
+  - In the browser demo's top bar, Word, Excel and PowerPoint are icons, named in their tooltips, so every task tab and the model name fit at 1280px. The model name is never cut short, and when the tabs still don't fit, the edge that hides some fades.
 
 ### 简体中文
 
@@ -13,6 +20,13 @@
   - 步骤和演讲备注改用新名称（“替换选区”“插入报告”“写入 场次统计!B6”、“模板”“样式”“尺寸”工具栏、“修改第 N 页”），并说明语言按钮和模型菜单的新位置。
   - 两份指南各新增一页，介绍如何像审阅修订一样检查改写：逐处接受或拒绝，并用本机数字核对守住数字。
   - 英文指南现为 45 页，中文指南为 49 页；Pages 首页列出 v0.16.0 的功能并换上新工作台截图，README 已更新页数。
+- **问题修复。**
+  - 数字核对不再把行首的列表序号（“1.”“2)”“3、”）和报告文末“参考资料”的编号当作数字，引用文件的报告或编号列表不会再提示“原文中没有：1、2”。
+  - Word 和 Excel 的确认窗口不再提示“添加幻灯片可能需要多次撤销”，只有写入幻灯片时才显示。
+  - 确认整稿的其他用法时，PowerPoint 插入栏不再显示主按钮的说明。
+  - “编辑现有”的英文界面在数量为 1 时使用单数，如“1 selected edit on slide 1”。
+  - 快速换主题中醒目风格的卡片，第一根数据条不再与卡片底色相同而看不见。
+  - 浏览器演示的顶栏中，Word、Excel、PowerPoint 改为图标（名称见悬停提示），窗口宽 1280px 时所有任务标签和模型名称都能完整显示；模型名称不再被截断，标签仍放不下时，被遮住的一侧会渐隐。
 
 ## 0.16.0 — 2026-12-06
 

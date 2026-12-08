@@ -407,7 +407,13 @@ export function ThemeDesigner({
                           <span key={n}>
                             <i
                               style={{
-                                background: n ? v.secondary : accent,
+                                // A bold tile is filled with the accent, so its first bar takes
+                                // the tile's text colour to stay visible.
+                                background: n
+                                  ? v.secondary
+                                  : v.style === 'bold'
+                                    ? readableOn(accent, '#FFFFFF')
+                                    : accent,
                                 width:
                                   Math.max(
                                     2,

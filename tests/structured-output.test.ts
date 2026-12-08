@@ -9,6 +9,7 @@ import {
   tableTotalLabel,
   totalAllowed,
   dropReportSources,
+  reportFigureText,
   reportToHtml,
   reportToText,
   tableMatrix,
@@ -336,6 +337,29 @@ describe('report sources', () => {
     );
     expect(english).toContain('Up 12%.\n\nSources: notes.md');
     expect(english.endsWith('References\n\n1. notes.md')).toBe(true);
+  });
+
+  it("gives the figure check the report's own text, without the source lines and references", () => {
+    const report = parseReport(
+      JSON.stringify({
+        title: '2025 年三季度报告',
+        sections: [
+          {
+            heading: '收入',
+            paragraphs: ['九月收入 1840 万。'],
+            bullets: ['同比增长 12%'],
+            table: { headers: ['月份', '收入'], rows: [['九月', '1840']] },
+            sources: ['2024-年报.xlsx', '会议纪要.docx'],
+          },
+        ],
+      }),
+    );
+    const text = reportFigureText(report);
+    expect(text).toContain('2025 年三季度报告');
+    expect(text).toContain('九月收入 1840 万。');
+    expect(text).toContain('同比增长 12%');
+    expect(text).toContain('九月\t1840');
+    expect(text).not.toMatch(/来源|参考资料|2024-年报|会议纪要/);
   });
 
   it('writes source lines and references into Word HTML, escaped', () => {

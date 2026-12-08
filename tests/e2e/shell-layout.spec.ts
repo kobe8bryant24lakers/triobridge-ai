@@ -87,6 +87,47 @@ for (const language of ['zh-CN', 'en'] as const)
       });
     });
 
+/** Tabs whose right edge runs past the tab row's: hidden under the model menu. */
+const hiddenTabs = (page: Page) =>
+  page.evaluate(() => {
+    const row = document.querySelector('.app-header__start')!;
+    const edge = row.getBoundingClientRect().right;
+    return [...row.querySelectorAll('[role=tab]')]
+      .filter((tab) => tab.getBoundingClientRect().right > edge + 0.5)
+      .map((tab) => tab.textContent);
+  });
+
+for (const language of ['zh-CN', 'en'] as const)
+  for (const host of ['word', 'excel', 'powerpoint'] as const)
+    test(`${language} 1280px ${host}: the browser demo's top bar shows every task and the whole model name`, async ({
+      page,
+    }) => {
+      await useLanguage(page, language);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.goto(`/?demo-host=${host}`);
+      await expect(page.getByRole('tablist')).toBeVisible();
+      expect(await hiddenTabs(page)).toEqual([]);
+      const model = page
+        .getByRole('button', { name: /^(当前模型：|Current model: )/ })
+        .locator('.ui-menu-button__label');
+      expect(await model.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
+      // The apps are icons, named for screen readers and in their tooltips.
+      const excel = page.getByRole('button', { name: 'Excel', exact: true });
+      await expect(excel).toHaveAttribute('title', 'Excel');
+    });
+
+test('a tab row too narrow for every task fades the edge that hides tabs', async ({ page }) => {
+  await useLanguage(page, 'en');
+  await page.setViewportSize({ width: 960, height: 800 });
+  await page.goto('/?demo-host=excel');
+  const row = page.locator('.app-header__start');
+  await expect(row).toHaveAttribute('data-fade', 'end');
+  await row.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
+  await expect(row).toHaveAttribute('data-fade', 'start');
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(row).not.toHaveAttribute('data-fade');
+});
+
 test('the task menu works from the keyboard', async ({ page, browserName }) => {
   test.skip(
     browserName === 'webkit',

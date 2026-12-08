@@ -515,6 +515,8 @@ export function PresentationEdit({
     while (i + 1 < numbers.length && numbers[i + 1] === numbers[i] + 1) i++;
     ranges.push(start === numbers[i] ? String(start) : start + '–' + numbers[i]);
   }
+  // English names one slide in the singular: "on slide 1", "on slides 1–3".
+  const slideWord = numbers.length === 1 ? 'slide' : 'slides';
   const changesStructure = Boolean(
     selected.slideOrder ||
     selected.actions?.some((action) => action.kind === 'insert' || action.kind === 'split'),
@@ -1047,7 +1049,7 @@ export function PresentationEdit({
               {proposal.actions?.length
                 ? t(
                     ` · ${proposal.actions.length} 项页面改动`,
-                    ` · ${proposal.actions.length} slide edits`,
+                    ` · ${englishCount(proposal.actions.length, 'slide edit')}`,
                   )
                 : ''}
               {proposal.slideOrder ? t(' + 页序', ' + slide order') : ''}
@@ -1058,7 +1060,7 @@ export function PresentationEdit({
             <p>
               {t(
                 `已选 ${selectedCount} 项改动，涉及第 ${ranges.join('、')} 页。`,
-                `${selectedCount} selected edits on slides ${ranges.join(', ')}.`,
+                `${englishCount(selectedCount, 'selected edit')} on ${slideWord} ${ranges.join(', ')}.`,
               )}
             </p>
           ) : (
@@ -1275,11 +1277,11 @@ export function PresentationEdit({
               (working
                 ? t(
                     `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
-                    `Apply to slides ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
+                    `Apply to ${slideWord} ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
                   )
                 : t(
                     `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
-                    `Apply to slides ${ranges.join(', ')} in the open PowerPoint presentation.`,
+                    `Apply to ${slideWord} ${ranges.join(', ')} in the open PowerPoint presentation.`,
                   ))
             }
             download={
@@ -1324,7 +1326,7 @@ export function PresentationEdit({
                   {actionSelection.size
                     ? t(
                         `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
-                        `Apply ${selectedCount} selected edits to the ${working ? 'working copy' : 'open presentation'}?`,
+                        `Apply ${englishCount(selectedCount, 'selected edit')} to the ${working ? 'working copy' : 'open presentation'}?`,
                       )
                     : t(
                         `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,

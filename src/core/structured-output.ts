@@ -403,6 +403,16 @@ const sourceLine = (report: ReportContent, sources: string[] | undefined) => {
 };
 
 export function reportToText(report: ReportContent): string {
+  return reportText(report, true);
+}
+/**
+ * The report's own words for the figure check: its title, headings, text, bullets and tables.
+ * Source lines and the references list are the app's, and their numbering is not a figure.
+ */
+export function reportFigureText(report: ReportContent): string {
+  return reportText(report, false);
+}
+function reportText(report: ReportContent, withSources: boolean): string {
   return [
     report.title,
     ...report.sections.map((section) =>
@@ -415,10 +425,12 @@ export function reportToText(report: ReportContent): string {
         ...(section.table
           ? [section.table.headers.join('\t'), ...section.table.rows.map((row) => row.join('\t'))]
           : []),
-        ...(sourceLine(report, section.sources) ? [sourceLine(report, section.sources)] : []),
+        ...(withSources && sourceLine(report, section.sources)
+          ? [sourceLine(report, section.sources)]
+          : []),
       ].join('\n\n'),
     ),
-    ...(reportReferences(report).length
+    ...(withSources && reportReferences(report).length
       ? [
           reportSourceLabels(report).references,
           reportReferences(report)

@@ -1522,7 +1522,8 @@ export function DeckGenerator({
           </section>
           <InsertBar
             label={t('使用这份草稿', 'Use this draft')}
-            note={insertNote}
+            // The note describes the main action; an open confirmation says what it will do.
+            note={confirmAppend && !outdated ? undefined : insertNote}
             download={{
               label: t('下载完整 PPT', 'Download full deck'),
               icon: <Download size={16} />,
