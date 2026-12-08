@@ -12,7 +12,7 @@
   - While you confirm another way to use a deck, the PowerPoint insert bar no longer shows the note for its main action.
   - English counts in Edit slides use the singular for one: "1 selected edit on slide 1", "Apply to slide 1…" and "1 slide edit".
   - A Bold tile in Quick themes keeps its first data bar visible; it used to match the tile's fill.
-  - In the browser demo's top bar, Word, Excel and PowerPoint are icons, named in their tooltips, so every task tab and the model name fit at 1280px. The model name is never cut short, and when the tabs still don't fit, the edge that hides some fades.
+  - In the browser demo's top bar, Word, Excel and PowerPoint are icons, named in their tooltips, and below 1400px so are Chat, Settings and Guide, so every task tab and the model name fit at 1280px. The model name is never cut short, and when the tabs still don't fit, the edge that hides some fades. Office windows keep their bar as it was.
 
 ### 简体中文
 
@@ -26,7 +26,7 @@
   - 确认整稿的其他用法时，PowerPoint 插入栏不再显示主按钮的说明。
   - “编辑现有”的英文界面在数量为 1 时使用单数，如“1 selected edit on slide 1”。
   - 快速换主题中醒目风格的卡片，第一根数据条不再与卡片底色相同而看不见。
-  - 浏览器演示的顶栏中，Word、Excel、PowerPoint 改为图标（名称见悬停提示），窗口宽 1280px 时所有任务标签和模型名称都能完整显示；模型名称不再被截断，标签仍放不下时，被遮住的一侧会渐隐。
+  - 浏览器演示的顶栏中，Word、Excel、PowerPoint 改为图标（名称见悬停提示），窗口窄于 1400px 时“对话”“设置”“指南”也只显示图标，因此窗口宽 1280px 时所有任务标签和模型名称都能完整显示；模型名称不再被截断，标签仍放不下时，被遮住的一侧会渐隐。Office 中的顶栏保持不变。
 
 ## 0.16.0 — 2026-12-06
 

@@ -164,6 +164,17 @@
     padding: 0;
   }
 }
+/* The browser demo's bar also holds the app switcher: its page buttons are icons below 1400px,
+   so every task tab fits at 1280px even in wider fonts. */
+@media (max-width: 1399px) {
+  .app-header[data-apps] .app-header__page-label {
+    display: none;
+  }
+  .app-header[data-apps] .app-header__pages .ui-button:not(.app-header__language) {
+    width: 32px;
+    padding: 0;
+  }
+}
 
 /* Anything scrolled into view clears the sticky header. Only page content carries the
    margin: focusing something in the header itself must never scroll the page. */

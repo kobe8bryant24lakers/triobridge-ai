@@ -130,7 +130,12 @@ export function AppHeader({
   ];
 
   return (
-    <header className="app-header" data-layout={wide ? 'wide' : 'pane'}>
+    <header
+      className="app-header"
+      data-layout={wide ? 'wide' : 'pane'}
+      // The browser demo also carries the app switcher, so its page buttons turn to icons sooner.
+      data-apps={wide && hosts ? '' : undefined}
+    >
       <span className="app-header__mark">
         <Mark />
       </span>

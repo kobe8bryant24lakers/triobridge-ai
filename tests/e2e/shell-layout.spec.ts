@@ -97,6 +97,12 @@ const hiddenTabs = (page: Page) =>
       .map((tab) => tab.textContent);
   });
 
+/** Draws the interface in Verdana: as wide as Linux's DejaVu Sans, so a fit holds on CI too. */
+const useWideFont = (page: Page) =>
+  page.addStyleTag({
+    content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
+  });
+
 for (const language of ['zh-CN', 'en'] as const)
   for (const host of ['word', 'excel', 'powerpoint'] as const)
     test(`${language} 1280px ${host}: the browser demo's top bar shows every task and the whole model name`, async ({
@@ -105,6 +111,7 @@ for (const language of ['zh-CN', 'en'] as const)
       await useLanguage(page, language);
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`/?demo-host=${host}`);
+      await useWideFont(page);
       await expect(page.getByRole('tablist')).toBeVisible();
       expect(await hiddenTabs(page)).toEqual([]);
       const model = page
@@ -120,6 +127,7 @@ test('a tab row too narrow for every task fades the edge that hides tabs', async
   await useLanguage(page, 'en');
   await page.setViewportSize({ width: 960, height: 800 });
   await page.goto('/?demo-host=excel');
+  await useWideFont(page);
   const row = page.locator('.app-header__start');
   await expect(row).toHaveAttribute('data-fade', 'end');
   await row.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
