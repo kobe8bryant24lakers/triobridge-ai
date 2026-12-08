@@ -75,6 +75,19 @@ describe('the deck insert bar', () => {
     expect(bar.getByText('新页面添加在当前演示稿末尾。')).toBeInTheDocument();
   });
 
+  it("drops the main action's note while another way is being confirmed", async () => {
+    setup();
+    const bar = await generate();
+    const note = '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。';
+    await userEvent.click(toggle());
+    await userEvent.click(screen.getByRole('menuitem', { name: '插入当前演示稿末尾' }));
+    await screen.findByRole('button', { name: /^确认插入/ });
+    expect(bar.getByText(/将在当前演示稿末尾新增/)).toBeInTheDocument();
+    expect(bar.queryByText(note)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '返回预览' }));
+    expect(bar.getByText(note)).toBeInTheDocument();
+  });
+
   it('returns focus to the split toggle after 返回预览', async () => {
     setup();
     await generate();

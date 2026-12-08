@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react';
 import { HOST_NAMES } from '../core/tasks';
 import type { HostKind } from '../core/types';
 import { t, type UiLanguage } from '../i18n';
@@ -15,6 +16,7 @@ import {
 } from '../ui/icons';
 import { Mark } from '../ui/Mark';
 import { MenuButton, type MenuEntry } from '../ui/MenuButton';
+import { useEdgeFade } from './useEdgeFade';
 
 export type Page = 'work' | 'conversation' | 'settings' | 'help';
 
@@ -75,6 +77,16 @@ export function AppHeader({
   startRef,
   endRef,
 }: AppHeaderProps) {
+  // The tab row scrolls when the tasks don't fit; its hidden edge fades in the top bar.
+  const [tabRow, setTabRow] = useState<HTMLElement | null>(null);
+  const setStart = useCallback(
+    (element: HTMLElement | null) => {
+      startRef(element);
+      setTabRow(element);
+    },
+    [startRef],
+  );
+  useEdgeFade(tabRow, wide);
   const languageName = nextLanguage === 'en' ? 'English' : '中文';
   const languagePrefix = t(
     '切换界面语言（Switch interface language）：',
@@ -118,7 +130,12 @@ export function AppHeader({
   ];
 
   return (
-    <header className="app-header" data-layout={wide ? 'wide' : 'pane'}>
+    <header
+      className="app-header"
+      data-layout={wide ? 'wide' : 'pane'}
+      // The browser demo also carries the app switcher, so its page buttons turn to icons sooner.
+      data-apps={wide && hosts ? '' : undefined}
+    >
       <span className="app-header__mark">
         <Mark />
       </span>
@@ -130,26 +147,26 @@ export function AppHeader({
         >
           {HOSTS.map((kind) => {
             const Icon = HOST_ICONS[kind];
+            // Icons with the app's name as tooltip and accessible name, so the task tabs
+            // keep the room.
             return (
-              <Button
+              <IconButton
                 key={kind}
-                variant="subtle"
                 size="compact"
+                label={HOST_NAMES[kind]}
                 className={`app-header__app app-header__app--${kind}`}
                 aria-pressed={hosts.current === kind}
                 disabled={busy}
                 onClick={() => hosts.onSwitch(kind)}
                 icon={<Icon size={16} />}
-              >
-                {HOST_NAMES[kind]}
-              </Button>
+              />
             );
           })}
         </div>
       )}
       {page === 'work' ? (
         <>
-          <div ref={startRef} className="app-header__start" />
+          <div ref={setStart} className="app-header__start" />
           <div ref={endRef} className="app-header__end" />
         </>
       ) : (

@@ -88,6 +88,43 @@ describe('deck styles in quick themes', () => {
   });
 });
 
+describe('data bars on the quick-theme tiles', () => {
+  it('keeps the first bar visible on a bold tile, which is filled with the accent', async () => {
+    const runtime: PresentationRuntime = {
+      busy: false,
+      demo: false,
+      notify: vi.fn(),
+      run: async (_label, work) => work(new AbortController().signal),
+      request: vi.fn(),
+      context: { materials: [], includeImages: false },
+      modelStamp: 'x',
+    };
+    const values = [
+      { label: '上一轮', value: 72 },
+      { label: '首批', value: 90 },
+    ];
+    render(
+      <ThemeDesigner runtime={runtime} samples={[{ title: '通过率', values }]} onApply={vi.fn()} />,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    const tile = (name: string) =>
+      screen
+        .getByRole('radio', { name })
+        .closest('label')!
+        .querySelector('.theme-tile') as HTMLElement;
+    const bars = (name: string) =>
+      [...tile(name).querySelectorAll<HTMLElement>('.theme-data i')].map(
+        (bar) => bar.style.backgroundColor,
+      );
+    const bold = tile('夜间讲堂');
+    expect(bars('夜间讲堂')).toHaveLength(2);
+    expect(bars('夜间讲堂')[0]).not.toBe(bold.style.backgroundColor);
+    expect(bars('夜间讲堂')[1]).not.toBe(bold.style.backgroundColor);
+    // Classic and minimal tiles keep the accent bar on their light ground.
+    expect(bars('蓝色简报')[0]).not.toBe(tile('蓝色简报').style.backgroundColor);
+  });
+});
+
 describe('choosing a deck style in 样式', () => {
   it('redraws the cover in the chosen style', async () => {
     setup();

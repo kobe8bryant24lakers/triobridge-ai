@@ -27,9 +27,16 @@ const toAscii = (text: string) =>
 // Lookahead only: lookbehind is missing from Safari 15.
 const NUMBER = /(?:\d{1,3}(?:,\d{3})+(?!\d)|\d+)(?:\.\d+)?[%‰]?/g;
 const LETTER = /[A-Za-z]/;
+// The number that opens a list item ("1. ", "2) " or "3、" at the start of a line) counts
+// items; it is not a figure. Blanked with spaces so the indices still line up. "18、24 和 30"
+// is an enumeration, not a list, so 、 marks an item only when no digit follows it.
+const LIST_MARKER = /^([ \t]*)(\d{1,3})(?=[.)][ \t]|、(?!\d))/gm;
 
 export function extractFigures(text: string): Figure[] {
-  const ascii = toAscii(text);
+  const ascii = toAscii(text).replace(
+    LIST_MARKER,
+    (_marker, indent: string, digits: string) => indent + ' '.repeat(digits.length),
+  );
   const seen = new Set<string>();
   const figures: Figure[] = [];
   for (const match of ascii.matchAll(NUMBER)) {

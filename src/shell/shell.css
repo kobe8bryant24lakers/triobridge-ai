@@ -104,14 +104,41 @@
 .app-header[data-layout='wide'] .app-header__start::-webkit-scrollbar {
   display: none;
 }
+/* With no scrollbar, a faded edge shows that more tabs sit past it. A mask reads only alpha,
+   so any opaque colour will do for the visible part. */
+.app-header[data-layout='wide'] .app-header__start[data-fade='end'] {
+  -webkit-mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to right, var(--ink) calc(100% - 32px), transparent);
+}
+.app-header[data-layout='wide'] .app-header__start[data-fade='start'] {
+  -webkit-mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent);
+  mask-image: linear-gradient(to left, var(--ink) calc(100% - 32px), transparent);
+}
+.app-header[data-layout='wide'] .app-header__start[data-fade='both'] {
+  -webkit-mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--ink) 32px,
+    var(--ink) calc(100% - 32px),
+    transparent
+  );
+  mask-image: linear-gradient(
+    to right,
+    transparent,
+    var(--ink) 32px,
+    var(--ink) calc(100% - 32px),
+    transparent
+  );
+}
 .app-header[data-layout='wide'] .app-header__start .ui-tabs {
   height: 100%;
 }
 .app-header[data-layout='wide'] .app-header__start .ui-tab {
   min-height: 100%;
 }
+/* The model menu keeps its name (up to 220px); when space runs short the tab row scrolls. */
 .app-header[data-layout='wide'] .app-header__end {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   max-width: 220px;
   margin-left: 0;
 }
@@ -133,6 +160,17 @@
     display: none;
   }
   .app-header__pages .ui-button:not(.app-header__language) {
+    width: 32px;
+    padding: 0;
+  }
+}
+/* The browser demo's bar also holds the app switcher: its page buttons are icons below 1400px,
+   so every task tab fits at 1280px even in wider fonts. */
+@media (max-width: 1399px) {
+  .app-header[data-apps] .app-header__page-label {
+    display: none;
+  }
+  .app-header[data-apps] .app-header__pages .ui-button:not(.app-header__language) {
     width: 32px;
     padding: 0;
   }

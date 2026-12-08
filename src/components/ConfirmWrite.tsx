@@ -154,10 +154,15 @@ export function ConfirmWrite({
               '请检查新工作表名称和内容。需要恢复时，请核对表名后删除本次新建的工作表。',
               "Check the new worksheet's name and contents. To reverse this change, verify the sheet name and delete the new worksheet.",
             )
-          : t(
-              '请检查目标和内容。写入后可使用 Office 的撤销功能恢复；添加幻灯片可能需要多次撤销。',
-              'Check the destination and content. You can undo the change in Office. Adding slides may take more than one Undo.',
-            )}
+          : kind === 'slides'
+            ? t(
+                '请检查目标和内容。写入后可使用 Office 的撤销功能恢复；添加幻灯片可能需要多次撤销。',
+                'Check the destination and content. You can undo the change in Office. Adding slides may take more than one Undo.',
+              )
+            : t(
+                '请检查目标和内容。写入后可使用 Office 的撤销功能恢复。',
+                'Check the destination and content. You can undo the change in Office.',
+              )}
       </p>
       {error && <MessageBar intent="error">{uiMessage(error)}</MessageBar>}
     </Dialog>

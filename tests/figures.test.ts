@@ -16,6 +16,38 @@ describe('figures', () => {
     expect(extractFigures('18，24，30').map((figure) => figure.key)).toEqual(['18', '24', '30']);
   });
 
+  it('skips the numbers that open list items', () => {
+    const list = '1. 增加练习\n  2) Send 12 forms\n3、复习 30 分钟\n1.5 小时\n2025. 年度';
+    expect(extractFigures(list).map((figure) => figure.key)).toEqual(['12', '30', '1.5', '2025']);
+  });
+
+  it('keeps the first figure of an enumeration that opens a line', () => {
+    expect(extractFigures('18、24 和 30 人次参与。').map((figure) => figure.key)).toEqual([
+      '18',
+      '24',
+      '30',
+    ]);
+    expect(
+      checkFigures({
+        source: '三场活动的参与人数依次为 18、24 和 30 人次。',
+        result: '18、24 和 30 人次参与了三场活动。',
+        reference: '',
+        keep: true,
+      }),
+    ).toEqual({ sourceCount: 3, missing: [], added: [] });
+  });
+
+  it('does not flag list numbers that only the result has', () => {
+    expect(
+      checkFigures({
+        source: 'Allow 30 minutes for practice and send 12 forms.',
+        result: '1. Allow 30 minutes for practice.\n2. Send 12 forms.',
+        reference: '',
+        keep: true,
+      }),
+    ).toEqual({ sourceCount: 2, missing: [], added: [] });
+  });
+
   it('reports kept figures for a rewrite', () => {
     expect(
       checkFigures({
