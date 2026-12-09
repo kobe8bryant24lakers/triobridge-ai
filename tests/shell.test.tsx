@@ -134,7 +134,7 @@ describe('app shell', () => {
     render(<App />);
     await openPage(user, '模型设置');
     expect(screen.getByRole('heading', { name: '关于' })).toBeInTheDocument();
-    expect(screen.getByText('TrioBridge AI 0.16.1')).toBeInTheDocument();
+    expect(screen.getByText('TrioBridge AI 0.16.2')).toBeInTheDocument();
     const pkg = JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8'));
     expect(APP_VERSION).toBe(pkg.version);
   });
