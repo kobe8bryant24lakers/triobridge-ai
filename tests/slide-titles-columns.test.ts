@@ -1,9 +1,20 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setUiLanguage } from '../src/i18n';
 import { DEFAULT_THEME, STANDARD, WIDE } from '../src/presentation/render';
-import { layoutSlide, lineCount, type SceneElement } from '../src/presentation/slide-scene';
-import type { DeckSlide, PageSize, PresentationTheme } from '../src/presentation/types';
-import { renderContext } from './render-fixture';
+import {
+  layoutSlide,
+  lineCount,
+  sectionNumber,
+  type SceneElement,
+} from '../src/presentation/slide-scene';
+import type {
+  DeckContent,
+  DeckSlide,
+  PageSize,
+  PresentationTheme,
+} from '../src/presentation/types';
+import { renderContext, renderDeckFixture } from './render-fixture';
+import { stressDecks, stressNewTypes } from './render-stress-fixture';
 
 type TextElement = Extract<SceneElement, { kind: 'text' }>;
 const isText = (element: SceneElement): element is TextElement => element.kind === 'text';
@@ -22,6 +33,43 @@ const slide = (layout: DeckSlide['layout'], title: string): DeckSlide => ({
 
 beforeEach(() => setUiLanguage('zh-CN'));
 afterEach(() => setUiLanguage('zh-CN'));
+
+describe('every generated slide', () => {
+  // The fixture decks hold every layout; each slide is laid out in all three styles at both sizes.
+  it('names exactly one box its title', () => {
+    const wrong: string[] = [];
+    for (const lang of ['zh', 'en'] as const) {
+      setUiLanguage(lang === 'en' ? 'en' : 'zh-CN');
+      const decks: Record<string, DeckContent> = {
+        ...(lang === 'zh' ? { fixture: renderDeckFixture } : {}),
+        [`stress-${lang}`]: stressDecks[lang],
+        [`new-${lang}`]: stressNewTypes[lang],
+      };
+      for (const [deck, content] of Object.entries(decks))
+        for (const style of ['classic', 'bold', 'minimal'] as const)
+          for (const size of [WIDE, STANDARD])
+            content.slides.forEach((page, index) => {
+              const { elements } = layoutSlide(
+                page,
+                index,
+                content.slides.length,
+                renderContext,
+                { ...DEFAULT_THEME, style },
+                size,
+                sectionNumber(content.slides, index),
+              );
+              const titles = elements.filter(
+                (e) => isText(e) && e.name === 'TrioBridge Title',
+              ).length;
+              if (titles !== 1)
+                wrong.push(
+                  `${deck} ${style} ${size.width}×${size.height} slide ${index + 1} (${page.layout}): ${titles} titles`,
+                );
+            });
+    }
+    expect(wrong).toEqual([]);
+  });
+});
 
 describe('big metric values', () => {
   const page: DeckSlide = {
@@ -53,7 +101,7 @@ describe('big metric values', () => {
 });
 
 describe('two-column headings', () => {
-  // 32 characters, the longest a column heading may be: two lines on 16:9, three on 4:3.
+  // 32 characters, the longest a column heading may be, so neither fits on one line.
   const headings = [
     '下次活动延长小组练习时间并调整分组方式，让每位学员都有充分的练习机会',
     '活动结束后统一发送复习材料与练习答案，并在一周后收集学员的反馈意见表',

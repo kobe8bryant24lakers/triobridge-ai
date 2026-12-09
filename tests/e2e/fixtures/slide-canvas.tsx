@@ -55,6 +55,12 @@ const fitDeck: DeckContent = {
     sources: [],
   })),
 };
+// The stress deck's two-column slide holds both headings and both lists at their limits: the
+// lists still shrink there, as they did before, but the headings must not.
+const fullColumns: DeckContent = {
+  title: '',
+  slides: stressDecks[language].slides.filter((s) => s.layout === 'twoColumn'),
+};
 const newDecks: [string, DeckContent, PresentationTheme][] = [
   ...Object.entries(newTypes).map(([deck, content]): [string, DeckContent, PresentationTheme] => [
     deck,
@@ -110,6 +116,7 @@ createRoot(document.getElementById('root')!).render(
     {[
       ...newDecks.map(([deck, content, theme]) => ['new', deck, content, theme] as const),
       ['fit', `fit-${language}`, fitDeck, DEFAULT_THEME] as const,
+      ['fit', `fit-full-${language}`, fullColumns, DEFAULT_THEME] as const,
     ].flatMap(([group, deck, content, theme]) =>
       Object.entries(sizes).flatMap(([sizeName, size]) =>
         content.slides.map((page, index) => {
@@ -122,7 +129,12 @@ createRoot(document.getElementById('root')!).render(
             size,
             sectionNumber(content.slides, index),
           );
-          const names = scene.elements.flatMap((e) => (e.kind === 'text' ? [e.name] : []));
+          // In the "fit" group the column headings are measured apart from the lists they share a
+          // name with, so a list that shrinks at its limit cannot hide a heading that shrinks.
+          const headings = new Set(group === 'fit' ? page.columns?.map((col) => col.heading) : []);
+          const names = scene.elements.flatMap((e) =>
+            e.kind === 'text' ? [headings.has(e.text) ? 'Column heading' : e.name] : [],
+          );
           return (
             <section
               key={`${deck}-${sizeName}-${index}`}
