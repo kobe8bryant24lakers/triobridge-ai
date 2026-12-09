@@ -194,6 +194,11 @@ const points = (values: string[]) =>
 type TextOptions = {
   /** Marks the slide title; otherwise text of 28 pt or more in the top half counts as one. */
   heading?: boolean;
+  /**
+   * Names the box the slide's title, which working-copy tools read; defaults to `heading`. A big
+   * number set in the heading font is still content.
+   */
+  title?: boolean;
   color?: string;
   bold?: boolean;
   valign?: 'top' | 'middle';
@@ -348,7 +353,7 @@ function layoutOnPage(
       name:
         y >= 0.88 || fontSize <= 12
           ? 'TrioBridge Footer'
-          : heading
+          : (options.title ?? heading)
             ? 'TrioBridge Title'
             : 'TrioBridge Content',
       ...(options.bold && { bold: true }),
@@ -732,14 +737,33 @@ function layoutOnPage(
           ...col,
           bullets: points(col.bullets),
         }));
+        // Both headings share one size, the largest from 24 down to 20 pt that keeps each within
+        // two lines, and one box tall enough for the longer, so neither shrinks to fit. A heading
+        // on one line keeps its box of 0.09 of the page.
+        const headingWidth = 0.9 * 0.42 * size.width;
+        const headingLines = (design: number) =>
+          Math.max(
+            1,
+            ...columns.map((col) => lineCount(col.heading, design * scale, headingWidth)),
+          );
+        const headingSize = [24, 22, 20].find((design) => headingLines(design) <= 2) ?? 20;
+        const headingBox = Math.max(
+          0.09,
+          (headingLines(headingSize) * headingSize * scale * 1.2) / size.height + 0.02,
+        );
+        const listTop = headingBox + 0.04;
         const design = listSize(
-          columns.map((col): [string[], number, number] => [col.bullets, 0.41, 0.43 - shift]),
+          columns.map((col): [string[], number, number] => [
+            col.bullets,
+            0.41,
+            0.43 - shift - (headingBox - 0.09),
+          ]),
           18,
           24,
         );
         // Headings and lists are centered together on the taller column.
         const block =
-          0.13 +
+          listTop +
           Math.max(
             0,
             ...columns.map((col) => listHeight(col.bullets, 0.41 * size.width, design * scale)),
@@ -748,8 +772,11 @@ function layoutOnPage(
         const y = 0.27 + shift + Math.max(0, (0.56 - shift - block) / 2);
         columns.forEach((col, i) => {
           const x = 0.055 + i * 0.46;
-          tx(col.heading, x, y, 0.42, 0.09, 24, { color: color(accentText), bold: true });
-          list(col.bullets, x, y + 0.13, 0.41, 0.83 - y - 0.13, design, 'top');
+          tx(col.heading, x, y, 0.42, headingBox, headingSize, {
+            color: color(accentText),
+            bold: true,
+          });
+          list(col.bullets, x, y + listTop, 0.41, 0.83 - y - listTop, design, 'top');
         });
         break;
       }
@@ -810,6 +837,7 @@ function layoutOnPage(
             bold: true,
             wrap: false,
             heading: values[i] >= 28,
+            title: false,
           });
           const labelTop = y + pad + valueBlock + gap;
           tx(item.label, x + padX, labelTop, inner, labelBlock, labelSize, {

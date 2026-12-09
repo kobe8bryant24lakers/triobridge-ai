@@ -29,6 +29,32 @@ const styledSlides = [
   ...stressDecks[language].slides.filter((s) => s.layout === 'cover' || s.layout === 'closing'),
   ...stressNewTypes[language].slides,
 ];
+// Two-column slides whose headings sit at the 32-character limit, drawn as layout "fit": they
+// must fit their boxes without shrinking.
+const fitDeck: DeckContent = {
+  title: '',
+  slides: (english
+    ? [
+        ['Allow more time for group drills', 'Send review notes after sessions'],
+        ['Extended practice for every team', 'Shared answers and a feedback form'.slice(0, 32)],
+      ]
+    : [
+        [
+          '下次活动延长小组练习时间并调整分组方式，让每位学员都有充分的练习机会'.slice(0, 32),
+          '活动结束后统一发送复习材料与练习答案，并在一周后收集学员的反馈意见表'.slice(0, 32),
+        ],
+      ]
+  ).map(([left, right]) => ({
+    title: english ? 'Two changes for the next workshop' : '下一次工作坊的两项调整',
+    layout: 'twoColumn' as const,
+    columns: [
+      { heading: left, bullets: english ? ['Fifteen more minutes'] : ['每组多 15 分钟'] },
+      { heading: right, bullets: english ? ['Sent the same day'] : ['活动当天发送'] },
+    ],
+    notes: '',
+    sources: [],
+  })),
+};
 const newDecks: [string, DeckContent, PresentationTheme][] = [
   ...Object.entries(newTypes).map(([deck, content]): [string, DeckContent, PresentationTheme] => [
     deck,
@@ -81,7 +107,10 @@ createRoot(document.getElementById('root')!).render(
         ),
       ),
     )}
-    {newDecks.flatMap(([deck, content, theme]) =>
+    {[
+      ...newDecks.map(([deck, content, theme]) => ['new', deck, content, theme] as const),
+      ['fit', `fit-${language}`, fitDeck, DEFAULT_THEME] as const,
+    ].flatMap(([group, deck, content, theme]) =>
       Object.entries(sizes).flatMap(([sizeName, size]) =>
         content.slides.map((page, index) => {
           const scene = layoutSlide(
@@ -97,7 +126,7 @@ createRoot(document.getElementById('root')!).render(
           return (
             <section
               key={`${deck}-${sizeName}-${index}`}
-              data-layout="new"
+              data-layout={group}
               data-deck={deck}
               data-size={sizeName}
               data-slide={index + 1}
@@ -109,7 +138,7 @@ createRoot(document.getElementById('root')!).render(
                 context={renderContext}
                 theme={theme}
                 size={size}
-                label={`${deck} ${sizeName} ${index + 1} new`}
+                label={`${deck} ${sizeName} ${index + 1} ${group}`}
               />
             </section>
           );

@@ -115,3 +115,18 @@ for (const { lang, font } of runs)
     );
     expect(shrunk, 'new slide types whose text shrinks').toEqual([]);
   });
+
+// Two-column headings at their 32-character limit get boxes tall enough for their lines.
+for (const { lang, font } of runs)
+  test(`two-column headings at their limit fit without shrinking (${lang}${font && `, ${font}`})`, async ({
+    page,
+  }) => {
+    const measures = (await measureSlides(page, lang, font)).filter((m) => m.layout === 'fit');
+    expect(measures.length).toBeGreaterThan(0);
+    const shrunk = measures.flatMap((m) =>
+      Object.entries(m.steps)
+        .filter(([, taken]) => taken > 0)
+        .map(([name, taken]) => `${where(m)} ${name}: ${taken} shrink steps`),
+    );
+    expect(shrunk, 'two-column slides whose text shrinks').toEqual([]);
+  });
