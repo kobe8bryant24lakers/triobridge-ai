@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Generated decks: metric values and two-column headings.**
+  - A big metric value (28 pt or more) keeps the heading font but is no longer named as the slide's title, so Edit slides and the other working-copy tools treat only the real title as one.
+  - Two-column headings no longer shrink to fit. Both share one size, the largest from 24 down to 20 pt that keeps each within two lines, and one box tall enough for the longer; the lists move down to match. Headings that fit one line keep the layout they had.
+
+### 简体中文
+
+- **生成的整稿：指标数值与双栏标题。**
+  - 28 磅及以上的大号指标数值仍使用标题字体，但不再被命名为页标题，“编辑现有”等工作副本工具只把真正的页标题当作标题。
+  - 双栏页的栏标题不再缩小字号来塞进框内：两栏标题共用一个字号（从 24 磅起，最小 20 磅，取能让每个标题不超过两行的最大字号），并共用一个能容下较长标题的框，下方要点随之下移。一行放得下的标题保持原来的版式。
+
 ## 0.16.1 — 2026-12-08
 
 - **The illustrated user guides and the Pages homepage show the v0.16.0 workbench.** Every screenshot is new and in the light theme: the redesigned task pane and window, the sectioned model settings, tracked changes with the figure check, the pinned write footer, and PowerPoint's toolbar, deck preview and insert bar, with the same fictional writing-workshop examples.
