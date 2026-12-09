@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.2 — 2026-12-08
+
 - **Generated decks: metric values and two-column headings.**
   - A big metric value (28 pt or more) keeps the heading font but is no longer named as the slide's title, so Edit slides and the other working-copy tools treat only the real title as one.
   - Two-column headings no longer shrink to fit. Both share one size, the largest from 24 down to 20 pt that keeps each within two lines, and one box tall enough for the longer; the lists move down to match. Headings that fit one line keep the layout they had.
