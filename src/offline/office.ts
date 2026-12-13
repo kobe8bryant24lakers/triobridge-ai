@@ -20,6 +20,11 @@ interface Target {
   writable: boolean;
   warning?: string;
 }
+
+// How the helpers send an empty cell: macOS joins its value and formula as text ('', or the
+// formula after "公式" when the value is missing), and Windows serializes Value2 and Formula as
+// JSON (null and ""). Anything else is a cell a formula would overwrite.
+const EMPTY_CELL = new Set(['', '\n公式\n', 'null\n公式\n""']);
 export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const host = native.host;
   const word = host === 'word',
@@ -91,6 +96,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
         label: target.label,
         before: kind === 'table' || kind === 'slides' ? uiMessage(target.text) : target.text,
         warning: target.warning,
+        ...(kind === 'formula' && { overwrites: !EMPTY_CELL.has(target.text) }),
         dispose: () => release(target.token),
         commit: async (text) => {
           await call('write', { token: target.token, value: prepareValue(kind, text) });

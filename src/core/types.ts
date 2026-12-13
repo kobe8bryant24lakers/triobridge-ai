@@ -63,6 +63,8 @@ export interface WritePlan {
   warning?: string;
   /** Ways to make the write; the first is the default, and its id reaches `commit`. */
   choices?: WriteChoice[];
+  /** A formula write: the target cell already holds a value or formula that it replaces. */
+  overwrites?: boolean;
   /** Resolves with a warning to show, or `done` describing what was written. */
   commit: (text: string, choice?: string) => Promise<{ warning?: string; done?: string } | void>;
   dispose?: () => Promise<void>;

@@ -751,6 +751,15 @@ describe('Excel single-cell write protection', () => {
     expect(getRange).toHaveBeenCalledWith('C7');
     expect(range.formulas).toEqual([['=SUM(A1:A3)']]);
   });
+  it('marks a write into a filled cell as an overwrite', async () => {
+    const { range } = setup();
+    const bridge = await createOfficeBridge('excel');
+    expect((await bridge.prepareWrite('formula')).overwrites).toBe(true);
+    Object.assign(range, { formulas: [['']], values: [['']], text: [['']] });
+    expect((await bridge.prepareWrite('formula')).overwrites).toBeFalsy();
+    Object.assign(range, { formulas: [['42']], values: [[42]], text: [['42']] });
+    expect((await bridge.prepareWrite('formula')).overwrites).toBe(true);
+  });
   it('refuses multi-cell targets, oversized reads and changed values', async () => {
     const { range } = setup();
     const bridge = await createOfficeBridge('excel');
@@ -1049,6 +1058,11 @@ describe('Excel formula writes', () => {
     expect(plan.choices?.map((choice) => choice.id)).toEqual(['cell', 'column']);
     expect(plan.choices![1].label).toContain('E2:E13');
     expect(plan.choices![1].label).toContain('12 行');
+  });
+
+  it('does not mark an empty target as an overwrite', async () => {
+    const { prepare } = setup();
+    expect((await prepare()).overwrites).toBeFalsy();
   });
 
   it('writes only the captured cell, even after the selection moved', async () => {

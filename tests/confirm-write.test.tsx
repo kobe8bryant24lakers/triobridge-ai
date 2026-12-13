@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmWrite } from '../src/components/ConfirmWrite';
 import type { WriteKind } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
+import { stubDialogMethods } from './helpers/dialog';
 
 beforeEach(() => {
   act(() => setUiLanguage('zh-CN'));
@@ -56,5 +57,33 @@ describe('the undo note in the confirmation', () => {
         'Check the destination and content. You can undo the change in Office. Adding slides may take more than one Undo.',
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe('the confirmation can open on a chosen way to write', () => {
+  stubDialogMethods();
+  it('checks the initial choice instead of the first', () => {
+    render(
+      <ConfirmWrite
+        plan={{
+          label: '写入 Sheet1!E2',
+          before: '',
+          commit: vi.fn(),
+          choices: [
+            { id: 'cell', label: '只写入 E2' },
+            { id: 'column', label: '填充 E2:E13（12 行）' },
+          ],
+        }}
+        kind="formula"
+        initialChoice="column"
+        output="=B2-C2"
+        busy={false}
+        error=""
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    expect(screen.getByRole('radio', { name: /填充/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /只写入/ })).not.toBeChecked();
   });
 });

@@ -25,9 +25,13 @@ import {
 
 const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';
 const MAX_CELLS = 2000;
+/** Reading found no selected text. */
+export const NO_SELECTION = '没有读取到内容。请先在文档中选中文字或单元格。';
+/** Reading found selected cells with nothing in them. */
+export const EMPTY_RANGE = '选区为空，请选中包含数据或公式的单元格。';
 
 function requireText(text: string): string {
-  if (!text.trim()) throw new Error('没有读取到内容。请先在文档中选中文字或单元格。');
+  if (!text.trim()) throw new Error(NO_SELECTION);
   if (text.length > MAX_SOURCE_LENGTH) throw new Error('选区内容超过 30,000 字符，请缩小选区。');
   return text;
 }
@@ -408,7 +412,7 @@ async function readExcel(): Promise<SelectionSnapshot> {
       row.some((cell) => typeof cell === 'string' && cell.startsWith('=')),
     );
     if (!hasFormulas && !values.some((row) => row.some((cell) => cell !== '' && cell != null)))
-      throw new Error('选区为空，请选中包含数据或公式的单元格。');
+      throw new Error(EMPTY_RANGE);
     // JSON retains tabs/newlines in cell values and avoids ambiguous TSV boundaries.
     // Compact serialization leaves more of the 30k budget available for actual cells.
     const text = JSON.stringify({
@@ -591,6 +595,8 @@ async function prepareExcelFormula(captured?: FormulaTarget): Promise<WritePlan>
     return {
       label: t(`写入 ${address}`, `Write to ${address}`),
       before: String(range.formulas[0][0] ?? range.text[0][0]) || t('（空单元格）', '(Empty cell)'),
+      overwrites:
+        String(range.formulas[0][0] ?? '') !== '' || String(range.values[0][0] ?? '') !== '',
       ...(note && { warning: note }),
       ...(fill && {
         choices: [
