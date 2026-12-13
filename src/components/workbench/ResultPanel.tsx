@@ -6,6 +6,8 @@ import { MessageBar } from '../../ui/MessageBar';
 
 export interface ResultPanelProps {
   panelRef: Ref<HTMLElement>;
+  /** Names the region; 结果预览 by default. */
+  label?: string;
   hasResult: boolean;
   /** The kind of result: 草稿, 回答, 公式, 报告, 新工作表 or 大纲. */
   title: string;
@@ -34,6 +36,7 @@ export interface ResultPanelProps {
 /** The result: its kind and size, the generating and failure states, the content and its checks. */
 export function ResultPanel({
   panelRef,
+  label,
   hasResult,
   title,
   count,
@@ -54,7 +57,7 @@ export function ResultPanel({
       ref={panelRef}
       tabIndex={-1}
       className={cx('result-area', hasResult && 'has-result')}
-      aria-label={t('结果预览', 'Result preview')}
+      aria-label={label ?? t('结果预览', 'Result preview')}
       aria-busy={Boolean(generating)}
     >
       <div className="result-header">

@@ -89,7 +89,7 @@ describe('app shell', () => {
     expect(within(header).getByText('模型设置')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^(任务：|当前模型：)/ })).not.toBeInTheDocument();
     await user.click(within(header).getByRole('button', { name: '返回工作台' }));
-    expect(screen.getByRole('button', { name: '生成预览' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
     expect(within(screen.getByRole('banner')).queryByText('模型设置')).not.toBeInTheDocument();
   });
 
@@ -118,8 +118,8 @@ describe('app shell', () => {
     );
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: '读取示例选区' }));
-    await user.click(screen.getByRole('button', { name: '生成预览' }));
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    await screen.findByRole('button', { name: '停止' });
     await openOverflow(user);
     for (const name of ['对话模式', '模型设置', '使用指南'])
       expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
@@ -145,14 +145,13 @@ describe('app shell', () => {
     expect(screen.queryByText('交互演示')).not.toBeInTheDocument();
     expect(screen.queryByText(/演示模式不会向模型发送内容/)).not.toBeInTheDocument();
     expect(screen.getAllByText(/演示模式：/)).toHaveLength(1);
-    expect(screen.getByRole('button', { name: '生成预览' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '改写润色' })).toBeInTheDocument();
   });
 
   it('keeps the demo result provenance', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: '读取示例选区' }));
-    await user.click(screen.getByRole('button', { name: '生成预览' }));
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
     expect(await screen.findByText('固定演示样例 · 未调用 AI')).toBeInTheDocument();
   });
 });

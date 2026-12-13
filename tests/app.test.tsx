@@ -11,11 +11,12 @@ import { chooseModel, openPage } from './helpers/shell';
 describe('workflow boundaries', () => {
   it('does not auto-read or generate when the app is opened', async () => {
     render(<App />);
-    expect(screen.getByLabelText('参考内容')).toHaveValue('');
-    expect(screen.getByRole('button', { name: '生成预览' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
-    expect((screen.getByLabelText('参考内容') as HTMLTextAreaElement).value).toContain('本季度');
-    expect(screen.getByRole('button', { name: '生成预览' })).toBeEnabled();
+    // Nothing is read before Send: the starters wait and there is no conversation yet.
+    expect(screen.getByRole('textbox', { name: '输入要求' })).toHaveValue('');
+    expect(screen.queryByRole('log', { name: '对话记录' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: '改写润色' }));
+    expect(await screen.findByRole('button', { name: /^选区 · / })).toBeInTheDocument();
   });
   it('does not silently use a demo model inside Office', () => {
     const bridge: HostBridge = {
@@ -62,8 +63,7 @@ describe('workflow boundaries', () => {
         <App />
       </StrictMode>,
     );
-    await userEvent.click(screen.getByRole('button', { name: '读取示例选区' }));
-    await userEvent.click(screen.getByRole('button', { name: '生成预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '改写润色' }));
     expect(await screen.findByText('固定演示样例 · 未调用 AI')).toBeInTheDocument();
   });
   it('disposes a tracked source when reading finishes after unmount', async () => {

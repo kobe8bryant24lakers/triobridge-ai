@@ -123,3 +123,112 @@ textarea.assistant-input:disabled {
 .assistant-composer .field-error {
   margin: 6px 0 0;
 }
+
+/* The conversation: each request on the right, its result card under it. */
+.assistant-thread,
+.assistant-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.assistant-thread {
+  gap: 16px;
+}
+.assistant-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 8px 12px;
+  background: var(--brand-tint);
+  border-radius: var(--radius);
+}
+.assistant-message-tag {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+}
+.assistant-message-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-chip {
+  justify-content: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  text-align: start;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.assistant-chip--static {
+  display: inline-flex;
+  align-items: center;
+}
+.assistant-context-text {
+  align-self: stretch;
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-message-note {
+  margin: 0;
+}
+.assistant-message-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+.assistant-message-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Panels above the request box: pasted text, reference files. */
+.assistant-panel {
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.assistant-panel-header label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+textarea.assistant-paste {
+  min-height: 0;
+  line-height: 1.6;
+  resize: none;
+}
+.assistant-count {
+  margin: 4px 0 0;
+  text-align: end;
+}

@@ -1,11 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import App from '../src/App';
 import { Assistant } from '../src/components/assistant/Assistant';
 import { Composer } from '../src/components/assistant/Composer';
 import type { ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
+import { openOverflow } from './helpers/shell';
 
 function renderAssistant(
   bridge: HostBridge,
@@ -210,5 +212,27 @@ describe('the composer', () => {
     expect(screen.queryByRole('button', { name: '发送' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: '停止' }));
     expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the app', () => {
+  it('renders the assistant for Word and Excel and the workbench for PowerPoint', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    expect(screen.getByRole('button', { name: '改写润色' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
+    await openOverflow(user);
+    await user.click(screen.getByRole('menuitemradio', { name: 'Excel' }));
+    expect(screen.getByRole('button', { name: '写公式…' })).toBeInTheDocument();
+    await openOverflow(user);
+    await user.click(screen.getByRole('menuitemradio', { name: 'PowerPoint' }));
+    expect(screen.getByRole('button', { name: '任务：素材生成' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '操作：自动' })).not.toBeInTheDocument();
+  });
+
+  it('shows the title in the header', () => {
+    render(<App />);
+    const header = screen.getByRole('banner');
+    expect(within(header).getByText('三桥 AI')).toBeInTheDocument();
   });
 });
