@@ -45,16 +45,22 @@ export function targetLanguage(text: string, source: string): string {
   return /[㐀-鿿]/.test(source) ? '英语' : '简体中文';
 }
 
-// A polite request ("能不能再短一点？", "Can you make it shorter?") asks for a change, not an answer.
+// A polite opening ("能不能再短一点？", "Can you make it shorter?") asks for a change, unless what
+// follows asks for an answer ("请问…", "Can you tell me…", "能不能解释一下…").
 const REQUEST =
   /^(请|帮我|帮忙|麻烦|能不能|能否|可不可以|可以)|^(please|can you|could you|would you|will you|help me)\b/i;
 const QUESTION_START =
   /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do|did|is|are|was|were|can|could|should|would|will)\b/i;
+const ANSWER_REQUEST = /^(问|告诉我|解释|说明|讲讲|介绍)|^(tell me|explain|describe)\b/i;
 
 /** A question to answer, as opposed to a change to make. */
 export function isQuestion(text: string): boolean {
   const request = text.trim();
-  if (REQUEST.test(request)) return false;
+  const polite = REQUEST.exec(request);
+  if (polite) {
+    const rest = request.slice(polite[0].length).replace(/^[\s,，、]+/, '');
+    return QUESTION_START.test(rest) || ANSWER_REQUEST.test(rest);
+  }
   return /[?？]\s*$/.test(request) || QUESTION_START.test(request);
 }
 

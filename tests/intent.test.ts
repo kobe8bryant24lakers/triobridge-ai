@@ -18,6 +18,12 @@ describe('chooseTask picks a task from the request and what was read', () => {
     ['word', 'Can you make it shorter?', true, false, 'rewrite', undefined],
     ['word', '能不能再短一点？', true, false, 'rewrite', undefined],
     ['word', '这段在说什么？', true, false, 'ask', undefined],
+    // A polite opening asks for a change, unless what follows asks for an answer.
+    ['word', '请问这段在说什么？', true, false, 'ask', undefined],
+    ['word', 'Can you tell me what changed?', true, false, 'ask', undefined],
+    ['word', '能不能解释一下这段？', true, false, 'ask', undefined],
+    ['word', 'Please, what is the main point', true, false, 'ask', undefined],
+    ['word', '请更正式一些', true, false, 'rewrite', undefined],
     ['word', 'What does this mean', true, false, 'ask', undefined],
     ['word', '为什么响应时间缩短了', false, false, 'ask', undefined],
     ['word', '写一份项目验收报告', false, false, 'report', undefined],
@@ -31,6 +37,7 @@ describe('chooseTask picks a task from the request and what was read', () => {
     ['excel', '分析一下趋势', true, false, 'analyze', undefined],
     ['excel', 'Any anomalies in this data?', true, false, 'analyze', undefined],
     ['excel', '哪个区域合计最高？', true, false, 'ask', undefined],
+    ['excel', '请问哪个区域合计最高？', true, false, 'ask', undefined],
     ['excel', '计算每个区域的合计', false, false, 'formula', undefined],
     ['excel', 'Calculate the margin for each row', false, false, 'formula', undefined],
     ['excel', 'Which region grew fastest', true, false, 'ask', undefined],
@@ -67,6 +74,10 @@ describe('isQuestion', () => {
     ['如何改进', true],
     ['更正式一些', false],
     ['Make it shorter', false],
+    ['请问这是什么意思', true],
+    ['Could you explain this?', true],
+    ['Can you make it shorter?', false],
+    ['能不能再短一点？', false],
   ])('%s → %s', (text, expected) => expect(isQuestion(text)).toBe(expected));
 });
 
