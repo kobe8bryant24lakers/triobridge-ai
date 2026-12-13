@@ -213,6 +213,13 @@ textarea.assistant-input:disabled {
   margin-top: 2px;
 }
 
+/* Quick refinements under the live card: each sends 修改结果 with its words. */
+.assistant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 /* A finished run's result: one line, what became of it, Show and Copy. */
 .assistant-summary {
   display: flex;

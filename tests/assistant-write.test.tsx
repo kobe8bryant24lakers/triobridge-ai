@@ -44,6 +44,11 @@ function say(text: string) {
 }
 const findCard = (name: string) => screen.findByRole('region', { name });
 const thread = () => screen.getByRole('log', { name: '对话记录' });
+// With a result live the box refines it; these tests start a new request instead.
+async function chooseAuto() {
+  await userEvent.click(screen.getByRole('button', { name: '操作：修改结果' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '自动' }));
+}
 const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';
 
 // Word in Office: the selection can be replaced, and each write is a stub.
@@ -102,7 +107,7 @@ describe('applying a result', () => {
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('团队在客户服务'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(card).getByText('已写入')).toBeInTheDocument();
-    expect(within(card).getByRole('status')).toHaveTextContent('已写入模拟文档');
+    expect(within(card).getByText(/^已写入模拟文档/)).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: '替换选区' })).toBeDisabled();
   });
 
@@ -119,9 +124,9 @@ describe('applying a result', () => {
     await waitFor(() => expect(commit).toHaveBeenCalledWith('改好的文字'));
     expect(bridge.prepareWrite).toHaveBeenCalledWith('replace', snapshot, '改好的文字');
     expect(dispose).toHaveBeenCalledTimes(1);
-    expect(within(card).getByRole('status')).toHaveTextContent(
-      '已写入 Office。需要恢复时，请使用 Office 撤销。',
-    );
+    expect(
+      within(card).getByText('已写入 Office。需要恢复时，请使用 Office 撤销。'),
+    ).toBeInTheDocument();
   });
 
   it('writes a formula into an empty cell without asking', async () => {
@@ -242,6 +247,7 @@ describe('earlier runs stay in the thread', () => {
     renderAssistant(createDemoBridge('word', vi.fn()));
     say('更正式一些');
     await findCard('草稿');
+    await chooseAuto();
     say('再短一点');
     expect(await within(thread()).findByText('草稿 · 未使用')).toBeInTheDocument();
     await waitFor(() => expect(screen.getAllByRole('region', { name: '草稿' })).toHaveLength(1));
@@ -264,10 +270,11 @@ describe('earlier runs stay in the thread', () => {
     say('哪个区域增长最快？');
     const card = await findCard('回答');
     await user.click(within(card).getByRole('button', { name: '复制' }));
-    expect(await within(card).findByRole('status')).toHaveTextContent('结果已复制。');
+    expect(await within(card).findByText('结果已复制。')).toBeInTheDocument();
     const copied = await navigator.clipboard.readText();
     expect(copied.length).toBeGreaterThan(0);
     await navigator.clipboard.writeText('');
+    await chooseAuto();
     say('分析趋势');
     const summary = await within(thread()).findByRole('group', { name: '回答 · 已复制' });
     await user.click(within(summary).getByRole('button', { name: '复制' }));

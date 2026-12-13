@@ -5,10 +5,8 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
-  CheckCheck,
   Copy,
   FileInput,
-  Info,
   Pencil,
   ShieldCheck,
 } from '../ui/icons';
@@ -75,6 +73,7 @@ import { GenerateBar, Instructions } from './workbench/Instructions';
 import { chipsFor, withChip } from './workbench/chips';
 import { ResultPanel } from './workbench/ResultPanel';
 import { ActionFooter } from './workbench/ActionFooter';
+import { figureNotes } from './workbench/figure-notes';
 import type { MenuEntry } from '../ui/MenuButton';
 import { MessageBar } from '../ui/MessageBar';
 import { MarkupView } from './workbench/MarkupView';
@@ -976,7 +975,6 @@ export function Workbench({
             : bridge.host === 'excel'
               ? t('回答', 'Answer')
               : t('草稿', 'Draft');
-  const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
   const resultCountText = resultCount(task, { slides, report, table }, result);
   // Figures the draft kept, lost or added, checked locally against what it was made from.
   const keepsFigures = task.id === 'rewrite' || task.id === 'translate';
@@ -997,38 +995,8 @@ export function Workbench({
       keep: keepsFigures,
     });
   }, [hasResult, generatedFrom, task.output, files, report, finalText, keepsFigures]);
-  // The first eight figures; Chinese then gives the total (等 N 个), English what's left.
-  const figureList = (figures: string[]) =>
-    figures.slice(0, 8).join(t('、', ', ')) +
-    (figures.length > 8 ? t(` 等 ${figures.length} 个`, ` and ${figures.length - 8} more`) : '');
   const resultChecks = [
-    figureCheck && keepsFigures && figureCheck.sourceCount > 0 && !figureCheck.missing.length && (
-      <p key="kept" className="result-check" role="status">
-        <CheckCheck size={16} />
-        {t(
-          `原文中的 ${figureCheck.sourceCount} 个数字都已保留`,
-          `All ${figureCheck.sourceCount} ${plural(figureCheck.sourceCount, 'figure', 'figures')} kept`,
-        )}
-      </p>
-    ),
-    figureCheck && figureCheck.missing.length > 0 && (
-      <p key="missing" className="result-check" role="status">
-        <Info size={16} />
-        {t(
-          `草稿缺少：${figureList(figureCheck.missing)}`,
-          `Missing from the draft: ${figureList(figureCheck.missing)}`,
-        )}
-      </p>
-    ),
-    figureCheck && figureCheck.added.length > 0 && (
-      <p key="added" className="result-check" role="status">
-        <Info size={16} />
-        {t(
-          `原文中没有：${figureList(figureCheck.added)}`,
-          `Not in your source: ${figureList(figureCheck.added)}`,
-        )}
-      </p>
-    ),
+    ...figureNotes(figureCheck, keepsFigures),
     Boolean(denseSlides?.length) && (
       <p key="dense" className="write-warning">
         {t(

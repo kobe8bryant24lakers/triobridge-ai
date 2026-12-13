@@ -321,10 +321,13 @@ describe('multi-turn document editing', () => {
     expect(fixture.bridge.prepareWrite).not.toHaveBeenCalled();
   });
 
-  it('keeps the thread, the live result and the typed request across a visit to Chat', async () => {
+  it('keeps the thread, the live result and the typed refinement across a visit to Chat', async () => {
     saveProfiles(modelState());
     const fixture = officeFixture();
-    reply.mockResolvedValueOnce('文档模式初稿。').mockResolvedValueOnce('这是对话模式的回答。');
+    reply
+      .mockResolvedValueOnce('文档模式初稿。')
+      .mockResolvedValueOnce('这是对话模式的回答。')
+      .mockResolvedValueOnce('文档模式第二稿。');
     render(<App officeBridge={fixture.bridge} />);
     const box = () => screen.getByRole('textbox', { name: '输入要求' });
     fireEvent.change(box(), { target: { value: '改成正式的项目进度说明。' } });
@@ -343,6 +346,16 @@ describe('multi-turn document editing', () => {
     expect(screen.getByRole('log', { name: '对话记录' })).toHaveTextContent(
       '改成正式的项目进度说明。',
     );
+    expect(fixture.bridge.readSelection).toHaveBeenCalledTimes(1);
+    // The kept words refine the live draft; the Chat page's conversation stays out of it.
+    expect(screen.getByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
+    const request = text(reply.mock.calls[2][1]);
+    expect(request).toContain('文档模式初稿。');
+    expect(request).toContain('保留在文档模式的修改要求。');
+    expect(request).not.toContain('插件支持哪些模型');
+    expect(request).not.toContain('这是对话模式的回答');
     expect(fixture.bridge.readSelection).toHaveBeenCalledTimes(1);
     await openPage(userEvent, '对话模式');
     expect(screen.getByRole('log', { name: '对话记录' })).toHaveTextContent('这是对话模式的回答。');

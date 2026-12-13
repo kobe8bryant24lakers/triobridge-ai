@@ -199,7 +199,10 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(await screen.findByText('已取消生成。')).toBeInTheDocument();
     reply.mockResolvedValue('更正式的原文');
     await user.click(screen.getByRole('button', { name: '重试' }));
-    expect(await screen.findByText('更正式的原文')).toBeInTheDocument();
+    // A rewrite reads as tracked changes, so its text is split across the changes.
+    await waitFor(() =>
+      expect(screen.getByRole('region', { name: '结果内容' })).toHaveTextContent('更正式的原文'),
+    );
     expect(reply).toHaveBeenCalledTimes(2);
     expect(readSelection).toHaveBeenCalledTimes(1);
   });

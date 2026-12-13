@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getUiLanguage, t, useUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
+import { wordMarkdownFormat } from '../../../offline/app/word-markdown.mjs';
+import {
+  appendEditingTurn,
+  buildEditingFollowUp,
+  type EditingTurn,
+} from '../../core/editing-conversation';
+import { checkFigures } from '../../core/figures';
 import { TRANSLATION_LANGUAGES, chooseTask, targetLanguage } from '../../core/intent';
+import { markupOf, mergeMarkup } from '../../core/markup';
 import { complete } from '../../core/model-client';
 import { customFormatSuffix } from '../../core/model-presets';
 import { parseFormula } from '../../core/output';
@@ -11,6 +19,7 @@ import {
   dropReportSources,
   parseReport,
   parseTable,
+  reportFigureText,
 } from '../../core/structured-output';
 import {
   HOST_NAMES,
@@ -39,10 +48,16 @@ import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
-import { ChatAdd, FileText, ShieldCheck, X } from '../../ui/icons';
+import { ChatAdd, Check, FileText, Pencil, ShieldCheck, X } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
+import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
+import { ReportEditor } from '../ReportEditor';
+import { TableEditor } from '../TableEditor';
+import { chipsFor } from '../workbench/chips';
+import { figureNotes } from '../workbench/figure-notes';
+import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
 import { ResultCard } from './ResultCard';
 import {
@@ -86,6 +101,22 @@ const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
 /** Results kept as JSON: downloads save them as .json. */
 const structured = (output: OutputKind) =>
   output === 'document' || output === 'table' || output === 'outline';
+const NO_REJECTIONS: ReadonlySet<number> = new Set();
+
+/** A refined result replaces the draft only if it is a usable result of the same kind. */
+function checkRefined(output: OutputKind, text: string) {
+  if (!text.trim()) throw new Error(t('结果为空，请重试。', 'The result is empty. Try again.'));
+  if (output !== 'text' && text.length > MAX_RESULT_LENGTH)
+    throw new Error(
+      t(
+        '结果超过 100,000 字符，请缩短后重试。',
+        'The result exceeds 100,000 characters. Shorten the request and try again.',
+      ),
+    );
+  if (output === 'document') parseReport(text);
+  if (output === 'table') parseTable(text);
+  if (output === 'formula') parseFormula(text);
+}
 
 /** The name a translation request gives its target, in the interface language. */
 function languageName(id: string) {
@@ -128,8 +159,9 @@ export function Assistant({
   const [switchingModel, setSwitchingModel] = useState(false);
   const [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [text, setText] = useState('');
-  // What the next Send runs: Auto, or a task pinned by a starter or the action menu.
-  const [actionId, setActionId] = useState('auto');
+  // What the next Send runs. 'default' follows the card: 修改结果 while a result is live and
+  // unwritten, otherwise 自动. A starter or the action menu pins a choice for one Send.
+  const [actionId, setActionId] = useState('default');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasted, setPasted] = useState('');
   const [busy, setBusy] = useState<'' | 'reading' | 'generating' | 'preparing' | 'writing'>('');
@@ -138,7 +170,26 @@ export function Assistant({
   const [live, setLive] = useState<Run>();
   const [result, setResult] = useState('');
   const [resultModel, setResultModel] = useState<{ label: string } | 'demo'>();
-  const [generationError, setGenerationError] = useState<{ text: string; stopped: boolean }>();
+  // A failed or stopped request; `refine` holds the words of a failed refinement, for 重试.
+  const [generationError, setGenerationError] = useState<{
+    text: string;
+    stopped: boolean;
+    refine?: string;
+  }>();
+  // The live result's turns, for refining: the first request, then each refinement.
+  const [editingTurns, setEditingTurns] = useState<EditingTurn[]>([]);
+  const [editing, setEditing] = useState(false);
+  const [reportDraft, setReportDraft] = useState<ReportContent | null>(null);
+  const [tableDraft, setTableDraft] = useState<TableContent | null>(null);
+  // A table cell typed but not applied: refining or writing would miss it.
+  const [pendingCell, setPendingCell] = useState(false);
+  const editOriginal = useRef({ text: '', written: false });
+  // Accept/reject choices for a rewrite's changes; a new result starts with all accepted.
+  const [decisions, setDecisions] = useState<{ result: string; rejected: ReadonlySet<number> }>({
+    result: '',
+    rejected: NO_REJECTIONS,
+  });
+  const [markupView, setMarkupView] = useState<'markup' | 'final'>('markup');
   // Counts finished generations; each one brings the new result into view.
   const [revealed, setRevealed] = useState(0);
   // What became of the live result, for its summary once the run is frozen.
@@ -146,7 +197,7 @@ export function Assistant({
   const [copied, setCopied] = useState(false);
   // The card footer's message: what the last write or copy did, or why it failed.
   const [cardNotice, setCardNotice] = useState<{
-    intent: 'success' | 'warning' | 'error';
+    intent: 'info' | 'success' | 'warning' | 'error';
     text: () => string;
   }>();
   // A write that asks first: a formula over a filled cell, or 填充到下方….
@@ -172,11 +223,15 @@ export function Assistant({
   const hasResult = Boolean(resultModel);
   const task = live?.task;
 
+  const refinable = Boolean(live) && hasResult;
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
+    ...(refinable ? [{ id: 'refine', label: t('修改结果', 'Refine') }] : []),
     ...tasks.map(({ id, label }) => ({ id, label })),
   ];
-  const action = actions.find((choice) => choice.id === actionId) ?? actions[0];
+  const actionChoice =
+    actionId === 'default' ? (refinable && !written ? 'refine' : 'auto') : actionId;
+  const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
     action.id === 'auto'
@@ -193,10 +248,10 @@ export function Assistant({
         ? t('要怎么改？例如：再短一点', 'How should it change? For example: shorter')
         : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
-  // Auto needs words to choose a task; a pinned task runs without them unless it needs them.
+  // Auto and Refine need words; a pinned task runs without them unless it needs them.
   const canSend =
     !busy &&
-    !pasteTooLong &&
+    (action.id === 'refine' ? !pendingCell : !pasteTooLong) &&
     (Boolean(text.trim()) || Boolean(pinnedTask && !pinnedTask.needsInstruction));
 
   const { report, table, formatError } = useMemo((): {
@@ -226,6 +281,56 @@ export function Assistant({
     }
     // uiLanguage: parser messages follow the interface language.
   }, [result, task, hasResult, uiLanguage]);
+
+  // A rewrite reads as tracked changes against what it was made from; formatted results,
+  // and diffs with too many edits, show the final version only.
+  const source = live?.source ?? '';
+  const markupEligible = task?.id === 'rewrite' && hasResult && !editing && Boolean(source.trim());
+  const formattedResult = useMemo(
+    () => markupEligible && wordMarkdownFormat(result) !== null,
+    [markupEligible, result],
+  );
+  const markup = useMemo(
+    () => (markupEligible && !formattedResult ? markupOf(source, result) : undefined),
+    [markupEligible, formattedResult, source, result],
+  );
+  const markupReason = !markupEligible
+    ? undefined
+    : formattedResult
+      ? t('含格式的结果只显示最终稿', 'Formatted results show the final version only')
+      : !markup
+        ? t('改动太多，无法逐处标注', 'Too many changes to mark up')
+        : undefined;
+  const rejected = decisions.result === result ? decisions.rejected : NO_REJECTIONS;
+  function decide(id: number, accept: boolean) {
+    setDecisions((previous) => {
+      const next = new Set(previous.result === result ? previous.rejected : NO_REJECTIONS);
+      if (accept) next.delete(id);
+      else next.add(id);
+      return { result, rejected: next };
+    });
+  }
+  // What the person reviewed: the model's result with any rejected changes put back.
+  const finalText = markup && rejected.size ? mergeMarkup(markup, rejected) : result;
+  const reviewed = task?.output === 'text' ? finalText : result;
+  const allRejected = Boolean(
+    markup && markup.changes.length > 0 && rejected.size === markup.changes.length,
+  );
+  const showMarkup = Boolean(markup) && markupView === 'markup';
+  // Figures the draft kept, lost or added, checked locally against what it was made from.
+  const keepsFigures = task?.id === 'rewrite' || task?.id === 'translate';
+  const instruction = live?.instruction ?? '';
+  const figureCheck = useMemo(() => {
+    if (!hasResult || !task || (task.output !== 'text' && task.output !== 'document'))
+      return undefined;
+    return checkFigures({
+      // The text as reviewed: a rejected change puts its figures back.
+      result: report ? reportFigureText(report) : finalText,
+      source,
+      reference: instruction,
+      keep: keepsFigures,
+    });
+  }, [hasResult, task, report, finalText, source, instruction, keepsFigures]);
 
   useEffect(() => {
     onBusyChange(active);
@@ -296,7 +401,7 @@ export function Assistant({
       messages: live.messages,
       title: resultTitle(live.task, host),
       outcome,
-      text: hasResult ? resultText(live.task.output, result) : '',
+      text: hasResult ? resultText(live.task.output, reviewed) : '',
       output: live.task.output,
       result: hasResult ? result : '',
     };
@@ -311,7 +416,7 @@ export function Assistant({
     setWriteError('');
   }
 
-  /** Empties the live card: its result, its errors, and what became of it. */
+  /** Empties the live card: its result, its review, its errors, and what became of it. */
   function clearResult() {
     setResult('');
     setResultModel(undefined);
@@ -319,6 +424,13 @@ export function Assistant({
     setWritten(false);
     setCopied(false);
     setCardNotice(undefined);
+    setEditingTurns([]);
+    setEditing(false);
+    setReportDraft(null);
+    setTableDraft(null);
+    setPendingCell(false);
+    setDecisions({ result: '', rejected: NO_REJECTIONS });
+    setMarkupView('markup');
     dismissPlan();
   }
 
@@ -330,7 +442,12 @@ export function Assistant({
     if (operation.current || !ready || switchingModel) return;
     const typed = pinned?.words === undefined;
     const words = (pinned?.words ?? text).trim();
-    const chosen = tasks.find((item) => item.id === (pinned?.taskId ?? actionId));
+    const choice = pinned?.taskId ?? action.id;
+    if (choice === 'refine') {
+      await refine(words, typed);
+      return;
+    }
+    const chosen = tasks.find((item) => item.id === choice);
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
     if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
@@ -438,7 +555,7 @@ export function Assistant({
       setLive(run);
       clearResult();
       if (typed) setText('');
-      setActionId('auto');
+      setActionId('default');
       if (!blocked) generating = run;
     } finally {
       if (!disposed.current) setBusy('');
@@ -453,50 +570,103 @@ export function Assistant({
     }
   }
 
-  /** Asks the model for a run's result; the caller holds `operation`. */
-  async function generate(run: Run) {
+  /** 修改结果: the draft as reviewed, the earlier turns and the new words. Nothing is read. */
+  async function refine(words: string, typed: boolean) {
+    if (!live || !hasResult || !words || pendingCell) return;
+    operation.current = true;
+    try {
+      const id = ++ids.current;
+      const run: Run = {
+        ...live,
+        messages: [
+          ...live.messages,
+          { id, kind: 'refine', text: words, tag: t('修改结果', 'Refine') },
+        ],
+      };
+      setLive(run);
+      if (typed) setText('');
+      setActionId('default');
+      setCardNotice(undefined);
+      await generate(run, words);
+    } finally {
+      operation.current = false;
+    }
+  }
+
+  /**
+   * Asks the model for a run's result, or with `refine`, for a revision of the live one.
+   * The caller holds `operation`.
+   */
+  async function generate(run: Run, refine?: string) {
     setGenerationError(undefined);
     const controller = new AbortController();
     request.current = controller;
     let succeeded = false;
+    const refining = refine !== undefined;
     try {
-      const messages = buildMessages(
-        run.task,
-        run.source,
-        run.instruction,
-        languageName(run.language),
-      );
+      const base = buildMessages(run.task, run.source, run.instruction, languageName(run.language));
+      // Refining builds on the draft as reviewed: rejected changes stay rejected, as
+      // hand edits stay edited.
+      const messages = refining
+        ? buildEditingFollowUp(base, editingTurns, finalText, refine)
+        : base;
       checkModel();
       setBusy('generating');
       // Send turned into Stop; keep keyboard focus in the box.
       requestAnimationFrame(() => {
         if (request.current === controller && focusIsLost()) input.current?.focus();
       });
+      // The demo model can't revise: it keeps the current preview and says so.
       const reply = isDemoModel
-        ? await demoComplete(
-            run.task,
-            run.source,
-            run.instruction,
-            controller.signal,
-            demoScenario,
-            bridge.host,
-          )
+        ? refining
+          ? finalText
+          : await demoComplete(
+              run.task,
+              run.source,
+              run.instruction,
+              controller.signal,
+              demoScenario,
+              bridge.host,
+            )
         : await complete(model!, messages, controller.signal);
       if (controller.signal.aborted || disposed.current) return;
       // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
+      const kept = run.task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
+      // An invalid refinement must not replace a usable draft or enter its history.
+      if (refining) checkRefined(run.task.output, kept);
       const output =
-        run.task.output === 'table'
-          ? dropInvalidTableExtras(reply)
-          : run.task.output === 'document'
-            ? dropReportSources(reply)
-            : reply;
+        run.task.output === 'document' && !(isDemoModel && refining)
+          ? dropReportSources(kept)
+          : kept;
       setResult(output);
       setResultModel(isDemoModel ? 'demo' : { label: `${model!.name} / ${model!.model}` });
+      setEditingTurns(
+        refining
+          ? appendEditingTurn(editingTurns, finalText, refine, output)
+          : [{ instruction: run.instruction || run.task.label, result: output }],
+      );
+      setWritten(false);
+      setEditing(false);
+      setReportDraft(null);
+      setTableDraft(null);
+      if (isDemoModel && refining)
+        setCardNotice({
+          intent: 'info',
+          text: () =>
+            t(
+              '演示模型已保留当前预览。连接真实模型后可按多轮要求调整内容。',
+              'The demo model keeps the current preview. Connect a real model to refine it across turns.',
+            ),
+        });
       setRevealed((count) => count + 1);
       succeeded = true;
     } catch (error) {
       if (!disposed.current)
-        setGenerationError({ text: officeError(error), stopped: controller.signal.aborted });
+        setGenerationError({
+          text: officeError(error),
+          stopped: controller.signal.aborted,
+          refine,
+        });
     } finally {
       if (request.current === controller) request.current = null;
       if (!disposed.current) {
@@ -513,7 +683,7 @@ export function Assistant({
     if (operation.current || !live) return;
     operation.current = true;
     try {
-      await generate(live);
+      await generate(live, generationError?.refine);
     } finally {
       operation.current = false;
     }
@@ -531,10 +701,10 @@ export function Assistant({
       const output = live.task.output;
       const value =
         bridge.host === 'word' && output === 'text'
-          ? result
+          ? reviewed
           : kind === 'formula'
-            ? parseFormula(result)
-            : result.trim();
+            ? parseFormula(reviewed)
+            : reviewed.trim();
       if (kind === 'document') parseReport(value);
       if (kind === 'table') parseTable(value);
       if (!value.trim())
@@ -605,7 +775,7 @@ export function Assistant({
     const output = live?.task.output;
     setWritten(true);
     releaseSnapshot();
-    setActionId('auto');
+    setActionId('default');
     setCardNotice({
       intent: outcome?.warning ? 'warning' : 'success',
       text: () =>
@@ -635,7 +805,7 @@ export function Assistant({
   async function copy() {
     if (!live) return;
     try {
-      await copyText(resultText(live.task.output, result));
+      await copyText(resultText(live.task.output, reviewed));
       setCopied(true);
       setCardNotice({ intent: 'success', text: () => t('结果已复制。', 'Result copied.') });
     } catch (error) {
@@ -645,7 +815,7 @@ export function Assistant({
 
   function download() {
     if (!live) return;
-    const url = URL.createObjectURL(new Blob([result], { type: 'text/plain;charset=utf-8' }));
+    const url = URL.createObjectURL(new Blob([reviewed], { type: 'text/plain;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
     a.download = `triobridge-${live.task.id}.${structured(live.task.output) ? 'json' : 'txt'}`;
@@ -659,7 +829,7 @@ export function Assistant({
     freezeLive();
     setLive(undefined);
     clearResult();
-    setActionId('auto');
+    setActionId('default');
     input.current?.focus();
   }
 
@@ -692,7 +862,7 @@ export function Assistant({
     setFrozen([]);
     setLive(undefined);
     clearResult();
-    setActionId('auto');
+    setActionId('default');
     input.current?.focus();
   }
 
@@ -794,7 +964,118 @@ export function Assistant({
   );
   const showCard =
     Boolean(live) && (busy === 'generating' || hasResult || Boolean(generationError));
-  const options = live && writeOptions(live.task, bridge, live.snapshot, live.formulaTarget);
+  // After a write the selection is let go: the written card keeps its button's name, and an
+  // edit after writing offers what still works without the selection.
+  const options =
+    live &&
+    writeOptions(live.task, bridge, written ? live.snapshot : snapshot.current, live.formulaTarget);
+  const chips = task && hasResult ? chipsFor(task.id, bridge.host) : [];
+  const resultChecks = [
+    ...figureNotes(figureCheck, keepsFigures),
+    formatError && (
+      <MessageBar key="format" intent="warning">
+        {uiMessage(formatError)}
+      </MessageBar>
+    ),
+  ].filter(Boolean);
+  const structuredEditing = Boolean(reportDraft || tableDraft);
+  function toggleStructuredEditor() {
+    if (structuredEditing) {
+      setReportDraft(null);
+      setTableDraft(null);
+    } else {
+      setReportDraft(report || null);
+      setTableDraft(table || null);
+    }
+  }
+  const editControls = task && (
+    <div className="result-edit-controls">
+      <Button
+        variant="subtle"
+        size="compact"
+        icon={editing ? <Check size={16} /> : <Pencil size={16} />}
+        disabled={active || pendingCell}
+        onClick={() => {
+          if (!editing) {
+            editOriginal.current = { text: result, written };
+            setReportDraft(report || null);
+            setTableDraft(table || null);
+          }
+          setEditing(!editing);
+        }}
+      >
+        {editing ? t('完成编辑', 'Done') : t('编辑', 'Edit')}
+      </Button>
+      {editing && (
+        <Button
+          variant="subtle"
+          size="compact"
+          disabled={active}
+          onClick={() => {
+            setResult(editOriginal.current.text);
+            setWritten(editOriginal.current.written);
+            setEditing(false);
+            setPendingCell(false);
+            setReportDraft(null);
+            setTableDraft(null);
+          }}
+        >
+          {t('取消本轮编辑', 'Cancel')}
+        </Button>
+      )}
+      {editing && structured(task.output) && (
+        <Button
+          variant="subtle"
+          size="compact"
+          disabled={active || pendingCell || (!structuredEditing && !report && !table)}
+          onClick={toggleStructuredEditor}
+        >
+          {structuredEditing ? t('编辑 JSON', 'Edit JSON') : t('可视化编辑', 'Visual editor')}
+        </Button>
+      )}
+    </div>
+  );
+  // The card's body while editing or showing tracked changes; the preview otherwise.
+  const cardContent = !task ? undefined : editing ? (
+    task.output === 'document' && reportDraft ? (
+      <ReportEditor
+        report={reportDraft}
+        disabled={active}
+        onChange={(next) => {
+          setReportDraft(next);
+          setResult(JSON.stringify(next, null, 2));
+          setWritten(false);
+        }}
+      />
+    ) : task.output === 'table' && tableDraft ? (
+      <TableEditor
+        table={tableDraft}
+        disabled={active}
+        onPendingChange={setPendingCell}
+        onChange={(next) => {
+          setTableDraft(next);
+          setResult(JSON.stringify(next, null, 2));
+          setWritten(false);
+        }}
+      />
+    ) : (
+      <label className="result-edit-label">
+        {t('编辑结果', 'Edit result')}
+        <textarea
+          className="result-editor"
+          value={result}
+          disabled={active}
+          aria-invalid={Boolean(formatError)}
+          onChange={(event) => {
+            setResult(event.target.value);
+            setWritten(false);
+          }}
+        />
+      </label>
+    )
+  ) : showMarkup && markup ? (
+    <MarkupView markup={markup} rejected={rejected} onDecide={decide} />
+  ) : undefined;
   const redoEntries: MenuEntry[] = live
     ? tasks
         .filter((item) => item.id !== live.task.id)
@@ -902,13 +1183,49 @@ export function Assistant({
                     panelRef={card}
                     task={task}
                     host={bridge.host}
-                    text={result}
+                    text={reviewed}
                     report={report}
                     table={table}
                     formulaTarget={live.formulaTarget}
+                    content={cardContent}
+                    contentMode={editing ? 'editing' : showMarkup && markup ? 'markup' : undefined}
                     hasResult={hasResult}
                     title={resultTitle(task, host)}
-                    count={resultCount(task, { report, table }, result)}
+                    count={
+                      markup
+                        ? markup.changes.length === 0
+                          ? t('没有修改', 'No changes')
+                          : rejected.size
+                            ? t(
+                                `接受 ${markup.changes.length - rejected.size} / ${markup.changes.length} 处修改`,
+                                `${markup.changes.length - rejected.size} of ${markup.changes.length} changes`,
+                              )
+                            : t(
+                                `${markup.changes.length} 处修改`,
+                                markup.changes.length === 1
+                                  ? '1 change'
+                                  : `${markup.changes.length} changes`,
+                              )
+                        : resultCount(task, { report, table }, result)
+                    }
+                    headerExtra={
+                      markupEligible && (
+                        <div className="markup-switch">
+                          <Segmented
+                            label={t('视图', 'View')}
+                            items={[
+                              { id: 'markup', label: t('修订', 'Markup') },
+                              { id: 'final', label: t('最终稿', 'Final') },
+                            ]}
+                            selected={markup ? markupView : 'final'}
+                            onSelect={(id) => setMarkupView(id as 'markup' | 'final')}
+                            disabled={!markup}
+                          />
+                          {markupReason && <span className="markup-reason">{markupReason}</span>}
+                        </div>
+                      )
+                    }
+                    editControls={editControls}
                     status={
                       written
                         ? { text: t('已写入', 'Written'), tone: 'done' }
@@ -934,21 +1251,14 @@ export function Assistant({
                         onRetry: () => void retry(),
                       }
                     }
-                    checks={
-                      formatError
-                        ? [
-                            <MessageBar key="format" intent="warning">
-                              {uiMessage(formatError)}
-                            </MessageBar>,
-                          ]
-                        : []
-                    }
+                    checks={resultChecks}
                     actions={
                       options && {
                         options,
                         structured: structured(task.output),
-                        writeDisabled: active || written || Boolean(formatError),
-                        copyDisabled: active || Boolean(formatError),
+                        writeDisabled:
+                          active || pendingCell || written || Boolean(formatError) || allRejected,
+                        copyDisabled: active || pendingCell || Boolean(formatError),
                         discardDisabled: active,
                         onWrite: (kind, trigger, choice) => void apply(kind, trigger, choice),
                         onCopy: () => void copy(),
@@ -966,6 +1276,25 @@ export function Assistant({
                       }
                     }
                   />
+                )}
+                {chips.length > 0 && (
+                  <div
+                    className="assistant-chips"
+                    role="group"
+                    aria-label={t('快速修改', 'Quick refinements')}
+                  >
+                    {chips.map((chip) => (
+                      <Button
+                        key={chip.label}
+                        variant="secondary"
+                        size="compact"
+                        disabled={active || !ready || pendingCell}
+                        onClick={() => void send({ taskId: 'refine', words: chip.text })}
+                      >
+                        {chip.label}
+                      </Button>
+                    ))}
+                  </div>
                 )}
               </div>
             )}
