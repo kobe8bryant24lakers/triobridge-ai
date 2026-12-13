@@ -1,0 +1,125 @@
+/* Word and Excel's pane: starters, the conversation, and the request box. */
+.assistant-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-header-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.assistant-header-inline .assistant-title {
+  margin-inline-end: auto;
+}
+/* One column; from 960px it stays centred and at most 760px wide. */
+.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.assistant .demo-note,
+.assistant .demo-scenario {
+  margin: 0;
+}
+
+.assistant-starters-title {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.assistant-starters ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant-starter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: start;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-starter:hover:not(:disabled) {
+  background: var(--brand-tint);
+  border-color: var(--brand);
+}
+.assistant-starter-label {
+  font-weight: 600;
+}
+.assistant-starter-description {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.assistant-connect {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-connect p {
+  margin: 0;
+}
+
+/* The request box follows the starters until there is a conversation, then stays pinned. */
+.assistant-composer {
+  padding: 4px 0 12px;
+  background: var(--bg);
+}
+.assistant-composer.pinned {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+}
+.assistant-composer-box {
+  padding: 6px 8px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-bottom-color: var(--control-stroke);
+  border-radius: var(--radius);
+}
+.assistant-composer-box:focus-within {
+  border-color: var(--brand);
+}
+textarea.assistant-input {
+  min-height: 0;
+  padding: 4px;
+  line-height: 1.6;
+  resize: none;
+  background: transparent;
+  border: 0;
+}
+textarea.assistant-input:focus-visible {
+  outline: none;
+}
+textarea.assistant-input:disabled {
+  background: transparent;
+}
+.assistant-composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.assistant-send {
+  margin-inline-start: auto;
+}
+.assistant-composer .field-error {
+  margin: 6px 0 0;
+}

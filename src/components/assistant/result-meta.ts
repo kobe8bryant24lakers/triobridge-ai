@@ -161,3 +161,46 @@ export function writeOptions(
     copyPrimary: !primary,
   };
 }
+
+/** The example shown in an empty request box for a task. */
+export function taskPlaceholder(taskId: string, host: HostKind): string {
+  switch (taskId) {
+    case 'formula':
+      return t(
+        '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+        "Example: Calculate each region's margin (profit ÷ revenue).",
+      );
+    case 'outline':
+      return t(
+        '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
+        "Example: Create a five-slide outline for the team's quarterly review.",
+      );
+    case 'ask':
+      return host === 'word'
+        ? t('例如：这段内容的重点是什么？', 'Example: What is the main point here?')
+        : t(
+            '例如：哪个区域的季度合计最高？',
+            'Example: Which region has the highest quarterly total?',
+          );
+    case 'generate':
+      return t(
+        '例如：写一封项目进度邮件，包含已完成事项和下周计划',
+        "Example: Draft a project update email with completed tasks and next week's plan.",
+      );
+    case 'report':
+      return t(
+        '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
+        'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
+      );
+    case 'table':
+      return t(
+        '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
+        'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
+      );
+    default:
+      return t(
+        '例如：语气更简洁，保留所有数字与专业术语',
+        'Example: Use a concise tone and keep all numbers and technical terms.',
+      );
+  }
+}

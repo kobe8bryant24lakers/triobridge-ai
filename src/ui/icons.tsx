@@ -43,6 +43,7 @@ import {
 } from '@fluentui/react-icons/headless/svg/board-split';
 import { BookOpen16Regular, BookOpen20Regular } from '@fluentui/react-icons/headless/svg/book-open';
 import { Chat16Regular, Chat20Regular } from '@fluentui/react-icons/headless/svg/chat';
+import { ChatAdd16Regular, ChatAdd20Regular } from '@fluentui/react-icons/headless/svg/chat-add';
 import {
   Checkmark16Regular,
   Checkmark20Regular,
@@ -164,6 +165,7 @@ export const ArrowLeft = fluentIcon(ArrowLeft16Regular, ArrowLeft20Regular);
 export const ArrowRight = fluentIcon(ArrowRight16Regular, ArrowRight20Regular);
 export const ArrowUp = fluentIcon(ArrowUp16Regular, ArrowUp20Regular);
 export const BookOpen = fluentIcon(BookOpen16Regular, BookOpen20Regular);
+export const ChatAdd = fluentIcon(ChatAdd16Regular, ChatAdd20Regular);
 export const Check = fluentIcon(Checkmark16Regular, Checkmark20Regular);
 export const CheckCheck = fluentIcon(CheckmarkCircle16Regular, CheckmarkCircle20Regular);
 export const ChevronDown = fluentIcon(ChevronDown16Regular, ChevronDown20Regular);

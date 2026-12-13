@@ -44,7 +44,13 @@ import type {
 import { officeError } from '../office/bridge';
 import { demoComplete } from '../office/demo';
 import { ConfirmWrite } from './ConfirmWrite';
-import { characters, copyText, formulaSource, resultCount } from './assistant/result-meta';
+import {
+  characters,
+  copyText,
+  formulaSource,
+  resultCount,
+  taskPlaceholder,
+} from './assistant/result-meta';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
 import {
@@ -326,41 +332,7 @@ export function Workbench({
                     `在 Word 中选中文字，然后点「${readName}」，或直接粘贴。`,
                     `Select text in Word, then choose ${readName}, or paste it here.`,
                   );
-  const instructionPlaceholder =
-    task.id === 'formula'
-      ? t(
-          '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
-          "Example: Calculate each region's margin (profit ÷ revenue).",
-        )
-      : task.id === 'outline'
-        ? t(
-            '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
-            "Example: Create a five-slide outline for the team's quarterly review.",
-          )
-        : task.id === 'ask'
-          ? t(
-              '例如：哪个区域的季度合计最高？',
-              'Example: Which region has the highest quarterly total?',
-            )
-          : task.id === 'generate'
-            ? t(
-                '例如：写一封项目进度邮件，包含已完成事项和下周计划',
-                "Example: Draft a project update email with completed tasks and next week's plan.",
-              )
-            : task.id === 'report'
-              ? t(
-                  '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
-                  'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
-                )
-              : task.id === 'table'
-                ? t(
-                    '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
-                    'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
-                  )
-                : t(
-                    '例如：语气更简洁，保留所有数字与专业术语',
-                    'Example: Use a concise tone and keep all numbers and technical terms.',
-                  );
+  const instructionPlaceholder = taskPlaceholder(task.id, bridge.host);
   const reportPlanPanel = reportPlan && (
     <ReportPlan
       plan={reportPlan}

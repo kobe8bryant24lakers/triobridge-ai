@@ -1,0 +1,214 @@
+import { describe, expect, it, vi } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { Assistant } from '../src/components/assistant/Assistant';
+import { Composer } from '../src/components/assistant/Composer';
+import type { ProfileState } from '../src/core/profile-store';
+import type { HostBridge } from '../src/core/types';
+import { createDemoBridge } from '../src/office/demo';
+
+function renderAssistant(
+  bridge: HostBridge,
+  profiles: ProfileState = { profiles: [], activeId: '' },
+) {
+  const onSettings = vi.fn();
+  render(
+    <Assistant
+      bridge={bridge}
+      profiles={profiles}
+      onChooseModel={vi.fn()}
+      onSettings={onSettings}
+      onBusyChange={vi.fn()}
+    />,
+  );
+  return { onSettings };
+}
+
+const officeBridge = (host: 'word' | 'excel'): HostBridge => ({
+  host,
+  mode: 'office',
+  capabilities: {
+    read: true,
+    replace: host === 'word',
+    insert: host === 'word',
+    formula: host === 'excel',
+    slides: false,
+  },
+  readSelection: vi.fn(),
+  prepareWrite: vi.fn(),
+});
+
+describe('the assistant shell', () => {
+  it('renders starters per host', () => {
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写一份报告…'])
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    // Each starter is described by its task's description.
+    expect(screen.getByRole('button', { name: '改写润色' })).toHaveAccessibleDescription(
+      '让表达更清晰，保留你的原意。',
+    );
+  });
+
+  it('renders the Excel starters', () => {
+    renderAssistant(createDemoBridge('excel', vi.fn()));
+    for (const name of ['写公式…', '解释公式', '分析数据', '新建表格…'])
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '改写润色' })).not.toBeInTheDocument();
+  });
+
+  it('names the action button and keeps the sr-only heading', () => {
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Word 工作台' })).toHaveClass('sr-only');
+    expect(screen.getByRole('textbox', { name: '输入要求' })).toHaveAttribute(
+      'placeholder',
+      '选中内容后输入要求，例如：更正式一些',
+    );
+  });
+
+  it('a starter that needs words pins its task and focuses the box', async () => {
+    const user = userEvent.setup();
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    await user.click(screen.getByRole('button', { name: '起草内容…' }));
+    expect(screen.getByRole('button', { name: '操作：起草内容' })).toBeInTheDocument();
+    const box = screen.getByRole('textbox', { name: '输入要求' });
+    expect(box).toHaveFocus();
+    expect(box).toHaveAttribute(
+      'placeholder',
+      '例如：写一封项目进度邮件，包含已完成事项和下周计划',
+    );
+  });
+
+  it('the action menu lists Auto and every task, with Word Ask', async () => {
+    const user = userEvent.setup();
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    await user.click(screen.getByRole('button', { name: '操作：自动' }));
+    const items = screen.getAllByRole('menuitemradio').map((item) => item.textContent);
+    expect(items).toEqual([
+      '自动',
+      '改写润色',
+      '提炼摘要',
+      '翻译文本',
+      '起草内容',
+      '结构化报告',
+      '提问',
+    ]);
+    await user.click(screen.getByRole('menuitemradio', { name: '提问' }));
+    expect(screen.getByRole('button', { name: '操作：提问' })).toBeInTheDocument();
+  });
+
+  it('shows the connect card without a model', async () => {
+    const user = userEvent.setup();
+    const bridge = officeBridge('word');
+    const { onSettings } = renderAssistant(bridge);
+    expect(screen.getByText('连接你的模型后即可开始。')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: '改写润色' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '输入要求' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: '添加模型' }));
+    expect(onSettings).toHaveBeenCalledTimes(1);
+    expect(bridge.readSelection).not.toHaveBeenCalled();
+  });
+
+  it('shows the shared settings state on the same card', () => {
+    renderAssistant(officeBridge('excel'), { profiles: [], activeId: '', mode: 'checking' });
+    expect(screen.getByText('正在读取共享模型设置…')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: '输入要求' })).toBeDisabled();
+  });
+
+  it('keeps the demo note and the sample picker', () => {
+    render(
+      <Assistant
+        bridge={createDemoBridge('word', vi.fn())}
+        profiles={{ profiles: [], activeId: '' }}
+        onChooseModel={vi.fn()}
+        onSettings={vi.fn()}
+        onBusyChange={vi.fn()}
+        demoScenario="basic"
+        onDemoScenarioChange={vi.fn()}
+      />,
+    );
+    expect(screen.getByText(/演示模式：使用示例内容和固定结果/)).toBeInTheDocument();
+    expect(screen.getByLabelText('示例文档')).toHaveValue('basic');
+  });
+});
+
+describe('the composer', () => {
+  function renderComposer(value: string) {
+    const onSend = vi.fn();
+    render(
+      <Composer
+        value={value}
+        onChange={vi.fn()}
+        action={{ id: 'auto', label: '自动' }}
+        actions={[{ id: 'auto', label: '自动' }]}
+        onAction={vi.fn()}
+        onSend={onSend}
+        onStop={vi.fn()}
+        generating={false}
+        disabled={false}
+        canSend
+        placeholder=""
+        plusEntries={[]}
+        inputRef={{ current: null }}
+      />,
+    );
+    return { onSend, box: screen.getByRole('textbox', { name: '输入要求' }) };
+  }
+
+  it('sends on Enter and on the Send button, and not on Shift+Enter', async () => {
+    const { onSend, box } = renderComposer('更正式一些');
+    fireEvent.keyDown(box, { key: 'Enter', shiftKey: true });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: '发送' }));
+    expect(onSend).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not send while an IME is composing', () => {
+    const { onSend, box } = renderComposer('gengzhengshi');
+    fireEvent.keyDown(box, { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(box, { key: 'Enter', keyCode: 229 });
+    fireEvent.compositionStart(box);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+    fireEvent.compositionEnd(box);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('blocks sending over 4,000 characters', () => {
+    const { onSend, box } = renderComposer('长'.repeat(4_001));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      '要求超过 4,000 字符。内容已保留，请缩短后发送。',
+    );
+    expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
+    expect(box).toHaveValue('长'.repeat(4_001));
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
+  it('turns Send into Stop while generating', async () => {
+    const onStop = vi.fn();
+    render(
+      <Composer
+        value=""
+        onChange={vi.fn()}
+        action={{ id: 'auto', label: '自动' }}
+        actions={[{ id: 'auto', label: '自动' }]}
+        onAction={vi.fn()}
+        onSend={vi.fn()}
+        onStop={onStop}
+        generating
+        disabled={false}
+        canSend={false}
+        placeholder=""
+        plusEntries={[]}
+        inputRef={{ current: null }}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: '发送' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '停止' }));
+    expect(onStop).toHaveBeenCalledTimes(1);
+  });
+});
