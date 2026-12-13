@@ -44,6 +44,7 @@ import type {
 import { officeError } from '../office/bridge';
 import { demoComplete } from '../office/demo';
 import { ConfirmWrite } from './ConfirmWrite';
+import { characters, copyText, formulaSource, resultCount } from './assistant/result-meta';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
 import {
@@ -103,54 +104,6 @@ interface Props {
   onPresentationModeChange?: (mode: PresentationMode) => void;
   /** The app header's slots; undefined renders the controls inline, null hides them. */
   header?: HeaderSlots | null;
-}
-
-/** A formula's context: the table around its target, plus any selection that was read. */
-function formulaSource(target: FormulaTarget, source: string) {
-  if (!source.trim()) return target.context;
-  const context = JSON.parse(target.context) as Record<string, unknown>;
-  // A read Excel selection is JSON: embed it as data, so its quotes are not escaped again.
-  let selection: unknown = source;
-  try {
-    const parsed: unknown = JSON.parse(source);
-    if (parsed && typeof parsed === 'object') selection = parsed;
-  } catch {
-    // Pasted text stays text.
-  }
-  const full = JSON.stringify({ ...context, selection });
-  if (full.length <= MAX_SOURCE_LENGTH) return full;
-  // Too long together: keep where the formula goes, and the selection the user chose.
-  const brief = JSON.stringify({
-    ...context,
-    values: undefined,
-    displayValues: undefined,
-    selection,
-  });
-  // Still too long: send the selection as it is, as before targets; the write still goes there.
-  return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
-}
-async function copyText(text: string) {
-  if (navigator.clipboard) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const input = document.createElement('textarea');
-  input.value = text;
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.append(input);
-  input.select();
-  try {
-    if (!document.execCommand('copy'))
-      throw new Error(
-        t(
-          '复制失败，请选中结果手动复制。',
-          "Couldn't copy the result. Select the text and copy it manually.",
-        ),
-      );
-  } finally {
-    input.remove();
-  }
 }
 
 const NO_REJECTIONS: ReadonlySet<number> = new Set();
@@ -347,8 +300,6 @@ export function Workbench({
     bridge.mode === 'demo'
       ? t('读取示例选区', 'Read sample selection')
       : t('读取选区', 'Read selection');
-  const characters = (count: number) =>
-    `${count.toLocaleString()}${t(' 字符', count === 1 ? ' character' : ' characters')}`;
   const sourceSummary =
     sourceStatus === 'read' && snapshot.current
       ? `${uiMessage(snapshot.current.label)} · ${characters(source.length)}`
@@ -1054,28 +1005,7 @@ export function Workbench({
               ? t('回答', 'Answer')
               : t('草稿', 'Draft');
   const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-  const bulletCount = slides?.reduce((count, slide) => count + slide.bullets.length, 0) ?? 0;
-  const tableCount = report?.sections.filter((section) => section.table).length ?? 0;
-  const formulaCount =
-    table?.rows.flat().filter((cell) => cell && typeof cell === 'object').length ?? 0;
-  const resultCount = slides
-    ? t(
-        `${slides.length} 页 · ${bulletCount} 条要点`,
-        `${slides.length} ${plural(slides.length, 'slide', 'slides')} · ${bulletCount} ${plural(bulletCount, 'bullet', 'bullets')}`,
-      )
-    : report
-      ? t(
-          `${report.sections.length} 节 · ${tableCount} 张表`,
-          `${report.sections.length} ${plural(report.sections.length, 'section', 'sections')} · ${tableCount} ${plural(tableCount, 'table', 'tables')}`,
-        )
-      : table
-        ? t(
-            `${table.rows.length} 行 · ${table.headers.length} 列 · ${formulaCount} 个公式`,
-            `${table.rows.length} ${plural(table.rows.length, 'row', 'rows')} · ${table.headers.length} ${plural(table.headers.length, 'column', 'columns')} · ${formulaCount} ${plural(formulaCount, 'formula', 'formulas')}`,
-          )
-        : task.output === 'formula'
-          ? undefined
-          : characters(result.length);
+  const resultCountText = resultCount(task, { slides, report, table }, result);
   // Figures the draft kept, lost or added, checked locally against what it was made from.
   const keepsFigures = task.id === 'rewrite' || task.id === 'translate';
   const figureCheck = useMemo(() => {
@@ -1483,7 +1413,7 @@ export function Workbench({
                             ? '1 change'
                             : `${markup.changes.length} changes`,
                         )
-                  : resultCount
+                  : resultCountText
               }
               headerExtra={
                 markupEligible && (
