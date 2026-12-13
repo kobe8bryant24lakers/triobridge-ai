@@ -201,6 +201,30 @@ export const TASKS: Record<HostKind, TaskSpec[]> = {
   },
 };
 
+/** The assistant's extra Word task: a question about the selection, or any question. */
+export function wordAskTask(): TaskSpec {
+  return {
+    id: 'ask',
+    label: t('提问', 'Ask'),
+    description: t(
+      '针对选中的内容提问，或问任何问题。',
+      'Ask about the selection, or ask anything.',
+    ),
+    instruction: t(
+      '回答用户的问题。提供了文档内容时，只根据文档内容回答，引用相关原文，区分事实和推断；文档中没有的信息要明确说明。没有提供文档内容时，直接回答问题，不要声称读取了文档。回答简洁，可使用 Markdown。',
+      "Answer the user's question. When document content is supplied, answer only from it, quote the relevant text, and distinguish facts from inferences; say plainly when the document doesn't cover something. When no document content is supplied, answer directly and never claim to have read the document. Be concise; Markdown is fine.",
+    ),
+    needsSource: false,
+    needsInstruction: true,
+    output: 'text',
+  };
+}
+
+/** The tasks the assistant offers: Word adds Ask; Excel's are its workbench tasks. */
+export function assistantTasks(host: 'word' | 'excel'): TaskSpec[] {
+  return host === 'word' ? [...TASKS.word, wordAskTask()] : TASKS.excel;
+}
+
 export function buildMessages(
   task: TaskSpec,
   source: string,

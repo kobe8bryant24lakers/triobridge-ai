@@ -185,6 +185,8 @@ export async function demoComplete(
   instruction: string,
   signal: AbortSignal,
   scenario: DemoScenario = 'basic',
+  /** The app asking: Word's Ask answers about its text, Excel's about its table. */
+  host?: HostKind,
 ): Promise<string> {
   await new Promise<void>((resolve, reject) => {
     if (signal.aborted) {
@@ -202,6 +204,11 @@ export async function demoComplete(
     signal.addEventListener('abort', abort, { once: true });
   });
   const sample = getComplexSamples();
+  if (host === 'word' && task.id === 'ask')
+    return t(
+      '演示回答\n\n• 客户反馈的平均响应时间从 24 小时缩短到 8 小时。\n• 新版入门指南已上线，帮助新用户更快完成配置。\n\n这是固定演示回答，未调用 AI。',
+      'Demo answer\n\n• Average response time to customer feedback fell from 24 hours to 8 hours.\n• The new onboarding guide helps new users finish setup faster.\n\nThis is a fixed demo answer. No model was called.',
+    );
   if (task.output === 'document') return JSON.stringify(sample.report, null, 2);
   if (task.output === 'table') return JSON.stringify(sample.table, null, 2);
   if (scenario === 'complex') {

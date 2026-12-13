@@ -20,6 +20,7 @@ import {
   type EditingTurn,
 } from '../core/editing-conversation';
 import { customFormatSuffix } from '../core/model-presets';
+import { TRANSLATION_LANGUAGES } from '../core/intent';
 import { outlineToText, parseFormula, parseOutline } from '../core/output';
 import {
   HOST_NAMES,
@@ -104,16 +105,6 @@ interface Props {
   header?: HeaderSlots | null;
 }
 
-const TRANSLATION_LANGUAGES = [
-  ['英语', 'English'],
-  ['简体中文', 'Simplified Chinese'],
-  ['繁体中文', 'Traditional Chinese'],
-  ['日语', 'Japanese'],
-  ['韩语', 'Korean'],
-  ['法语', 'French'],
-  ['德语', 'German'],
-  ['西班牙语', 'Spanish'],
-] as const;
 /** A formula's context: the table around its target, plus any selection that was read. */
 function formulaSource(target: FormulaTarget, source: string) {
   if (!source.trim()) return target.context;
