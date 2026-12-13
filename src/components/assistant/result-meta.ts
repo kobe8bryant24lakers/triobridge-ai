@@ -1,9 +1,12 @@
 import { t } from '../../i18n';
+import { outlineToText } from '../../core/output';
+import { parseReport, parseTable, reportToText, tableToText } from '../../core/structured-output';
 import { MAX_SOURCE_LENGTH } from '../../core/tasks';
 import type {
   FormulaTarget,
   HostBridge,
   HostKind,
+  OutputKind,
   ReportContent,
   SelectionSnapshot,
   SlideContent,
@@ -59,6 +62,18 @@ export async function copyText(text: string) {
   } finally {
     input.remove();
   }
+}
+
+/** A result as plain text, for Copy and earlier runs: reports and tables read as text. */
+export function resultText(output: OutputKind, result: string): string {
+  try {
+    if (output === 'document') return reportToText(parseReport(result));
+    if (output === 'table') return tableToText(parseTable(result));
+    if (output === 'outline') return outlineToText(result);
+  } catch {
+    // A result that doesn't parse is shown and copied as the model wrote it.
+  }
+  return result;
 }
 
 /** The heading over a result. */

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   formulaSource,
   resultCount,
+  resultText,
   resultTitle,
   writeOptions,
 } from '../src/components/assistant/result-meta';
@@ -197,5 +198,32 @@ describe('formulaSource: the table around a formula, with what was read', () => 
     expect(brief.values).toBeUndefined();
     const pasted = '"\n'.repeat(9_999);
     expect(formulaSource(target, pasted)).toBe(pasted);
+  });
+});
+
+describe('resultText', () => {
+  it('reads a report and a table as text, and anything else as it is', () => {
+    const report = JSON.stringify({
+      title: '周报',
+      sections: [{ heading: '进展', paragraphs: ['完成上线'], bullets: [] }],
+    });
+    const table = JSON.stringify({
+      name: '跟踪表',
+      headers: ['任务', '负责人'],
+      rows: [
+        ['上线', '王'],
+        ['复盘', '李'],
+      ],
+      formats: ['text', 'text'],
+    });
+    expect(resultText('document', report)).toContain('完成上线');
+    expect(resultText('document', report)).not.toContain('{');
+    expect(resultText('table', table)).toContain('任务\t负责人');
+    expect(resultText('text', '原样')).toBe('原样');
+    expect(resultText('formula', '=SUM(A1:A2)')).toBe('=SUM(A1:A2)');
+  });
+
+  it('keeps a result it cannot read as it is', () => {
+    expect(resultText('document', '不是 JSON')).toBe('不是 JSON');
   });
 });

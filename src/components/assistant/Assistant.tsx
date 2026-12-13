@@ -23,10 +23,14 @@ import {
 import type {
   FormulaTarget,
   HostBridge,
+  OutputKind,
   ReportContent,
   SelectionSnapshot,
   TableContent,
+  WriteKind,
+  WritePlan,
 } from '../../core/types';
+import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
@@ -38,9 +42,18 @@ import { Button, IconButton } from '../../ui/Button';
 import { ChatAdd, FileText, ShieldCheck, X } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
+import { ConfirmWrite } from '../ConfirmWrite';
 import { Composer, type ActionChoice } from './Composer';
 import { ResultCard } from './ResultCard';
-import { formulaSource, resultCount, resultTitle, taskPlaceholder } from './result-meta';
+import {
+  copyText,
+  formulaSource,
+  resultCount,
+  resultText,
+  resultTitle,
+  taskPlaceholder,
+  writeOptions,
+} from './result-meta';
 import {
   contextLabel,
   isEmptySelection,
@@ -51,7 +64,7 @@ import {
   type Run,
   type SentContext,
 } from './run';
-import { RunMessages } from './RunMessages';
+import { FrozenSummary, RunMessages } from './RunMessages';
 import { Starters, type Start } from './Starters';
 
 export interface AssistantProps {
@@ -70,6 +83,9 @@ const DEMO_MODEL = '__demo__';
 const NO_FILES: MaterialContext = { materials: [], includeImages: false };
 /** Pasted text shows its length from here on, as it nears the limit. */
 const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
+/** Results kept as JSON: downloads save them as .json. */
+const structured = (output: OutputKind) =>
+  output === 'document' || output === 'table' || output === 'outline';
 
 /** The name a translation request gives its target, in the interface language. */
 function languageName(id: string) {
@@ -116,7 +132,7 @@ export function Assistant({
   const [actionId, setActionId] = useState('auto');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasted, setPasted] = useState('');
-  const [busy, setBusy] = useState<'' | 'reading' | 'generating'>('');
+  const [busy, setBusy] = useState<'' | 'reading' | 'generating' | 'preparing' | 'writing'>('');
   // The thread: finished runs, then the live one, whose result is the card under it.
   const [frozen, setFrozen] = useState<FrozenRun[]>([]);
   const [live, setLive] = useState<Run>();
@@ -125,6 +141,23 @@ export function Assistant({
   const [generationError, setGenerationError] = useState<{ text: string; stopped: boolean }>();
   // Counts finished generations; each one brings the new result into view.
   const [revealed, setRevealed] = useState(0);
+  // What became of the live result, for its summary once the run is frozen.
+  const [written, setWritten] = useState(false);
+  const [copied, setCopied] = useState(false);
+  // The card footer's message: what the last write or copy did, or why it failed.
+  const [cardNotice, setCardNotice] = useState<{
+    intent: 'success' | 'warning' | 'error';
+    text: () => string;
+  }>();
+  // A write that asks first: a formula over a filled cell, or 填充到下方….
+  const [plan, setPlan] = useState<WritePlan>();
+  const [writeKind, setWriteKind] = useState<WriteKind>('replace');
+  const [writeValue, setWriteValue] = useState('');
+  const [writeChoice, setWriteChoice] = useState<string>();
+  const [writeError, setWriteError] = useState('');
+  const activePlan = useRef<WritePlan | undefined>(undefined);
+  const writeTrigger = useRef<HTMLElement | null>(null);
+  const writeMenu = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const pasteInput = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLElement>(null);
@@ -208,6 +241,8 @@ export function Assistant({
       request.current?.abort();
       void snapshot.current?.dispose?.().catch(() => {});
       snapshot.current = undefined;
+      void activePlan.current?.dispose?.().catch(() => {});
+      activePlan.current = undefined;
     };
   }, []);
   // A new result scrolls into view above the box; focus moves to it only if it was lost.
@@ -246,31 +281,59 @@ export function Assistant({
       );
   }
 
+  function releaseSnapshot() {
+    void snapshot.current?.dispose?.().catch(() => {});
+    snapshot.current = undefined;
+  }
+
   /** Moves the live run into the finished ones and lets go of its selection. */
-  function freezeLive(outcome: FrozenRun['outcome']) {
+  function freezeLive(
+    outcome: FrozenRun['outcome'] = written ? 'written' : copied ? 'copied' : 'unused',
+  ) {
     if (!live) return;
     const finished: FrozenRun = {
       id: live.id,
       messages: live.messages,
       title: resultTitle(live.task, host),
       outcome,
-      text: result,
+      text: hasResult ? resultText(live.task.output, result) : '',
       output: live.task.output,
       result: hasResult ? result : '',
     };
     setFrozen((list) => [...list, finished]);
-    void snapshot.current?.dispose?.().catch(() => {});
-    snapshot.current = undefined;
+    releaseSnapshot();
   }
 
-  /** Reads what the request works on: the formula's target, pasted text, or the selection. */
-  async function send(pinned?: { taskId?: string; language?: string }) {
+  function dismissPlan() {
+    void activePlan.current?.dispose?.().catch(() => {});
+    activePlan.current = undefined;
+    setPlan(undefined);
+    setWriteError('');
+  }
+
+  /** Empties the live card: its result, its errors, and what became of it. */
+  function clearResult() {
+    setResult('');
+    setResultModel(undefined);
+    setGenerationError(undefined);
+    setWritten(false);
+    setCopied(false);
+    setCardNotice(undefined);
+    dismissPlan();
+  }
+
+  /**
+   * Reads what the request works on (the formula's target, pasted text, or the selection),
+   * then runs it. `words` replaces the box's text, for 换成….
+   */
+  async function send(pinned?: { taskId?: string; language?: string; words?: string }) {
     if (operation.current || !ready || switchingModel) return;
-    const words = text.trim();
+    const typed = pinned?.words === undefined;
+    const words = (pinned?.words ?? text).trim();
     const chosen = tasks.find((item) => item.id === (pinned?.taskId ?? actionId));
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
-    if (text.length > MAX_INSTRUCTION_LENGTH || pasteTooLong) return;
+    if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
     operation.current = true;
     setBusy('reading');
     setNotice(undefined);
@@ -370,13 +433,11 @@ export function Assistant({
           },
         ],
       };
-      freezeLive('unused');
+      freezeLive();
       snapshot.current = next;
       setLive(run);
-      setResult('');
-      setResultModel(undefined);
-      setGenerationError(undefined);
-      setText('');
+      clearResult();
+      if (typed) setText('');
       setActionId('auto');
       if (!blocked) generating = run;
     } finally {
@@ -458,6 +519,164 @@ export function Assistant({
     }
   }
 
+  /** Writes the result: at once, or after the dialog for an overwrite or 填充到下方…. */
+  async function apply(kind: WriteKind, trigger: HTMLElement, choice?: 'column') {
+    if (operation.current || !live) return;
+    operation.current = true;
+    writeTrigger.current = trigger;
+    setBusy('preparing');
+    setCardNotice(undefined);
+    let direct: WritePlan | undefined;
+    try {
+      const output = live.task.output;
+      const value =
+        bridge.host === 'word' && output === 'text'
+          ? result
+          : kind === 'formula'
+            ? parseFormula(result)
+            : result.trim();
+      if (kind === 'document') parseReport(value);
+      if (kind === 'table') parseTable(value);
+      if (!value.trim())
+        throw new Error(
+          t('结果为空，请先生成内容。', 'The result is empty. Generate content first.'),
+        );
+      if (output !== 'text' && value.length > MAX_RESULT_LENGTH)
+        throw new Error(
+          t(
+            '结果超过 100,000 字符，请缩短后再写入。',
+            'The result exceeds 100,000 characters. Shorten it before writing.',
+          ),
+        );
+      // A formula goes to the cell it was generated for; other writes keep their own targets.
+      const next = await (kind === 'formula' && live.formulaTarget
+        ? bridge.prepareWrite(kind, snapshot.current, value, live.formulaTarget)
+        : bridge.prepareWrite(kind, snapshot.current, value));
+      if (disposed.current) {
+        void next.dispose?.().catch(() => {});
+        return;
+      }
+      if (needsConfirmation(kind, next, choice)) {
+        activePlan.current = next;
+        setWriteKind(kind);
+        setWriteValue(value);
+        setWriteChoice(choice);
+        setWriteError('');
+        setPlan(next);
+        return;
+      }
+      direct = next;
+      setBusy('writing');
+      const outcome = await (choice ? next.commit(value, choice) : next.commit(value));
+      if (!disposed.current) finishWrite(outcome);
+    } catch (error) {
+      // The card stays live, so the person can read the selection again and retry.
+      if (!disposed.current) setCardNotice({ intent: 'error', text: () => officeError(error) });
+    } finally {
+      void direct?.dispose?.().catch(() => {});
+      operation.current = false;
+      if (!disposed.current) setBusy('');
+    }
+  }
+
+  /** 确认写入 in the dialog. A failure stays in the dialog, beside what it was about. */
+  async function commit(choice?: string) {
+    const current = activePlan.current;
+    if (!current || operation.current) return;
+    operation.current = true;
+    setBusy('writing');
+    try {
+      const outcome = await (choice
+        ? current.commit(writeValue, choice)
+        : current.commit(writeValue));
+      if (disposed.current) return;
+      dismissPlan();
+      finishWrite(outcome);
+    } catch (error) {
+      if (!disposed.current) setWriteError(officeError(error));
+    } finally {
+      operation.current = false;
+      if (!disposed.current) setBusy('');
+    }
+  }
+
+  /** After a write: the card says so, its write buttons disable, and the selection is let go. */
+  function finishWrite(outcome: { warning?: string; done?: string } | void) {
+    const output = live?.task.output;
+    setWritten(true);
+    releaseSnapshot();
+    setActionId('auto');
+    setCardNotice({
+      intent: outcome?.warning ? 'warning' : 'success',
+      text: () =>
+        outcome?.warning ||
+        outcome?.done ||
+        (bridge.mode === 'demo'
+          ? t(
+              '已写入模拟文档，可展开下方文档查看。真实 Office 文件未被修改。',
+              'Written to the demo document. Expand the document below to review the result. Your Office files have not changed.',
+            )
+          : output === 'table'
+            ? t(
+                '已创建新工作表，请在 Excel 中查看表格与公式结果。需要恢复时，可删除本次新建的工作表。',
+                'New worksheet created. Check its data and formulas in Excel. To undo the change, delete the new worksheet.',
+              )
+            : t(
+                '已写入 Office。需要恢复时，请使用 Office 撤销。',
+                'Written to Office. Use Undo in Office to reverse the change.',
+              )),
+    });
+    // The write button is now disabled: keep focus on the card instead of losing it.
+    requestAnimationFrame(() => {
+      if (focusIsLost()) card.current?.focus({ preventScroll: true });
+    });
+  }
+
+  async function copy() {
+    if (!live) return;
+    try {
+      await copyText(resultText(live.task.output, result));
+      setCopied(true);
+      setCardNotice({ intent: 'success', text: () => t('结果已复制。', 'Result copied.') });
+    } catch (error) {
+      setCardNotice({ intent: 'error', text: () => officeError(error) });
+    }
+  }
+
+  function download() {
+    if (!live) return;
+    const url = URL.createObjectURL(new Blob([result], { type: 'text/plain;charset=utf-8' }));
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `triobridge-${live.task.id}.${structured(live.task.output) ? 'json' : 'txt'}`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  /** 放弃草稿: the run stays in the thread as a summary, and the box is ready for the next request. */
+  function discard() {
+    if (operation.current) return;
+    freezeLive();
+    setLive(undefined);
+    clearResult();
+    setActionId('auto');
+    input.current?.focus();
+  }
+
+  /** 换成…: the live request's words again, as another task, reading the context afresh. */
+  function redo(taskId: string) {
+    if (!live || operation.current) return;
+    const next = tasks.find((item) => item.id === taskId);
+    if (!next) return;
+    // A task that needs words, for a request that had none: pin it and let the person type.
+    if (next.needsInstruction && !live.instruction) {
+      setActionId(taskId);
+      input.current?.focus();
+      return;
+    }
+    void send({ taskId, words: live.instruction });
+  }
+
   function start({ taskId, send: now, language }: Start) {
     if (now) {
       void send({ taskId, language });
@@ -469,13 +688,10 @@ export function Assistant({
 
   function newConversation() {
     if (operation.current) return;
-    void snapshot.current?.dispose?.().catch(() => {});
-    snapshot.current = undefined;
+    releaseSnapshot();
     setFrozen([]);
     setLive(undefined);
-    setResult('');
-    setResultModel(undefined);
-    setGenerationError(undefined);
+    clearResult();
     setActionId('auto');
     input.current?.focus();
   }
@@ -578,6 +794,17 @@ export function Assistant({
   );
   const showCard =
     Boolean(live) && (busy === 'generating' || hasResult || Boolean(generationError));
+  const options = live && writeOptions(live.task, bridge, live.snapshot, live.formulaTarget);
+  const redoEntries: MenuEntry[] = live
+    ? tasks
+        .filter((item) => item.id !== live.task.id)
+        .map((item) => ({
+          kind: 'item' as const,
+          id: item.id,
+          label: t(`换成 ${item.label}`, `Redo as ${item.label}`),
+          onSelect: () => redo(item.id),
+        }))
+    : [];
 
   return (
     <>
@@ -661,11 +888,15 @@ export function Assistant({
             {frozen.map((run) => (
               <div key={run.id} className="assistant-run assistant-run--frozen">
                 <RunMessages messages={run.messages} />
+                {run.result && <FrozenSummary run={run} />}
               </div>
             ))}
             {live && (
               <div className="assistant-run">
-                <RunMessages messages={live.messages} />
+                <RunMessages
+                  messages={live.messages}
+                  redo={{ entries: redoEntries, disabled: active }}
+                />
                 {showCard && task && (
                   <ResultCard
                     panelRef={card}
@@ -679,9 +910,11 @@ export function Assistant({
                     title={resultTitle(task, host)}
                     count={resultCount(task, { report, table }, result)}
                     status={
-                      formatError
-                        ? { text: t('待修正', 'Needs correction'), tone: 'warning' }
-                        : undefined
+                      written
+                        ? { text: t('已写入', 'Written'), tone: 'done' }
+                        : formatError
+                          ? { text: t('待修正', 'Needs correction'), tone: 'warning' }
+                          : undefined
                     }
                     provenance={
                       resultModel === 'demo'
@@ -709,6 +942,28 @@ export function Assistant({
                             </MessageBar>,
                           ]
                         : []
+                    }
+                    actions={
+                      options && {
+                        options,
+                        structured: structured(task.output),
+                        writeDisabled: active || written || Boolean(formatError),
+                        copyDisabled: active || Boolean(formatError),
+                        discardDisabled: active,
+                        onWrite: (kind, trigger, choice) => void apply(kind, trigger, choice),
+                        onCopy: () => void copy(),
+                        onDownload: download,
+                        onDiscard: discard,
+                        toggleRef: writeMenu,
+                        notice: cardNotice && (
+                          <MessageBar
+                            intent={cardNotice.intent}
+                            onDismiss={() => setCardNotice(undefined)}
+                          >
+                            {uiMessage(cardNotice.text())}
+                          </MessageBar>
+                        ),
+                      }
                     }
                   />
                 )}
@@ -754,6 +1009,21 @@ export function Assistant({
           pinned={conversation}
         />
       </section>
+      {plan && live && (
+        <ConfirmWrite
+          plan={plan}
+          kind={writeKind}
+          output={writeValue}
+          outputKind={live.task.output}
+          wordText={bridge.host === 'word' && live.task.output === 'text'}
+          returnFocus={writeTrigger.current}
+          busy={busy === 'writing'}
+          error={uiMessage(writeError)}
+          onCancel={dismissPlan}
+          onConfirm={(choice) => void commit(choice)}
+          initialChoice={writeChoice}
+        />
+      )}
     </>
   );
 }
