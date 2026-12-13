@@ -15,6 +15,17 @@ import { customFormatSuffix } from '../../core/model-presets';
 import { parseFormula } from '../../core/output';
 import type { ProfileState } from '../../core/profile-store';
 import {
+  applyReportPlan,
+  citeReportSources,
+  demoReportFromPlan,
+  demoReportPlan,
+  parseReportPlan,
+  reportFromPlanMessages,
+  reportMessages,
+  reportPlanMessages,
+  type ReportPlan as ReportOutline,
+} from '../../core/report-plan';
+import {
   dropInvalidTableExtras,
   dropReportSources,
   parseReport,
@@ -48,12 +59,23 @@ import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
-import { ChatAdd, Check, FileText, Pencil, ShieldCheck, X } from '../../ui/icons';
+import {
+  ChatAdd,
+  Check,
+  FileText,
+  FolderOpen,
+  ListOrdered,
+  Pencil,
+  ShieldCheck,
+  X,
+} from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
 import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
+import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
 import { ReportEditor } from '../ReportEditor';
+import { ReportPlan } from '../ReportPlan';
 import { TableEditor } from '../TableEditor';
 import { chipsFor } from '../workbench/chips';
 import { figureNotes } from '../workbench/figure-notes';
@@ -96,6 +118,7 @@ export interface AssistantProps {
 
 const DEMO_MODEL = '__demo__';
 const NO_FILES: MaterialContext = { materials: [], includeImages: false };
+const NO_LIBRARY: MaterialLibrary = { materials: [], issues: [] };
 /** Pasted text shows its length from here on, as it nears the limit. */
 const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
 /** Results kept as JSON: downloads save them as .json. */
@@ -164,17 +187,35 @@ export function Assistant({
   const [actionId, setActionId] = useState('default');
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasted, setPasted] = useState('');
-  const [busy, setBusy] = useState<'' | 'reading' | 'generating' | 'preparing' | 'writing'>('');
+  const [busy, setBusy] = useState<
+    '' | 'files' | 'reading' | 'generating' | 'preparing' | 'writing'
+  >('');
+  // Word's reference files: checked ones go with each report until cleared. The library keeps
+  // every file read, checked or not, while the panel is closed.
+  const [files, setFiles] = useState<MaterialContext>(NO_FILES);
+  const [library, setLibrary] = useState<MaterialLibrary>(NO_LIBRARY);
+  const [filesOpen, setFilesOpen] = useState(false);
+  const [filesError, setFilesError] = useState('');
+  // 先列提纲: the next report Send makes an outline first, shown in the card to edit and build.
+  const [outlineFirst, setOutlineFirst] = useState(false);
+  const [outline, setOutline] = useState<ReportOutline>();
+  const [previousOutline, setPreviousOutline] = useState<ReportOutline>();
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const outlineHeading = useRef<HTMLHeadingElement>(null);
+  const filesPanel = useRef<HTMLDivElement>(null);
   // The thread: finished runs, then the live one, whose result is the card under it.
   const [frozen, setFrozen] = useState<FrozenRun[]>([]);
   const [live, setLive] = useState<Run>();
   const [result, setResult] = useState('');
   const [resultModel, setResultModel] = useState<{ label: string } | 'demo'>();
-  // A failed or stopped request; `refine` holds the words of a failed refinement, for 重试.
+  // A failed or stopped request, and what 重试 runs again: the words of a failed refinement,
+  // an outline, or a report built from an outline.
   const [generationError, setGenerationError] = useState<{
     text: string;
     stopped: boolean;
     refine?: string;
+    outline?: boolean;
+    plan?: ReportOutline;
   }>();
   // The live result's turns, for refining: the first request, then each refinement.
   const [editingTurns, setEditingTurns] = useState<EditingTurn[]>([]);
@@ -320,17 +361,26 @@ export function Assistant({
   // Figures the draft kept, lost or added, checked locally against what it was made from.
   const keepsFigures = task?.id === 'rewrite' || task?.id === 'translate';
   const instruction = live?.instruction ?? '';
+  // Only a report carries files: its figures may come from them as well as from the words.
+  const sentFiles = live?.files ?? NO_FILES;
   const figureCheck = useMemo(() => {
     if (!hasResult || !task || (task.output !== 'text' && task.output !== 'document'))
       return undefined;
+    const reference = [
+      instruction,
+      ...sentFiles.materials.flatMap((material) => [
+        material.text,
+        JSON.stringify(material.tables),
+      ]),
+    ].join('\n');
     return checkFigures({
       // The text as reviewed: a rejected change puts its figures back.
       result: report ? reportFigureText(report) : finalText,
       source,
-      reference: instruction,
+      reference,
       keep: keepsFigures,
     });
-  }, [hasResult, task, report, finalText, source, instruction, keepsFigures]);
+  }, [hasResult, task, report, finalText, source, instruction, sentFiles, keepsFigures]);
 
   useEffect(() => {
     onBusyChange(active);
@@ -431,6 +481,9 @@ export function Assistant({
     setPendingCell(false);
     setDecisions({ result: '', rejected: NO_REJECTIONS });
     setMarkupView('markup');
+    setOutline(undefined);
+    setPreviousOutline(undefined);
+    setOutlineOpen(false);
     dismissPlan();
   }
 
@@ -448,6 +501,8 @@ export function Assistant({
       return;
     }
     const chosen = tasks.find((item) => item.id === choice);
+    // 先列提纲 applies to a report pinned in the box.
+    const outlining = choice === 'report' && outlineFirst && action.id === 'report';
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
     if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
@@ -512,11 +567,11 @@ export function Assistant({
           else readError = officeError(error);
         }
       }
-      // Word's rules look at what was read.
+      // Word's rules look at what was read, and at the files attached.
       if (!runTask) {
         const choice = chooseTask('word', words, {
           selection: Boolean(source),
-          files: false,
+          files: files.materials.length > 0,
           source,
         });
         runTask = tasks.find((item) => item.id === choice.taskId)!;
@@ -530,6 +585,8 @@ export function Assistant({
       const id = ++ids.current;
       const runLanguage =
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
+      // A report takes the checked files with it; the run keeps them as they were sent.
+      const runFiles = runTask.output === 'document' ? files : NO_FILES;
       const run: Run = {
         id,
         task: runTask,
@@ -538,7 +595,7 @@ export function Assistant({
         source,
         snapshot: next,
         formulaTarget: target,
-        files: NO_FILES,
+        files: runFiles,
         messages: [
           {
             id,
@@ -546,6 +603,7 @@ export function Assistant({
             text: words,
             tag: taskTag(runTask, runLanguage),
             context,
+            files: runFiles.materials.length || undefined,
             error: error || undefined,
           },
         ],
@@ -556,6 +614,9 @@ export function Assistant({
       clearResult();
       if (typed) setText('');
       setActionId('default');
+      setOutlineFirst(false);
+      setFilesOpen(false);
+      setFilesError('');
       if (!blocked) generating = run;
     } finally {
       if (!disposed.current) setBusy('');
@@ -563,7 +624,7 @@ export function Assistant({
     }
     if (generating) {
       try {
-        await generate(generating);
+        await (outlining ? makeOutline(generating) : generate(generating));
       } finally {
         operation.current = false;
       }
@@ -594,17 +655,82 @@ export function Assistant({
   }
 
   /**
-   * Asks the model for a run's result, or with `refine`, for a revision of the live one.
-   * The caller holds `operation`.
+   * 先列提纲: asks the model for a report outline, shown in the card to edit and build.
+   * `previous` is the outline it replaces, for 恢复上一版. The caller holds `operation`.
    */
-  async function generate(run: Run, refine?: string) {
+  async function makeOutline(run: Run, previous?: ReportOutline) {
+    setGenerationError(undefined);
+    const controller = new AbortController();
+    request.current = controller;
+    let succeeded = false;
+    try {
+      // The same checks as a report: words, and a source within its limit.
+      buildMessages(run.task, run.source, run.instruction, languageName(run.language));
+      const messages = reportPlanMessages(run.files, {
+        requirements: run.instruction,
+        documentContent: run.source,
+      });
+      checkModel();
+      setBusy('generating');
+      requestAnimationFrame(() => {
+        if (request.current === controller && focusIsLost()) input.current?.focus();
+      });
+      const raw = isDemoModel
+        ? JSON.stringify(demoReportPlan(run.files))
+        : await complete(model!, messages, controller.signal);
+      if (controller.signal.aborted || disposed.current) return;
+      const next = parseReportPlan(raw, run.files);
+      setPreviousOutline(previous);
+      setOutline(next);
+      setOutlineOpen(true);
+      succeeded = true;
+      requestAnimationFrame(() => outlineHeading.current?.focus());
+    } catch (error) {
+      if (!disposed.current)
+        setGenerationError({
+          text: officeError(error),
+          stopped: controller.signal.aborted,
+          outline: true,
+        });
+    } finally {
+      if (request.current === controller) request.current = null;
+      if (!disposed.current) {
+        setBusy('');
+        if (!succeeded)
+          requestAnimationFrame(() => {
+            if (focusIsLost()) input.current?.focus();
+          });
+      }
+    }
+  }
+
+  /**
+   * Asks the model for a run's result, or with `refine`, for a revision of the live one, or
+   * with `fromPlan`, for a report built from its outline. The caller holds `operation`.
+   */
+  async function generate(run: Run, refine?: string, fromPlan?: ReportOutline) {
     setGenerationError(undefined);
     const controller = new AbortController();
     request.current = controller;
     let succeeded = false;
     const refining = refine !== undefined;
     try {
-      const base = buildMessages(run.task, run.source, run.instruction, languageName(run.language));
+      const textMessages = buildMessages(
+        run.task,
+        run.source,
+        run.instruction,
+        languageName(run.language),
+      );
+      // A report with files or an outline goes to the model with its files; refinements
+      // build on the files and the words, not the outline.
+      const usesFiles =
+        run.task.output === 'document' && (run.files.materials.length > 0 || Boolean(fromPlan));
+      const reportRequest = { requirements: run.instruction, documentContent: run.source };
+      const base = !usesFiles
+        ? textMessages
+        : fromPlan && !refining
+          ? reportFromPlanMessages(run.files, reportRequest, fromPlan)
+          : reportMessages(run.files, reportRequest);
       // Refining builds on the draft as reviewed: rejected changes stay rejected, as
       // hand edits stay edited.
       const messages = refining
@@ -620,24 +746,36 @@ export function Assistant({
       const reply = isDemoModel
         ? refining
           ? finalText
-          : await demoComplete(
-              run.task,
-              run.source,
-              run.instruction,
-              controller.signal,
-              demoScenario,
-              bridge.host,
-            )
+          : usesFiles
+            ? JSON.stringify(
+                demoReportFromPlan(fromPlan ?? demoReportPlan(run.files), run.files),
+                null,
+                2,
+              )
+            : await demoComplete(
+                run.task,
+                run.source,
+                run.instruction,
+                controller.signal,
+                demoScenario,
+                bridge.host,
+              )
         : await complete(model!, messages, controller.signal);
       if (controller.signal.aborted || disposed.current) return;
       // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
       const kept = run.task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
       // An invalid refinement must not replace a usable draft or enter its history.
       if (refining) checkRefined(run.task.output, kept);
-      const output =
-        run.task.output === 'document' && !(isDemoModel && refining)
-          ? dropReportSources(kept)
-          : kept;
+      // A report made with files follows its outline, if any, and cites checked files only;
+      // one without files cites nothing.
+      let output = kept;
+      if (usesFiles && !(isDemoModel && refining)) {
+        let built = parseReport(kept);
+        if (fromPlan && !refining) built = applyReportPlan(built, fromPlan, run.files);
+        output = JSON.stringify(citeReportSources(built, run.files), null, 2);
+      } else if (run.task.output === 'document' && !(isDemoModel && refining)) {
+        output = dropReportSources(kept);
+      }
       setResult(output);
       setResultModel(isDemoModel ? 'demo' : { label: `${model!.name} / ${model!.model}` });
       setEditingTurns(
@@ -649,6 +787,8 @@ export function Assistant({
       setEditing(false);
       setReportDraft(null);
       setTableDraft(null);
+      // Built: the outline folds under the report.
+      setOutlineOpen(false);
       if (isDemoModel && refining)
         setCardNotice({
           intent: 'info',
@@ -666,6 +806,7 @@ export function Assistant({
           text: officeError(error),
           stopped: controller.signal.aborted,
           refine,
+          plan: fromPlan,
         });
     } finally {
       if (request.current === controller) request.current = null;
@@ -681,12 +822,61 @@ export function Assistant({
 
   async function retry() {
     if (operation.current || !live) return;
+    const failed = generationError;
     operation.current = true;
     try {
-      await generate(live, generationError?.refine);
+      if (failed?.outline) await makeOutline(live, outline);
+      else await generate(live, failed?.refine, failed?.plan);
     } finally {
       operation.current = false;
     }
+  }
+
+  /** 按提纲生成报告: the report, built from the outline as edited, into the same card. */
+  async function build() {
+    if (operation.current || !live || !outline) return;
+    operation.current = true;
+    setCardNotice(undefined);
+    try {
+      await generate(live, undefined, outline);
+    } finally {
+      operation.current = false;
+    }
+  }
+
+  /** 重新列提纲: a new outline for the same request; the current one can be restored. */
+  async function replan() {
+    if (operation.current || !live) return;
+    operation.current = true;
+    try {
+      await makeOutline(live, outline);
+    } finally {
+      operation.current = false;
+    }
+  }
+
+  /** Reads reference files for the picker; a read that fails says so in the panel. */
+  async function readFiles(_label: string, work: (signal: AbortSignal) => Promise<void>) {
+    if (operation.current) return;
+    operation.current = true;
+    setBusy('files');
+    setFilesError('');
+    const controller = new AbortController();
+    request.current = controller;
+    try {
+      await work(controller.signal);
+    } catch (error) {
+      if (!disposed.current && !controller.signal.aborted) setFilesError(officeError(error));
+    } finally {
+      operation.current = false;
+      if (request.current === controller) request.current = null;
+      if (!disposed.current) setBusy('');
+    }
+  }
+
+  function closeFiles() {
+    setFilesOpen(false);
+    setFilesError('');
   }
 
   /** Writes the result: at once, or after the dialog for an overwrite or 填充到下方…. */
@@ -915,6 +1105,25 @@ export function Assistant({
         requestAnimationFrame(() => pasteInput.current?.focus());
       },
     },
+    ...(host === 'word'
+      ? [
+          {
+            kind: 'item' as const,
+            id: 'files',
+            label: t('参考文件…', 'Reference files…'),
+            icon: <FolderOpen size={16} />,
+            onSelect: () => {
+              setFilesOpen(true);
+              // Straight to 选择文件, the panel's usual first step.
+              requestAnimationFrame(() =>
+                filesPanel.current
+                  ?.querySelector<HTMLButtonElement>('.button-row button:last-child')
+                  ?.focus(),
+              );
+            },
+          },
+        ]
+      : []),
   ];
   const pastePanel = pasteOpen && (
     <div className="assistant-panel">
@@ -962,8 +1171,81 @@ export function Assistant({
       )}
     </div>
   );
+  // Reference files above the box; clearing them closes the panel, as removing pasted text does.
+  const filesPanelId = 'assistant-files';
+  const referencePanel = host === 'word' && filesOpen && (
+    <div ref={filesPanel} id={filesPanelId} className="assistant-panel assistant-files">
+      <MaterialsPicker
+        purpose="report"
+        context={files}
+        library={library}
+        onLibraryChange={(next) => {
+          setLibrary(next);
+          if (!next.materials.length && !next.issues.length) {
+            closeFiles();
+            requestAnimationFrame(() => input.current?.focus());
+          }
+        }}
+        busy={active}
+        run={readFiles}
+        onChange={setFiles}
+      />
+      {filesError && (
+        <p className="field-error" role="alert">
+          {uiMessage(filesError)}
+        </p>
+      )}
+    </div>
+  );
+  // The files chip: how many go with the next report, and the panel to change them.
+  const filesChip = host === 'word' && (filesOpen || files.materials.length > 0) && (
+    <button
+      type="button"
+      className="assistant-chip"
+      aria-expanded={filesOpen}
+      aria-controls={filesOpen ? filesPanelId : undefined}
+      onClick={() => (filesOpen ? closeFiles() : setFilesOpen(true))}
+    >
+      <FolderOpen size={16} />
+      {files.materials.length
+        ? t(`参考文件 · ${files.materials.length}`, `Reference files · ${files.materials.length}`)
+        : t('参考文件', 'Reference files')}
+    </button>
+  );
+  // 先列提纲, beside a pinned report: the next Send makes an outline first.
+  const outlineToggle = action.id === 'report' && (
+    <Button
+      className="assistant-toggle"
+      variant="subtle"
+      size="compact"
+      icon={<ListOrdered size={16} />}
+      aria-pressed={outlineFirst}
+      disabled={!ready || switchingModel || busy === 'generating'}
+      onClick={() => setOutlineFirst(!outlineFirst)}
+    >
+      {t('先列提纲', 'Outline first')}
+    </Button>
+  );
+  const outlinePanel = outline && live && (
+    <ReportPlan
+      plan={outline}
+      context={live.files}
+      busy={active}
+      outdated={false}
+      canRestore={Boolean(previousOutline)}
+      onChange={setOutline}
+      onBuild={() => void build()}
+      onReplan={() => void replan()}
+      onRestore={() => {
+        setOutline(previousOutline);
+        setPreviousOutline(undefined);
+      }}
+      headingRef={outlineHeading}
+    />
+  );
   const showCard =
-    Boolean(live) && (busy === 'generating' || hasResult || Boolean(generationError));
+    Boolean(live) &&
+    (busy === 'generating' || hasResult || Boolean(generationError) || Boolean(outline));
   // After a write the selection is let go: the written card keeps its button's name, and an
   // edit after writing offers what still works without the selection.
   const options =
@@ -1252,6 +1534,24 @@ export function Assistant({
                       }
                     }
                     checks={resultChecks}
+                    placeholder={!hasResult && outlinePanel ? outlinePanel : undefined}
+                    after={
+                      outline && (
+                        <details
+                          className="report-plan-details"
+                          open={outlineOpen}
+                          onToggle={(event) => setOutlineOpen(event.currentTarget.open)}
+                        >
+                          <summary>
+                            {t(
+                              `报告提纲（${outline.sections.length} 节）`,
+                              `Report outline (${outline.sections.length === 1 ? '1 section' : `${outline.sections.length} sections`})`,
+                            )}
+                          </summary>
+                          {outlinePanel}
+                        </details>
+                      )
+                    }
                     actions={
                       options && {
                         options,
@@ -1333,7 +1633,16 @@ export function Assistant({
           canSend={canSend}
           placeholder={placeholder}
           plusEntries={plusEntries}
-          panels={pastePanel}
+          panels={
+            (pastePanel || referencePanel) && (
+              <>
+                {pastePanel}
+                {referencePanel}
+              </>
+            )
+          }
+          attachments={filesChip}
+          extra={outlineToggle}
           inputRef={input}
           pinned={conversation}
         />

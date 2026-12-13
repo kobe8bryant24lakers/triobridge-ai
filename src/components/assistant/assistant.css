@@ -184,6 +184,18 @@ textarea.assistant-input:disabled {
   display: inline-flex;
   align-items: center;
 }
+/* The box's attachments, above the words: the reference files chip. */
+.assistant-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+/* 先列提纲 while on. */
+.assistant-toggle[aria-pressed='true'] {
+  color: var(--brand);
+  background: var(--brand-tint);
+}
 .assistant-context-text {
   align-self: stretch;
   max-height: 240px;
@@ -277,6 +289,22 @@ textarea.assistant-input:disabled {
   margin: 0;
   font-size: 12px;
   font-weight: 600;
+}
+/* Reference files above the box: the picker without its page-level spacing. */
+.assistant-files .ppt-materials {
+  padding-bottom: 0;
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.assistant-files .ppt-materials .section-heading .text-button {
+  font-size: 12px;
+}
+.assistant-files > .field-error {
+  margin: 6px 0 0;
+}
+/* The outline in the card, and folded under the report once built. */
+.assistant-run .report-plan-details {
+  margin-top: 12px;
 }
 textarea.assistant-paste {
   min-height: 0;

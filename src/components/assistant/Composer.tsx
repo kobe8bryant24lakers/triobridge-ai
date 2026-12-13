@@ -29,6 +29,8 @@ export interface ComposerProps {
   plusEntries: MenuEntry[];
   /** Shown above the box: pasted text, reference files. */
   panels?: ReactNode;
+  /** Shown in the box above the words, such as the reference files chip. */
+  attachments?: ReactNode;
   /** Shown in the button row after the action button, such as Outline first. */
   extra?: ReactNode;
   inputRef: Ref<HTMLTextAreaElement>;
@@ -51,6 +53,7 @@ export function Composer({
   placeholder,
   plusEntries,
   panels,
+  attachments,
   extra,
   inputRef,
   pinned,
@@ -72,6 +75,7 @@ export function Composer({
     >
       {panels}
       <div className="assistant-composer-box">
+        {attachments && <div className="assistant-attachments">{attachments}</div>}
         <label htmlFor={`${id}-input`} className="sr-only">
           {t('输入要求', 'Your request')}
         </label>
