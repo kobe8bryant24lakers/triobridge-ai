@@ -135,7 +135,7 @@ const DECK_ZH = new RegExp(
 );
 const DECK_EN =
   /\b(?:make|create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:a|an|one|another|\d+|\d+-(?:slide|page)|[a-z]+-(?:slide|page))\b[\s\S]{0,40}?\b(?:deck|presentation|slides|slideshow|ppt)\b|\b(?:create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:slides|a deck|a presentation)\s+(?:about|for|on|from)\b/i;
-const CHART = /图表|柱状图|条形图|折线图|饼图|圆环图|\bchart|\bgraph|\bplot/i;
+const CHART = /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|\bchart|\bgraph|\bplot/i;
 const AGENDA = /议程|\bagenda/i;
 const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
 const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;

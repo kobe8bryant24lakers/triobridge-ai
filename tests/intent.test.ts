@@ -83,6 +83,8 @@ describe('PowerPoint', () => {
 
   it.each([
     ['用柱状图展示各区域销售额', 'chart'],
+    // 柱形图 is what the chart builder and Office call a column chart.
+    ['把这些数据做成柱形图', 'chart'],
     ['Plot revenue by month', 'chart'],
     ['生成一份项目复盘的演示大纲', 'outline'],
     ['写一个提纲', 'outline'],
