@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Word and Excel work in one request box, like a chat.** The work page is now a conversation, with the box pinned at the bottom.
+  - Start from a suggestion (Rewrite, Summarize, Translate, Draft… or Report… in Word; Formula…, Explain a formula, Analyze data or Create a table… in Excel) or type what you want. Auto picks the task from your words and the selection, and the action button next to + pins one.
+  - Nothing is read until you send. Send reads the selection, or text pasted from +, and your message shows what it read. The result appears under it as a card: Draft, Answer, Formula, Report, New sheet and so on.
+  - The card's write button writes at once: Replace selection, Insert at cursor, Write to Sales Summary!B6, Create sheet. Office Undo reverses it. Writing a formula over a filled cell, and Fill down…, still ask first.
+  - Refine a result by typing in the box or with the chips under it, such as Shorter or More formal. Tracked changes, the figure check and editing stay on the card. Earlier results stay in the thread with Show and Copy, and New conversation starts over.
+  - Word reports take reference files from + and can outline first.
+  - The current model is in the header. The conversation stays while you visit Settings, Chat or the Guide.
+- PowerPoint keeps its current workbench in this release.
+
+### 简体中文
+
+- **Word 和 Excel 改为一个输入框，像聊天一样使用。** 工作台现在是一段对话，输入框固定在底部。
+  - 可以从建议开始（Word 有“改写润色”“提炼摘要”“翻译成英文”“起草内容…”“写一份报告…”，Excel 有“写公式…”“解释公式”“分析数据”“新建表格…”），也可以直接输入要求。“自动”会根据要求和选区选择任务，“+”旁边的操作按钮可以指定任务。
+  - 发送前不会读取任何内容。点“发送”时才读取选区或从“+”粘贴的文字，你的消息上会显示读取了什么。结果以卡片显示在消息下方：草稿、回答、公式、报告、新工作表等。
+  - 卡片上的写入按钮会直接写入：“替换选区”“插入到光标处”“写入 销售汇总!B6”“创建新工作表”，可用 Office 撤销。公式要覆盖有内容的单元格，以及“填充到下方…”，仍会先确认。
+  - 可以在输入框中继续提要求，或点卡片下方的“更简短”“更正式”等快速修改来调整结果。修订视图、数字核对和编辑都保留在卡片上。之前的结果留在对话中，可以展开或复制；“新对话”会重新开始。
+  - Word 报告可以从“+”添加参考文件，并可先列提纲。
+  - 当前模型显示在顶部栏。打开设置、对话模式或使用指南再返回，对话仍在。
+- 本版本中 PowerPoint 仍使用原来的工作台。
+
 ## 0.16.2 — 2026-12-08
 
 - **Generated decks: metric values and two-column headings.**

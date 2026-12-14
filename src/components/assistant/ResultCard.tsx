@@ -1,0 +1,201 @@
+import type { ReactNode, Ref, RefObject } from 'react';
+import { t } from '../../i18n';
+import type {
+  FormulaTarget,
+  HostKind,
+  ReportContent,
+  TableContent,
+  TaskSpec,
+  WriteKind,
+} from '../../core/types';
+import { ArrowDown, ArrowDownToLine, Copy, FileInput } from '../../ui/icons';
+import type { MenuEntry } from '../../ui/MenuButton';
+import { ReportPreview, TablePreview } from '../StructuredPreview';
+import { WordTextPreview } from '../WordTextPreview';
+import { ActionFooter } from '../workbench/ActionFooter';
+import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
+import type { WriteOptions } from './result-meta';
+
+/** The ways to use a result: the main write, the others behind its chevron, and Discard. */
+export interface CardActions {
+  options: WriteOptions;
+  /** Download saves a report, table or outline as JSON, anything else as text. */
+  structured: boolean;
+  writeDisabled: boolean;
+  copyDisabled: boolean;
+  discardDisabled: boolean;
+  /** `choice` is 'column' for 填充到下方…, which always asks first. */
+  onWrite: (kind: WriteKind, trigger: HTMLElement, choice?: 'column') => void;
+  onCopy: () => void;
+  onDownload: () => void;
+  onDiscard: () => void;
+  /** The chevron: a write chosen from its menu returns focus there. */
+  toggleRef: RefObject<HTMLButtonElement | null>;
+  /** What the last write or copy did, or why it failed. */
+  notice?: ReactNode;
+}
+
+export interface ResultCardProps extends Omit<
+  ResultPanelProps,
+  'children' | 'emptyText' | 'label' | 'checks'
+> {
+  task: TaskSpec;
+  host: HostKind;
+  /** The result as reviewed: what the body shows. */
+  text: string;
+  report?: ReportContent;
+  table?: TableContent;
+  formulaTarget?: FormulaTarget;
+  checks?: ReactNode[];
+  /** Replaces the preview, such as an editor or tracked changes. */
+  content?: ReactNode;
+  /** Marks the body while it is being edited or shows tracked changes. */
+  contentMode?: 'editing' | 'markup';
+  panelRef: Ref<HTMLElement>;
+  /** Shown under a result; a pending or failed card has none. */
+  actions?: CardActions;
+}
+
+function footer(actions: CardActions) {
+  const { options, writeDisabled, toggleRef, onWrite } = actions;
+  const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
+    if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
+  };
+  const copy: MenuEntry = {
+    kind: 'item',
+    id: 'copy',
+    label: t('复制', 'Copy'),
+    icon: <Copy size={16} />,
+    disabled: actions.copyDisabled,
+    onSelect: actions.onCopy,
+  };
+  const alternatives: MenuEntry[] = [
+    ...(options.insert
+      ? [
+          {
+            kind: 'item' as const,
+            id: 'insert',
+            label: t('插入到光标处', 'Insert at cursor'),
+            icon: <FileInput size={16} />,
+            disabled: writeDisabled,
+            onSelect: fromMenu('insert'),
+          },
+        ]
+      : []),
+    ...(options.fill
+      ? [
+          {
+            kind: 'item' as const,
+            id: 'fill',
+            label: t('填充到下方…', 'Fill down…'),
+            icon: <ArrowDown size={16} />,
+            disabled: writeDisabled,
+            onSelect: fromMenu('formula', 'column'),
+          },
+        ]
+      : []),
+    ...(options.primary ? [copy] : []),
+    ...(options.primary?.kind === 'formula'
+      ? []
+      : [
+          {
+            kind: 'item' as const,
+            id: 'download',
+            label: actions.structured
+              ? t('下载 JSON', 'Download JSON')
+              : t('下载文本', 'Download text'),
+            icon: <ArrowDownToLine size={16} />,
+            disabled: actions.discardDisabled,
+            onSelect: actions.onDownload,
+          },
+        ]),
+  ];
+  const write = options.primary;
+  return (
+    <ActionFooter
+      primary={
+        write
+          ? {
+              label: write.label,
+              icon: <FileInput size={16} />,
+              disabled: writeDisabled,
+              onClick: (event) => onWrite(write.kind, event.currentTarget),
+            }
+          : {
+              label: t('复制', 'Copy'),
+              icon: <Copy size={16} />,
+              disabled: actions.copyDisabled,
+              onClick: actions.onCopy,
+            }
+      }
+      alternatives={alternatives}
+      toggleRef={toggleRef}
+      onDiscard={actions.onDiscard}
+      discardDisabled={actions.discardDisabled}
+      notes={[]}
+      notice={actions.notice}
+    />
+  );
+}
+
+/** The live result: its title and size, the pending and failed states, and the preview. */
+export function ResultCard({
+  task,
+  host,
+  text,
+  report,
+  table,
+  formulaTarget,
+  checks = [],
+  content,
+  contentMode,
+  hasResult,
+  title,
+  actions,
+  after,
+  ...panel
+}: ResultCardProps) {
+  return (
+    <ResultPanel
+      {...panel}
+      hasResult={hasResult}
+      title={title}
+      label={hasResult ? title : t('结果', 'Result')}
+      emptyText=""
+      checks={checks}
+      after={
+        <>
+          {after}
+          {hasResult && actions && footer(actions)}
+        </>
+      }
+    >
+      {task.output === 'formula' && formulaTarget && (
+        <p className="formula-target">
+          {t('公式目标：', 'Formula target: ')}
+          {formulaTarget.label}
+        </p>
+      )}
+      <div
+        data-theme="light"
+        className={`result-content${contentMode ? ` result-content--${contentMode}` : ''}`}
+        tabIndex={contentMode === 'editing' ? undefined : 0}
+        role="region"
+        aria-label={t('结果内容', 'Result content')}
+      >
+        {content ??
+          (report ? (
+            <ReportPreview report={report} />
+          ) : table ? (
+            <TablePreview table={table} />
+          ) : host === 'word' && task.output === 'text' ? (
+            <WordTextPreview text={text} className="result-text" />
+          ) : (
+            <pre className={`result-text${task.output === 'formula' ? ' formula-text' : ''}`}>
+              {text}
+            </pre>
+          ))}
+      </div>
+    </ResultPanel>
+  );
+}

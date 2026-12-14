@@ -1,0 +1,331 @@
+/* Word and Excel's pane: starters, the conversation, and the request box. */
+.assistant-title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-header-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.assistant-header-inline .assistant-title {
+  margin-inline-end: auto;
+}
+/* One column; from 960px it stays centred and at most 760px wide. */
+.assistant {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 760px;
+  margin-inline: auto;
+}
+.assistant .demo-note,
+.assistant .demo-scenario {
+  margin: 0;
+}
+
+.assistant-starters-title {
+  margin: 4px 0 8px;
+  color: var(--muted);
+}
+.assistant-starters ul {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.assistant-starter {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: start;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-starter:hover:not(:disabled) {
+  background: var(--brand-tint);
+  border-color: var(--brand);
+}
+.assistant-starter-label {
+  font-weight: 600;
+}
+.assistant-starter-description {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.assistant-connect {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-connect p {
+  margin: 0;
+}
+
+/* The request box follows the starters until there is a conversation, then stays pinned. */
+.assistant-composer {
+  padding: 4px 0 12px;
+  background: var(--bg);
+}
+.assistant-composer.pinned {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.assistant-composer-box {
+  padding: 6px 8px 8px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-bottom-color: var(--control-stroke);
+  border-radius: var(--radius);
+}
+.assistant-composer-box:focus-within {
+  border-color: var(--brand);
+}
+textarea.assistant-input {
+  min-height: 0;
+  padding: 4px;
+  line-height: 1.6;
+  resize: none;
+  background: transparent;
+  border: 0;
+}
+textarea.assistant-input:focus-visible {
+  outline: none;
+}
+textarea.assistant-input:disabled {
+  background: transparent;
+}
+.assistant-composer-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+.assistant-send {
+  margin-inline-start: auto;
+}
+.assistant-composer .field-error {
+  margin: 6px 0 0;
+}
+
+/* The conversation: each request on the right, its result card under it. */
+.assistant-thread,
+.assistant-run {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.assistant-thread {
+  gap: 16px;
+}
+.assistant-message {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  align-self: flex-end;
+  max-width: 85%;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+}
+.assistant-message-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  align-self: stretch;
+}
+.assistant-message-tag {
+  margin: 0 auto 0 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--brand);
+}
+/* 换成…: a small ⋯ in the message's corner that doesn't make the bubble taller. */
+.assistant-redo {
+  margin: -6px -8px -6px 0;
+}
+.assistant-message-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.assistant-chip {
+  justify-content: flex-start;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 28px;
+  padding: 2px 8px;
+  font-size: 12px;
+  text-align: start;
+  color: var(--ink);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow-wrap: anywhere;
+}
+.assistant-chip--static {
+  display: inline-flex;
+  align-items: center;
+}
+/* A result card in the thread: bordered, with its write buttons kept inside it rather than
+   pinned, since the box is what stays at the bottom. */
+.assistant-run .result-area {
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-run .action-footer {
+  position: static;
+  padding-bottom: 0;
+}
+/* The box's attachments, above the words: the reference files chip. */
+.assistant-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+/* 先列提纲 while on. */
+.assistant-toggle[aria-pressed='true'] {
+  color: var(--brand);
+  background: var(--brand-tint);
+}
+.assistant-context-text {
+  align-self: stretch;
+  max-height: 240px;
+  margin: 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-message-note {
+  margin: 0;
+}
+.assistant-message-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+.assistant-message-error svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+/* Quick refinements under the live card: each sends 修改结果 with its words. */
+.assistant-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* A finished run's result: one line, what became of it, Show and Copy. */
+.assistant-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 4px 2px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.assistant-summary-text {
+  margin-inline-end: auto;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.assistant-summary-result {
+  max-height: 240px;
+  margin: 0 8px 8px 0;
+  padding: 8px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-summary .field-help,
+.assistant-summary .field-error {
+  margin: 0 0 6px;
+}
+
+/* Panels above the request box: pasted text, reference files. */
+.assistant-panel {
+  margin-bottom: 8px;
+  padding: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-panel-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+.assistant-panel-header label {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+/* Reference files above the box: the picker without its page-level spacing. */
+.assistant-files .ppt-materials {
+  padding-bottom: 0;
+  border-bottom: 0;
+  margin-bottom: 0;
+}
+.assistant-files .ppt-materials .section-heading .text-button {
+  font-size: 12px;
+}
+.assistant-files > .field-error {
+  margin: 6px 0 0;
+}
+/* The outline in the card, and folded under the report once built. */
+.assistant-run .report-plan-details {
+  margin-top: 12px;
+}
+textarea.assistant-paste {
+  min-height: 0;
+  line-height: 1.6;
+  resize: none;
+}
+.assistant-count {
+  margin: 4px 0 0;
+  text-align: end;
+}

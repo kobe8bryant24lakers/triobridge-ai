@@ -41,6 +41,8 @@ interface Props {
   onCancel: () => void;
   /** Called with the chosen way to write, when the plan offers choices. */
   onConfirm: (choice?: string) => void;
+  /** The way to write selected when the dialog opens; the plan's first choice otherwise. */
+  initialChoice?: string;
 }
 export function ConfirmWrite({
   plan,
@@ -53,9 +55,10 @@ export function ConfirmWrite({
   error,
   onCancel,
   onConfirm,
+  initialChoice,
 }: Props) {
   const cancel = useRef<HTMLButtonElement>(null);
-  const [choice, setChoice] = useState(plan.choices?.[0]?.id);
+  const [choice, setChoice] = useState(initialChoice ?? plan.choices?.[0]?.id);
   return (
     <Dialog
       title={confirmTitle(kind)}

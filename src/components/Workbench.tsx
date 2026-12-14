@@ -5,10 +5,8 @@ import {
   ArrowDownToLine,
   ArrowRight,
   Check,
-  CheckCheck,
   Copy,
   FileInput,
-  Info,
   Pencil,
   ShieldCheck,
 } from '../ui/icons';
@@ -20,6 +18,7 @@ import {
   type EditingTurn,
 } from '../core/editing-conversation';
 import { customFormatSuffix } from '../core/model-presets';
+import { TRANSLATION_LANGUAGES } from '../core/intent';
 import { outlineToText, parseFormula, parseOutline } from '../core/output';
 import {
   HOST_NAMES,
@@ -43,6 +42,13 @@ import type {
 import { officeError } from '../office/bridge';
 import { demoComplete } from '../office/demo';
 import { ConfirmWrite } from './ConfirmWrite';
+import {
+  characters,
+  copyText,
+  formulaSource,
+  resultCount,
+  taskPlaceholder,
+} from './assistant/result-meta';
 import { WordTextPreview } from './WordTextPreview';
 import { OutlineEditor } from './OutlineEditor';
 import {
@@ -67,6 +73,7 @@ import { GenerateBar, Instructions } from './workbench/Instructions';
 import { chipsFor, withChip } from './workbench/chips';
 import { ResultPanel } from './workbench/ResultPanel';
 import { ActionFooter } from './workbench/ActionFooter';
+import { figureNotes } from './workbench/figure-notes';
 import type { MenuEntry } from '../ui/MenuButton';
 import { MessageBar } from '../ui/MessageBar';
 import { MarkupView } from './workbench/MarkupView';
@@ -102,64 +109,6 @@ interface Props {
   onPresentationModeChange?: (mode: PresentationMode) => void;
   /** The app header's slots; undefined renders the controls inline, null hides them. */
   header?: HeaderSlots | null;
-}
-
-const TRANSLATION_LANGUAGES = [
-  ['英语', 'English'],
-  ['简体中文', 'Simplified Chinese'],
-  ['繁体中文', 'Traditional Chinese'],
-  ['日语', 'Japanese'],
-  ['韩语', 'Korean'],
-  ['法语', 'French'],
-  ['德语', 'German'],
-  ['西班牙语', 'Spanish'],
-] as const;
-/** A formula's context: the table around its target, plus any selection that was read. */
-function formulaSource(target: FormulaTarget, source: string) {
-  if (!source.trim()) return target.context;
-  const context = JSON.parse(target.context) as Record<string, unknown>;
-  // A read Excel selection is JSON: embed it as data, so its quotes are not escaped again.
-  let selection: unknown = source;
-  try {
-    const parsed: unknown = JSON.parse(source);
-    if (parsed && typeof parsed === 'object') selection = parsed;
-  } catch {
-    // Pasted text stays text.
-  }
-  const full = JSON.stringify({ ...context, selection });
-  if (full.length <= MAX_SOURCE_LENGTH) return full;
-  // Too long together: keep where the formula goes, and the selection the user chose.
-  const brief = JSON.stringify({
-    ...context,
-    values: undefined,
-    displayValues: undefined,
-    selection,
-  });
-  // Still too long: send the selection as it is, as before targets; the write still goes there.
-  return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
-}
-async function copyText(text: string) {
-  if (navigator.clipboard) {
-    await navigator.clipboard.writeText(text);
-    return;
-  }
-  const input = document.createElement('textarea');
-  input.value = text;
-  input.style.position = 'fixed';
-  input.style.opacity = '0';
-  document.body.append(input);
-  input.select();
-  try {
-    if (!document.execCommand('copy'))
-      throw new Error(
-        t(
-          '复制失败，请选中结果手动复制。',
-          "Couldn't copy the result. Select the text and copy it manually.",
-        ),
-      );
-  } finally {
-    input.remove();
-  }
 }
 
 const NO_REJECTIONS: ReadonlySet<number> = new Set();
@@ -356,8 +305,6 @@ export function Workbench({
     bridge.mode === 'demo'
       ? t('读取示例选区', 'Read sample selection')
       : t('读取选区', 'Read selection');
-  const characters = (count: number) =>
-    `${count.toLocaleString()}${t(' 字符', count === 1 ? ' character' : ' characters')}`;
   const sourceSummary =
     sourceStatus === 'read' && snapshot.current
       ? `${uiMessage(snapshot.current.label)} · ${characters(source.length)}`
@@ -384,41 +331,7 @@ export function Workbench({
                     `在 Word 中选中文字，然后点「${readName}」，或直接粘贴。`,
                     `Select text in Word, then choose ${readName}, or paste it here.`,
                   );
-  const instructionPlaceholder =
-    task.id === 'formula'
-      ? t(
-          '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
-          "Example: Calculate each region's margin (profit ÷ revenue).",
-        )
-      : task.id === 'outline'
-        ? t(
-            '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
-            "Example: Create a five-slide outline for the team's quarterly review.",
-          )
-        : task.id === 'ask'
-          ? t(
-              '例如：哪个区域的季度合计最高？',
-              'Example: Which region has the highest quarterly total?',
-            )
-          : task.id === 'generate'
-            ? t(
-                '例如：写一封项目进度邮件，包含已完成事项和下周计划',
-                "Example: Draft a project update email with completed tasks and next week's plan.",
-              )
-            : task.id === 'report'
-              ? t(
-                  '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
-                  'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
-                )
-              : task.id === 'table'
-                ? t(
-                    '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
-                    'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
-                  )
-                : t(
-                    '例如：语气更简洁，保留所有数字与专业术语',
-                    'Example: Use a concise tone and keep all numbers and technical terms.',
-                  );
+  const instructionPlaceholder = taskPlaceholder(task.id, bridge.host);
   const reportPlanPanel = reportPlan && (
     <ReportPlan
       plan={reportPlan}
@@ -1062,29 +975,7 @@ export function Workbench({
             : bridge.host === 'excel'
               ? t('回答', 'Answer')
               : t('草稿', 'Draft');
-  const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
-  const bulletCount = slides?.reduce((count, slide) => count + slide.bullets.length, 0) ?? 0;
-  const tableCount = report?.sections.filter((section) => section.table).length ?? 0;
-  const formulaCount =
-    table?.rows.flat().filter((cell) => cell && typeof cell === 'object').length ?? 0;
-  const resultCount = slides
-    ? t(
-        `${slides.length} 页 · ${bulletCount} 条要点`,
-        `${slides.length} ${plural(slides.length, 'slide', 'slides')} · ${bulletCount} ${plural(bulletCount, 'bullet', 'bullets')}`,
-      )
-    : report
-      ? t(
-          `${report.sections.length} 节 · ${tableCount} 张表`,
-          `${report.sections.length} ${plural(report.sections.length, 'section', 'sections')} · ${tableCount} ${plural(tableCount, 'table', 'tables')}`,
-        )
-      : table
-        ? t(
-            `${table.rows.length} 行 · ${table.headers.length} 列 · ${formulaCount} 个公式`,
-            `${table.rows.length} ${plural(table.rows.length, 'row', 'rows')} · ${table.headers.length} ${plural(table.headers.length, 'column', 'columns')} · ${formulaCount} ${plural(formulaCount, 'formula', 'formulas')}`,
-          )
-        : task.output === 'formula'
-          ? undefined
-          : characters(result.length);
+  const resultCountText = resultCount(task, { slides, report, table }, result);
   // Figures the draft kept, lost or added, checked locally against what it was made from.
   const keepsFigures = task.id === 'rewrite' || task.id === 'translate';
   const figureCheck = useMemo(() => {
@@ -1104,38 +995,8 @@ export function Workbench({
       keep: keepsFigures,
     });
   }, [hasResult, generatedFrom, task.output, files, report, finalText, keepsFigures]);
-  // The first eight figures; Chinese then gives the total (等 N 个), English what's left.
-  const figureList = (figures: string[]) =>
-    figures.slice(0, 8).join(t('、', ', ')) +
-    (figures.length > 8 ? t(` 等 ${figures.length} 个`, ` and ${figures.length - 8} more`) : '');
   const resultChecks = [
-    figureCheck && keepsFigures && figureCheck.sourceCount > 0 && !figureCheck.missing.length && (
-      <p key="kept" className="result-check" role="status">
-        <CheckCheck size={16} />
-        {t(
-          `原文中的 ${figureCheck.sourceCount} 个数字都已保留`,
-          `All ${figureCheck.sourceCount} ${plural(figureCheck.sourceCount, 'figure', 'figures')} kept`,
-        )}
-      </p>
-    ),
-    figureCheck && figureCheck.missing.length > 0 && (
-      <p key="missing" className="result-check" role="status">
-        <Info size={16} />
-        {t(
-          `草稿缺少：${figureList(figureCheck.missing)}`,
-          `Missing from the draft: ${figureList(figureCheck.missing)}`,
-        )}
-      </p>
-    ),
-    figureCheck && figureCheck.added.length > 0 && (
-      <p key="added" className="result-check" role="status">
-        <Info size={16} />
-        {t(
-          `原文中没有：${figureList(figureCheck.added)}`,
-          `Not in your source: ${figureList(figureCheck.added)}`,
-        )}
-      </p>
-    ),
+    ...figureNotes(figureCheck, keepsFigures),
     Boolean(denseSlides?.length) && (
       <p key="dense" className="write-warning">
         {t(
@@ -1492,7 +1353,7 @@ export function Workbench({
                             ? '1 change'
                             : `${markup.changes.length} changes`,
                         )
-                  : resultCount
+                  : resultCountText
               }
               headerExtra={
                 markupEligible && (

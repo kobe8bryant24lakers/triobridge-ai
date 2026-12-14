@@ -1,0 +1,180 @@
+import { useId, useRef, type ReactNode, type Ref } from 'react';
+import { t } from '../../i18n';
+import { MAX_INSTRUCTION_LENGTH } from '../../core/tasks';
+import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
+import { Button } from '../../ui/Button';
+import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
+import { Plus, Send, Square } from '../../ui/icons';
+
+/** What Send runs: `auto`, `refine`, or a task id. */
+export interface ActionChoice {
+  id: string;
+  label: string;
+}
+
+export interface ComposerProps {
+  value: string;
+  onChange: (value: string) => void;
+  action: ActionChoice;
+  actions: ActionChoice[];
+  onAction: (id: string) => void;
+  onSend: () => void;
+  onStop: () => void;
+  generating: boolean;
+  /** Disables the whole box: no model, or a write in progress. */
+  disabled: boolean;
+  /** Send has what it needs: words, or a task that runs without them. */
+  canSend: boolean;
+  placeholder: string;
+  plusEntries: MenuEntry[];
+  /** Shown above the box: pasted text, reference files. */
+  panels?: ReactNode;
+  /** Shown in the box above the words, such as the reference files chip. */
+  attachments?: ReactNode;
+  /** Shown in the button row after the action button, such as Outline first. */
+  extra?: ReactNode;
+  inputRef: Ref<HTMLTextAreaElement>;
+  /** Pinned to the bottom of the view once there is a conversation. */
+  pinned?: boolean;
+}
+
+/** The request box: the words, what Send runs, and Send. */
+export function Composer({
+  value,
+  onChange,
+  action,
+  actions,
+  onAction,
+  onSend,
+  onStop,
+  generating,
+  disabled,
+  canSend,
+  placeholder,
+  plusEntries,
+  panels,
+  attachments,
+  extra,
+  inputRef,
+  pinned,
+}: ComposerProps) {
+  const id = useId();
+  const composing = useRef(false);
+  const tooLong = value.length > MAX_INSTRUCTION_LENGTH;
+  const sendable = !disabled && !generating && !tooLong && canSend;
+  function send() {
+    if (sendable) onSend();
+  }
+  return (
+    <form
+      className={`assistant-composer${pinned ? ' pinned' : ''}`}
+      onSubmit={(event) => {
+        event.preventDefault();
+        send();
+      }}
+    >
+      {panels}
+      <div className="assistant-composer-box">
+        {attachments && <div className="assistant-attachments">{attachments}</div>}
+        <label htmlFor={`${id}-input`} className="sr-only">
+          {t('输入要求', 'Your request')}
+        </label>
+        <AutoGrowTextarea
+          id={`${id}-input`}
+          ref={inputRef}
+          className="assistant-input"
+          minRows={2}
+          maxRows={8}
+          value={value}
+          placeholder={placeholder}
+          disabled={disabled}
+          aria-invalid={tooLong}
+          aria-describedby={`${id}-help${tooLong ? ` ${id}-error` : ''}`}
+          onChange={(event) => onChange(event.target.value)}
+          onCompositionStart={() => {
+            composing.current = true;
+          }}
+          onCompositionEnd={() => {
+            composing.current = false;
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === 'Enter' &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing &&
+              !composing.current &&
+              event.keyCode !== 229
+            ) {
+              event.preventDefault();
+              send();
+            }
+          }}
+        />
+        <span id={`${id}-help`} className="sr-only">
+          {t('Enter 发送，Shift + Enter 换行', 'Enter to send, Shift + Enter for a new line')}
+        </span>
+        <div className="assistant-composer-row">
+          {plusEntries.length > 0 && (
+            <MenuButton
+              className="assistant-plus"
+              label={<Plus size={16} />}
+              accessibleLabel={t('添加内容', 'Add content')}
+              title={t('添加内容', 'Add content')}
+              size="compact"
+              menuLabel={t('添加内容', 'Add content')}
+              disabled={disabled || generating}
+              entries={plusEntries}
+            />
+          )}
+          <MenuButton
+            className="assistant-action"
+            label={action.label}
+            accessibleLabel={t('操作：', 'Action: ') + action.label}
+            title={action.label}
+            size="compact"
+            chevron
+            menuLabel={t('操作', 'Actions')}
+            disabled={disabled || generating}
+            entries={actions.map((choice): MenuEntry => ({
+              kind: 'radio',
+              id: choice.id,
+              label: choice.label,
+              checked: choice.id === action.id,
+              onSelect: () => onAction(choice.id),
+            }))}
+          />
+          {extra}
+          {generating ? (
+            <Button
+              className="assistant-send"
+              size="compact"
+              icon={<Square size={16} aria-hidden="true" />}
+              onClick={onStop}
+            >
+              {t('停止', 'Stop')}
+            </Button>
+          ) : (
+            <Button
+              className="assistant-send"
+              type="submit"
+              variant="primary"
+              size="compact"
+              icon={<Send size={16} aria-hidden="true" />}
+              disabled={!sendable}
+            >
+              {t('发送', 'Send')}
+            </Button>
+          )}
+        </div>
+      </div>
+      {tooLong && (
+        <p id={`${id}-error`} className="field-error" role="alert">
+          {t(
+            '要求超过 4,000 字符。内容已保留，请缩短后发送。',
+            'Your request exceeds 4,000 characters. Your text is intact; shorten it before sending.',
+          )}
+        </p>
+      )}
+    </form>
+  );
+}

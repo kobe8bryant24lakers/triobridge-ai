@@ -1,4 +1,5 @@
 import { uiMessage } from '../i18n-errors';
+import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
 import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
@@ -19,6 +20,21 @@ interface Target {
   text: string;
   writable: boolean;
   warning?: string;
+}
+
+// How the helpers send an empty cell: macOS joins its value and formula as text ('', or the
+// formula after "公式" when the value is missing), and Windows serializes Value2 and Formula as
+// JSON (null and ""). Anything else is a cell a formula would overwrite.
+const EMPTY_CELL = new Set(['', '\n公式\n', 'null\n公式\n""']);
+
+/**
+ * A selection with nothing in it. Excel cells arrive as their values, then "公式" and the
+ * formulas when the two differ: a formula counts as content even when its value is empty.
+ */
+function emptySelection(excel: boolean, text: string): boolean {
+  if (!excel) return !text.trim();
+  const [values, formulas = ''] = text.split('\n公式\n');
+  return !formulas.includes('=') && !values.replace(/null|""|[[\],\s]/g, '');
 }
 export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const host = native.host;
@@ -63,6 +79,10 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
     },
     async readSelection(): Promise<SelectionSnapshot> {
       const target = await call<Target>('selection');
+      if (emptySelection(excel, target.text)) {
+        await release(target.token).catch(() => {});
+        throw new Error(excel ? EMPTY_RANGE : NO_SELECTION);
+      }
       return {
         text: target.text,
         label: target.label,
@@ -91,6 +111,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
         label: target.label,
         before: kind === 'table' || kind === 'slides' ? uiMessage(target.text) : target.text,
         warning: target.warning,
+        ...(kind === 'formula' && { overwrites: !EMPTY_CELL.has(target.text) }),
         dispose: () => release(target.token),
         commit: async (text) => {
           await call('write', { token: target.token, value: prepareValue(kind, text) });

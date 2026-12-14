@@ -1,0 +1,221 @@
+import { t } from '../../i18n';
+import { outlineToText } from '../../core/output';
+import { parseReport, parseTable, reportToText, tableToText } from '../../core/structured-output';
+import { MAX_SOURCE_LENGTH } from '../../core/tasks';
+import type {
+  FormulaTarget,
+  HostBridge,
+  HostKind,
+  OutputKind,
+  ReportContent,
+  SelectionSnapshot,
+  SlideContent,
+  TableContent,
+  TaskSpec,
+  WriteKind,
+} from '../../core/types';
+
+/** A formula's context: the table around its target, plus any selection that was read. */
+export function formulaSource(target: FormulaTarget, source: string) {
+  if (!source.trim()) return target.context;
+  const context = JSON.parse(target.context) as Record<string, unknown>;
+  // A read Excel selection is JSON: embed it as data, so its quotes are not escaped again.
+  let selection: unknown = source;
+  try {
+    const parsed: unknown = JSON.parse(source);
+    if (parsed && typeof parsed === 'object') selection = parsed;
+  } catch {
+    // Pasted text stays text.
+  }
+  const full = JSON.stringify({ ...context, selection });
+  if (full.length <= MAX_SOURCE_LENGTH) return full;
+  // Too long together: keep where the formula goes, and the selection the user chose.
+  const brief = JSON.stringify({
+    ...context,
+    values: undefined,
+    displayValues: undefined,
+    selection,
+  });
+  // Still too long: send the selection as it is, as before targets; the write still goes there.
+  return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
+}
+
+export async function copyText(text: string) {
+  if (navigator.clipboard) {
+    await navigator.clipboard.writeText(text);
+    return;
+  }
+  const input = document.createElement('textarea');
+  input.value = text;
+  input.style.position = 'fixed';
+  input.style.opacity = '0';
+  document.body.append(input);
+  input.select();
+  try {
+    if (!document.execCommand('copy'))
+      throw new Error(
+        t(
+          '复制失败，请选中结果手动复制。',
+          "Couldn't copy the result. Select the text and copy it manually.",
+        ),
+      );
+  } finally {
+    input.remove();
+  }
+}
+
+/** A result as plain text, for Copy and earlier runs: reports and tables read as text. */
+export function resultText(output: OutputKind, result: string): string {
+  try {
+    if (output === 'document') return reportToText(parseReport(result));
+    if (output === 'table') return tableToText(parseTable(result));
+    if (output === 'outline') return outlineToText(result);
+  } catch {
+    // A result that doesn't parse is shown and copied as the model wrote it.
+  }
+  return result;
+}
+
+/** The heading over a result. */
+export function resultTitle(task: TaskSpec, host: HostKind): string {
+  if (task.output === 'formula') return t('公式', 'Formula');
+  if (task.output === 'document') return t('报告', 'Report');
+  if (task.output === 'table') return t('新工作表', 'New sheet');
+  if (task.output === 'outline') return t('大纲', 'Outline');
+  if (host === 'excel' || task.id === 'ask') return t('回答', 'Answer');
+  if (task.id === 'summarize') return t('摘要', 'Summary');
+  if (task.id === 'translate') return t('译文', 'Translation');
+  return t('草稿', 'Draft');
+}
+
+export function characters(count: number): string {
+  return `${count.toLocaleString()}${t(' 字符', count === 1 ? ' character' : ' characters')}`;
+}
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
+
+/** What a result holds, beside its title: slides, sections, rows, or characters. */
+export function resultCount(
+  task: TaskSpec,
+  parsed: { slides?: SlideContent[]; report?: ReportContent; table?: TableContent },
+  text: string,
+): string | undefined {
+  const { slides, report, table } = parsed;
+  if (slides) {
+    const bullets = slides.reduce((count, slide) => count + slide.bullets.length, 0);
+    return t(
+      `${slides.length} 页 · ${bullets} 条要点`,
+      `${slides.length} ${plural(slides.length, 'slide', 'slides')} · ${bullets} ${plural(bullets, 'bullet', 'bullets')}`,
+    );
+  }
+  if (report) {
+    const tables = report.sections.filter((section) => section.table).length;
+    return t(
+      `${report.sections.length} 节 · ${tables} 张表`,
+      `${report.sections.length} ${plural(report.sections.length, 'section', 'sections')} · ${tables} ${plural(tables, 'table', 'tables')}`,
+    );
+  }
+  if (table) {
+    const formulas = table.rows.flat().filter((cell) => cell && typeof cell === 'object').length;
+    return t(
+      `${table.rows.length} 行 · ${table.headers.length} 列 · ${formulas} 个公式`,
+      `${table.rows.length} ${plural(table.rows.length, 'row', 'rows')} · ${table.headers.length} ${plural(table.headers.length, 'column', 'columns')} · ${formulas} ${plural(formulas, 'formula', 'formulas')}`,
+    );
+  }
+  return task.output === 'formula' ? undefined : characters(text.length);
+}
+
+export interface WriteOptions {
+  /** The main write; none when the main action is Copy. */
+  primary?: { kind: WriteKind; label: string };
+  /** Insert at cursor is offered beside a main action that is not itself an insert. */
+  insert: boolean;
+  /** A formula can be filled down its column (Office.js with a captured target). */
+  fill: boolean;
+  /** Copy is the main action: answers, and results the host cannot write. */
+  copyPrimary: boolean;
+}
+
+/** How a result can be used: the main write and its alternatives. */
+export function writeOptions(
+  task: TaskSpec,
+  bridge: HostBridge,
+  snapshot: SelectionSnapshot | undefined,
+  formulaTarget?: FormulaTarget,
+): WriteOptions {
+  const { capabilities } = bridge;
+  // An answer is about the selection, not a replacement for it.
+  const answer = bridge.host === 'word' && task.id === 'ask';
+  const canReplace =
+    capabilities.replace && Boolean(snapshot?.replace) && task.output === 'text' && !answer;
+  const canInsert = capabilities.insert && task.output === 'text';
+  const primary: WriteOptions['primary'] = answer
+    ? undefined
+    : canReplace
+      ? { kind: 'replace', label: t('替换选区', 'Replace selection') }
+      : canInsert
+        ? { kind: 'insert', label: t('插入到光标处', 'Insert at cursor') }
+        : capabilities.document && task.output === 'document'
+          ? { kind: 'document', label: t('插入报告', 'Insert report') }
+          : capabilities.table && task.output === 'table'
+            ? { kind: 'table', label: t('创建新工作表', 'Create sheet') }
+            : capabilities.formula && task.output === 'formula'
+              ? {
+                  kind: 'formula',
+                  label: formulaTarget
+                    ? t(`写入 ${formulaTarget.address}`, `Write to ${formulaTarget.address}`)
+                    : t('写入选中单元格', 'Write to selected cell'),
+                }
+              : capabilities.slides && task.output === 'outline'
+                ? { kind: 'slides', label: t('创建幻灯片', 'Create slides') }
+                : undefined;
+  return {
+    primary,
+    insert: canInsert && primary?.kind !== 'insert',
+    fill: task.output === 'formula' && Boolean(bridge.formulaTarget),
+    copyPrimary: !primary,
+  };
+}
+
+/** The example shown in an empty request box for a task. */
+export function taskPlaceholder(taskId: string, host: HostKind): string {
+  switch (taskId) {
+    case 'formula':
+      return t(
+        '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
+        "Example: Calculate each region's margin (profit ÷ revenue).",
+      );
+    case 'outline':
+      return t(
+        '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
+        "Example: Create a five-slide outline for the team's quarterly review.",
+      );
+    case 'ask':
+      return host === 'word'
+        ? t('例如：这段内容的重点是什么？', 'Example: What is the main point here?')
+        : t(
+            '例如：哪个区域的季度合计最高？',
+            'Example: Which region has the highest quarterly total?',
+          );
+    case 'generate':
+      return t(
+        '例如：写一封项目进度邮件，包含已完成事项和下周计划',
+        "Example: Draft a project update email with completed tasks and next week's plan.",
+      );
+    case 'report':
+      return t(
+        '例如：生成项目验收报告，包含指标对比表、风险与行动计划',
+        'Example: Create an acceptance report with a metrics table, risks, and an action plan.',
+      );
+    case 'table':
+      return t(
+        '例如：创建项目进度表，包含负责人、计划工时、实际工时和差异公式',
+        'Example: Create a project tracker with an owner, planned hours, actual hours, and a variance formula.',
+      );
+    default:
+      return t(
+        '例如：语气更简洁，保留所有数字与专业术语',
+        'Example: Use a concise tone and keep all numbers and technical terms.',
+      );
+  }
+}

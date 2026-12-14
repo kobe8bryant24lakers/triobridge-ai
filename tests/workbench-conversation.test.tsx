@@ -321,7 +321,7 @@ describe('multi-turn document editing', () => {
     expect(fixture.bridge.prepareWrite).not.toHaveBeenCalled();
   });
 
-  it('preserves independent editing and chat sessions when moving between modes', async () => {
+  it('keeps the thread, the live result and the typed refinement across a visit to Chat', async () => {
     saveProfiles(modelState());
     const fixture = officeFixture();
     reply
@@ -329,11 +329,11 @@ describe('multi-turn document editing', () => {
       .mockResolvedValueOnce('这是对话模式的回答。')
       .mockResolvedValueOnce('文档模式第二稿。');
     render(<App officeBridge={fixture.bridge} />);
-    await generateWord();
-    await expectPreview('文档模式初稿。');
-    fireEvent.change(screen.getByLabelText('继续调整'), {
-      target: { value: '保留在文档模式的修改要求。' },
-    });
+    const box = () => screen.getByRole('textbox', { name: '输入要求' });
+    fireEvent.change(box(), { target: { value: '改成正式的项目进度说明。' } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(await screen.findByRole('region', { name: '草稿' })).toHaveTextContent('文档模式初稿。');
+    fireEvent.change(box(), { target: { value: '保留在文档模式的修改要求。' } });
     await openPage(userEvent, '对话模式');
     fireEvent.change(screen.getByLabelText('你的问题'), {
       target: { value: '插件支持哪些模型？' },
@@ -341,13 +341,22 @@ describe('multi-turn document editing', () => {
     await userEvent.click(screen.getByRole('button', { name: '发送' }));
     await screen.findByText('这是对话模式的回答。');
     await userEvent.click(screen.getByRole('button', { name: '返回工作台' }));
-    expect(screen.getByLabelText('继续调整')).toHaveValue('保留在文档模式的修改要求。');
-    await userEvent.click(screen.getByRole('button', { name: '发送修改要求' }));
-    await expectPreview('文档模式第二稿。');
+    expect(box()).toHaveValue('保留在文档模式的修改要求。');
+    expect(screen.getByRole('region', { name: '草稿' })).toHaveTextContent('文档模式初稿。');
+    expect(screen.getByRole('log', { name: '对话记录' })).toHaveTextContent(
+      '改成正式的项目进度说明。',
+    );
+    expect(fixture.bridge.readSelection).toHaveBeenCalledTimes(1);
+    // The kept words refine the live draft; the Chat page's conversation stays out of it.
+    expect(screen.getByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
     const request = text(reply.mock.calls[2][1]);
     expect(request).toContain('文档模式初稿。');
+    expect(request).toContain('保留在文档模式的修改要求。');
     expect(request).not.toContain('插件支持哪些模型');
     expect(request).not.toContain('这是对话模式的回答');
+    expect(fixture.bridge.readSelection).toHaveBeenCalledTimes(1);
     await openPage(userEvent, '对话模式');
     expect(screen.getByRole('log', { name: '对话记录' })).toHaveTextContent('这是对话模式的回答。');
   });
