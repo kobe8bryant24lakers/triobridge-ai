@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
 import { templateBytes } from '../template-fixture';
-import { openMoreTools, send } from './shell-helpers';
+import { chooseAction, openMoreTools, send } from './shell-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -204,6 +204,25 @@ test('changes the selected slides from the box', async ({ page }) => {
   await expect(card.getByRole('button', { name: '确认应用改动' })).toHaveCount(0);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('季度业务回顾 · 精简版');
+});
+
+test('makes a chart from pasted data in the box', async ({ page }) => {
+  await page.getByRole('button', { name: '返回对话', exact: true }).click();
+  await page.getByRole('button', { name: '添加内容', exact: true }).click();
+  await page.getByRole('menuitem', { name: '粘贴文字', exact: true }).click();
+  await page.getByRole('textbox', { name: '参考内容' }).fill('Month,Sales\nJan,120\nFeb,150');
+  // The chart action sends without words.
+  await chooseAction(page, '数据图表');
+  await page.getByRole('textbox', { name: '输入要求' }).press('Enter');
+  const log = page.getByRole('log', { name: '对话记录' });
+  await expect(log.getByText('粘贴的数据 · 2 行', { exact: true })).toBeVisible();
+  const card = page.getByRole('region', { name: '图表', exact: true });
+  await expect(card.getByRole('heading', { name: '业务数据对比 · 演示建议' })).toBeVisible();
+  // Inserting the chart writes at once.
+  await card.getByRole('button', { name: '插入可编辑图表', exact: true }).click();
+  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await page.getByText('查看模拟文档 · 已应用的内容').click();
+  await expect(page.locator('.demo-document pre')).toContainText('插入 1 页');
 });
 
 test('data charts preserve underlying zero/negative/missing values and reject invalid pie data', async ({

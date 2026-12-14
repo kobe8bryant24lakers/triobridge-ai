@@ -1,7 +1,13 @@
 import { slideScope } from '../../../core/intent';
 import { t } from '../../../i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../../../office/bridge';
-import type { PresentationAccess, PresentationSnapshot } from '../../../presentation/types';
+import { tableFromText } from '../../../presentation/charts';
+import { allTables } from '../../../presentation/content';
+import type {
+  MaterialContext,
+  PresentationAccess,
+  PresentationSnapshot,
+} from '../../../presentation/types';
 import { englishCount } from '../../presentation-runtime';
 
 /** The slide read's own errors, worded as Office's so the interface language translates them. */
@@ -44,4 +50,41 @@ export function isTextReadError(error: unknown): boolean {
     error instanceof Error &&
     (error.message === NO_SELECTION || error.message === NO_TEXT_SELECTION)
   );
+}
+
+/** A chart request with nothing to chart; the interface language translates it. */
+export const NO_CHART_DATA = '图表需要数据：用 + 粘贴文字 或 参考文件… 添加表格。';
+
+/** What a chart card starts from: pasted data, or a file table's id, and its chip. */
+export interface ChartSource {
+  /** `'paste'`, or the id of a table in the reference files. */
+  source: string;
+  pasted: string;
+  /** 粘贴的数据 · 2 行, or the table's name; read when shown, so it follows the language. */
+  label: () => string;
+}
+
+/**
+ * The data a chart is made from: pasted text that is a table first, then the first table in
+ * the reference files. Undefined when there is neither; pasted text that isn't a table, with
+ * no file table to fall back on, throws why.
+ */
+export function chartSource(pasted: string, files: MaterialContext): ChartSource | undefined {
+  let notATable: unknown;
+  if (pasted.trim()) {
+    try {
+      const rows = tableFromText(pasted).rows.length;
+      return {
+        source: 'paste',
+        pasted,
+        label: () => t(`粘贴的数据 · ${rows} 行`, `Pasted data · ${englishCount(rows, 'row')}`),
+      };
+    } catch (error) {
+      notATable = error;
+    }
+  }
+  const table = allTables(files)[0];
+  if (table) return { source: table.id, pasted: '', label: () => table.name };
+  if (notATable) throw notATable;
+  return undefined;
 }

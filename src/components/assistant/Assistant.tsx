@@ -79,6 +79,7 @@ import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
 import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
+import { DataChart } from '../DataChart';
 import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../DeckGenerator';
 import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
 import { OutlineEditor } from '../OutlineEditor';
@@ -98,7 +99,14 @@ import { Composer, type ActionChoice } from './Composer';
 import { isCardKind, pastedSource, pptActions } from './powerpoint/actions';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
 import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
-import { isTextReadError, readSlides, slidesLabel } from './powerpoint/read';
+import {
+  NO_CHART_DATA,
+  chartSource,
+  isTextReadError,
+  readSlides,
+  slidesLabel,
+  type ChartSource,
+} from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
 import { ResultCard } from './ResultCard';
 import {
@@ -160,6 +168,12 @@ interface SlidesEntry {
   words: string;
   snapshot: PresentationSnapshot;
   pasted?: Material;
+}
+/** A chart: its words, and its data, pasted or a file table's id. */
+interface ChartEntry {
+  words: string;
+  source: string;
+  pasted: string;
 }
 
 /** A refined result replaces the draft only if it is a usable result of the same kind. */
@@ -325,6 +339,7 @@ export function Assistant({
   // A card works from the files attached now, and from text pasted with its request.
   const deckEntry = live?.card?.kind === 'deck' ? (live.card.entry as DeckEntry) : undefined;
   const slidesEntry = live?.card?.kind === 'slides' ? (live.card.entry as SlidesEntry) : undefined;
+  const chartEntry = live?.card?.kind === 'chart' ? (live.card.entry as ChartEntry) : undefined;
   const pastedWith = (deckEntry ?? slidesEntry)?.pasted;
   const cardContext = useMemo(
     () => (pastedWith ? { ...files, materials: [...files.materials, pastedWith] } : files),
@@ -650,8 +665,7 @@ export function Assistant({
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
       if (routed.id === 'deck') startDeck(routed, words, typed);
       else if (routed.id === 'slides') await startSlides(routed, words, typed);
-      // A chart: for now, its page in More tools.
-      else openChart(typed);
+      else startChart(routed, words, typed);
       return;
     }
     operation.current = true;
@@ -1252,11 +1266,52 @@ export function Assistant({
     requestAnimationFrame(() => input.current?.focus());
   }
 
-  /** For now, a chart opens its page in More tools. */
-  function openChart(typed: boolean) {
+  /**
+   * 数据图表: a card where the model recommends a chart from the data (P2-3): pasted text
+   * first, then the first table in the reference files. Without data, the message says how
+   * to add some, and the model isn't asked. It may be sent without words.
+   */
+  function startChart(task: TaskSpec, words: string, typed: boolean) {
+    let data: ChartSource | undefined;
+    let error: string | undefined;
+    try {
+      data = chartSource(pasted, files);
+      if (!data) error = NO_CHART_DATA;
+    } catch (failure) {
+      error = officeError(failure);
+    }
+    const id = ++ids.current;
+    const entry: ChartEntry | undefined = data && {
+      words,
+      source: data.source,
+      pasted: data.pasted,
+    };
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: entry?.pasted ?? '',
+      files,
+      card: entry && { kind: 'chart', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          detail: data?.label,
+          error,
+        },
+      ],
+    });
+    clearResult();
     if (typed) setText('');
     setActionId('default');
-    openMoreTools('chart');
+    setNotice(undefined);
+    setFilesOpen(false);
+    setFilesError('');
   }
 
   /**
@@ -1931,6 +1986,16 @@ export function Assistant({
                         {...ppt.runtime}
                         variant="card"
                         entry={slidesEntry}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                      />
+                    )}
+                    {chartEntry && (
+                      <DataChart
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={chartEntry}
                         handle={cardHandle}
                         onStatus={setCardStatus}
                       />

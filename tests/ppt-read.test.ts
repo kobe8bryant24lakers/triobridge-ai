@@ -1,6 +1,7 @@
 import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  chartSource,
   isTextReadError,
   readSlides,
   slidesLabel,
@@ -8,6 +9,7 @@ import {
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
 import { createDemoPresentation } from '../src/office/presentation-demo';
+import type { MaterialContext } from '../src/presentation/types';
 
 beforeEach(() => act(() => setUiLanguage('zh-CN')));
 
@@ -44,5 +46,47 @@ describe('reading slides for a slide change', () => {
       false,
     );
     expect(isTextReadError(NO_SELECTION)).toBe(false);
+  });
+});
+
+describe('the data a chart is made from', () => {
+  const files: MaterialContext = {
+    materials: [
+      { id: 'm1', name: 'notes.md', kind: 'text', text: '笔记', tables: [] },
+      {
+        id: 'm2',
+        name: 'sales.xlsx',
+        kind: 'spreadsheet',
+        text: '',
+        tables: [
+          { id: 'm2-t1', name: 'sales.xlsx · 收入', headers: ['月', '收入'], rows: [['1月', '1']] },
+        ],
+      },
+    ],
+    includeImages: false,
+  };
+  const none: MaterialContext = { materials: [], includeImages: false };
+
+  it('takes pasted data first, labelled with its rows in both languages', () => {
+    const found = chartSource('Month,Sales\nJan,120\nFeb,150', files)!;
+    expect(found).toMatchObject({ source: 'paste', pasted: 'Month,Sales\nJan,120\nFeb,150' });
+    expect(found.label()).toBe('粘贴的数据 · 2 行');
+    act(() => setUiLanguage('en'));
+    expect(found.label()).toBe('Pasted data · 2 rows');
+  });
+
+  it("then the files' first table, by its name", () => {
+    const found = chartSource('  ', files)!;
+    expect(found).toMatchObject({ source: 'm2-t1', pasted: '' });
+    expect(found.label()).toBe('sales.xlsx · 收入');
+    // Pasted text that isn't a table gives way to a file's table.
+    expect(chartSource('只有一行文字', files)).toMatchObject({ source: 'm2-t1' });
+  });
+
+  it('has nothing without data, and says why pasted text is not a table', () => {
+    expect(chartSource('', none)).toBeUndefined();
+    expect(() => chartSource('只有一行文字', none)).toThrow(
+      '请粘贴含表头、分类列及至少一列数值的数据。',
+    );
   });
 });

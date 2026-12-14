@@ -10,6 +10,7 @@ const TITLES: [string, string][] = [
   ['页面规划', 'Slide plan'],
   ['演示稿', 'Deck'],
   ['幻灯片修改', 'Slide changes'],
+  ['图表', 'Chart'],
 ];
 
 /** A card's title until its component reports one: a deck starts as its plan. */
