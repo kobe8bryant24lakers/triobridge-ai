@@ -28,6 +28,7 @@ describe('assistant guidance about the interface', () => {
     expect(zh.content).toContain('点「发送」时才读取选区');
     expect(zh.content).toContain('点卡片上的写入按钮即直接写入');
     expect(zh.content).toContain('「填充到下方…」');
+    expect(zh.content).toContain('引导用户去「工作台」生成、检查后写入');
     expect(zh.content).not.toContain('生成后检查预览，再确认写入');
     expect(zh.content).not.toContain('生成的新表经确认后写入新工作表');
     const [en] = buildConversationMessages(question, 'word', 'en');
