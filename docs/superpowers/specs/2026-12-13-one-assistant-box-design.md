@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below, phases 2–4 outlined
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, awaiting approval · phases 3–4 outlined
 
 ## Why
 
@@ -290,18 +290,292 @@ Other parts:
 - **Shared helpers.** Pure helpers move out of `Workbench.tsx` so both use them: `formulaSource`, `copyText`, result title and count, figure-check view, and `mainWrite` labels.
 - **Chat.** The Chat page stays until phase 3.
 
-## Phase 2: PowerPoint (outline)
+## Phase 2: PowerPoint
 
-- **Two starters replace the 4 modes:** 做一份 PPT (*Make a deck*) and 修改选中的页 (*Change selected slides*). Text tasks (outline, rewrite slide text, organise points) and charts become actions in the box.
-- **Making a deck**
-  - Attach files with "+", then describe the deck.
-  - The page count comes from the description, default 8, and stays editable on the plan.
-  - The slide plan appears in the thread, then you build, preview the whole deck, and insert or download it.
-  - Template, style and size sit behind one 设计 (*Design*) button, with today's defaults.
-- **Changing slides.** Select slides, describe the change, review the proposals, then apply.
-  - Reading the slides happens on Send. There is no separate "Read slides and objects" step.
-- **More tools.** The working-copy editor, backgrounds, themes and the chart builder stay under 更多工具 (*More tools*).
-- **Cleanup.** The old `Workbench` text layout and its tests are deleted.
+Drafted 2026-12-13 for approval. Three decisions are open (see "Decisions for the user"); "go" accepts the defaults.
+
+### What changes
+
+PowerPoint opens on the same box as Word and Excel. Its four modes go away, along with the header's PPT 工作模式 (*PowerPoint mode*) menu:
+
+- 素材生成 (*Create from files*);
+- 编辑现有 (*Edit slides*);
+- 数据图表 (*Charts*);
+- 文案与大纲 (*Text*).
+
+Everything they did keeps a home (see "Nothing lost").
+
+```
+┌ ◫ 三桥 AI ──────────── [✎] [DeepSeek ▾] [⋯] ┐
+│                                              │
+│  选中幻灯片后从这里开始，或直接输入要求        │
+│  [做一份 PPT…   从想法和资料生成整套演示   ]   │
+│  [修改选中的页   改文字、版式、背景或顺序   ]   │
+│                                              │
+│ ┌──────────────────────────────────────────┐ │
+│ │ 例如：季度经营汇报，10 页，面向管理层      │ │
+│ │ [+] [自动 ▾]                      [发送 ↑] │ │
+│ └──────────────────────────────────────────┘ │
+└──────────────────────────────────────────────┘
+```
+
+A deck in the thread, first as a plan:
+
+```
+│              ┌ 做一份 PPT · 参考文件 2 · 10 页 ┐ │   your message
+│              │ 季度经营汇报，面向管理层         │ │
+│              └──────────────────────────────────┘ │
+│ ┌ 页面规划 · 10 页                     设计 ▾  ⋯ ┐ │   plan card
+│ │ 1 封面  季度经营汇报                           │ │
+│ │ 2 结论  收入同比增长 18% · 3 条要点             │ │
+│ │ …                                              │ │
+│ │ [按规划生成]                重新规划 · 恢复上一版 │ │
+│ └────────────────────────────────────────────────┘ │
+```
+
+then, after 按规划生成 (*Build from the plan*), as the deck:
+
+```
+│ ┌ 演示稿 · 10 页                       设计 ▾  ⋯ ┐ │   deck card
+│ │ [▣][▣][▣][▣] …                                 │ │
+│ │ ┌─────────────── 第 2 页 ───────────────┐       │ │
+│ │ └───────────────────────────────────────┘       │ │
+│ │ [插入当前演示稿末尾 ▾]                    放弃   │ │
+│ └────────────────────────────────────────────────┘ │
+```
+
+### Starters
+
+| Starter | What it does |
+|---|---|
+| 做一份 PPT… *Make a deck…* | Sets the action to `deck` and focuses the box with an example placeholder. "+" offers reference files. |
+| 修改选中的页 *Change selected slides* | Sets the action to `slides` and focuses the box. It needs words, so it doesn't send at once. |
+
+The empty state's line reads 选中幻灯片后从这里开始，或直接输入要求 / *Select slides and start here, or just type a request*.
+
+### Actions and Auto
+
+The pill lists:
+
+- 自动 (*Auto*);
+- 修改结果 (*Refine*), while a result is live;
+- the six actions below.
+
+| Action | Reads on Send | Card |
+|---|---|---|
+| `deck` 做一份 PPT *Make a deck* | Nothing from the presentation; the attached files | The plan, then the deck |
+| `slides` 修改选中的页 *Change selected slides* | The selected slides, or the whole deck (see Scope) | The proposal |
+| `outline` 演示大纲 *Presentation outline* | Nothing; pasted text if there is any | Text card with 创建幻灯片 (*Create slides*) |
+| `rewrite` 改写文案 *Rewrite slide text* | The text selected inside a slide, or pasted text | Text card with 替换选区 (*Replace selection*) |
+| `organize` 整理要点 *Organize key points* | The same as `rewrite` | Text card with 替换选区 |
+| `chart` 数据图表 *Chart* | Nothing from the presentation; data from attached files or pasted text | The chart |
+
+Where the prompts come from:
+
+- `outline`, `rewrite` and `organize` keep today's prompts from `TASKS.powerpoint`.
+- `deck`, `slides` and `chart` keep the prompts and parsers of `DeckGenerator`, `PresentationEdit` and `DataChart`.
+
+`chooseTask('powerpoint', text, context)` picks an action from the words, before anything is read. The first matching rule wins:
+
+1. **Deck words** → `deck`. In Chinese: 做, 生成, 制作 or 创建 together with PPT, 演示, 幻灯片 or 汇报 ("做一份", "一套"). In English: "make", "create" or "build" together with "deck", "presentation" or "slides".
+2. **Chart words** → `chart`: 图表, 柱状图, 折线图, 饼图, chart, graph, plot.
+3. **Outline words** → `outline`: 大纲, 提纲, outline, agenda.
+4. **Organize words** → `organize`: 整理成要点, 归纳, 要点, bullet points, organize.
+5. **Text-only words** → `rewrite`: 改写, 润色, rewrite or polish, with no word that names slides.
+6. **Files attached** → `deck`.
+7. **Anything else** → `slides`. Examples: 更简洁, 统一字体, 背景换成深蓝, "make slide 3 shorter".
+
+**Page count.** Read from the words: "10 页", "十页", "10 slides", "a 10-slide deck". The default is 8, within the plan's 2–20.
+
+**Scope.** `slides` reads the selected slides by default. It reads the whole deck in two cases:
+
+- the words say 整份, 整套, 全部, 所有页, 每一页, "whole deck", "all slides" or "every slide";
+- the words name slide numbers: 第 3 页, "slides 2–4".
+
+### Reading on Send
+
+- **`slides`** reads with `presentation.read(scope)`. The message shows what was read, for example 选中的 2 页 · 14 个对象 (*2 selected slides · 14 objects*) or 整份 12 页 · 60 个对象 (*Whole deck, 12 slides · 60 objects*).
+  - Today's local background commands keep their rule. A cross-slide background preview may read the whole deck locally, but only what the message shows is sent to the model.
+- **`rewrite` and `organize`** read with `readSelection`, which needs text selected inside a slide. If there is no text selection (for example, slides are selected in the thumbnail pane), the message shows the read error and one button, 改为修改选中的页 (*Change the selected slides instead*). It sends the same words as `slides`.
+- **Nothing to read.** If `slides` finds nothing to read, or Office can't read slides, the message shows the error with 重试 (*Try again*), as in phase 1.
+
+### The plan card (`deck`)
+
+- **Send makes a plan** with today's `planMessages`. The card shows today's `SlidePlan` editor: for each slide, its takeaway, layout and points. Slides can be added, removed and reordered, and the page count changed.
+- **按规划生成 (*Build from the plan*)** builds into the same card with `planDeckMessages`. The plan then folds under the deck (页面规划, collapsed), as today.
+- **重新规划 (*Plan again*) and 恢复上一版 (*Restore previous plan*)** work as today.
+- **Plan first.** Decision P2-1 covers whether the plan comes first.
+
+### The deck card
+
+The inside is today's preview, unchanged:
+
+- the thumbnails;
+- the current slide, with arrow-key navigation;
+- the inspector with each slide's fields;
+- a local picture for one slide;
+- themes, layout and review.
+
+Around it:
+
+- **设计 ▾ (*Design*)** opens today's three panels:
+  - 模板 (*Template*): a file, the last template, or the open presentation;
+  - 风格 (*Style*);
+  - 尺寸 (*Size*).
+
+  The panels include 带入徽标和背景 (*Include logos and backgrounds*), and the defaults are today's. A change re-renders the preview; nothing goes to the model. The button is on the plan card too, so the design can be set before building.
+- **The write bar.** 插入当前演示稿末尾 (*Append to current deck*) is the main button. Behind its arrow:
+  - 插入到选中页后 (*Insert after selected slide*);
+  - 在 PowerPoint 中打开 (*Open in PowerPoint*);
+  - 下载完整 PPT (*Download full deck*);
+  - 在工作副本中继续编辑 (*Continue editing in a working copy*), which opens More tools › 工作副本.
+- **A reply refines the deck** with today's `buildEditingFollowUp`.
+- **Changing the files after a build** marks the deck outdated, and export waits for a rebuild, as today.
+
+### The proposal card (`slides`)
+
+- **Today's proposal review**, showing:
+  - the summary;
+  - each change with its before and after and a checkbox;
+  - a slide-order change with its own checkbox;
+  - structure actions;
+  - the page previews.
+- **应用 (*Apply*)** writes the checked changes (see Writing). Afterwards the card says what was applied, and the next request reads again.
+- **A reply refines the proposal.** Refinements build on the original read, as today.
+
+### The chart card (`chart`)
+
+- **Send asks the model for a chart recommendation** from the data, as 根据当前数据推荐图表 does today. The card shows the chart with its settings and today's data checks: zero, negative and missing values, and the pie rules.
+- **插入可编辑图表 (*Insert editable chart*)** appends an editable chart. 下载图表 PPT (*Download chart slide*) is behind its arrow.
+- **A reply revises the recommendation**, as today. The manual builder stays in More tools (decision P2-3).
+
+### Text cards
+
+`outline`, `rewrite` and `organize` use phase 1's text card:
+
+- 创建幻灯片 appends the outline's slides;
+- 替换选区 replaces the selected text;
+- 复制 (*Copy*) is always there.
+
+Rewrite keeps phase 1's quick chips.
+
+### Writing in PowerPoint (decision 1, applied)
+
+- **Writes at once,** reversible with Office Undo:
+  - inserting the deck, at the end or after the selected slide;
+  - opening it as a new presentation;
+  - 创建幻灯片 (*Create slides*);
+  - 替换选区 (*Replace selection*);
+  - 插入可编辑图表 (*Insert editable chart*);
+  - 应用 (*Apply*) for text and object changes.
+- **Asks first:** 应用 that changes the deck's structure, by reordering slides or adding, splitting or deleting slides (decision P2-2).
+- **A write that fails** keeps the card and shows the error. If an insert may have written some slides before failing, the card asks you to check, as today.
+
+### The "+" menu
+
+- **参考文件… (*Reference files…*)** opens today's picker above the box, with its pictures option. Files stay attached across requests until removed, as in Word.
+- **粘贴文字… (*Paste text…*)**, as in Word and Excel.
+- **使用 GPT-6 Pro 推理 (*Use GPT-6 Pro reasoning*)** is a checkable item with today's note on cost, shown only for models that support it. While it's on, it applies to every PowerPoint request.
+- **更多工具… (*More tools…*)**.
+
+### More tools
+
+A page inside the pane, with ← back to the conversation. It holds today's components unchanged:
+
+- **页面工具 (*Slide tools*).** Today's Edit slides page on the open presentation. It covers:
+  - reading slides and editing their text directly;
+  - layout;
+  - find and replace;
+  - fonts and accent;
+  - comments;
+  - saved recipes;
+  - themes and backgrounds.
+- **工作副本 (*Working copy*).** Open a .pptx, or the generated deck, and edit it as today. That includes the choice between keeping my copy and starting a new copy from the preview, and downloading.
+- **图表工具 (*Chart builder*).** Today's Charts page.
+
+### Nothing lost
+
+| Today | New home |
+|---|---|
+| Mode menu and tabs | Gone; the actions are in the pill |
+| 演示要求 brief; page count (default 8) | The words; the count comes from them (default 8) and can be changed on the plan |
+| Sources picker, shared across modes | "+" 参考文件…, shared across requests |
+| 规划页面 / 生成整套 PPT | Send makes the plan; 按规划生成 builds (P2-1) |
+| Plan again, restore the previous plan, plan folded after a build | Plan card, as today |
+| Template, style, size, logos and backgrounds, last template, the open presentation as template, the size-mismatch message | 设计 ▾ on the plan and deck cards |
+| Preview, inspector, a local picture on one slide, themes, layout, review | Deck card |
+| Refining the deck by conversation | Replies (修改结果) |
+| Append, insert after the selected slide, open, download, working copy | The deck card's write bar |
+| Export blocked after the files change | Deck card |
+| Edit slides: the scope choice and the read button | Scope from the words; Send reads |
+| Proposal, per-change choice, order, structure, previews, follow-ups, local background commands, protection against a changed presentation | Proposal card |
+| Slide tools: text editor, layout, find and replace, fonts, accent, comments, recipes, findings, themes and backgrounds on the open deck | More tools › 页面工具 |
+| Working copy: open a file, the generated copy, switching between copies, keeping or replacing a copy, downloading | More tools › 工作副本 |
+| Charts: data, recommendation, manual settings, validation, insert and download | Chart card for the recommendation; More tools › 图表工具 for the manual builder |
+| 文案与大纲: outline, rewrite and organize; reading the selection; 创建幻灯片; 替换选区 | Actions and the text card |
+| GPT-6 Pro reasoning | The "+" menu, when the model supports it |
+| Progress line with 停止 | The box's busy state and Stop |
+| Notices | On the card or the message |
+| Demo examples | As in Word and Excel |
+
+### What's removed
+
+- **The PowerPoint mode menu,** and `PresentationWorkspace`'s pages for 素材生成 and 文案与大纲. Their contents move to cards.
+- **`Workbench.tsx`,** which is then unused, together with `WorkbenchHeader`, `workbench/SourceRow` and `workbench/Instructions`.
+  - Tests of behaviour that is gone are deleted.
+  - Tests of shared helpers move to the helpers' own test files.
+
+### How it's built
+
+- **One pane for all three apps.** `Assistant` serves all three. PowerPoint adds three run kinds, `deck`, `slides` and `chart`, whose cards wrap today's components.
+  - Each component gets a controlled entry: it starts from a sent request and takes replies, with its own input form hidden.
+  - Its prompts, parsers, the PPTX builder and every Office write stay unchanged.
+- **PowerPoint code in its own folder.** The PowerPoint send paths and cards live in `src/components/assistant/powerpoint/`, so `Assistant.tsx` grows little.
+- **Some state belongs to the pane, not a card:** the design settings, the files, the Pro setting and the working copy.
+
+### Decisions for the user (defaults in bold)
+
+1. **P2-1 Plan first.** **Send on a deck request shows the slide plan, and 按规划生成 builds.** The alternative: Send builds at once, with a 先规划页面 (*Plan first*) toggle like reports' 先列提纲.
+2. **P2-2 Asking before a write.** **Only 应用 that reorders, adds, splits or deletes slides asks first.** Inserting a deck, 创建幻灯片, inserting a chart, and text or object changes write at once. Today, inserting a deck and an edit that touches several slides also ask.
+3. **P2-3 Charts.** **The 数据图表 action makes a chart from your data with the model's recommendation, and the manual builder is in More tools.** The alternative: charts only in More tools.
+
+### Testing (phase 2)
+
+- **Unit.** `chooseTask` for PowerPoint against a table of Chinese and English phrasings, plus the page count and scope read from the words.
+- **Component tests on `Assistant` for PowerPoint:**
+  - a deck from Send: plan, build, and an insert that writes at once;
+  - a slide change: read on Send with the scope on the message, applied at once, with structure changes asking first;
+  - the text actions;
+  - a chart;
+  - a text request when slides, not text, are selected;
+  - Stop and Retry;
+  - the "+" menu: files and Pro;
+  - More tools;
+  - a language switch;
+  - no model.
+- **Existing component tests.** The tests of `DeckGenerator`, `PresentationEdit`, `DataChart` and their parts keep running against those components.
+- **End-to-end.** Port the PowerPoint specs to the box and More tools: `slide-plan`, `presentation-workflows`, `generated-working-copy`, `generated-slide-editing`, `deck-generation-timeout` and `ppt-layout`, and the PowerPoint parts of `workflows`, `complex-workflows`, `shell-layout`, `workbench-layout`, `dark-mode` and `workspace-language`. Keep the 360px no-overflow and dark-mode checks.
+- **Packaged app.** The pane keeps its sr-only heading, PowerPoint 工作台.
+- **Gallery.** It goes to the user before the PR.
+
+### Task order
+
+Each task leaves the whole suite green.
+
+1. **Auto for PowerPoint:** the actions, page count and scope. Pure code with unit tests.
+2. **Controlled entry points** on `DeckGenerator`, `PresentationEdit` and `DataChart`, with today's pages unchanged.
+3. **The box for PowerPoint:**
+   - starters, the pill, the "+" menu with Pro and More tools, and the text actions;
+   - More tools holds today's four pages for now;
+   - App switches PowerPoint to the box, and the header's mode menu goes.
+4. **Deck runs:** the plan card, the deck card, 设计, replies and writes.
+5. **Slide-change runs:** scope, the proposal card, Apply, replies, and the text-or-slides mismatch.
+6. **Chart runs.**
+7. **More tools in its final shape:**
+   - 页面工具, 工作副本 and 图表工具 remain;
+   - the Create from files and Text pages leave;
+   - the Workbench is deleted, and its tests are ported or retired.
+8. **Docs:** Chat's guidance, the guide page, PRODUCT.md and the changelog.
 
 ## Phase 3: Chat in the thread (outline)
 
