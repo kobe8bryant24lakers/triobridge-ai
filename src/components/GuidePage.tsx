@@ -29,8 +29,8 @@ export function GuidePage() {
           <h2>{t('提供上下文', 'Choose the source')}</h2>
           <p>
             {t(
-              'Word / Excel 可读取选区。PowerPoint 可选择本地素材目录，或读取选中页面、整份演示稿。素材先在本机解析，点击生成时才发送勾选内容；图片理解需另外开启。',
-              'In Word or Excel, read the selection. In PowerPoint, choose source files or read selected slides or the entire deck. Files are parsed locally. Generation sends the checked sources to your model. Turn on image analysis separately to include image content.',
+              'Word / Excel 中先选中内容，点「发送」时才读取选区；也可以从「+」菜单粘贴文字，Word 还可以添加参考文件。PowerPoint 可选择本地素材目录，或读取选中页面、整份演示稿。素材先在本机解析，点击生成时才发送勾选内容；图片理解需另外开启。',
+              'In Word or Excel, select the content first: Send reads the selection. You can also paste text from the + menu, and Word can add reference files. In PowerPoint, choose source files or read selected slides or the entire deck. Files are parsed locally. Generation sends the checked sources to your model. Turn on image analysis separately to include image content.',
             )}
           </p>
         </li>
@@ -38,8 +38,8 @@ export function GuidePage() {
           <h2>{t('检查后写入', 'Review and write')}</h2>
           <p>
             {t(
-              '选择任务并生成预览。可以编辑结果，核对目标位置后确认写入。Word 报告支持章节和表格；Excel 可写入单个公式，或创建独立的数据工作表。PPT 支持生成带图表的可编辑整稿，也能调整已有页面的文字、样式和位置。',
-              'Choose a task and generate a preview. Review and edit the result, then confirm the destination. Word reports can contain sections and tables. Excel can write a formula or create a worksheet. PowerPoint can generate editable decks with charts or change slide text, style and position.',
+              'Word / Excel 点一个建议或输入要求后发送，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。公式要覆盖有内容的单元格或向下填充时，会先确认。PowerPoint 选择任务并生成预览，核对目标位置后确认写入。Word 报告支持章节和表格；Excel 可写入单个公式，或创建独立的数据工作表。PPT 支持生成带图表的可编辑整稿，也能调整已有页面的文字、样式和位置。',
+              "In Word or Excel, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. A formula that would overwrite a filled cell, or fill down, asks first. In PowerPoint, choose a task and generate a preview, then confirm the destination. Word reports can contain sections and tables. Excel can write a formula or create a worksheet. PowerPoint can generate editable decks with charts or change slide text, style and position.",
             )}
           </p>
         </li>

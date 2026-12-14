@@ -30,6 +30,13 @@ describe('the guide', () => {
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
   });
 
+  it('says Word and Excel write from the result card, and when they ask first', () => {
+    render(<GuidePage />);
+    expect(screen.getByText(/点「发送」时才读取选区/)).toBeInTheDocument();
+    expect(screen.getByText(/点卡片上的写入按钮即直接写入/)).toBeInTheDocument();
+    expect(screen.queryByText(/Word \/ Excel 可读取选区/)).not.toBeInTheDocument();
+  });
+
   it('offers both PPTX guides', () => {
     render(<GuidePage />);
     expect(screen.getByRole('link', { name: '下载中文版（PPTX）' })).toHaveAttribute(

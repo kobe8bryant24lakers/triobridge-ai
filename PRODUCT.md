@@ -12,7 +12,7 @@ web
 
 ## Product Purpose
 
-让 Word、Excel、PowerPoint 连接用户自己的模型服务，支持 OpenAI Chat Completions 和 Claude（Anthropic Messages）两种接口。用户读取选区、选择任务、查看生成结果，然后确认写回。
+让 Word、Excel、PowerPoint 连接用户自己的模型服务，支持 OpenAI Chat Completions 和 Claude（Anthropic Messages）两种接口。Word 和 Excel 中，用户选中内容后在一个输入框里提出要求，发送时才读取选区，在对话中查看结果卡片，点一下写回；PowerPoint 中，用户读取选区或选择素材、选择任务、查看生成结果，然后确认写回。
 
 ## Operating Context
 

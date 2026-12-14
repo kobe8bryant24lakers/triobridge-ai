@@ -22,6 +22,22 @@ describe('assistant guidance about the interface', () => {
     expect(en.content).toContain('文A');
   });
 
+  it('describes the Word and Excel request box: Send reads the selection, a click writes', () => {
+    const question: ConversationTurn[] = [{ role: 'user', content: '怎么改写选中的文字？' }];
+    const [zh] = buildConversationMessages(question, 'word', 'zh-CN');
+    expect(zh.content).toContain('点「发送」时才读取选区');
+    expect(zh.content).toContain('点卡片上的写入按钮即直接写入');
+    expect(zh.content).toContain('「填充到下方…」');
+    expect(zh.content).not.toContain('生成后检查预览，再确认写入');
+    expect(zh.content).not.toContain('生成的新表经确认后写入新工作表');
+    const [en] = buildConversationMessages(question, 'word', 'en');
+    expect(en.content).toContain('Send reads the selection');
+    expect(en.content).toContain("the card's write button writes it at once");
+    expect(en.content).toContain('Fill down…');
+    expect(en.content).not.toContain('generate a preview, review it, then confirm the write');
+    expect(en.content).not.toContain('go into a new worksheet after confirmation');
+  });
+
   it('knows that a deck can be planned slide by slide before it is built', () => {
     const question: ConversationTurn[] = [{ role: 'user', content: '怎样做出好的 PPT？' }];
     const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
