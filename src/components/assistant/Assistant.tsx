@@ -1083,6 +1083,10 @@ export function Assistant({
     setLive(undefined);
     clearResult();
     setActionId('default');
+    // A fresh start: reference files would otherwise make every Auto request a report.
+    setFiles(NO_FILES);
+    setLibrary(NO_LIBRARY);
+    closeFiles();
     input.current?.focus();
   }
 

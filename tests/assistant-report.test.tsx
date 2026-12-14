@@ -117,6 +117,21 @@ describe('reports from reference files', () => {
     expect(screen.queryByRole('button', { name: /^参考文件 · / })).not.toBeInTheDocument();
   });
 
+  it('New conversation lets go of the files, so the next request is not a report', async () => {
+    const user = userEvent.setup();
+    reply
+      .mockResolvedValueOnce(report([{ heading: '收入', paragraphs: ['九月收入 1840 万。'] }]))
+      .mockResolvedValueOnce('各位同事，大家好。');
+    renderAssistant(word().bridge, withModel);
+    await attach(notes());
+    say('整理成文档');
+    await findCard('报告');
+    await user.click(screen.getByRole('button', { name: '新对话' }));
+    expect(screen.queryByRole('button', { name: /^参考文件/ })).not.toBeInTheDocument();
+    say('写一段开场白');
+    expect(await findCard('草稿')).toHaveTextContent('各位同事，大家好。');
+  });
+
   it('a report without files shows no sources, refinements included', async () => {
     const claimed = report([
       { heading: '收入', paragraphs: ['九月收入 1840 万。'], sources: ['国家统计局 2025'] },
