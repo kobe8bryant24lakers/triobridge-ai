@@ -24,15 +24,12 @@ import type { PresentationRuntime } from './presentation-runtime';
 export type PresentationMode = 'generate' | 'edit' | 'chart' | 'text';
 
 /**
- * Words sent from the box, put in the field of the page they open: the deck's requirements
- * and page count, or the slide change's instructions. A new id applies them again.
- * Temporary: the deck and slide cards replace this.
+ * Words sent from the box, put in the slide change's instructions. A new id applies them
+ * again. Temporary: the slide-change card replaces this.
  */
 export interface Prefill {
   id: number;
-  page: 'generate' | 'edit';
   words: string;
-  count?: number;
 }
 
 export function PresentationWorkspace({
@@ -49,6 +46,7 @@ export function PresentationWorkspace({
   onLibraryChange,
   usePro,
   prefill,
+  generated,
 }: {
   bridge: HostBridge;
   model?: RuntimeModelProfile;
@@ -66,6 +64,8 @@ export function PresentationWorkspace({
   /** GPT-6 Pro reasoning for every model request, as the pane's setting has it. */
   usePro: boolean;
   prefill?: Prefill;
+  /** A working copy of a deck generated in the box, opened for editing. A new id opens it. */
+  generated?: { id: number; copy: WorkingPresentation };
 }) {
   const [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
     [notice, setNotice] = useState<{ text: string; error?: boolean }>();
@@ -85,8 +85,15 @@ export function PresentationWorkspace({
   const modelStamp = `${model?.id || '__demo__'}:${model?.model || ''}`;
   // A slide change from the box is about the open presentation, not the working copy.
   useEffect(() => {
-    if (prefill?.page === 'edit') setEditingDraft(false);
+    if (prefill) setEditingDraft(false);
   }, [prefill]);
+  // A deck from the box continues in a working copy, as one generated here does.
+  useEffect(() => {
+    if (!generated) return;
+    if (draftCopy) setCandidate(generated.copy);
+    else setDraftCopy(generated.copy);
+    setEditingDraft(true);
+  }, [generated]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -218,7 +225,6 @@ export function PresentationWorkspace({
           {...runtime}
           sources={mode === 'generate' ? sources() : undefined}
           onEditCopy={onModeChange ? editGenerated : undefined}
-          prefill={prefill?.page === 'generate' ? prefill : undefined}
         />
       </div>
       <div className="ppt-mode" hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
@@ -283,7 +289,7 @@ export function PresentationWorkspace({
           <PresentationEdit
             {...runtime}
             sources={mode === 'edit' && !editingDraft ? sources(true) : undefined}
-            prefill={prefill?.page === 'edit' ? prefill : undefined}
+            prefill={prefill}
           />
         </div>
         {draftCopy && (

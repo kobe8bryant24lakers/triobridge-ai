@@ -58,7 +58,7 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
-import type { MaterialContext } from '../../presentation/types';
+import type { Material, MaterialContext } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
@@ -79,9 +79,12 @@ import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
 import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
+import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../DeckGenerator';
 import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
 import { OutlineEditor } from '../OutlineEditor';
+import { openWorkingPresentation, type WorkingPresentation } from '../PresentationEdit';
 import type { Prefill } from '../PresentationWorkspace';
+import { englishCount, type CardHandle, type CardStatus } from '../presentation-runtime';
 import { ReportEditor } from '../ReportEditor';
 import { ReportPlan } from '../ReportPlan';
 import { TableEditor } from '../TableEditor';
@@ -89,8 +92,10 @@ import { chipsFor } from '../workbench/chips';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
-import { isCardKind, pptActions, type CardKind } from './powerpoint/actions';
+import { isCardKind, pastedSource, pptActions, type CardKind } from './powerpoint/actions';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
+import { PptCard, cardTitle } from './powerpoint/PptCard';
+import { usePresentationRuntime } from './powerpoint/runtime';
 import { ResultCard } from './ResultCard';
 import {
   copyText,
@@ -140,6 +145,12 @@ const tasksFor = (host: HostKind): TaskSpec[] =>
   host === 'powerpoint' ? pptActions() : assistantTasks(host);
 /** An outline slide with more text than this may shrink when PowerPoint fits it. */
 const DENSE_SLIDE = 450;
+/** What a deck card starts from: the words, the page count read from them, and any paste. */
+interface DeckEntry {
+  brief: string;
+  count: number;
+  pasted?: Material;
+}
 
 /** A refined result replaces the draft only if it is a usable result of the same kind. */
 function checkRefined(output: OutputKind, text: string) {
@@ -294,20 +305,50 @@ export function Assistant({
   const [moreBusy, setMoreBusy] = useState(false);
   const [prefill, setPrefill] = useState<Prefill>();
   const moreHeading = useRef<HTMLHeadingElement>(null);
+  // A deck from the box continuing in a working copy, for More tools › 编辑现有.
+  const [generatedCopy, setGeneratedCopy] = useState<{ id: number; copy: WorkingPresentation }>();
+  // PowerPoint's cards: what the live one says about itself, and how a reply reaches it.
+  const [cardStatus, setCardStatus] = useState<CardStatus>();
+  const cardHandle = useRef<CardHandle>(null);
+  // The deck design belongs to the pane: the next deck, and one after 放弃, start from it.
+  const [deckDesign, setDeckDesign] = useState<DeckDesign>(DEFAULT_DESIGN);
   const active = Boolean(busy) || switchingModel;
+  // A deck works from the files attached now, and from text pasted with its request.
+  const deckEntry = live?.card?.kind === 'deck' ? (live.card.entry as DeckEntry) : undefined;
+  const cardContext = useMemo(
+    () =>
+      deckEntry?.pasted ? { ...files, materials: [...files.materials, deckEntry.pasted] } : files,
+    [files, deckEntry],
+  );
+  const ppt = usePresentationRuntime({
+    context: cardContext,
+    access: bridge.presentation,
+    busy: active,
+    demo: isDemoModel,
+    modelStamp,
+    model,
+    pro: usePro,
+    operation,
+    controller: request,
+    disposed,
+    onBusy: setBusy,
+    checkModel,
+  });
   // The pane is busy while the box or a More tools operation runs.
   const paneBusy = active || moreBusy;
   const hasResult = Boolean(resultModel);
   const task = live?.task;
 
-  const refinable = Boolean(live) && hasResult;
+  // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
+  const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
+  const liveWritten = live?.card ? Boolean(cardStatus?.written) : written;
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
     ...(refinable ? [{ id: 'refine', label: t('修改结果', 'Refine') }] : []),
     ...tasks.map(({ id, label }) => ({ id, label })),
   ];
   const actionChoice =
-    actionId === 'default' ? (refinable && !written ? 'refine' : 'auto') : actionId;
+    actionId === 'default' ? (refinable && !liveWritten ? 'refine' : 'auto') : actionId;
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
@@ -451,6 +492,12 @@ export function Assistant({
     }
     if (focusIsLost()) panel.focus({ preventScroll: true });
   }, [revealed]);
+  // A card comes into view as a result does when it first shows something, and when what it
+  // shows changes kind, as a plan becoming a deck.
+  const cardShown = live?.card && cardStatus?.ready ? `${live.id}:${cardStatus.title}` : '';
+  useEffect(() => {
+    if (cardShown) setRevealed((count) => count + 1);
+  }, [cardShown]);
   // A notice in the card's footer, such as 已写入 or a failed write, comes up above the box.
   useEffect(() => {
     const footer = cardNotice && card.current?.querySelector('.action-footer');
@@ -498,6 +545,23 @@ export function Assistant({
     outcome: FrozenRun['outcome'] = written ? 'written' : copied ? 'copied' : 'unused',
   ) {
     if (!live) return;
+    if (live.card) {
+      const status = cardStatus;
+      setFrozen((list) => [
+        ...list,
+        {
+          id: live.id,
+          messages: live.messages,
+          title: cardTitle(status?.title ?? ''),
+          outcome: status?.written ? 'written' : 'unused',
+          text: status?.text ?? '',
+          output: live.task.output,
+          result: status?.text ?? '',
+        },
+      ]);
+      releaseSnapshot();
+      return;
+    }
     const task = live.task;
     const finished: FrozenRun = {
       id: live.id,
@@ -539,6 +603,8 @@ export function Assistant({
     setPreviousOutline(undefined);
     setOutlineOpen(false);
     dismissPlan();
+    setCardStatus(undefined);
+    ppt.reset();
   }
 
   /**
@@ -571,9 +637,10 @@ export function Assistant({
               chooseTask(host, words, { selection: false, files: files.materials.length > 0 })
                 .taskId,
           ));
-    // A deck, a slide change or a chart: for now, its page in More tools, with the words.
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
-      openCard(routed.id, words, typed);
+      if (routed.id === 'deck') startDeck(routed, words, typed);
+      // A slide change or a chart: for now, its page in More tools, with the words.
+      else openCard(routed.id, words, typed);
       return;
     }
     operation.current = true;
@@ -701,6 +768,21 @@ export function Assistant({
 
   /** 修改结果: the draft as reviewed, the earlier turns and the new words. Nothing is read. */
   async function refine(words: string, typed: boolean) {
+    if (live?.card) {
+      if (!cardStatus?.ready || !words) return;
+      const id = ++ids.current;
+      setLive({
+        ...live,
+        messages: [
+          ...live.messages,
+          { id, kind: 'refine', text: words, tag: () => t('修改结果', 'Refine') },
+        ],
+      });
+      if (typed) setText('');
+      setActionId('default');
+      await cardHandle.current?.reply(words);
+      return;
+    }
     if (!live || !hasResult || !words || pendingCell) return;
     operation.current = true;
     try {
@@ -1147,21 +1229,68 @@ export function Assistant({
   }
 
   /**
-   * For now, a deck, a slide change or a chart opens its page in More tools, with the words in
-   * its field: the deck's requirements and page count, or the slide change's instructions.
+   * For now, a slide change or a chart opens its page in More tools, with a slide change's
+   * words in its instructions.
    */
-  function openCard(kind: CardKind, words: string, typed: boolean) {
-    const page: MoreToolsPage = kind === 'deck' ? 'generate' : kind === 'slides' ? 'edit' : 'chart';
-    if (page !== 'chart' && words)
-      setPrefill({
-        id: ++ids.current,
-        page,
-        words,
-        ...(page === 'generate' ? { count: slideCount(words) } : {}),
-      });
+  function openCard(kind: Exclude<CardKind, 'deck'>, words: string, typed: boolean) {
+    const page: MoreToolsPage = kind === 'slides' ? 'edit' : 'chart';
+    if (page === 'edit' && words) setPrefill({ id: ++ids.current, words });
     if (typed) setText('');
     setActionId('default');
     openMoreTools(page);
+  }
+
+  /**
+   * 做一份 PPT: a card that plans the deck from the words, with the page count read from them
+   * (P2-1), the attached files, and pasted text as one more source.
+   */
+  function startDeck(task: TaskSpec, words: string, typed: boolean) {
+    const count = slideCount(words);
+    const paste = pasted.trim() ? pasted : '';
+    const entry: DeckEntry = {
+      brief: words,
+      count,
+      ...(paste ? { pasted: pastedSource(paste) } : {}),
+    };
+    const id = ++ids.current;
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: { kind: 'deck', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: () => t(`${count} 页`, englishCount(count, 'slide')),
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setNotice(undefined);
+    setFilesOpen(false);
+    setFilesError('');
+  }
+
+  /**
+   * 在工作副本中继续编辑: the deck as a working copy in More tools › 编辑现有. It runs inside
+   * the card's write, so a copy that fails to open says so on the card.
+   */
+  async function editGenerated(file: File, pageIndex: number) {
+    const copy = await openWorkingPresentation(file, file.name);
+    copy.startSlideId = copy.initial.slides[pageIndex]?.id;
+    setGeneratedCopy({ id: ++ids.current, copy });
+    openMoreTools('edit');
   }
 
   function start({ taskId, send: now, language }: Start) {
@@ -1424,6 +1553,7 @@ export function Assistant({
   );
   const showCard =
     Boolean(live) &&
+    !live?.card &&
     (busy === 'generating' || hasResult || Boolean(generationError) || Boolean(outline));
   // After a write the selection is let go: the written card keeps its button's name, and an
   // edit after writing offers what still works without the selection.
@@ -1670,6 +1800,46 @@ export function Assistant({
                       : undefined
                   }
                 />
+                {deckEntry && (
+                  <PptCard
+                    panelRef={card}
+                    title={cardStatus?.title ?? t('页面规划', 'Slide plan')}
+                    count={cardStatus?.count}
+                    status={
+                      cardStatus?.written
+                        ? { text: t('已写入', 'Written'), tone: 'done' }
+                        : undefined
+                    }
+                    generating={
+                      ppt.state.label &&
+                      `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
+                    }
+                    error={
+                      ppt.state.error && {
+                        text: uiMessage(ppt.state.error.text),
+                        stopped: ppt.state.error.stopped,
+                        onRetry: ppt.state.error.retry,
+                        retryDisabled: active || !ready,
+                      }
+                    }
+                    notice={ppt.state.notice}
+                    onDismissNotice={ppt.dismissNotice}
+                    onDiscard={discard}
+                    discardDisabled={active}
+                  >
+                    <DeckGenerator
+                      key={live.id}
+                      {...ppt.runtime}
+                      variant="card"
+                      entry={deckEntry}
+                      design={deckDesign}
+                      onDesignChange={setDeckDesign}
+                      handle={cardHandle}
+                      onStatus={setCardStatus}
+                      onEditCopy={editGenerated}
+                    />
+                  </PptCard>
+                )}
                 {showCard && task && (
                   <ResultCard
                     panelRef={card}
@@ -1894,6 +2064,7 @@ export function Assistant({
           page={morePage}
           onPageChange={setMorePage}
           prefill={prefill}
+          generated={generatedCopy}
         />
       )}
       {plan && live && (

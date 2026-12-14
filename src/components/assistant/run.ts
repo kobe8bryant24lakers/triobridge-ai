@@ -10,6 +10,7 @@ import type {
 } from '../../core/types';
 import { EMPTY_RANGE, NO_SELECTION } from '../../office/bridge';
 import type { MaterialContext } from '../../presentation/types';
+import type { CardKind } from './powerpoint/actions';
 
 /** What a sent request read: its chip's label, and exactly the text the model received. */
 export interface SentContext {
@@ -31,6 +32,8 @@ export interface RunMessage {
   context?: SentContext;
   /** Reference files sent with the request. */
   files?: number;
+  /** A setting the request was sent with, such as a deck's 10 页. */
+  detail?: () => string;
   /** Why the request could not read or run, shown under it. */
   error?: string;
 }
@@ -48,6 +51,8 @@ export interface Run {
   formulaTarget?: FormulaTarget;
   files: MaterialContext;
   messages: RunMessage[];
+  /** A PowerPoint deck, slide change or chart: its card, and what the card starts from. */
+  card?: { kind: CardKind; entry: unknown };
 }
 
 /** A finished run: its messages and a one-line summary of what became of its result. */

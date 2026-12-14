@@ -17,8 +17,9 @@
   flex-basis: 32px;
 }
 
-/* From 960px each workflow is two columns under its toolbar: its inputs, then its result.
-   The inputs are 240px wide (300px from 1200px), plus the gap before the divider. */
+/* From 960px each workflow page is two columns under its toolbar: its inputs, then its
+   result. The inputs are 240px wide (300px from 1200px), plus the gap before the divider.
+   A card in the thread stays one column. */
 @media (min-width: 960px) {
   .presentation-workspace .ppt-flow {
     grid-template-columns: 264px minmax(0, 1fr);
@@ -29,22 +30,22 @@
     gap: 0;
     align-items: start;
   }
-  .ppt-flow > .ppt-toolbar {
+  .presentation-workspace .ppt-flow > .ppt-toolbar {
     grid-area: toolbar;
     margin-bottom: 16px;
   }
-  .ppt-flow > .ppt-compose {
+  .presentation-workspace .ppt-flow > .ppt-compose {
     grid-area: compose;
     align-self: stretch;
     padding-right: 24px;
     border-right: 1px solid var(--line);
   }
-  .ppt-flow > :is(.slide-plan, .ppt-empty, .ppt-result) {
+  .presentation-workspace .ppt-flow > :is(.slide-plan, .ppt-empty, .ppt-result) {
     grid-area: main;
     min-width: 0;
     padding-left: 24px;
   }
-  .ppt-flow > :is(.ppt-result, .slide-plan) {
+  .presentation-workspace .ppt-flow > :is(.ppt-result, .slide-plan) {
     margin-top: 0;
     padding-top: 0;
     border-top: 0;

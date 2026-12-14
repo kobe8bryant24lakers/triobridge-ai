@@ -207,9 +207,26 @@ textarea.assistant-input:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.assistant-run .action-footer {
+.assistant-run :is(.action-footer, .ppt-insert-bar) {
   position: static;
   padding-bottom: 0;
+}
+/* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
+   no second rule. 放弃草稿 and the last notice end the card. */
+.ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.ppt-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ppt-card-footer > .ui-message-bar {
+  flex: 1 0 100%;
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

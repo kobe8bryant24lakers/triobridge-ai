@@ -109,8 +109,9 @@ describe('the deck card', () => {
     );
     await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
     expect(request.mock.calls[0][0]).toEqual(planMessages(props.context, '季度经营汇报', 10));
-    expect(await screen.findByRole('heading', { name: '页面规划' })).toBeInTheDocument();
-    expect(screen.getAllByLabelText(/^第 \d+ 页结论$/)).toHaveLength(10);
+    expect(await screen.findAllByLabelText(/^第 \d+ 页结论$/)).toHaveLength(10);
+    // The card's header names the plan and counts its slides; the plan doesn't repeat them.
+    expect(screen.queryByRole('heading', { name: '页面规划' })).toBeNull();
     expect(screen.queryByLabelText('演示要求')).toBeNull();
     expect(screen.queryByRole('button', { name: '生成整套 PPT' })).toBeNull();
   });
@@ -126,7 +127,7 @@ describe('the deck card', () => {
         onStatus={onStatus}
       />,
     );
-    await screen.findByRole('heading', { name: '页面规划' });
+    await screen.findByRole('button', { name: '按规划生成整套 PPT' });
     await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
     const insert = await screen.findByRole('button', { name: '插入当前演示稿末尾' });
     expect(insert).toBeEnabled();
@@ -135,6 +136,31 @@ describe('the deck card', () => {
     expect(screen.queryByText(/已变化/)).toBeNull();
     expect(onStatus).toHaveBeenLastCalledWith(
       expect.objectContaining({ ready: true, written: false }),
+    );
+  });
+
+  it('takes no reply while the deck is outdated', async () => {
+    const onStatus = vi.fn<(status: CardStatus) => void>();
+    const { props } = runtime([planJson(titlesOf(3)), deckJson(3)]);
+    const card = (modelStamp: string) => (
+      <DeckGenerator
+        {...props}
+        modelStamp={modelStamp}
+        variant="card"
+        entry={{ brief: '季度复盘', count: 3 }}
+        onStatus={onStatus}
+      />
+    );
+    const { rerender } = render(card('model'));
+    await userEvent.click(await screen.findByRole('button', { name: '按规划生成整套 PPT' }));
+    await screen.findByRole('button', { name: '插入当前演示稿末尾' });
+    expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ ready: true }));
+    // Another model: the deck waits for a rebuild, as on the page, and offers no reply.
+    rerender(card('another model'));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ ready: false, title: '演示稿' }),
+      ),
     );
   });
 
@@ -149,7 +175,7 @@ describe('the deck card', () => {
         onStatus={onStatus}
       />,
     );
-    await screen.findByRole('heading', { name: '页面规划' });
+    await screen.findByRole('button', { name: '按规划生成整套 PPT' });
     await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
     await userEvent.click(await screen.findByRole('button', { name: '插入当前演示稿末尾' }));
     await waitFor(() => expect(access.insert).toHaveBeenCalledTimes(1));
@@ -174,7 +200,7 @@ describe('the deck card', () => {
         handle={handle}
       />,
     );
-    await screen.findByRole('heading', { name: '页面规划' });
+    await screen.findByRole('button', { name: '按规划生成整套 PPT' });
     await act(() => handle.current!.reply('加入风险'));
     expect(lastUserText(request.mock.calls[1][0])).toContain('加入风险');
     expect(screen.getByLabelText('第 2 页结论')).toHaveValue('风险');
@@ -200,7 +226,7 @@ describe('the deck card', () => {
         onDesignChange={onDesignChange}
       />,
     );
-    await screen.findByRole('heading', { name: '页面规划' });
+    await screen.findByRole('button', { name: '按规划生成整套 PPT' });
     await userEvent.click(screen.getByRole('button', { name: '设计' }));
     await userEvent.click(screen.getByRole('radio', { name: '醒目' }));
     expect(onDesignChange).toHaveBeenCalled();

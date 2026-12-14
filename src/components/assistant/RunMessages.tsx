@@ -79,6 +79,9 @@ export function RunMessages({ messages, redo, retry }: RunMessagesProps) {
               {t(`参考文件 · ${message.files}`, `Reference files · ${message.files}`)}
             </span>
           )}
+          {message.detail && (
+            <span className="assistant-chip assistant-chip--static">{message.detail()}</span>
+          )}
           {message.error && (
             <p className="assistant-message-error">
               <AlertCircle size={16} aria-hidden="true" />

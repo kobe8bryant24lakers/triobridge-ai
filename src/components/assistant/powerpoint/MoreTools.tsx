@@ -6,6 +6,7 @@ import { Button } from '../../../ui/Button';
 import { ArrowLeft } from '../../../ui/icons';
 import { Segmented } from '../../../ui/Segmented';
 import type { MaterialLibrary } from '../../MaterialsPicker';
+import type { WorkingPresentation } from '../../PresentationEdit';
 import { PresentationWorkspace, type Prefill } from '../../PresentationWorkspace';
 
 export type MoreToolsPage = 'generate' | 'edit' | 'chart';
@@ -40,6 +41,7 @@ export function MoreTools({
   page,
   onPageChange,
   prefill,
+  generated,
 }: {
   open: boolean;
   /** A tool is running: going back waits for it. */
@@ -59,6 +61,8 @@ export function MoreTools({
   page: MoreToolsPage;
   onPageChange: (page: MoreToolsPage) => void;
   prefill?: Prefill;
+  /** A deck from the box, opened as a working copy on 编辑现有. */
+  generated?: { id: number; copy: WorkingPresentation };
 }) {
   const id = useId();
   return (
@@ -99,6 +103,7 @@ export function MoreTools({
         onLibraryChange={onLibraryChange}
         usePro={usePro}
         prefill={prefill}
+        generated={generated}
       />
     </section>
   );

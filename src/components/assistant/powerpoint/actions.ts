@@ -1,6 +1,7 @@
 import { t } from '../../../i18n';
 import { assistantTasks } from '../../../core/tasks';
 import type { TaskSpec } from '../../../core/types';
+import type { Material } from '../../../presentation/types';
 
 /** PowerPoint's actions whose result is a card of its own, not a text result. */
 export type CardKind = 'deck' | 'slides' | 'chart';
@@ -44,4 +45,15 @@ export function cardTask(kind: CardKind): TaskSpec {
 /** The pill's PowerPoint actions, in order: deck, slides, outline, rewrite, organize, chart. */
 export function pptActions(): TaskSpec[] {
   return [cardTask('deck'), cardTask('slides'), ...assistantTasks('powerpoint'), cardTask('chart')];
+}
+
+/** Text pasted above the box, sent with a deck as one more source, like a file. */
+export function pastedSource(text: string): Material {
+  return {
+    id: 'pasted-text',
+    name: t('粘贴的文字', 'Pasted text'),
+    kind: 'text',
+    text,
+    tables: [],
+  };
 }

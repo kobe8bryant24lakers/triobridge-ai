@@ -7,6 +7,7 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { DEMO_SOURCES, createDemoBridge } from '../src/office/demo';
+import { planMessages } from '../src/presentation/plan';
 import { chooseModel } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
@@ -294,19 +295,21 @@ describe('the PowerPoint box', () => {
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
   });
 
-  it('routes a deck request to More tools for now', async () => {
+  it('plans a deck in the thread, reading nothing from the presentation', async () => {
+    reply.mockReturnValueOnce(new Promise(() => {}));
     const bridge = createDemoBridge('powerpoint', vi.fn());
     const read = vi.spyOn(bridge, 'readSelection');
+    const slides = vi.spyOn(bridge.presentation!, 'read');
     renderPpt(withModel, bridge);
     await say('做一份 PPT 介绍新产品，12 页');
-    const tools = await screen.findByRole('region', { name: '更多工具' });
-    expect(within(tools).getByRole('radio', { name: '素材生成' })).toBeChecked();
-    expect(within(tools).getByRole('textbox', { name: '演示要求' })).toHaveValue(
-      '做一份 PPT 介绍新产品，12 页',
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(reply.mock.calls[0][1]).toEqual(
+      planMessages({ materials: [], includeImages: false }, '做一份 PPT 介绍新产品，12 页', 12),
     );
-    expect(within(tools).getByRole('spinbutton', { name: '生成页数' })).toHaveValue(12);
-    expect(reply).not.toHaveBeenCalled();
+    expect(screen.getByRole('region', { name: '页面规划' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '更多工具' })).toBeNull();
     expect(read).not.toHaveBeenCalled();
+    expect(slides).not.toHaveBeenCalled();
   });
 
   it('routes a slide change to More tools for now', async () => {
