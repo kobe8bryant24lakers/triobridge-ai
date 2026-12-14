@@ -20,6 +20,28 @@ export interface PresentationRuntime {
   notify: (message: string) => void;
 }
 
+/** Where a deck, slide-change or chart component runs: its own page, or a card in the thread. */
+export type Variant = 'page' | 'card';
+
+/** What the thread asks of a card: a reply refines what it shows. */
+export interface CardHandle {
+  reply(words: string): Promise<void>;
+}
+
+/** What a card tells the thread about itself. */
+export interface CardStatus {
+  /** A plan, deck, proposal or chart is shown and can take a reply. */
+  ready: boolean;
+  /** Something was written to the presentation. */
+  written: boolean;
+  /** The card's title, such as 演示稿, in the interface language. */
+  title: string;
+  /** What it holds, such as 10 页. */
+  count?: string;
+  /** Plain text for the finished run's Show and Copy. */
+  text: string;
+}
+
 export function englishCount(count: number, noun: string, plural = noun + 's'): string {
   return `${count} ${count === 1 ? noun : plural}`;
 }

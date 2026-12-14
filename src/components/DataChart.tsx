@@ -1,6 +1,14 @@
 import type { PresentationInsertTarget } from '../presentation/types';
 import { t, getUiLanguage } from '../i18n';
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { Download, Sparkles } from '../ui/icons';
 import { CHART_LABELS, chartData, tableFromText } from '../presentation/charts';
 import { allTables } from '../presentation/content';
@@ -9,7 +17,7 @@ import { fields, json, text } from '../presentation/validation';
 import { DEFAULT_THEME, downloadPresentation, renderDeck, WIDE } from '../presentation/render';
 import type { ChartKind, DeckContent, MaterialContext, MaterialTable } from '../presentation/types';
 import { ChartPreview } from './PresentationPreview';
-import type { PresentationRuntime } from './presentation-runtime';
+import type { CardHandle, CardStatus, PresentationRuntime, Variant } from './presentation-runtime';
 import {
   appendEditingTurn,
   buildEditingFollowUp,
@@ -29,13 +37,24 @@ export function DataChart({
   modelStamp,
   demo,
   sources,
+  variant = 'page',
+  entry,
+  handle,
+  onStatus,
 }: PresentationRuntime & {
   /** The sources picker, shown first in the inputs. */
   sources?: ReactNode;
+  /** A card in the thread: recommends from `entry`, takes replies through `handle`. */
+  variant?: Variant;
+  /** The sent request, and its data: `'paste'` with pasted text, or a file table's id. */
+  entry?: { words: string; source: string; pasted: string };
+  handle?: Ref<CardHandle>;
+  onStatus?: (status: CardStatus) => void;
 }) {
+  const card = variant === 'card';
   const tables = allTables(context),
-    [source, setSource] = useState('paste'),
-    [pasted, setPasted] = useState(''),
+    [source, setSource] = useState(entry?.source ?? 'paste'),
+    [pasted, setPasted] = useState(entry?.pasted ?? ''),
     [customTitle, setTitle] = useState<string>(),
     [kind, setKind] = useState<ChartKind>('column'),
     [unit, setUnit] = useState('');
@@ -129,14 +148,15 @@ export function DataChart({
     setConfirm(false);
     setReason('');
   }
-  function recommendationMessages() {
+  /** `words`, a card's request, go with its first recommendation, so it can follow them. */
+  function recommendationMessages(words = '') {
     return materialMessages(
       { materials: [], includeImages: false },
       t(
         '你是数据可视化助手。根据提供的数据推荐图表类型与简明标题，不修改数字。只返回 JSON：{"type":"column|bar|line|pie|doughnut","title":"≤64字符","reason":"≤300字符"}。饼图和圆环图只能一个系列、最多8个分类，不能包含负数、空值或全零；趋势适用折线，比较适用柱形或条形。',
         'Recommend a chart type and concise title for the supplied data without changing any numbers. Return only JSON with type (column, bar, line, pie or doughnut), title (up to 64 characters), and reason (up to 300 characters). Pie and doughnut charts require one complete nonnegative series, at most 8 categories and a positive total. Use a line for trends and bars or columns for comparisons.',
       ),
-      { title, unit, data: parsed.data },
+      { title, unit, data: parsed.data, ...(words.trim() && { instruction: words.trim() }) },
     );
   }
   function parseRecommendation(raw: string) {
@@ -149,13 +169,13 @@ export function DataChart({
       reason: text(result.reason, 300, t('推荐理由', 'Recommendation')),
     };
   }
-  async function recommend() {
+  async function recommend(words = '') {
     if (!parsed.data) return;
     await run(
       t('根据数据推荐图表', 'Recommending a chart'),
       async (signal) => {
         const raw = await request(
-          recommendationMessages(),
+          recommendationMessages(words),
           signal,
           JSON.stringify({
             type: 'column',
@@ -184,10 +204,9 @@ export function DataChart({
       true,
     );
   }
-  async function refine() {
-    if (!parsed.data || !conversationStamp || conversationOutdated || busy || !followUp.trim())
-      return;
-    const instruction = followUp.trim();
+  async function refine(words = followUp) {
+    const instruction = words.trim();
+    if (!parsed.data || !conversationStamp || conversationOutdated || busy || !instruction) return;
     await run(
       t('根据对话调整图表建议', 'Refining the chart recommendation'),
       async (signal) => {
@@ -296,6 +315,7 @@ export function DataChart({
           setInserted(fingerprint);
           if (location) await access.insert(base64, 1, insertTarget, location.id);
           else await access.insert(base64, 1, insertTarget);
+          setWritten(true);
           notify(
             location
               ? t(
@@ -311,10 +331,33 @@ export function DataChart({
       },
     );
   }
-  return (
-    <div className="ppt-flow">
-      <section className="ppt-compose" aria-label={t('数据图表设置', 'Chart settings')}>
-        {sources}
+  // A card recommends from the request it was sent with, once (decision P2-3).
+  const [written, setWritten] = useState(false);
+  const started = useRef(false);
+  useEffect(() => {
+    if (!card || !entry || started.current) return;
+    started.current = true;
+    void recommend(entry.words);
+  }, []);
+  useImperativeHandle(handle, () => ({ reply: (words: string) => refine(words) }));
+  const status: CardStatus | undefined = card
+    ? {
+        ready: Boolean(parsed.data && conversationStamp),
+        written,
+        title: t('图表', 'Chart'),
+        count: conversationStamp ? CHART_LABELS[kind] : undefined,
+        text: conversationStamp ? [title, reason].filter(Boolean).join('\n') : '',
+      }
+    : undefined;
+  const statusKey = JSON.stringify(status);
+  useEffect(() => {
+    if (status) onStatus?.(status);
+  }, [statusKey]);
+  // The data and chart settings: the page's form; in a card, under the chart.
+  const settings = (
+    <section className="ppt-compose" aria-label={t('数据图表设置', 'Chart settings')}>
+      {!card && sources}
+      {!card && (
         <label>
           {t('数据来源', 'Data source')}
           <select
@@ -339,160 +382,162 @@ export function DataChart({
             ))}
           </select>
         </label>
-        {source === 'paste' && (
-          <label>
-            {t('含表头的数据', 'Data with headers')}
-            <textarea
-              rows={7}
-              value={pasted}
-              maxLength={60000}
-              disabled={busy}
-              onChange={(e) => {
-                setPasted(e.target.value);
-                reset();
-              }}
-              placeholder={t(
-                '月份\t华东\t华南\n1月\t128\t96\n2月\t156\t112\n3月\t184\t138',
-                'Month\tEast\tSouth\nJanuary\t128\t96\nFebruary\t156\t112\nMarch\t184\t138',
-              )}
-            />
-          </label>
-        )}
-        <div className="ppt-field-grid">
-          <label>
-            {t('起始数据行', 'Starting data row')}
-            <input
-              type="number"
-              min={1}
-              max={1000}
-              value={startInput}
-              disabled={busy}
-              onChange={(e) => {
-                setStartInput(e.target.value);
-                reset();
-              }}
-            />
-          </label>
-          <label>
-            {t('最多纳入行数', 'Maximum rows')}
-            <input
-              type="number"
-              min={1}
-              max={30}
-              value={lengthInput}
-              disabled={busy}
-              onChange={(e) => {
-                setLengthInput(e.target.value);
-                reset();
-              }}
-            />
-          </label>
-        </div>
-        <p className="field-help">
-          {t(
-            '数据行从表头之后算起。最多 30 个分类、6 个系列；空白单元格保留为空，百分数字符按比例解析。',
-            'Count from the first row below the header. Use up to 30 categories and 6 series. Blanks remain empty. Percentages are parsed as proportions.',
-          )}
-        </p>
-        {(() => {
-          let sourceTable: MaterialTable | undefined;
-          try {
-            sourceTable =
-              source === 'paste' ? tableFromText(pasted) : tables.find((v) => v.id === source);
-          } catch {
-            /* Parse error is displayed below. */
-          }
-          return (
-            sourceTable && (
-              <>
-                <label>
-                  {t('分类列', 'Category column')}
-                  <select
-                    value={category}
-                    disabled={busy}
-                    onChange={(e) => {
-                      setCategory(Number(e.target.value));
-                      setSeries(series.filter((i) => i !== Number(e.target.value)));
-                      reset();
-                    }}
-                  >
-                    {sourceTable.headers.map((h, i) => (
-                      <option key={i} value={i}>
-                        {h || t(`列 ${i + 1}`, `Column ${i + 1}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <fieldset className="chart-series">
-                  <legend>{t('数值列', 'Value columns')}</legend>
-                  {sourceTable.headers.map(
-                    (h, i) =>
-                      i !== category && (
-                        <label className="checkbox-label" key={i}>
-                          <input
-                            type="checkbox"
-                            disabled={busy}
-                            checked={series.includes(i)}
-                            onChange={(e) => {
-                              setSeries(
-                                e.target.checked ? [...series, i] : series.filter((n) => n !== i),
-                              );
-                              reset();
-                            }}
-                          />
-                          {h || t(`列 ${i + 1}`, `Column ${i + 1}`)}
-                        </label>
-                      ),
-                  )}
-                </fieldset>
-              </>
-            )
-          );
-        })()}
+      )}
+      {!card && source === 'paste' && (
         <label>
-          {t('图表标题', 'Chart title')}
-          <input
-            value={title}
-            maxLength={64}
+          {t('含表头的数据', 'Data with headers')}
+          <textarea
+            rows={7}
+            value={pasted}
+            maxLength={60000}
             disabled={busy}
             onChange={(e) => {
-              setTitle(e.target.value);
+              setPasted(e.target.value);
+              reset();
+            }}
+            placeholder={t(
+              '月份\t华东\t华南\n1月\t128\t96\n2月\t156\t112\n3月\t184\t138',
+              'Month\tEast\tSouth\nJanuary\t128\t96\nFebruary\t156\t112\nMarch\t184\t138',
+            )}
+          />
+        </label>
+      )}
+      <div className="ppt-field-grid">
+        <label>
+          {t('起始数据行', 'Starting data row')}
+          <input
+            type="number"
+            min={1}
+            max={1000}
+            value={startInput}
+            disabled={busy}
+            onChange={(e) => {
+              setStartInput(e.target.value);
               reset();
             }}
           />
         </label>
-        <div className="ppt-field-grid">
-          <label>
-            {t('图表类型', 'Chart type')}
-            <select
-              value={kind}
-              disabled={busy}
-              onChange={(e) => {
-                setKind(e.target.value as ChartKind);
-                reset();
-              }}
-            >
-              {Object.entries(CHART_LABELS).map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('单位', 'Unit')}
-            <input
-              value={unit}
-              maxLength={24}
-              disabled={busy}
-              placeholder={t('如：万元、%', 'For example: USD, %')}
-              onChange={(e) => {
-                setUnit(e.target.value);
-                reset();
-              }}
-            />
-          </label>
-        </div>
+        <label>
+          {t('最多纳入行数', 'Maximum rows')}
+          <input
+            type="number"
+            min={1}
+            max={30}
+            value={lengthInput}
+            disabled={busy}
+            onChange={(e) => {
+              setLengthInput(e.target.value);
+              reset();
+            }}
+          />
+        </label>
+      </div>
+      <p className="field-help">
+        {t(
+          '数据行从表头之后算起。最多 30 个分类、6 个系列；空白单元格保留为空，百分数字符按比例解析。',
+          'Count from the first row below the header. Use up to 30 categories and 6 series. Blanks remain empty. Percentages are parsed as proportions.',
+        )}
+      </p>
+      {(() => {
+        let sourceTable: MaterialTable | undefined;
+        try {
+          sourceTable =
+            source === 'paste' ? tableFromText(pasted) : tables.find((v) => v.id === source);
+        } catch {
+          /* Parse error is displayed below. */
+        }
+        return (
+          sourceTable && (
+            <>
+              <label>
+                {t('分类列', 'Category column')}
+                <select
+                  value={category}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setCategory(Number(e.target.value));
+                    setSeries(series.filter((i) => i !== Number(e.target.value)));
+                    reset();
+                  }}
+                >
+                  {sourceTable.headers.map((h, i) => (
+                    <option key={i} value={i}>
+                      {h || t(`列 ${i + 1}`, `Column ${i + 1}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <fieldset className="chart-series">
+                <legend>{t('数值列', 'Value columns')}</legend>
+                {sourceTable.headers.map(
+                  (h, i) =>
+                    i !== category && (
+                      <label className="checkbox-label" key={i}>
+                        <input
+                          type="checkbox"
+                          disabled={busy}
+                          checked={series.includes(i)}
+                          onChange={(e) => {
+                            setSeries(
+                              e.target.checked ? [...series, i] : series.filter((n) => n !== i),
+                            );
+                            reset();
+                          }}
+                        />
+                        {h || t(`列 ${i + 1}`, `Column ${i + 1}`)}
+                      </label>
+                    ),
+                )}
+              </fieldset>
+            </>
+          )
+        );
+      })()}
+      <label>
+        {t('图表标题', 'Chart title')}
+        <input
+          value={title}
+          maxLength={64}
+          disabled={busy}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            reset();
+          }}
+        />
+      </label>
+      <div className="ppt-field-grid">
+        <label>
+          {t('图表类型', 'Chart type')}
+          <select
+            value={kind}
+            disabled={busy}
+            onChange={(e) => {
+              setKind(e.target.value as ChartKind);
+              reset();
+            }}
+          >
+            {Object.entries(CHART_LABELS).map(([id, name]) => (
+              <option key={id} value={id}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('单位', 'Unit')}
+          <input
+            value={unit}
+            maxLength={24}
+            disabled={busy}
+            placeholder={t('如：万元、%', 'For example: USD, %')}
+            onChange={(e) => {
+              setUnit(e.target.value);
+              reset();
+            }}
+          />
+        </label>
+      </div>
+      {!card && (
         <button
           className="secondary"
           disabled={busy || !parsed.data}
@@ -501,12 +546,20 @@ export function DataChart({
           <Sparkles size={16} />
           {t('让模型推荐图表', 'Recommend a chart')}
         </button>
-        {reason && <p className="field-help">{reason}</p>}
-        {parsed.error && (pasted || source !== 'paste') && (
-          <MessageBar intent="warning">{parsed.error}</MessageBar>
-        )}
-      </section>
-      {!(parsed.table && parsed.data) && (
+      )}
+      {reason && <p className="field-help">{reason}</p>}
+      {parsed.error && (pasted || source !== 'paste') && (
+        <MessageBar intent="warning">{parsed.error}</MessageBar>
+      )}
+    </section>
+  );
+  return (
+    <div className="ppt-flow">
+      {!card && settings}
+      {card && !(parsed.table && parsed.data) && parsed.error && (
+        <MessageBar intent="warning">{parsed.error}</MessageBar>
+      )}
+      {!card && !(parsed.table && parsed.data) && (
         <p className="ppt-empty">
           {t(
             '粘贴含表头的数据，或选择素材中的表格。',
@@ -554,7 +607,7 @@ export function DataChart({
               </table>
             </div>
           </details>
-          {conversationStamp && (
+          {!card && conversationStamp && (
             <EditingConversation
               id="chart-conversation"
               turns={turns}
@@ -568,6 +621,12 @@ export function DataChart({
               disabled={busy}
               stale={conversationOutdated}
             />
+          )}
+          {card && (
+            <details className="ppt-options chart-settings">
+              <summary>{t('图表设置', 'Chart settings')}</summary>
+              {settings}
+            </details>
           )}
           <InsertBar
             label={t('使用这张图表', 'Use this chart')}
@@ -586,6 +645,11 @@ export function DataChart({
                         : t('插入可编辑图表', 'Insert editable chart'),
                     disabled: busy || !title.trim() || inserted === fingerprint,
                     onClick: (event) => {
+                      // A card appends at once (decision P2-2).
+                      if (card) {
+                        void exportChart('insert');
+                        return;
+                      }
                       insertFrom.current = event.currentTarget;
                       void reviewInsertion();
                     },
@@ -593,7 +657,7 @@ export function DataChart({
                 : undefined
             }
           >
-            {access?.capabilities.insert && (
+            {!card && access?.capabilities.insert && (
               <label className="field-label ppt-insert-after">
                 {t('插在第几页之后', 'Insert after slide')}
                 <input

@@ -1,6 +1,19 @@
-import { englishCount } from './presentation-runtime';
+import {
+  englishCount,
+  type CardHandle,
+  type CardStatus,
+  type Variant,
+} from './presentation-runtime';
 import { t } from '../i18n';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Sparkles } from '../ui/icons';
 import type { EditProposal, PresentationAccess, PresentationSnapshot } from '../presentation/types';
 import {
@@ -77,11 +90,22 @@ export function PresentationEdit({
   demo,
   initialCopy,
   sources,
+  variant = 'page',
+  entry,
+  handle,
+  onStatus,
 }: PresentationRuntime & {
   initialCopy?: WorkingPresentation;
   /** The sources picker, shown in the inputs before the slide range. */
   sources?: ReactNode;
+  /** A card in the thread: proposes from `entry`, takes replies through `handle`, no form. */
+  variant?: Variant;
+  /** The sent request and the slides read for it on Send. */
+  entry?: { words: string; snapshot: PresentationSnapshot };
+  handle?: Ref<CardHandle>;
+  onStatus?: (status: CardStatus) => void;
 }) {
+  const card = variant === 'card';
   const editHeading = useRef<HTMLHeadingElement>(null);
   // The workflow's top: the slide tools, then the inputs under their heading.
   const flowTop = useRef<HTMLDivElement>(null);
@@ -121,14 +145,19 @@ export function PresentationEdit({
     return fresh;
   }
   const [actionSelection, setActionSelection] = useState<Set<number>>(new Set());
+  // A card starts from the slides read on Send: that read is explicit, so it may be sent.
   const [scope, setScope] = useState<'selected' | 'all'>(
-      access?.capabilities.selected ? 'selected' : 'all',
+      entry?.snapshot.scope ?? (access?.capabilities.selected ? 'selected' : 'all'),
     ),
-    [snapshot, setSnapshot] = useState<PresentationSnapshot | undefined>(initialCopy?.initial);
-  const explicitlyRead = useRef<PresentationSnapshot | undefined>(initialCopy?.initial);
+    [snapshot, setSnapshot] = useState<PresentationSnapshot | undefined>(
+      initialCopy?.initial ?? entry?.snapshot,
+    );
+  const explicitlyRead = useRef<PresentationSnapshot | undefined>(
+    initialCopy?.initial ?? entry?.snapshot,
+  );
   const [readVersion, setReadVersion] = useState(0);
   const readKey = working?.id || `host-${readVersion}`;
-  const [brief, setBrief] = useState(''),
+  const [brief, setBrief] = useState(entry?.words ?? ''),
     [proposal, setProposal] = useState<EditProposal>(),
     [chosen, setChosen] = useState<Set<number>>(new Set()),
     [includeOrder, setIncludeOrder] = useState(true);
@@ -144,6 +173,8 @@ export function PresentationEdit({
   const [turns, setTurns] = useState<EditingTurn[]>([]),
     [followUp, setFollowUp] = useState(''),
     [initialInstruction, setInitialInstruction] = useState('');
+  // What a card applied, for its summary.
+  const [applied, setApplied] = useState<{ count: number; summary: string }>();
   const fingerprint = JSON.stringify([
     brief,
     context.materials.map((m) => [m.id, m.name, m.text, m.tables, m.image?.modelData]),
@@ -172,7 +203,7 @@ export function PresentationEdit({
   const [combined, setCombined] = useState(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
-    if (proposal && window.matchMedia?.('(max-width: 900px)').matches) {
+    if (!card && proposal && window.matchMedia?.('(max-width: 900px)').matches) {
       reviewHeading.current?.focus({ preventScroll: true });
       reviewHeading.current?.scrollIntoView?.({ block: 'start' });
     }
@@ -407,9 +438,9 @@ export function PresentationEdit({
       setFollowUp('');
     });
   }
-  async function refine() {
-    if (!snapshot || !proposal || outdated || busy || !followUp.trim()) return;
-    const instruction = followUp.trim();
+  async function refine(words = followUp) {
+    const instruction = words.trim();
+    if (!snapshot || !proposal || outdated || busy || !instruction) return;
     await run(
       t('根据对话调整修改方案', 'Refining the edit proposal'),
       async (signal) => {
@@ -476,6 +507,8 @@ export function PresentationEdit({
   }
   async function apply() {
     if (!snapshot || !proposal || !access || outdated) return;
+    const summary = proposal.summary;
+    const count = selectedCount;
     await run(t('应用并核对页面改动', 'Applying and verifying slide edits'), async () => {
       const selected = validateEdit(selectedPlan(), snapshot);
       setNeedsRead(true);
@@ -484,6 +517,17 @@ export function PresentationEdit({
         visualContext.materials.filter((m) => m.image).map((m) => [m.id, m.image!.data]),
       );
       const ready = finishWrite(await access.apply(snapshot, selected, images));
+      if (card) {
+        // The card is done; the next request in the box reads the slides again.
+        setApplied({ count, summary });
+        notify(
+          t(
+            '改动已应用。可使用 Office 撤销；下一次请求会重新读取页面。',
+            'Changes applied. Use Office Undo to revert; the next request reads the slides again.',
+          ),
+        );
+        return;
+      }
       notify(
         ready
           ? t(
@@ -521,10 +565,39 @@ export function PresentationEdit({
     selected.slideOrder ||
     selected.actions?.some((action) => action.kind === 'insert' || action.kind === 'split'),
   );
-  const confirmApply = changesStructure || (!working && affected.size > 1);
+  // A card asks only before changing the deck's structure (decision P2-2).
+  const confirmApply = changesStructure || (!card && !working && affected.size > 1);
+  // A card proposes from the request it was sent with, once.
+  const started = useRef(false);
+  useEffect(() => {
+    if (!card || !entry || started.current) return;
+    started.current = true;
+    void generate();
+  }, []);
+  useImperativeHandle(handle, () => ({ reply: (words: string) => refine(words) }));
+  const proposed = proposal
+    ? proposal.changes.length + (proposal.actions?.length ?? 0) + (proposal.slideOrder ? 1 : 0)
+    : 0;
+  const status: CardStatus | undefined = card
+    ? {
+        ready: Boolean(proposal && snapshot && !outdated),
+        written: Boolean(applied),
+        title: t('幻灯片修改', 'Slide changes'),
+        count: applied
+          ? t(`已应用 ${applied.count} 项`, `${englishCount(applied.count, 'change')} applied`)
+          : proposal
+            ? t(`${proposed} 项改动`, englishCount(proposed, 'change'))
+            : undefined,
+        text: applied?.summary ?? proposal?.summary ?? '',
+      }
+    : undefined;
+  const statusKey = JSON.stringify(status);
+  useEffect(() => {
+    if (status) onStatus?.(status);
+  }, [statusKey]);
   return (
     <div className="ppt-flow" ref={flowTop}>
-      {snapshot && (
+      {!card && snapshot && (
         <div className="ppt-toolbar" role="group" aria-label={t('页面工具', 'Slide tools')}>
           {draftView && (
             <ExistingSlideTextEditor
@@ -644,390 +717,408 @@ export function PresentationEdit({
           )}
         </div>
       )}
-      <section className="ppt-compose" aria-label={t('已有页面编辑', 'Edit existing slides')}>
-        {initialCopy && (
-          <h2 ref={editHeading} tabIndex={-1}>
-            {t('编辑生成稿工作副本', 'Edit the generated working copy')}
-          </h2>
-        )}
-        {!initialCopy && (
-          <div className="ppt-file-actions">
-            <label className="secondary ppt-file-button">
-              {t('打开 PPTX 工作副本', 'Open a PPTX working copy')}
-              <input
-                type="file"
-                accept=".pptx"
-                disabled={busy}
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) void openCopy(f);
-                }}
-              />
-            </label>
-            {host?.capabilities.backup && (
-              <button className="text-button" disabled={busy} onClick={() => void openCopy()}>
-                {t('读取当前稿为工作副本', 'Use a copy of the open deck')}
-              </button>
-            )}
-          </div>
-        )}
-        {sources}
-        {working && (
-          <div className="ppt-working-file">
-            <strong>{working.name}.pptx</strong>
-            <div className="button-row">
-              <button className="secondary" disabled={busy} onClick={() => void exportCopy(false)}>
-                {t('下载工作副本', 'Download working copy')}
-              </button>
-              {host?.capabilities.create && (
-                <button className="secondary" disabled={busy} onClick={() => void exportCopy(true)}>
-                  {t('在 PowerPoint 打开副本', 'Open copy in PowerPoint')}
-                </button>
-              )}
-              {host && !initialCopy && (
-                <button
-                  className="text-button"
+      {!card && (
+        <section className="ppt-compose" aria-label={t('已有页面编辑', 'Edit existing slides')}>
+          {initialCopy && (
+            <h2 ref={editHeading} tabIndex={-1}>
+              {t('编辑生成稿工作副本', 'Edit the generated working copy')}
+            </h2>
+          )}
+          {!initialCopy && (
+            <div className="ppt-file-actions">
+              <label className="secondary ppt-file-button">
+                {t('打开 PPTX 工作副本', 'Open a PPTX working copy')}
+                <input
+                  type="file"
+                  accept=".pptx"
                   disabled={busy}
-                  onClick={() => {
-                    setWorking(undefined);
-                    explicitlyRead.current = undefined;
-                    setScope(host.capabilities.selected ? 'selected' : 'all');
-                    setSnapshot(undefined);
-                    setProposal(undefined);
-                    setPlanStamp('');
-                    setNeedsRead(false);
-                    setThumbnail('');
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (f) void openCopy(f);
                   }}
-                >
-                  {t('返回当前演示稿', 'Return to open deck')}
+                />
+              </label>
+              {host?.capabilities.backup && (
+                <button className="text-button" disabled={busy} onClick={() => void openCopy()}>
+                  {t('读取当前稿为工作副本', 'Use a copy of the open deck')}
                 </button>
               )}
             </div>
-          </div>
-        )}
-        <div className="ppt-field-grid">
-          <label>
-            {t('页面范围', 'Slide range')}
-            <select
-              aria-label={t('页面范围', 'Slide range')}
-              value={scope}
-              disabled={busy}
-              onChange={(e) => {
-                setScope(e.target.value as 'selected' | 'all');
-                setConfirmed(false);
-              }}
-            >
-              <option value="selected" disabled={!access?.capabilities.selected}>
-                {t('当前选中页', 'Selected slides')}
-              </option>
-              <option value="all">{t('整份演示稿', 'Entire deck')}</option>
-            </select>
-          </label>
-          <button
-            className="secondary"
-            disabled={busy || !access?.capabilities.read}
-            onClick={() => void read()}
-          >
-            <RefreshCw size={16} />
-            {snapshot
-              ? t('重新读取页面', 'Read slides again')
-              : t('读取页面与对象', 'Read slides and objects')}
-          </button>
-        </div>
-        {needsRead && !proposal && (
-          <MessageBar intent="warning">
-            {t(
-              '请重新读取页面，确认当前演示稿和编辑范围。',
-              'Read the slides again to confirm the presentation and editing range.',
-            )}
-          </MessageBar>
-        )}
-        {!access?.capabilities.read && (
-          <MessageBar intent="warning">
-            {t(
-              '可打开本地 PPTX 工作副本读取并编辑页面。',
-              'Open a local PPTX working copy to read and edit its slides.',
-            )}
-          </MessageBar>
-        )}
-        {snapshot && (
-          <>
-            <p className="ppt-scope">
-              {t(
-                `已读取 ${snapshot.slides.length} 页 · ${objectCount} 个对象 · `,
-                `Read ${englishCount(snapshot.slides.length, 'slide')} · ${englishCount(objectCount, 'object')} · `,
-              )}
-              {snapshot.size
-                ? t(
-                    `${snapshot.size.width} × ${snapshot.size.height} 磅`,
-                    `${snapshot.size.width} × ${snapshot.size.height} pt`,
-                  )
-                : t('页面尺寸不可用', 'Slide size unavailable')}
-            </p>
-            <details className="ppt-page-list">
-              <summary>{t('查看读取范围与检查结果', 'Review slides and findings')}</summary>
-              <ol>
-                {snapshot.slides.map((s) => (
-                  <li key={s.id}>
-                    <span>
-                      {t('第 ', 'Slide ')}
-                      {s.index + 1}
-                      {t(' 页 · ', ' · ')}
-                      {s.title}
-                    </span>
-                    {access?.capabilities.thumbnail && (
-                      <button
-                        className="text-button"
-                        disabled={busy}
-                        onClick={() =>
-                          void run(t('读取页面缩略图', 'Reading slide thumbnail'), async () => {
-                            setThumbnail(await access.thumbnail(s.id));
-                          })
-                        }
-                      >
-                        {t('预览原页', 'Preview original slide')}
-                      </button>
-                    )}
-                  </li>
-                ))}
-              </ol>
-              {findings.length ? (
-                <ul>
-                  {findings.map((f, i) => (
-                    <li key={i}>{f}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="field-help">
-                  {t(
-                    '未发现明显的越界或文字密度问题；这不代替视觉检查。',
-                    'No obvious overflow or dense text was found. Check the slides visually.',
-                  )}
-                </p>
-              )}
-              {snapshot.skipped > 0 && (
-                <p className="field-help">
-                  {snapshot.skipped}
-                  {t(
-                    ' 个图表、表格、组合或 SmartArt 对象只读取位置，内部文字和数据未展开。',
-                    ' charts, tables, groups or SmartArt objects were read by position only. Their internal text and data were skipped.',
-                  )}
-                </p>
-              )}
-              {thumbnail && (
-                <img
-                  className="original-slide-image"
-                  src={thumbnail}
-                  alt={t('当前读取的 PowerPoint 原页', 'Original PowerPoint slide')}
-                />
-              )}
-            </details>
-            <label
-              className="field-label"
-              htmlFor={initialCopy ? 'generated-copy-brief' : 'ppt-edit-brief'}
-            >
-              {t('编辑要求', 'Editing instructions')}
-            </label>
-            <textarea
-              id={initialCopy ? 'generated-copy-brief' : 'ppt-edit-brief'}
-              rows={4}
-              maxLength={6000}
-              disabled={busy}
-              value={brief}
-              onChange={(e) => {
-                setBrief(e.target.value);
-                setConfirmed(false);
-              }}
-              placeholder={t(
-                '例如：根据素材中的最新季度报告，更新选中页的结论；把正文压缩到 3 个要点，统一标题字号，并整理对象布局。',
-                'Example: Update the conclusions using the latest report. Limit the body to three bullets, standardize title sizes and align the objects.',
-              )}
-            />
-            <p className="field-help">
-              {t('将参考 ', 'Using ')}
-              {context.materials.length}{' '}
-              {t(
-                '份素材。明确指定整稿或页码时会读取相应页面，并列出待确认的改动。',
-                'source(s). Requests for the whole deck or numbered slides read the required pages for review.',
-              )}
-            </p>
-            <button
-              className="primary"
-              disabled={busy || !brief.trim() || needsRead || scope !== snapshot.scope}
-              onClick={() => void generate()}
-            >
-              <Sparkles size={17} />
-              {t('生成局部修改方案', 'Generate edit proposal')}
-            </button>
-            {draftView && (
-              <SlideTools
-                key={readKey + ':' + scope}
-                snapshot={draftView}
-                context={visualContext}
-                pickPicture={localPictures.pick}
-                disabled={busy || needsRead || scope !== snapshot.scope}
-                full={!!working}
-                canImage={!!host?.capabilities.pictureBackground}
-                canGradient={!!host?.capabilities.gradient}
-                demo={demo && !!snapshot.slides[0]?.id.startsWith('demo-')}
-                stage={quick}
-                notice={notify}
-                focus={(slide, id) => {
-                  if (access?.focus)
-                    void run(t('定位页面', 'Locating slide'), async () =>
-                      access.focus!(slide.id, id),
-                    );
-                }}
-                comment={(s, text, id) => void comment(s, text, id)}
-              />
-            )}
-            <details className="ppt-quick">
-              <summary>{t('批量编辑与排版工具', 'Batch editing and layout')}</summary>
-              <h3>{t('统一文字样式', 'Standardize text styles')}</h3>
-              <div className="ppt-field-grid">
-                <label>
-                  {t('字体', 'Font')}
-                  <select value={font} disabled={busy} onChange={(e) => setFont(e.target.value)}>
-                    <option value="">{t('保留原字体', 'Keep original fonts')}</option>
-                    <option>Aptos</option>
-                    <option>Arial</option>
-                    <option value="等线">{t('等线', 'DengXian')}</option>
-                    <option>PingFang SC</option>
-                  </select>
-                </label>
-                <label>
-                  {t('标题颜色', 'Title color')}
-                  <input
-                    type="color"
-                    value={accent}
-                    disabled={busy}
-                    onChange={(e) => setAccent(e.target.value)}
-                  />
-                </label>
-              </div>
-              <p className="field-help">
-                {t(
-                  '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，回读无法确认时会提示。',
-                  'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts and report unverified changes.',
-                )}
-              </p>
-              <button
-                className="secondary"
-                disabled={busy || needsRead || scope !== snapshot.scope}
-                onClick={() => void quick(() => styleProposal(draftView!, font, accent))}
-              >
-                {t('预览统一样式', 'Preview styles')}
-              </button>
-              <h3>{t('批量查找替换', 'Find and replace')}</h3>
-              <label>
-                {t('查找文字', 'Find text')}
-                <input
-                  value={find}
-                  maxLength={100}
-                  disabled={busy}
-                  onChange={(e) => setFind(e.target.value)}
-                />
-              </label>
-              <label>
-                {t('替换为', 'Replace with')}
-                <input
-                  value={replacement}
-                  maxLength={200}
-                  disabled={busy}
-                  onChange={(e) => setReplacement(e.target.value)}
-                />
-              </label>
-              <button
-                className="secondary"
-                disabled={busy || !find || needsRead || scope !== snapshot.scope}
-                onClick={() => void quick(() => replaceProposal(draftView!, find, replacement))}
-              >
-                {t('预览批量替换', 'Preview replacements')}
-              </button>
-              <h3>{t('选中对象排版', 'Align selected objects')}</h3>
-              <p className="field-help">
-                {t(
-                  '先在同一页多选对象，再读取“当前选中页”。等距排列需至少 3 个对象。',
-                  'Select objects on one slide, then read Selected slides. Horizontal distribution requires at least three objects.',
-                )}
-              </p>
+          )}
+          {sources}
+          {working && (
+            <div className="ppt-working-file">
+              <strong>{working.name}.pptx</strong>
               <div className="button-row">
-                {(['left', 'center', 'distribute'] as const).map((mode) => (
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => void exportCopy(false)}
+                >
+                  {t('下载工作副本', 'Download working copy')}
+                </button>
+                {host?.capabilities.create && (
                   <button
-                    key={mode}
                     className="secondary"
-                    disabled={busy || needsRead || scope !== snapshot.scope || !snapshot.size}
-                    onClick={() => void quick(() => alignProposal(snapshot, mode))}
+                    disabled={busy}
+                    onClick={() => void exportCopy(true)}
                   >
-                    {mode === 'left'
-                      ? t('左对齐', 'Align left')
-                      : mode === 'center'
-                        ? t('居中对齐', 'Align centers')
-                        : t('水平等距', 'Distribute horizontally')}
+                    {t('在 PowerPoint 打开副本', 'Open copy in PowerPoint')}
                   </button>
-                ))}
-              </div>
-              <h3>{t('调整页面顺序', 'Reorder slides')}</h3>
-              <p className="field-help">
-                {t(
-                  '只重排读取范围内的页面，范围外页面位置保持原样。选择整稿范围可调整全稿。',
-                  'Only the slides you read will be reordered. Select Entire deck to change the order throughout the presentation.',
                 )}
+                {host && !initialCopy && (
+                  <button
+                    className="text-button"
+                    disabled={busy}
+                    onClick={() => {
+                      setWorking(undefined);
+                      explicitlyRead.current = undefined;
+                      setScope(host.capabilities.selected ? 'selected' : 'all');
+                      setSnapshot(undefined);
+                      setProposal(undefined);
+                      setPlanStamp('');
+                      setNeedsRead(false);
+                      setThumbnail('');
+                    }}
+                  >
+                    {t('返回当前演示稿', 'Return to open deck')}
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+          <div className="ppt-field-grid">
+            <label>
+              {t('页面范围', 'Slide range')}
+              <select
+                aria-label={t('页面范围', 'Slide range')}
+                value={scope}
+                disabled={busy}
+                onChange={(e) => {
+                  setScope(e.target.value as 'selected' | 'all');
+                  setConfirmed(false);
+                }}
+              >
+                <option value="selected" disabled={!access?.capabilities.selected}>
+                  {t('当前选中页', 'Selected slides')}
+                </option>
+                <option value="all">{t('整份演示稿', 'Entire deck')}</option>
+              </select>
+            </label>
+            <button
+              className="secondary"
+              disabled={busy || !access?.capabilities.read}
+              onClick={() => void read()}
+            >
+              <RefreshCw size={16} />
+              {snapshot
+                ? t('重新读取页面', 'Read slides again')
+                : t('读取页面与对象', 'Read slides and objects')}
+            </button>
+          </div>
+          {needsRead && !proposal && (
+            <MessageBar intent="warning">
+              {t(
+                '请重新读取页面，确认当前演示稿和编辑范围。',
+                'Read the slides again to confirm the presentation and editing range.',
+              )}
+            </MessageBar>
+          )}
+          {!access?.capabilities.read && (
+            <MessageBar intent="warning">
+              {t(
+                '可打开本地 PPTX 工作副本读取并编辑页面。',
+                'Open a local PPTX working copy to read and edit its slides.',
+              )}
+            </MessageBar>
+          )}
+          {snapshot && (
+            <>
+              <p className="ppt-scope">
+                {t(
+                  `已读取 ${snapshot.slides.length} 页 · ${objectCount} 个对象 · `,
+                  `Read ${englishCount(snapshot.slides.length, 'slide')} · ${englishCount(objectCount, 'object')} · `,
+                )}
+                {snapshot.size
+                  ? t(
+                      `${snapshot.size.width} × ${snapshot.size.height} 磅`,
+                      `${snapshot.size.width} × ${snapshot.size.height} pt`,
+                    )
+                  : t('页面尺寸不可用', 'Slide size unavailable')}
               </p>
-              <ol className="reorder-list">
-                {(proposal?.slideOrder || snapshot.slides.map((s) => s.id)).map((id, i, ids) => (
-                  <li key={id}>
-                    <span>
-                      {i + 1}. {snapshot.slides.find((s) => s.id === id)?.title}
-                    </span>
-                    <div>
-                      {[-1, 1].map((direction) => (
+              <details className="ppt-page-list">
+                <summary>{t('查看读取范围与检查结果', 'Review slides and findings')}</summary>
+                <ol>
+                  {snapshot.slides.map((s) => (
+                    <li key={s.id}>
+                      <span>
+                        {t('第 ', 'Slide ')}
+                        {s.index + 1}
+                        {t(' 页 · ', ' · ')}
+                        {s.title}
+                      </span>
+                      {access?.capabilities.thumbnail && (
                         <button
-                          key={direction}
-                          className="icon-button"
-                          aria-label={t(
-                            `${i + 1} 页${direction < 0 ? '前移' : '后移'}`,
-                            `Move slide ${i + 1} ${direction < 0 ? 'up' : 'down'}`,
-                          )}
-                          disabled={
-                            busy ||
-                            needsRead ||
-                            scope !== snapshot.scope ||
-                            !access?.capabilities.reorder ||
-                            i + direction < 0 ||
-                            i + direction >= ids.length
-                          }
+                          className="text-button"
+                          disabled={busy}
                           onClick={() =>
-                            void quick(() => {
-                              const order = [...ids];
-                              [order[i], order[i + direction]] = [order[i + direction], order[i]];
-                              return validateEdit(
-                                {
-                                  summary: t(
-                                    '调整已读取页面的顺序。',
-                                    'Reorder the slides you read.',
-                                  ),
-                                  changes: [],
-                                  slideOrder: order,
-                                },
-                                snapshot,
-                              );
+                            void run(t('读取页面缩略图', 'Reading slide thumbnail'), async () => {
+                              setThumbnail(await access.thumbnail(s.id));
                             })
                           }
                         >
-                          {direction < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+                          {t('预览原页', 'Preview original slide')}
                         </button>
-                      ))}
-                    </div>
-                  </li>
-                ))}
-              </ol>
-            </details>
-          </>
-        )}
-      </section>
-      {!(proposal && snapshot) && (
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                {findings.length ? (
+                  <ul>
+                    {findings.map((f, i) => (
+                      <li key={i}>{f}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="field-help">
+                    {t(
+                      '未发现明显的越界或文字密度问题；这不代替视觉检查。',
+                      'No obvious overflow or dense text was found. Check the slides visually.',
+                    )}
+                  </p>
+                )}
+                {snapshot.skipped > 0 && (
+                  <p className="field-help">
+                    {snapshot.skipped}
+                    {t(
+                      ' 个图表、表格、组合或 SmartArt 对象只读取位置，内部文字和数据未展开。',
+                      ' charts, tables, groups or SmartArt objects were read by position only. Their internal text and data were skipped.',
+                    )}
+                  </p>
+                )}
+                {thumbnail && (
+                  <img
+                    className="original-slide-image"
+                    src={thumbnail}
+                    alt={t('当前读取的 PowerPoint 原页', 'Original PowerPoint slide')}
+                  />
+                )}
+              </details>
+              <label
+                className="field-label"
+                htmlFor={initialCopy ? 'generated-copy-brief' : 'ppt-edit-brief'}
+              >
+                {t('编辑要求', 'Editing instructions')}
+              </label>
+              <textarea
+                id={initialCopy ? 'generated-copy-brief' : 'ppt-edit-brief'}
+                rows={4}
+                maxLength={6000}
+                disabled={busy}
+                value={brief}
+                onChange={(e) => {
+                  setBrief(e.target.value);
+                  setConfirmed(false);
+                }}
+                placeholder={t(
+                  '例如：根据素材中的最新季度报告，更新选中页的结论；把正文压缩到 3 个要点，统一标题字号，并整理对象布局。',
+                  'Example: Update the conclusions using the latest report. Limit the body to three bullets, standardize title sizes and align the objects.',
+                )}
+              />
+              <p className="field-help">
+                {t('将参考 ', 'Using ')}
+                {context.materials.length}{' '}
+                {t(
+                  '份素材。明确指定整稿或页码时会读取相应页面，并列出待确认的改动。',
+                  'source(s). Requests for the whole deck or numbered slides read the required pages for review.',
+                )}
+              </p>
+              <button
+                className="primary"
+                disabled={busy || !brief.trim() || needsRead || scope !== snapshot.scope}
+                onClick={() => void generate()}
+              >
+                <Sparkles size={17} />
+                {t('生成局部修改方案', 'Generate edit proposal')}
+              </button>
+              {draftView && (
+                <SlideTools
+                  key={readKey + ':' + scope}
+                  snapshot={draftView}
+                  context={visualContext}
+                  pickPicture={localPictures.pick}
+                  disabled={busy || needsRead || scope !== snapshot.scope}
+                  full={!!working}
+                  canImage={!!host?.capabilities.pictureBackground}
+                  canGradient={!!host?.capabilities.gradient}
+                  demo={demo && !!snapshot.slides[0]?.id.startsWith('demo-')}
+                  stage={quick}
+                  notice={notify}
+                  focus={(slide, id) => {
+                    if (access?.focus)
+                      void run(t('定位页面', 'Locating slide'), async () =>
+                        access.focus!(slide.id, id),
+                      );
+                  }}
+                  comment={(s, text, id) => void comment(s, text, id)}
+                />
+              )}
+              <details className="ppt-quick">
+                <summary>{t('批量编辑与排版工具', 'Batch editing and layout')}</summary>
+                <h3>{t('统一文字样式', 'Standardize text styles')}</h3>
+                <div className="ppt-field-grid">
+                  <label>
+                    {t('字体', 'Font')}
+                    <select value={font} disabled={busy} onChange={(e) => setFont(e.target.value)}>
+                      <option value="">{t('保留原字体', 'Keep original fonts')}</option>
+                      <option>Aptos</option>
+                      <option>Arial</option>
+                      <option value="等线">{t('等线', 'DengXian')}</option>
+                      <option>PingFang SC</option>
+                    </select>
+                  </label>
+                  <label>
+                    {t('标题颜色', 'Title color')}
+                    <input
+                      type="color"
+                      value={accent}
+                      disabled={busy}
+                      onChange={(e) => setAccent(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <p className="field-help">
+                  {t(
+                    '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，回读无法确认时会提示。',
+                    'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts and report unverified changes.',
+                  )}
+                </p>
+                <button
+                  className="secondary"
+                  disabled={busy || needsRead || scope !== snapshot.scope}
+                  onClick={() => void quick(() => styleProposal(draftView!, font, accent))}
+                >
+                  {t('预览统一样式', 'Preview styles')}
+                </button>
+                <h3>{t('批量查找替换', 'Find and replace')}</h3>
+                <label>
+                  {t('查找文字', 'Find text')}
+                  <input
+                    value={find}
+                    maxLength={100}
+                    disabled={busy}
+                    onChange={(e) => setFind(e.target.value)}
+                  />
+                </label>
+                <label>
+                  {t('替换为', 'Replace with')}
+                  <input
+                    value={replacement}
+                    maxLength={200}
+                    disabled={busy}
+                    onChange={(e) => setReplacement(e.target.value)}
+                  />
+                </label>
+                <button
+                  className="secondary"
+                  disabled={busy || !find || needsRead || scope !== snapshot.scope}
+                  onClick={() => void quick(() => replaceProposal(draftView!, find, replacement))}
+                >
+                  {t('预览批量替换', 'Preview replacements')}
+                </button>
+                <h3>{t('选中对象排版', 'Align selected objects')}</h3>
+                <p className="field-help">
+                  {t(
+                    '先在同一页多选对象，再读取“当前选中页”。等距排列需至少 3 个对象。',
+                    'Select objects on one slide, then read Selected slides. Horizontal distribution requires at least three objects.',
+                  )}
+                </p>
+                <div className="button-row">
+                  {(['left', 'center', 'distribute'] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      className="secondary"
+                      disabled={busy || needsRead || scope !== snapshot.scope || !snapshot.size}
+                      onClick={() => void quick(() => alignProposal(snapshot, mode))}
+                    >
+                      {mode === 'left'
+                        ? t('左对齐', 'Align left')
+                        : mode === 'center'
+                          ? t('居中对齐', 'Align centers')
+                          : t('水平等距', 'Distribute horizontally')}
+                    </button>
+                  ))}
+                </div>
+                <h3>{t('调整页面顺序', 'Reorder slides')}</h3>
+                <p className="field-help">
+                  {t(
+                    '只重排读取范围内的页面，范围外页面位置保持原样。选择整稿范围可调整全稿。',
+                    'Only the slides you read will be reordered. Select Entire deck to change the order throughout the presentation.',
+                  )}
+                </p>
+                <ol className="reorder-list">
+                  {(proposal?.slideOrder || snapshot.slides.map((s) => s.id)).map((id, i, ids) => (
+                    <li key={id}>
+                      <span>
+                        {i + 1}. {snapshot.slides.find((s) => s.id === id)?.title}
+                      </span>
+                      <div>
+                        {[-1, 1].map((direction) => (
+                          <button
+                            key={direction}
+                            className="icon-button"
+                            aria-label={t(
+                              `${i + 1} 页${direction < 0 ? '前移' : '后移'}`,
+                              `Move slide ${i + 1} ${direction < 0 ? 'up' : 'down'}`,
+                            )}
+                            disabled={
+                              busy ||
+                              needsRead ||
+                              scope !== snapshot.scope ||
+                              !access?.capabilities.reorder ||
+                              i + direction < 0 ||
+                              i + direction >= ids.length
+                            }
+                            onClick={() =>
+                              void quick(() => {
+                                const order = [...ids];
+                                [order[i], order[i + direction]] = [order[i + direction], order[i]];
+                                return validateEdit(
+                                  {
+                                    summary: t(
+                                      '调整已读取页面的顺序。',
+                                      'Reorder the slides you read.',
+                                    ),
+                                    changes: [],
+                                    slideOrder: order,
+                                  },
+                                  snapshot,
+                                );
+                              })
+                            }
+                          >
+                            {direction < 0 ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            </>
+          )}
+        </section>
+      )}
+      {card && applied && !proposal && (
+        <p className="ppt-applied">
+          {t(
+            `已应用 ${applied.count} 项改动。${applied.summary}`,
+            `Applied ${englishCount(applied.count, 'change')}. ${applied.summary}`,
+          )}
+        </p>
+      )}
+      {!card && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(
             '读取页面后，填写编辑要求并生成修改方案。',
@@ -1068,10 +1159,15 @@ export function PresentationEdit({
           )}
           {outdated && (
             <MessageBar intent="warning">
-              {t(
-                '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
-                'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
-              )}
+              {card
+                ? t(
+                    '方案已过期：文件或模型已变化。请重新发送修改要求。',
+                    'This proposal is out of date: the files or the model changed. Send your request again.',
+                  )
+                : t(
+                    '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
+                    'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
+                  )}
             </MessageBar>
           )}
           {draftView && !outdated && (
@@ -1246,19 +1342,21 @@ export function PresentationEdit({
               </span>
             </label>
           )}
-          <EditingConversation
-            id={initialCopy ? 'generated-copy-conversation' : 'slides-conversation'}
-            turns={turns}
-            value={followUp}
-            onChange={setFollowUp}
-            onSubmit={() => void refine()}
-            onReset={() => {
-              setTurns([]);
-              setFollowUp('');
-            }}
-            disabled={busy}
-            stale={outdated}
-          />
+          {!card && (
+            <EditingConversation
+              id={initialCopy ? 'generated-copy-conversation' : 'slides-conversation'}
+              turns={turns}
+              value={followUp}
+              onChange={setFollowUp}
+              onSubmit={() => void refine()}
+              onReset={() => {
+                setTurns([]);
+                setFollowUp('');
+              }}
+              disabled={busy}
+              stale={outdated}
+            />
+          )}
           <p className="field-help">
             {working
               ? t(
