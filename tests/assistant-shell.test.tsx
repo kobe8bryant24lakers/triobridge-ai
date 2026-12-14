@@ -216,7 +216,7 @@ describe('the composer', () => {
 });
 
 describe('the app', () => {
-  it('renders the assistant for Word and Excel and the workbench for PowerPoint', async () => {
+  it('renders the assistant for every app', async () => {
     const user = userEvent.setup();
     render(<App />);
     expect(screen.getByRole('button', { name: '改写润色' })).toBeInTheDocument();
@@ -226,8 +226,9 @@ describe('the app', () => {
     expect(screen.getByRole('button', { name: '写公式…' })).toBeInTheDocument();
     await openOverflow(user);
     await user.click(screen.getByRole('menuitemradio', { name: 'PowerPoint' }));
-    expect(screen.getByRole('button', { name: '任务：素材生成' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '操作：自动' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '做一份 PPT…' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^任务：/ })).not.toBeInTheDocument();
   });
 
   it('keeps the conversation across Settings', async () => {

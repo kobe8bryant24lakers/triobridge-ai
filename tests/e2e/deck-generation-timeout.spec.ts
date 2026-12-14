@@ -1,4 +1,5 @@
 import { expect, test, type Route } from '@playwright/test';
+import { openMoreTools } from './shell-helpers';
 
 test('a deck built from uploaded sources can finish after the model timeout and regeneration can still be stopped', async ({
   page,
@@ -22,6 +23,7 @@ test('a deck built from uploaded sources can finish after the model timeout and 
     );
   });
   await page.goto('/?demo-host=powerpoint');
+  await openMoreTools(page, '素材生成');
   await page.getByLabel('选择素材文件', { exact: true }).setInputFiles({
     name: 'workshop.md',
     mimeType: 'text/markdown',

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { chooseTask } from './shell-helpers';
+import { openMoreTools } from './shell-helpers';
 
 test('compares individual slide suggestions, accepts a subset and exports the edited slides in preview order', async ({
   page,
@@ -47,6 +47,7 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   });
   await page.goto('/?demo-host=powerpoint');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
+  await openMoreTools(page, '素材生成');
   await page.getByLabel('演示要求', { exact: true }).fill('展示怎样使用 Codex 解决需求');
   await page.getByLabel('生成页数').fill('3');
   await button('生成整套 PPT').click();
@@ -63,9 +64,9 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await preview.getByRole('button', { name: '下一页' }).click();
   await expect(preview.getByText('已验证的结论')).toHaveCount(0);
   await expect(preview.getByLabel('第 3 页的修改要求')).toHaveValue('');
-  await chooseTask(page, '编辑现有');
-  await chooseTask(page, '数据图表');
-  await chooseTask(page, '素材生成');
+  await openMoreTools(page, '编辑现有');
+  await openMoreTools(page, '数据图表');
+  await openMoreTools(page, '素材生成');
   await preview.getByRole('button', { name: '上一页' }).click();
   await expect(preview.getByLabel('第 2 页的修改要求')).toHaveValue('先讲结论，保留验证口径。');
   await expect(noteChange).not.toBeChecked();

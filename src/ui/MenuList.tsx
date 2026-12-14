@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   type CSSProperties,
@@ -27,6 +28,16 @@ export type MenuEntry =
       id: string;
       label: string;
       checked: boolean;
+      disabled?: boolean;
+      onSelect: () => void;
+    }
+  | {
+      /** A setting turned on or off, with a note under its label. */
+      kind: 'checkbox';
+      id: string;
+      label: string;
+      checked: boolean;
+      description?: string;
       disabled?: boolean;
       onSelect: () => void;
     }
@@ -68,7 +79,8 @@ export function MenuList({
   style,
 }: MenuListProps) {
   const menu = useRef<HTMLDivElement>(null);
-  const hasRadios = entries.some((entry) => entry.kind === 'radio');
+  const uid = useId();
+  const hasChecks = entries.some((entry) => entry.kind === 'radio' || entry.kind === 'checkbox');
   const inside = (node: Node | null) =>
     Boolean(node) &&
     (Boolean(menu.current?.contains(node)) ||
@@ -104,7 +116,12 @@ export function MenuList({
       initialFocus === 'last'
         ? all[all.length - 1]
         : initialFocus === 'checked'
-          ? (all.find((item) => item.getAttribute('aria-checked') === 'true') ?? all[0])
+          ? // The current choice is a checked radio; a checked setting is not a choice.
+            (all.find(
+              (item) =>
+                item.getAttribute('role') === 'menuitemradio' &&
+                item.getAttribute('aria-checked') === 'true',
+            ) ?? all[0])
           : all[0];
     start?.focus();
   }, []);
@@ -187,24 +204,51 @@ export function MenuList({
         ) : (
           <div
             key={entry.id}
-            role={entry.kind === 'radio' ? 'menuitemradio' : 'menuitem'}
-            aria-checked={entry.kind === 'radio' ? entry.checked : undefined}
+            role={
+              entry.kind === 'radio'
+                ? 'menuitemradio'
+                : entry.kind === 'checkbox'
+                  ? 'menuitemcheckbox'
+                  : 'menuitem'
+            }
+            aria-checked={entry.kind === 'item' ? undefined : entry.checked}
             aria-disabled={entry.disabled || undefined}
             aria-label={entry.kind === 'item' ? entry.accessibleLabel : undefined}
+            // A checkbox's note describes it; it is not part of its name.
+            aria-labelledby={entry.kind === 'checkbox' ? `${uid}-${entry.id}-label` : undefined}
+            aria-describedby={
+              entry.kind === 'checkbox' && entry.description
+                ? `${uid}-${entry.id}-description`
+                : undefined
+            }
             tabIndex={-1}
             data-menu-entry={entry.id}
             className="ui-menu__item"
             onClick={() => choose(entry)}
           >
-            {hasRadios && (
+            {hasChecks && (
               <span className="ui-menu__check" aria-hidden="true">
-                {entry.kind === 'radio' && entry.checked && <Check size={16} />}
+                {entry.kind !== 'item' && entry.checked && <Check size={16} />}
               </span>
             )}
             {entry.kind === 'item' && entry.icon}
-            <span className="ui-menu__label" lang={entry.kind === 'item' ? entry.lang : undefined}>
-              {entry.label}
-            </span>
+            {entry.kind === 'checkbox' ? (
+              <span className="ui-menu__label">
+                <span id={`${uid}-${entry.id}-label`}>{entry.label}</span>
+                {entry.description && (
+                  <span id={`${uid}-${entry.id}-description`} className="ui-menu__description">
+                    {entry.description}
+                  </span>
+                )}
+              </span>
+            ) : (
+              <span
+                className="ui-menu__label"
+                lang={entry.kind === 'item' ? entry.lang : undefined}
+              >
+                {entry.label}
+              </span>
+            )}
           </div>
         ),
       )}

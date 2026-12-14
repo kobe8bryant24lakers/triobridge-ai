@@ -4,6 +4,7 @@ import type {
   FormulaTarget,
   HostKind,
   ReportContent,
+  SlideContent,
   TableContent,
   TaskSpec,
   WriteKind,
@@ -33,6 +34,8 @@ export interface CardActions {
   toggleRef: RefObject<HTMLButtonElement | null>;
   /** What the last write or copy did, or why it failed. */
   notice?: ReactNode;
+  /** What the main write does, shown under the buttons, such as where new slides go. */
+  notes?: string[];
 }
 
 export interface ResultCardProps extends Omit<
@@ -45,6 +48,8 @@ export interface ResultCardProps extends Omit<
   text: string;
   report?: ReportContent;
   table?: TableContent;
+  /** An outline's slides, shown as slides. */
+  slides?: SlideContent[];
   formulaTarget?: FormulaTarget;
   checks?: ReactNode[];
   /** Replaces the preview, such as an editor or tracked changes. */
@@ -132,7 +137,7 @@ function footer(actions: CardActions) {
       toggleRef={toggleRef}
       onDiscard={actions.onDiscard}
       discardDisabled={actions.discardDisabled}
-      notes={[]}
+      notes={actions.notes ?? []}
       notice={actions.notice}
     />
   );
@@ -145,6 +150,7 @@ export function ResultCard({
   text,
   report,
   table,
+  slides,
   formulaTarget,
   checks = [],
   content,
@@ -188,6 +194,22 @@ export function ResultCard({
             <ReportPreview report={report} />
           ) : table ? (
             <TablePreview table={table} />
+          ) : slides ? (
+            <ol className="slide-outline">
+              {slides.map((slide, index) => (
+                <li key={index}>
+                  <span className="slide-number">{String(index + 1).padStart(2, '0')}</span>
+                  <div>
+                    <h3>{slide.title}</h3>
+                    <ul>
+                      {slide.bullets.map((bullet, item) => (
+                        <li key={item}>{bullet}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </li>
+              ))}
+            </ol>
           ) : host === 'word' && task.output === 'text' ? (
             <WordTextPreview text={text} className="result-text" />
           ) : (

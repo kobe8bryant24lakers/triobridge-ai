@@ -1,7 +1,7 @@
 // Dark mode: the app follows a dark system theme in the browser demo, previews keep their
 // output colours, and a theme change while the app is open reaches everything.
 import { expect, test, type Locator } from '@playwright/test';
-import { startWith } from './shell-helpers';
+import { openMoreTools, startWith } from './shell-helpers';
 
 test.use({ colorScheme: 'dark' });
 
@@ -30,6 +30,7 @@ test('previews stay light', async ({ page }) => {
   expect(await style(result, 'color')).toBe('rgb(24, 32, 47)');
 
   await page.goto('/?demo-host=powerpoint');
+  await openMoreTools(page, '素材生成');
   await page.getByRole('textbox', { name: '演示要求', exact: true }).fill('季度经营汇报');
   await page.getByRole('button', { name: '生成整套 PPT', exact: true }).click();
   const slide = page.getByRole('figure', { name: '第 1 页预览' });
@@ -76,7 +77,7 @@ test('follows a system theme change at runtime', async ({ page }) => {
 test('selects draw their chevron in the dark stroke', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=powerpoint');
-  await page.getByRole('tab', { name: '数据图表', exact: true }).click();
+  await openMoreTools(page, '数据图表');
   const select = page.getByRole('combobox', { name: '数据来源' });
   await expect(select).toBeVisible();
   expect(await style(select, 'background-image')).toContain('%239aa4bc');

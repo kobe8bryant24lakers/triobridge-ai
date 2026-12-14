@@ -1,8 +1,10 @@
 import { expect, test } from '@playwright/test';
+import { openMoreTools } from './shell-helpers';
 
 test('plans, edits and builds a demo deck from the plan', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?demo-host=powerpoint');
+  await openMoreTools(page, '素材生成');
   await page.getByLabel('演示要求', { exact: true }).fill('季度经营复盘');
   await page.getByRole('button', { name: '规划页面', exact: true }).click();
   await expect(page.getByRole('heading', { name: '页面规划', exact: true })).toBeFocused();
@@ -16,6 +18,7 @@ test('plans, edits and builds a demo deck from the plan', async ({ page }) => {
 test('the slide plan fits a 320px task pane', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/?demo-host=powerpoint');
+  await openMoreTools(page, '素材生成');
   await page.getByLabel('演示要求', { exact: true }).fill('季度经营复盘');
   await page.getByRole('button', { name: '规划页面', exact: true }).click();
   await expect(page.getByRole('heading', { name: '页面规划', exact: true })).toBeVisible();

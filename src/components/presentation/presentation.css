@@ -1,13 +1,10 @@
 /* PowerPoint workflows (src/components/presentation). Tokens only. */
 
-/* Above the workflow: the GPT-6 Pro option, the progress line and the last notice. */
-.ppt-pro,
-.ppt-messages {
-  margin-bottom: 16px;
-}
+/* Above the workflow: the progress line and the last notice. */
 .ppt-messages {
   display: grid;
   gap: 8px;
+  margin-bottom: 16px;
 }
 .ppt-messages .ppt-progress {
   padding: 0;

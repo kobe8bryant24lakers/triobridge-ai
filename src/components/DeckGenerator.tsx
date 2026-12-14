@@ -223,6 +223,7 @@ export function DeckGenerator({
   onDesignChange,
   handle,
   onStatus,
+  prefill,
   ...runtime
 }: PresentationRuntime & {
   onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
@@ -237,6 +238,8 @@ export function DeckGenerator({
   onDesignChange?: (update: (previous: DeckDesign) => DeckDesign) => void;
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /** A deck request from the box: its words and page count go in the form. Temporary. */
+  prefill?: { id: number; words: string; count?: number };
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const card = variant === 'card';
@@ -249,6 +252,11 @@ export function DeckGenerator({
   const [designPanel, setDesignPanel] = useState<'template' | 'style' | 'size' | 'design'>();
   const [brief, setBrief] = useState(entry?.brief ?? ''),
     [countInput, setCountInput] = useState(String(entry?.count ?? 8));
+  useEffect(() => {
+    if (!prefill) return;
+    setBrief(prefill.words);
+    if (prefill.count) setCountInput(String(prefill.count));
+  }, [prefill]);
   // The design: the pane's when it passes one, otherwise this deck's own. Every change is a
   // functional update, so changes made together (a theme and no template) all land.
   const [ownDesign, setOwnDesign] = useState<DeckDesign>(sharedDesign ?? DEFAULT_DESIGN);

@@ -6,7 +6,6 @@ import { MessageBar } from './ui/MessageBar';
 import { AppHeader, type Page } from './shell/AppHeader';
 import { useWideLayout } from './shell/useWideLayout';
 import { ModelSettings } from './components/ModelSettings';
-import { Workbench } from './components/Workbench';
 import { Assistant } from './components/assistant/Assistant';
 import { Conversation } from './components/Conversation';
 import { WordTextPreview } from './components/WordTextPreview';
@@ -16,7 +15,6 @@ import { createProfileController, type LocalProfileState } from './core/profile-
 import type { HostBridge, HostKind } from './core/types';
 import { createDemoBridge } from './office/demo';
 import type { DemoScenario } from './office/complex-samples';
-import type { PresentationMode } from './components/PresentationWorkspace';
 
 interface Props {
   officeBridge?: HostBridge;
@@ -38,7 +36,6 @@ export default function App({ officeBridge }: Props) {
   const [startSlot, setStartSlot] = useState<HTMLElement | null>(null);
   const [endSlot, setEndSlot] = useState<HTMLElement | null>(null);
   const nextLanguage = language === 'en' ? 'zh-CN' : 'en';
-  const [presentationMode, setPresentationMode] = useState<PresentationMode>('generate');
   const profileController = useMemo(() => createProfileController(), []);
   const profiles = useSyncExternalStore(profileController.subscribe, profileController.getSnapshot);
   useEffect(() => {
@@ -108,7 +105,7 @@ export default function App({ officeBridge }: Props) {
     if (page === 'work') scrollRoot().scrollTop = 0;
     else navigate('work');
   }
-  // The work page: the assistant for Word and Excel, the workbench for PowerPoint.
+  // The work page: the assistant, for every app.
   const workProps = {
     bridge,
     profiles,
@@ -181,16 +178,7 @@ export default function App({ officeBridge }: Props) {
           />
         </div>
         <div hidden={page !== 'work'}>
-          {host === 'powerpoint' ? (
-            <Workbench
-              key={`${host}-${demoScenario}`}
-              {...workProps}
-              presentationMode={presentationMode}
-              onPresentationModeChange={setPresentationMode}
-            />
-          ) : (
-            <Assistant key={`${host}-${demoScenario}`} {...workProps} />
-          )}
+          <Assistant key={`${host}-${demoScenario}`} {...workProps} />
           {demoDocument && (
             <details className="demo-document">
               <summary>

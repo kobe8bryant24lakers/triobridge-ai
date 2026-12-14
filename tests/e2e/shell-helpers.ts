@@ -40,6 +40,28 @@ export async function chooseTask(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 }
 
+/**
+ * PowerPoint: opens More tools from the box's "+" menu, unless it is open already, and shows
+ * one of its pages, such as 素材生成.
+ */
+export async function openMoreTools(page: Page, name: string): Promise<void> {
+  const tools = page.getByRole('region', { name: /^(更多工具|More tools)$/ });
+  if (!(await tools.isVisible())) {
+    await page.getByRole('button', { name: /^(添加内容|Add content)$/ }).click();
+    await page.getByRole('menuitem', { name: /^(更多工具…|More tools…)$/ }).click();
+  }
+  await tools.getByRole('radio', { name, exact: true }).click();
+}
+
+/** PowerPoint: expects More tools to show the given page. */
+export async function expectMoreTools(page: Page, name: string): Promise<void> {
+  await expect(
+    page
+      .getByRole('region', { name: /^(更多工具|More tools)$/ })
+      .getByRole('radio', { name, exact: true }),
+  ).toHaveAttribute('aria-checked', 'true');
+}
+
 /** Expects the given task or workflow to be the current one. */
 export async function expectTask(page: Page, name: string): Promise<void> {
   if (isWide(page))

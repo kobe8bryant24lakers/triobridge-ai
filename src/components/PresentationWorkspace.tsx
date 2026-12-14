@@ -10,7 +10,6 @@ import type {
 } from '../core/types';
 import type { MaterialContext } from '../presentation/types';
 import { complete } from '../core/model-client';
-import { supportsPresentationPro } from '../../scripts/model-protocol.mjs';
 import { officeError } from '../office/bridge';
 import { MaterialsPicker, type MaterialLibrary } from './MaterialsPicker';
 import { DeckGenerator } from './DeckGenerator';
@@ -23,6 +22,19 @@ import { DataChart } from './DataChart';
 import type { PresentationRuntime } from './presentation-runtime';
 
 export type PresentationMode = 'generate' | 'edit' | 'chart' | 'text';
+
+/**
+ * Words sent from the box, put in the field of the page they open: the deck's requirements
+ * and page count, or the slide change's instructions. A new id applies them again.
+ * Temporary: the deck and slide cards replace this.
+ */
+export interface Prefill {
+  id: number;
+  page: 'generate' | 'edit';
+  words: string;
+  count?: number;
+}
+
 export function PresentationWorkspace({
   bridge,
   model,
@@ -31,6 +43,12 @@ export function PresentationWorkspace({
   mode,
   onBusyChange,
   onModeChange,
+  context,
+  onContextChange,
+  library,
+  onLibraryChange,
+  usePro,
+  prefill,
 }: {
   bridge: HostBridge;
   model?: RuntimeModelProfile;
@@ -39,11 +57,17 @@ export function PresentationWorkspace({
   mode: PresentationMode;
   onBusyChange: (busy: boolean) => void;
   onModeChange?: (mode: PresentationMode) => void;
+  /** The pane's reference files: the checked ones go with each workflow. */
+  context: MaterialContext;
+  onContextChange: (context: MaterialContext) => void;
+  /** Every file read, checked or not, so each workflow's picker shows the same list. */
+  library: MaterialLibrary;
+  onLibraryChange: (library: MaterialLibrary) => void;
+  /** GPT-6 Pro reasoning for every model request, as the pane's setting has it. */
+  usePro: boolean;
+  prefill?: Prefill;
 }) {
-  const [context, setContext] = useState<MaterialContext>({ materials: [], includeImages: false }),
-    // Every file read, checked or not, so each workflow's picker shows the same list.
-    [library, setLibrary] = useState<MaterialLibrary>({ materials: [], issues: [] }),
-    [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
+  const [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
     [notice, setNotice] = useState<{ text: string; error?: boolean }>();
   const [draftCopy, setDraftCopy] = useState<WorkingPresentation>();
   const [candidate, setCandidate] = useState<WorkingPresentation>();
@@ -58,11 +82,11 @@ export function PresentationWorkspace({
   }
   const operation = useRef<AbortController | null>(null),
     alive = useRef(true);
-  const [proProfile, setProProfile] = useState<string>();
-  const proAvailable =
-    !demoModel && model && supportsPresentationPro(model.baseUrl, model.apiFormat, model.model);
   const modelStamp = `${model?.id || '__demo__'}:${model?.model || ''}`;
-  const usePro = Boolean(proAvailable && proProfile === modelStamp);
+  // A slide change from the box is about the open presentation, not the working copy.
+  useEffect(() => {
+    if (prefill?.page === 'edit') setEditingDraft(false);
+  }, [prefill]);
   useEffect(() => {
     alive.current = true;
     return () => {
@@ -150,9 +174,9 @@ export function PresentationWorkspace({
     <MaterialsPicker
       compact={compact}
       context={context}
-      onChange={setContext}
+      onChange={onContextChange}
       library={library}
-      onLibraryChange={setLibrary}
+      onLibraryChange={onLibraryChange}
       busy={Boolean(busy)}
       run={run}
     />
@@ -165,25 +189,6 @@ export function PresentationWorkspace({
         if (!busy) setNotice(undefined);
       }}
     >
-      {proAvailable && (
-        <div className="ppt-pro">
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={usePro}
-              disabled={Boolean(busy)}
-              onChange={(event) => setProProfile(event.target.checked ? modelStamp : undefined)}
-            />
-            {t('使用 GPT-6 Pro 推理', 'Use GPT-6 Pro reasoning')}
-          </label>
-          <p className="field-help">
-            {t(
-              '适用于复杂的生成和改稿。开启后，模型请求可能耗时更长、使用更多 API 额度。',
-              'For complex drafts and revisions. Model requests may take longer and use more API tokens.',
-            )}
-          </p>
-        </div>
-      )}
       {(busy || notice) && (
         <div className="ppt-messages">
           {busy && (
@@ -213,6 +218,7 @@ export function PresentationWorkspace({
           {...runtime}
           sources={mode === 'generate' ? sources() : undefined}
           onEditCopy={onModeChange ? editGenerated : undefined}
+          prefill={prefill?.page === 'generate' ? prefill : undefined}
         />
       </div>
       <div className="ppt-mode" hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
@@ -277,6 +283,7 @@ export function PresentationWorkspace({
           <PresentationEdit
             {...runtime}
             sources={mode === 'edit' && !editingDraft ? sources(true) : undefined}
+            prefill={prefill?.page === 'edit' ? prefill : undefined}
           />
         </div>
         {draftCopy && (

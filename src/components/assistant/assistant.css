@@ -182,9 +182,22 @@ textarea.assistant-input:disabled {
   border-radius: var(--radius);
   overflow-wrap: anywhere;
 }
-.assistant-chip--static {
+.assistant-chip--static,
+.assistant-chip--setting {
   display: inline-flex;
   align-items: center;
+}
+/* A setting that is on, such as GPT-6 Pro reasoning, with its off button. */
+.assistant-chip--setting {
+  padding-inline-end: 2px;
+  color: var(--brand);
+}
+.assistant-chip--setting .ui-icon-button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  color: var(--muted);
 }
 /* A result card in the thread: bordered, with its write buttons kept inside it rather than
    pinned, since the box is what stays at the bottom. */
@@ -328,4 +341,20 @@ textarea.assistant-paste {
 .assistant-count {
   margin: 4px 0 0;
   text-align: end;
+}
+
+/* PowerPoint's More tools: its pages, with the way back to the conversation. */
+.more-tools-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.more-tools-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.more-tools > .ui-segmented {
+  margin-bottom: 16px;
 }

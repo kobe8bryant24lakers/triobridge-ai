@@ -220,9 +220,12 @@ export function wordAskTask(): TaskSpec {
   };
 }
 
-/** The tasks the assistant offers: Word adds Ask; Excel's are its workbench tasks. */
-export function assistantTasks(host: 'word' | 'excel'): TaskSpec[] {
-  return host === 'word' ? [...TASKS.word, wordAskTask()] : TASKS.excel;
+/**
+ * The text tasks the assistant offers: Word adds Ask; Excel's and PowerPoint's are their
+ * workbench tasks. PowerPoint's pill adds its card actions around these.
+ */
+export function assistantTasks(host: HostKind): TaskSpec[] {
+  return host === 'word' ? [...TASKS.word, wordAskTask()] : TASKS[host];
 }
 
 export function buildMessages(

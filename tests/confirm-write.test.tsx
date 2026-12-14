@@ -87,3 +87,23 @@ describe('the confirmation can open on a chosen way to write', () => {
     expect(screen.getByRole('radio', { name: /只写入/ })).not.toBeChecked();
   });
 });
+
+describe('the previews in the confirmation', () => {
+  stubDialogMethods();
+  it('names both previews and lets the keyboard reach them, to scroll long content', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行：很长的段落。`).join('\n');
+    render(
+      <ConfirmWrite
+        plan={{ label: '写入 Sheet1!B6', before: long, commit: vi.fn() }}
+        kind="formula"
+        output={long}
+        busy={false}
+        error=""
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    for (const name of ['目标当前内容', '即将写入的结果'])
+      expect(screen.getByRole('region', { name })).toHaveAttribute('tabindex', '0');
+  });
+});

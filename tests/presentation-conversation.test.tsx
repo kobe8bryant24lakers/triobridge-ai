@@ -4,13 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DeckGenerator } from '../src/components/DeckGenerator';
 import { PresentationEdit } from '../src/components/PresentationEdit';
 import { DataChart } from '../src/components/DataChart';
-import { PresentationWorkspace } from '../src/components/PresentationWorkspace';
 import * as modelClient from '../src/core/model-client';
 import { createDemoBridge } from '../src/office/demo';
 import type { PresentationRuntime } from '../src/components/presentation-runtime';
 import type { ChatMessage } from '../src/core/types';
 import { createDemoPresentation } from '../src/office/presentation-demo';
 import { setUiLanguage } from '../src/i18n';
+import { Workspace } from './helpers/workspace';
 
 function fixture() {
   const access = createDemoPresentation(vi.fn());
@@ -95,22 +95,15 @@ describe('PowerPoint multi-turn editing', () => {
         mode: 'generate' as const,
         onBusyChange: vi.fn(),
       };
-      const { rerender } = render(<PresentationWorkspace {...props} />);
-      const toggle = screen.getByRole('checkbox', { name: '使用 GPT-6 Pro 推理' });
-      expect(toggle).not.toBeChecked();
+      // Pro is the pane's setting now, turned on from the box's "+" menu.
+      const { rerender } = render(<Workspace {...props} />);
+      expect(screen.queryByRole('checkbox', { name: '使用 GPT-6 Pro 推理' })).toBeNull();
       await startDeck();
       expect(complete.mock.calls[0][4]).toBe('presentation-deck');
-      await userEvent.click(toggle);
+      rerender(<Workspace {...props} usePro />);
       await followUp('讲清楚如何验收');
       await waitFor(() => expect(screen.getByLabelText('文件标题')).toHaveValue('按需求演示'));
       expect(complete.mock.calls[1][4]).toBe('presentation-pro');
-      rerender(
-        <PresentationWorkspace
-          {...props}
-          model={{ ...model, baseUrl: 'https://custom.example/v1' }}
-        />,
-      );
-      expect(screen.queryByRole('checkbox', { name: '使用 GPT-6 Pro 推理' })).toBeNull();
     } finally {
       complete.mockRestore();
     }

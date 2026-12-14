@@ -2,7 +2,7 @@
 // side by side on desktop, keep a focused field clear of the pinned bar, and their tool
 // panels work from the keyboard.
 import { expect, test, type Page } from '@playwright/test';
-import { chooseApp, chooseTask } from './shell-helpers';
+import { chooseApp, openMoreTools } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 type Workflow = 'generate' | 'edit' | 'chart';
@@ -53,18 +53,19 @@ async function useLanguage(page: Page, language: Language) {
 async function runWorkflow(page: Page, workflow: Workflow, language: Language = 'zh-CN') {
   const copy = COPY[language];
   if (workflow === 'generate') {
+    await openMoreTools(page, copy.generate);
     await page.getByRole('textbox', { name: copy.brief, exact: true }).fill(copy.briefText);
     await page.getByRole('button', { name: copy.generateDeck, exact: true }).click();
     return page.getByRole('group', { name: copy.deckBar, exact: true });
   }
   if (workflow === 'edit') {
-    await chooseTask(page, copy.edit);
+    await openMoreTools(page, copy.edit);
     await page.getByRole('button', { name: copy.read, exact: true }).click();
     await page.getByRole('textbox', { name: copy.instructions }).fill(copy.instructionsText);
     await page.getByRole('button', { name: copy.propose, exact: true }).click();
     return page.getByRole('group', { name: copy.applyBar, exact: true });
   }
-  await chooseTask(page, copy.chart);
+  await openMoreTools(page, copy.chart);
   const data = page.getByLabel(copy.data);
   await data.fill((await data.getAttribute('placeholder'))!);
   return page.getByRole('group', { name: copy.chartBar, exact: true });
@@ -155,6 +156,7 @@ test('keyboard through a tool panel', async ({ page, browserName }) => {
   );
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=powerpoint');
+  await openMoreTools(page, '素材生成');
   const style = page.getByRole('button', { name: '样式', exact: true });
   await page.getByRole('button', { name: '模板', exact: true }).focus();
   await page.keyboard.press('Tab');
@@ -171,7 +173,7 @@ test('a file picker styled as a button centres its text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto('/');
   await chooseApp(page, 'PowerPoint');
-  await chooseTask(page, '编辑现有');
+  await openMoreTools(page, '编辑现有');
   // The picker is a label around a hidden file input; its text must sit mid-button.
   const offset = await page.getByLabel('打开 PPTX 工作副本').evaluate((input) => {
     const label = input.closest('label')!;

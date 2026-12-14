@@ -82,7 +82,7 @@ import { wordMarkdownFormat } from '../../offline/app/word-markdown.mjs';
 import { checkFigures } from '../core/figures';
 import { Button } from '../ui/Button';
 import { EditingConversation } from './EditingConversation';
-import { MaterialsPicker } from './MaterialsPicker';
+import { MaterialsPicker, type MaterialLibrary } from './MaterialsPicker';
 import { ReportPlan } from './ReportPlan';
 import {
   applyReportPlan,
@@ -140,6 +140,15 @@ export function Workbench({
   const presentationMode = savedPresentationMode ?? localPresentationMode;
   const setPresentationMode = onPresentationModeChange ?? setLocalPresentationMode;
   const [presentationBusy, setPresentationBusy] = useState(false);
+  // The PowerPoint workflows' files, shared across them.
+  const [presentationFiles, setPresentationFiles] = useState<MaterialContext>({
+    materials: [],
+    includeImages: false,
+  });
+  const [presentationLibrary, setPresentationLibrary] = useState<MaterialLibrary>({
+    materials: [],
+    issues: [],
+  });
   const [taskId, setTaskId] = useState(tasks[0].id);
   const task = tasks.find((item) => item.id === taskId)!;
   const [modelId, setModelId] = useState(
@@ -1133,6 +1142,11 @@ export function Workbench({
             mode={presentationMode}
             onModeChange={setPresentationMode}
             onBusyChange={setPresentationBusy}
+            context={presentationFiles}
+            onContextChange={setPresentationFiles}
+            library={presentationLibrary}
+            onLibraryChange={setPresentationLibrary}
+            usePro={false}
           />
         )}
         <div hidden={textHidden}>

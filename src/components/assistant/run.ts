@@ -69,11 +69,11 @@ const count = (length: number) =>
     `${length.toLocaleString()} ${length === 1 ? 'character' : 'characters'}`,
   );
 
-/** The chip for a read selection: its size in Word, its address in Excel. */
+/** The chip for a read selection: its address in Excel, its size in Word and PowerPoint. */
 export function contextLabel(snapshot: SelectionSnapshot, host: HostKind): string {
-  return host === 'word'
-    ? `${t('选区', 'Selection')} · ${count(snapshot.text.length)}`
-    : uiMessage(snapshot.label);
+  return host === 'excel'
+    ? uiMessage(snapshot.label)
+    : `${t('选区', 'Selection')} · ${count(snapshot.text.length)}`;
 }
 
 /** The chip for a formula's target cell and the table around it. */

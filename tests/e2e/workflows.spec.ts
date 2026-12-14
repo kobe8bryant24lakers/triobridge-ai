@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { chooseAction, chooseTask, openPage, send, startWith } from './shell-helpers';
+import { chooseAction, openPage, send, startWith } from './shell-helpers';
 
-// Word and Excel's box: a starter or a typed request, the result card, and a write that
-// happens on the click unless it would overwrite a filled cell or fills a column.
+// The box: a starter or a typed request, the result card, and a write that happens on the
+// click unless it would overwrite a filled cell or fills a column.
 
 const draft = (page: Page) => page.getByRole('region', { name: '草稿', exact: true });
 const noSideways = (page: Page) =>
@@ -73,69 +73,24 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   await expect(page.getByRole('group', { name: '回答 · 未使用' })).toBeVisible();
 });
 
-test('PowerPoint: structured outline, edit validation, and slide creation', async ({ page }) => {
+test('PowerPoint: an outline card, edit validation, and slide creation', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  await chooseTask(page, '文案与大纲');
-  await page.getByLabel('具体要求').fill('季度工作回顾');
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await expect(page.locator('.slide-outline > li')).toHaveCount(4);
-  await page.getByRole('button', { name: '编辑', exact: true }).click();
-  await page.getByRole('button', { name: '编辑 JSON', exact: true }).click();
-  const original = await page.getByLabel('编辑结果').inputValue();
-  await page.getByLabel('编辑结果').fill('{"slides":[]}');
-  await expect(page.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
-  await page.getByLabel('编辑结果').fill(original);
-  await page.getByRole('button', { name: '完成编辑' }).click();
-  await page.getByRole('button', { name: '创建幻灯片' }).click();
-  await page.getByRole('button', { name: '确认写入', exact: true }).click();
-  await expect(page.getByText('已写入', { exact: true })).toBeVisible();
-});
-
-// PowerPoint's text tasks still confirm a write, in the same dialog an overwritten Excel cell uses.
-test('keyboard users can inspect both overflowing confirmation previews', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/?demo-host=powerpoint');
-  await chooseTask(page, '文案与大纲');
-  await page.getByRole('radio', { name: '改写文案', exact: true }).click();
-  await page.getByRole('button', { name: '读取示例选区' }).click();
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await page.getByRole('button', { name: '编辑', exact: true }).click();
-  await page
-    .getByLabel('编辑结果')
-    .fill(
-      Array.from({ length: 30 }, (_, i) => `第 ${i + 1} 行：用于检查键盘滚动的长段落。`).join('\n'),
-    );
-  await page.getByRole('button', { name: '完成编辑' }).click();
-  // Write once and read it back, so the current text overflows too.
-  await page.getByRole('button', { name: '替换选区' }).click();
-  await page.getByRole('button', { name: '确认写入', exact: true }).click();
-  await page.getByRole('button', { name: '重新读取' }).click();
-  await page.getByRole('button', { name: '重新生成', exact: true }).click();
-  await page.getByRole('button', { name: '替换选区' }).click();
-  await expect(page.getByRole('button', { name: '返回检查' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '确认写入', exact: true })).toBeFocused();
-  await page.keyboard.press('Tab');
-  const before = page.getByRole('region', { name: '目标当前内容' });
-  const after = page.getByRole('region', { name: '即将写入的结果' });
-  for (const region of [before, after]) {
-    await expect(region).toBeFocused();
-    await page.keyboard.press('End');
-    await expect
-      .poll(() =>
-        region.evaluate(
-          (el) => el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1,
-        ),
-      )
-      .toBe(true);
-    await expect
-      .poll(() => region.evaluate((el) => getComputedStyle(el).outlineStyle))
-      .toBe('solid');
-    await page.keyboard.press('Tab');
-  }
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog')).not.toBeVisible();
+  await chooseAction(page, '演示大纲');
+  await send(page, '季度工作回顾');
+  const card = page.getByRole('region', { name: '大纲', exact: true });
+  await expect(card.locator('.slide-outline > li')).toHaveCount(4);
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  await card.getByRole('button', { name: '编辑 JSON', exact: true }).click();
+  const original = await card.getByLabel('编辑结果').inputValue();
+  await card.getByLabel('编辑结果').fill('{"slides":[]}');
+  await expect(card.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
+  await card.getByLabel('编辑结果').fill(original);
+  await card.getByRole('button', { name: '完成编辑' }).click();
+  // Creating slides happens on the click, as every write from the box does.
+  await card.getByRole('button', { name: '创建幻灯片' }).click();
+  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
 test('a stopped request and a model HTTP error both stay recoverable', async ({ page }) => {
