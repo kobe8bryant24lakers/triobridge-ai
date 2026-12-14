@@ -22,7 +22,7 @@ function ContextChip({ context }: { context: SentContext }) {
         onClick={() => setOpen(!open)}
       >
         {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        {context.label}
+        {context.label()}
       </button>
       {open && (
         <pre
@@ -55,7 +55,7 @@ export function RunMessages({ messages, redo }: RunMessagesProps) {
       {messages.map((message) => (
         <article key={message.id} className="assistant-message">
           <div className="assistant-message-head">
-            <p className="assistant-message-tag">{message.tag}</p>
+            <p className="assistant-message-tag">{message.tag()}</p>
             {redo && message.kind === 'request' && (
               <MenuButton
                 label={null}
@@ -100,7 +100,7 @@ export function FrozenSummary({ run }: { run: FrozenRun }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState<{ error?: string }>();
   const id = useId();
-  const summary = `${run.title} · ${OUTCOMES[run.outcome]()}`;
+  const summary = `${run.title()} · ${OUTCOMES[run.outcome]()}`;
   async function copy() {
     try {
       await copyText(run.text);

@@ -89,6 +89,27 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(box()).toHaveFocus();
   });
 
+  it('sent messages and earlier results follow a language switch', async () => {
+    const user = userEvent.setup();
+    act(() => setUiLanguage('en'));
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    await user.click(screen.getByRole('button', { name: 'Rewrite' }));
+    await screen.findByRole('region', { name: 'Draft' });
+    // A new request with Auto files the draft away as a one-line summary.
+    await user.click(screen.getByRole('button', { name: /^Action: / }));
+    await user.click(screen.getByRole('menuitemradio', { name: 'Auto' }));
+    const request = screen.getByRole('textbox', { name: 'Your request' });
+    fireEvent.change(request, { target: { value: 'Summarize this' } });
+    fireEvent.keyDown(request, { key: 'Enter' });
+    expect(await screen.findByRole('group', { name: 'Draft · Not used' })).toBeInTheDocument();
+    act(() => setUiLanguage('zh-CN'));
+    const thread = log();
+    expect(within(thread).getByRole('group', { name: '草稿 · 未使用' })).toBeInTheDocument();
+    const first = within(thread).getAllByRole('article')[0];
+    expect(within(first).getByText('改写润色')).toBeInTheDocument();
+    expect(within(first).getByRole('button', { name: /^选区 · .+ 字$/ })).toBeInTheDocument();
+  });
+
   it('routes a typed Excel question to Ask, and keeps focus in the box', async () => {
     renderAssistant(createDemoBridge('excel', vi.fn()));
     box().focus();

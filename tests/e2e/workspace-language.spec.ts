@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { chooseTask, send, startWith } from './shell-helpers';
 
 // Word and Excel: a request in English, then back to Chinese. The thread and the result stay,
-// and the card's title and buttons follow the language.
+// and the labels on the messages and the card follow the language.
 for (const host of ['word', 'excel'] as const)
   test(`${host} runs its English demo and keeps the thread when switching back to Chinese`, async ({
     page,
@@ -27,8 +27,6 @@ for (const host of ['word', 'excel'] as const)
     // The markup view names its changes in the interface language; compare the final text.
     if (host === 'word') await card.getByRole('radio', { name: 'Final', exact: true }).click();
     const draft = await content.innerText();
-    const thread = page.getByRole('log');
-    const sent = await thread.getByRole('article').first().innerText();
     await language.click();
     const after = page.getByRole('region', {
       name: host === 'word' ? '草稿' : '公式',
@@ -44,9 +42,14 @@ for (const host of ['word', 'excel'] as const)
         exact: true,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByRole('log', { name: '对话记录' }).getByRole('article').first(),
-    ).toHaveText(sent, { useInnerText: true });
+    // The sent message's labels follow the language; its words stay as typed.
+    const first = page.getByRole('log', { name: '对话记录' }).getByRole('article').first();
+    await expect(first.locator('.assistant-message-tag')).toHaveText(
+      host === 'word' ? '改写润色' : '生成公式',
+    );
+    if (host === 'word')
+      await expect(first.getByRole('button', { name: /^选区 · .+ 字$/ })).toBeVisible();
+    else await expect(first).toContainText('Sum B2:B4');
   });
 
 // PowerPoint's workbench keeps the source and the draft across the switch.

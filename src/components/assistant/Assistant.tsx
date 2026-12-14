@@ -466,10 +466,11 @@ export function Assistant({
     outcome: FrozenRun['outcome'] = written ? 'written' : copied ? 'copied' : 'unused',
   ) {
     if (!live) return;
+    const task = live.task;
     const finished: FrozenRun = {
       id: live.id,
       messages: live.messages,
-      title: resultTitle(live.task, host),
+      title: () => resultTitle(task, host),
       outcome,
       text: hasResult ? resultText(live.task.output, reviewed) : '',
       output: live.task.output,
@@ -550,14 +551,15 @@ export function Assistant({
       let target: FormulaTarget | undefined;
       if (paste) {
         source = paste;
-        context = { label: pastedLabel(paste), text: paste };
+        context = { label: () => pastedLabel(paste), text: paste };
       }
       if (runTask?.output === 'formula' && bridge.formulaTarget) {
         try {
-          target = await bridge.formulaTarget();
+          const found = await bridge.formulaTarget();
           if (disposed.current) return;
-          source = formulaSource(target, paste);
-          context = { label: targetLabel(target), text: source };
+          target = found;
+          source = formulaSource(found, paste);
+          context = { label: () => targetLabel(found), text: source };
         } catch (error) {
           if (disposed.current) return;
           readError = officeError(error);
@@ -573,7 +575,7 @@ export function Assistant({
             next = read;
             source = read.text;
             context = {
-              label: contextLabel(read, bridge.host),
+              label: () => contextLabel(read, bridge.host),
               text: read.text,
               warning: read.warning,
             };
@@ -607,6 +609,7 @@ export function Assistant({
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
       // A report takes the checked files with it; the run keeps them as they were sent.
       const runFiles = runTask.output === 'document' ? files : NO_FILES;
+      const sent = runTask;
       const run: Run = {
         id,
         task: runTask,
@@ -621,7 +624,12 @@ export function Assistant({
             id,
             kind: 'request',
             text: words,
-            tag: taskTag(runTask, runLanguage),
+            // The task's label in the language it is shown in.
+            tag: () =>
+              taskTag(
+                assistantTasks(host).find((item) => item.id === sent.id) ?? sent,
+                runLanguage,
+              ),
             context,
             files: runFiles.materials.length || undefined,
             error: error || undefined,
@@ -661,7 +669,7 @@ export function Assistant({
         ...live,
         messages: [
           ...live.messages,
-          { id, kind: 'refine', text: words, tag: t('修改结果', 'Refine') },
+          { id, kind: 'refine', text: words, tag: () => t('修改结果', 'Refine') },
         ],
       };
       setLive(run);

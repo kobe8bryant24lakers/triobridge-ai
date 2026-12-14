@@ -13,7 +13,8 @@ import type { MaterialContext } from '../../presentation/types';
 
 /** What a sent request read: its chip's label, and exactly the text the model received. */
 export interface SentContext {
-  label: string;
+  /** Read when shown, so the chip follows the interface language. */
+  label: () => string;
   text: string;
   /** A note about the read, such as tables and fields left out of a Word selection. */
   warning?: string;
@@ -25,8 +26,8 @@ export interface RunMessage {
   kind: 'request' | 'refine';
   /** The words typed, if any. */
   text: string;
-  /** The task that ran, such as 改写润色 or 翻译 → 英语. */
-  tag: string;
+  /** The task that ran, such as 改写润色 or 翻译 → 英语, in the interface language. */
+  tag: () => string;
   context?: SentContext;
   /** Reference files sent with the request. */
   files?: number;
@@ -53,7 +54,8 @@ export interface Run {
 export interface FrozenRun {
   id: number;
   messages: RunMessage[];
-  title: string;
+  /** The result's title, such as 草稿, in the interface language. */
+  title: () => string;
   outcome: 'written' | 'copied' | 'unused';
   /** The result as shown, for the expanded view and Copy. */
   text: string;
