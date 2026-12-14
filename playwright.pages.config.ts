@@ -5,14 +5,14 @@ export default defineConfig({
   outputDir: 'test-results/pages',
   fullyParallel: true,
   reporter: 'list',
-  use: { baseURL: 'http://127.0.0.1:34156/triobridge-ai/', trace: 'retain-on-failure' },
+  use: { baseURL: 'http://127.0.0.1:3118/triobridge-ai/', trace: 'retain-on-failure' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
   ],
   webServer: {
     command: 'node scripts/preview-pages.mjs',
-    url: 'http://127.0.0.1:34156/triobridge-ai/',
+    url: 'http://127.0.0.1:3118/triobridge-ai/',
     reuseExistingServer: false,
   },
 });
