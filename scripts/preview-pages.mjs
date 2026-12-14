@@ -4,7 +4,9 @@ import { extname, resolve, sep } from 'node:path';
 
 const root = resolve('dist-pages');
 const prefix = '/triobridge-ai/';
-const port = 34156;
+// Below the ports systems give outgoing connections (Linux from 32768, macOS and Windows from
+// 49152), one of which could be holding it; tests/pages.test.mjs checks this.
+const port = 3118;
 const types = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',

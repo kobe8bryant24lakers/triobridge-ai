@@ -57,3 +57,15 @@ test('site packaging copies only approved files for both languages and refuses s
     await rm(root, { recursive: true, force: true });
   }
 });
+
+// The Pages tests start their preview server on a fixed port. Linux gives outgoing connections
+// ports from 32768 up (macOS and Windows from 49152), so a fixed port there can still be held by
+// a connection left from the end-to-end run just before, and the server fails with EADDRINUSE.
+test('the Pages preview port matches its Playwright config and stays below the ports for outgoing connections', async () => {
+  const script = await readFile(new URL('../scripts/preview-pages.mjs', import.meta.url), 'utf8');
+  const config = await readFile(new URL('../playwright.pages.config.ts', import.meta.url), 'utf8');
+  const port = Number(/const port = (\d+);/.exec(script)?.[1]);
+  const urls = [...config.matchAll(/127\.0\.0\.1:(\d+)/g)].map((match) => Number(match[1]));
+  assert.deepEqual(urls, [port, port]);
+  assert.ok(port >= 1024 && port < 32768, `port ${port} should be from 1024 to 32767`);
+});
