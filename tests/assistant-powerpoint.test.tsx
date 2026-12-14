@@ -312,19 +312,6 @@ describe('the PowerPoint box', () => {
     expect(slides).not.toHaveBeenCalled();
   });
 
-  it('routes a slide change to More tools for now', async () => {
-    const user = userEvent.setup();
-    renderPpt();
-    await user.click(screen.getByRole('button', { name: '修改选中的页' }));
-    await say('标题改短');
-    const tools = await screen.findByRole('region', { name: '更多工具' });
-    expect(within(tools).getByRole('radio', { name: '编辑现有' })).toBeChecked();
-    expect(reply).not.toHaveBeenCalled();
-    // The instructions show once the slides are read, with the words in them.
-    await user.click(within(tools).getByRole('button', { name: '读取页面与对象' }));
-    expect(await within(tools).findByRole('textbox', { name: '编辑要求' })).toHaveValue('标题改短');
-  });
-
   it('speaks English in PowerPoint', async () => {
     const user = userEvent.setup();
     act(() => setUiLanguage('en'));

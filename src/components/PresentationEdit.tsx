@@ -94,7 +94,6 @@ export function PresentationEdit({
   entry,
   handle,
   onStatus,
-  prefill,
 }: PresentationRuntime & {
   initialCopy?: WorkingPresentation;
   /** The sources picker, shown in the inputs before the slide range. */
@@ -105,8 +104,6 @@ export function PresentationEdit({
   entry?: { words: string; snapshot: PresentationSnapshot };
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
-  /** A slide change from the box: its words go in the instructions. Temporary. */
-  prefill?: { id: number; words: string };
 }) {
   const card = variant === 'card';
   const editHeading = useRef<HTMLHeadingElement>(null);
@@ -164,9 +161,6 @@ export function PresentationEdit({
     [proposal, setProposal] = useState<EditProposal>(),
     [chosen, setChosen] = useState<Set<number>>(new Set()),
     [includeOrder, setIncludeOrder] = useState(true);
-  useEffect(() => {
-    if (prefill) setBrief(prefill.words);
-  }, [prefill]);
   const [planStamp, setPlanStamp] = useState(''),
     [needsRead, setNeedsRead] = useState(false),
     [confirmed, setConfirmed] = useState(false),

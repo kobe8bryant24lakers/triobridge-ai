@@ -3,12 +3,21 @@ import { t } from '../../../i18n';
 import { Button } from '../../../ui/Button';
 import { cx } from '../../../ui/cx';
 import { MessageBar } from '../../../ui/MessageBar';
+import type { CardKind } from './actions';
 
 /** The cards' titles in both languages, so a finished run's summary follows the language. */
 const TITLES: [string, string][] = [
   ['页面规划', 'Slide plan'],
   ['演示稿', 'Deck'],
+  ['幻灯片修改', 'Slide changes'],
 ];
+
+/** A card's title until its component reports one: a deck starts as its plan. */
+export function startTitle(kind: CardKind): string {
+  if (kind === 'deck') return t('页面规划', 'Slide plan');
+  if (kind === 'slides') return t('幻灯片修改', 'Slide changes');
+  return t('图表', 'Chart');
+}
 
 /** A card's title as shown now, for a finished run's summary. */
 export function cardTitle(title: string): () => string {

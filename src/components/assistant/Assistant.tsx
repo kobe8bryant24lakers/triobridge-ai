@@ -58,7 +58,7 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
-import type { Material, MaterialContext } from '../../presentation/types';
+import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
@@ -82,8 +82,11 @@ import { ConfirmWrite } from '../ConfirmWrite';
 import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../DeckGenerator';
 import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
 import { OutlineEditor } from '../OutlineEditor';
-import { openWorkingPresentation, type WorkingPresentation } from '../PresentationEdit';
-import type { Prefill } from '../PresentationWorkspace';
+import {
+  PresentationEdit,
+  openWorkingPresentation,
+  type WorkingPresentation,
+} from '../PresentationEdit';
 import { englishCount, type CardHandle, type CardStatus } from '../presentation-runtime';
 import { ReportEditor } from '../ReportEditor';
 import { ReportPlan } from '../ReportPlan';
@@ -92,9 +95,10 @@ import { chipsFor } from '../workbench/chips';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
-import { isCardKind, pastedSource, pptActions, type CardKind } from './powerpoint/actions';
+import { isCardKind, pastedSource, pptActions } from './powerpoint/actions';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
-import { PptCard, cardTitle } from './powerpoint/PptCard';
+import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
+import { isTextReadError, readSlides, slidesLabel } from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
 import { ResultCard } from './ResultCard';
 import {
@@ -149,6 +153,12 @@ const DENSE_SLIDE = 450;
 interface DeckEntry {
   brief: string;
   count: number;
+  pasted?: Material;
+}
+/** A slide change: its words, the slides read on Send, and text pasted with it. */
+interface SlidesEntry {
+  words: string;
+  snapshot: PresentationSnapshot;
   pasted?: Material;
 }
 
@@ -303,7 +313,6 @@ export function Assistant({
   const [moreMounted, setMoreMounted] = useState(false);
   const [morePage, setMorePage] = useState<MoreToolsPage>('generate');
   const [moreBusy, setMoreBusy] = useState(false);
-  const [prefill, setPrefill] = useState<Prefill>();
   const moreHeading = useRef<HTMLHeadingElement>(null);
   // A deck from the box continuing in a working copy, for More tools › 编辑现有.
   const [generatedCopy, setGeneratedCopy] = useState<{ id: number; copy: WorkingPresentation }>();
@@ -313,12 +322,13 @@ export function Assistant({
   // The deck design belongs to the pane: the next deck, and one after 放弃, start from it.
   const [deckDesign, setDeckDesign] = useState<DeckDesign>(DEFAULT_DESIGN);
   const active = Boolean(busy) || switchingModel;
-  // A deck works from the files attached now, and from text pasted with its request.
+  // A card works from the files attached now, and from text pasted with its request.
   const deckEntry = live?.card?.kind === 'deck' ? (live.card.entry as DeckEntry) : undefined;
+  const slidesEntry = live?.card?.kind === 'slides' ? (live.card.entry as SlidesEntry) : undefined;
+  const pastedWith = (deckEntry ?? slidesEntry)?.pasted;
   const cardContext = useMemo(
-    () =>
-      deckEntry?.pasted ? { ...files, materials: [...files.materials, deckEntry.pasted] } : files,
-    [files, deckEntry],
+    () => (pastedWith ? { ...files, materials: [...files.materials, pastedWith] } : files),
+    [files, pastedWith],
   );
   const ppt = usePresentationRuntime({
     context: cardContext,
@@ -639,8 +649,9 @@ export function Assistant({
           ));
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
       if (routed.id === 'deck') startDeck(routed, words, typed);
-      // A slide change or a chart: for now, its page in More tools, with the words.
-      else openCard(routed.id, words, typed);
+      else if (routed.id === 'slides') await startSlides(routed, words, typed);
+      // A chart: for now, its page in More tools.
+      else openChart(typed);
       return;
     }
     operation.current = true;
@@ -657,6 +668,8 @@ export function Assistant({
       let context: SentContext | undefined;
       let readError: string | undefined;
       let empty = '';
+      // Nothing was read because no text was selected: in PowerPoint, perhaps slides were.
+      let noText = false;
       let next: SelectionSnapshot | undefined;
       let target: FormulaTarget | undefined;
       if (paste) {
@@ -692,9 +705,11 @@ export function Assistant({
           } else {
             void read.dispose?.().catch(() => {});
             empty = host === 'excel' ? EMPTY_RANGE : NO_SELECTION;
+            noText = true;
           }
         } catch (error) {
           if (disposed.current) return;
+          noText = isTextReadError(error);
           if (isEmptySelection(error)) empty = officeError(error);
           else readError = officeError(error);
         }
@@ -714,6 +729,14 @@ export function Assistant({
         (runTask.output === 'formula' && Boolean(bridge.formulaTarget) && !target) ||
         (runTask.needsSource && !source.trim());
       const error = readError ?? (blocked ? empty : undefined);
+      // PowerPoint's rewrite and organize need text selected inside a slide. With slides
+      // selected instead, the message offers to change those slides with the same words.
+      const offerSlides =
+        host === 'powerpoint' &&
+        noText &&
+        Boolean(error) &&
+        (runTask.id === 'rewrite' || runTask.id === 'organize') &&
+        Boolean(bridge.presentation?.capabilities.read);
       const id = ++ids.current;
       const runLanguage =
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
@@ -729,6 +752,7 @@ export function Assistant({
         snapshot: next,
         formulaTarget: target,
         files: runFiles,
+        offerSlides,
         messages: [
           {
             id,
@@ -1228,16 +1252,68 @@ export function Assistant({
     requestAnimationFrame(() => input.current?.focus());
   }
 
-  /**
-   * For now, a slide change or a chart opens its page in More tools, with a slide change's
-   * words in its instructions.
-   */
-  function openCard(kind: Exclude<CardKind, 'deck'>, words: string, typed: boolean) {
-    const page: MoreToolsPage = kind === 'slides' ? 'edit' : 'chart';
-    if (page === 'edit' && words) setPrefill({ id: ++ids.current, words });
+  /** For now, a chart opens its page in More tools. */
+  function openChart(typed: boolean) {
     if (typed) setText('');
     setActionId('default');
-    openMoreTools(page);
+    openMoreTools('chart');
+  }
+
+  /**
+   * 修改选中的页: reads the slides on Send (the selected ones, or the whole deck when the words
+   * ask) and opens a proposal card from them, with pasted text as one more source. A read that
+   * fails stays on the message with 重试, and the model isn't asked.
+   */
+  async function startSlides(task: TaskSpec, words: string, typed: boolean) {
+    const paste = pasted.trim() ? pasted : '';
+    operation.current = true;
+    setBusy('reading');
+    setNotice(undefined);
+    let read: PresentationSnapshot | undefined;
+    let error: string | undefined;
+    try {
+      read = await readSlides(bridge.presentation, words);
+    } catch (failure) {
+      error = officeError(failure);
+    } finally {
+      operation.current = false;
+      if (!disposed.current) setBusy('');
+    }
+    if (disposed.current) return;
+    const slides = read;
+    const id = ++ids.current;
+    const entry: SlidesEntry | undefined = slides && {
+      words,
+      snapshot: slides,
+      ...(paste ? { pasted: pastedSource(paste) } : {}),
+    };
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: entry && { kind: 'slides', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: slides && (() => slidesLabel(slides)),
+          error,
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setFilesOpen(false);
+    setFilesError('');
   }
 
   /**
@@ -1799,11 +1875,20 @@ export function Assistant({
                       ? { onRetry: resend, disabled: active }
                       : undefined
                   }
+                  instead={
+                    live.offerSlides
+                      ? {
+                          label: t('改为修改选中的页', 'Change the selected slides instead'),
+                          onSelect: () => redo('slides'),
+                          disabled: active,
+                        }
+                      : undefined
+                  }
                 />
-                {deckEntry && (
+                {live.card && (
                   <PptCard
                     panelRef={card}
-                    title={cardStatus?.title ?? t('页面规划', 'Slide plan')}
+                    title={cardStatus?.title ?? startTitle(live.card.kind)}
                     count={cardStatus?.count}
                     status={
                       cardStatus?.written
@@ -1827,17 +1912,29 @@ export function Assistant({
                     onDiscard={discard}
                     discardDisabled={active}
                   >
-                    <DeckGenerator
-                      key={live.id}
-                      {...ppt.runtime}
-                      variant="card"
-                      entry={deckEntry}
-                      design={deckDesign}
-                      onDesignChange={setDeckDesign}
-                      handle={cardHandle}
-                      onStatus={setCardStatus}
-                      onEditCopy={editGenerated}
-                    />
+                    {deckEntry && (
+                      <DeckGenerator
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={deckEntry}
+                        design={deckDesign}
+                        onDesignChange={setDeckDesign}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                        onEditCopy={editGenerated}
+                      />
+                    )}
+                    {slidesEntry && (
+                      <PresentationEdit
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={slidesEntry}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                      />
+                    )}
                   </PptCard>
                 )}
                 {showCard && task && (
@@ -2063,7 +2160,6 @@ export function Assistant({
           onBusyChange={setMoreBusy}
           page={morePage}
           onPageChange={setMorePage}
-          prefill={prefill}
           generated={generatedCopy}
         />
       )}

@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
 import { templateBytes } from '../template-fixture';
-import { openMoreTools } from './shell-helpers';
+import { openMoreTools, send } from './shell-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -190,6 +190,22 @@ test('existing pages support selective real object changes, quick replacements a
   await page.getByLabel('编辑要求', { exact: true }).fill('改成另一个要求');
   await expect(page.getByRole('button', { name: '应用所选 1 项改动' })).toBeDisabled();
 });
+test('changes the selected slides from the box', async ({ page }) => {
+  await page.getByRole('button', { name: '返回对话', exact: true }).click();
+  await send(page, '更简洁');
+  // Send reads the selected slides; the message says what was read.
+  const log = page.getByRole('log', { name: '对话记录' });
+  await expect(log.getByText('选中的 1 页 · 4 个对象', { exact: true })).toBeVisible();
+  const card = page.getByRole('region', { name: '幻灯片修改', exact: true });
+  await expect(card.locator('.change-after')).toContainText('季度业务回顾 · 精简版');
+  // A text change applies at once, without asking.
+  await card.getByRole('button', { name: '应用所选 1 项改动', exact: true }).click();
+  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByRole('button', { name: '确认应用改动' })).toHaveCount(0);
+  await page.getByText('查看模拟文档 · 已应用的内容').click();
+  await expect(page.locator('.demo-document pre')).toContainText('季度业务回顾 · 精简版');
+});
+
 test('data charts preserve underlying zero/negative/missing values and reject invalid pie data', async ({
   page,
 }) => {

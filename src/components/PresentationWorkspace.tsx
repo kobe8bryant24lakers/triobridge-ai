@@ -23,15 +23,6 @@ import type { PresentationRuntime } from './presentation-runtime';
 
 export type PresentationMode = 'generate' | 'edit' | 'chart' | 'text';
 
-/**
- * Words sent from the box, put in the slide change's instructions. A new id applies them
- * again. Temporary: the slide-change card replaces this.
- */
-export interface Prefill {
-  id: number;
-  words: string;
-}
-
 export function PresentationWorkspace({
   bridge,
   model,
@@ -45,7 +36,6 @@ export function PresentationWorkspace({
   library,
   onLibraryChange,
   usePro,
-  prefill,
   generated,
 }: {
   bridge: HostBridge;
@@ -63,7 +53,6 @@ export function PresentationWorkspace({
   onLibraryChange: (library: MaterialLibrary) => void;
   /** GPT-6 Pro reasoning for every model request, as the pane's setting has it. */
   usePro: boolean;
-  prefill?: Prefill;
   /** A working copy of a deck generated in the box, opened for editing. A new id opens it. */
   generated?: { id: number; copy: WorkingPresentation };
 }) {
@@ -83,10 +72,6 @@ export function PresentationWorkspace({
   const operation = useRef<AbortController | null>(null),
     alive = useRef(true);
   const modelStamp = `${model?.id || '__demo__'}:${model?.model || ''}`;
-  // A slide change from the box is about the open presentation, not the working copy.
-  useEffect(() => {
-    if (prefill) setEditingDraft(false);
-  }, [prefill]);
   // A deck from the box continues in a working copy, as one generated here does.
   useEffect(() => {
     if (!generated) return;
@@ -289,7 +274,6 @@ export function PresentationWorkspace({
           <PresentationEdit
             {...runtime}
             sources={mode === 'edit' && !editingDraft ? sources(true) : undefined}
-            prefill={prefill}
           />
         </div>
         {draftCopy && (
