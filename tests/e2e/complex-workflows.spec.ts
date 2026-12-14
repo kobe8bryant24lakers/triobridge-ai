@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { chooseAction, chooseApp, chooseTask, send, startWith } from './shell-helpers';
+import { chooseAction, chooseApp, send, startWith } from './shell-helpers';
 
 test('Word structured report: inspect, edit paragraphs and tables, and write it as reviewed', async ({
   page,
@@ -68,27 +68,28 @@ test('PowerPoint twelve-page outline can be reordered and repaired without JSON'
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  await chooseTask(page, '文案与大纲');
+  // The sample choice starts a fresh assistant, so it comes before the request.
   await page.getByLabel('示例文档').selectOption('complex');
-  await page.getByLabel('具体要求').fill('12 页验收汇报');
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
-  await expect(page.locator('.slide-outline > li')).toHaveCount(12);
-  await page.getByRole('button', { name: '编辑', exact: true }).click();
-  await expect(page.getByRole('button', { name: '添加一页（12 / 12）' })).toBeDisabled();
-  await page.getByRole('button', { name: '下移第 1 页', exact: true }).click();
-  await expect(page.getByLabel('第 1 页标题', { exact: true })).toHaveValue('验收范围');
-  await page.getByLabel('第 1 页标题', { exact: true }).fill('');
-  await expect(page.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
-  await expect(page.getByLabel('第 1 页标题', { exact: true })).toBeVisible();
-  await page.getByLabel('第 1 页标题', { exact: true }).fill('验收范围修订');
-  await page.getByRole('button', { name: '完成编辑' }).click();
-  await page.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(page.getByRole('region', { name: '即将写入的结果' })).toContainText(
-    '12. 验收确认与行动清单',
-  );
-  await expect(page.getByRole('region', { name: '即将写入的结果' })).not.toContainText('"bullets"');
-  await page.keyboard.press('Escape');
-  await expect(page.getByRole('button', { name: '创建幻灯片' })).toBeFocused();
+  await chooseAction(page, '演示大纲');
+  await send(page, '12 页验收汇报');
+  const card = page.getByRole('region', { name: '大纲', exact: true });
+  await expect(card.locator('.slide-outline > li')).toHaveCount(12);
+  await card.getByRole('button', { name: '编辑', exact: true }).click();
+  await expect(card.getByRole('button', { name: '添加一页（12 / 12）' })).toBeDisabled();
+  await card.getByRole('button', { name: '下移第 1 页', exact: true }).click();
+  await expect(card.getByLabel('第 1 页标题', { exact: true })).toHaveValue('验收范围');
+  await card.getByLabel('第 1 页标题', { exact: true }).fill('');
+  await expect(card.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
+  await expect(card.getByLabel('第 1 页标题', { exact: true })).toBeVisible();
+  await card.getByLabel('第 1 页标题', { exact: true }).fill('验收范围修订');
+  await card.getByRole('button', { name: '完成编辑' }).click();
+  await expect(card.locator('.slide-outline > li').first()).toContainText('验收范围修订');
+  // Creating slides happens on the click, as every write from the box does.
+  await card.getByRole('button', { name: '创建幻灯片' }).click();
+  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('.demo-document pre')).toContainText('验收范围修订');
+  await expect(page.locator('.demo-document pre')).toContainText('验收确认与行动清单');
 });
 
 test('the conversation survives Settings and the Guide, and a stopped request keeps the last result', async ({

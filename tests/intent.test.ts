@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTask, isQuestion, targetLanguage } from '../src/core/intent';
+import { chooseTask, isQuestion, slideCount, slideScope, targetLanguage } from '../src/core/intent';
 import { assistantTasks, wordAskTask } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
 
@@ -47,6 +47,91 @@ describe('chooseTask picks a task from the request and what was read', () => {
     expect(choice.taskId).toBe(task);
     expect(choice.language).toBe(language);
     expect(choice.reason).toBeTruthy();
+  });
+});
+
+describe('PowerPoint', () => {
+  const route = (text: string, files = false) =>
+    chooseTask('powerpoint', text, { selection: false, files });
+
+  it.each([
+    '做一份季度经营汇报 PPT，10 页',
+    '帮我做一套产品发布会演示',
+    '生成 8 页幻灯片介绍新产品',
+    '制作一个培训课件',
+    'make a 10-slide deck about Q3 results',
+    'Create a presentation for the board',
+    'build slides about our roadmap',
+    'make me a deck on hiring',
+    'make a deck with an agenda slide',
+  ])('routes deck requests to deck: %s', (text) => {
+    expect(route(text)).toMatchObject({ taskId: 'deck', reason: 'deck' });
+  });
+
+  it.each([
+    'make all slides shorter',
+    'make the slides consistent',
+    '这页幻灯片做得更紧凑',
+    '把所有幻灯片的字体统一',
+    'make slide 3 shorter',
+    '更简洁',
+    '背景换成深蓝',
+    '润色第 2 页的文字',
+  ])('routes slide edits that mention slides to slides: %s', (text) => {
+    expect(route(text)).toMatchObject({ taskId: 'slides', reason: 'default' });
+  });
+
+  it.each([
+    ['用柱状图展示各区域销售额', 'chart'],
+    // 柱形图 is what the chart builder and Office call a column chart.
+    ['把这些数据做成柱形图', 'chart'],
+    ['Plot revenue by month', 'chart'],
+    ['生成一份项目复盘的演示大纲', 'outline'],
+    ['写一个提纲', 'outline'],
+    ['Outline a talk on onboarding', 'outline'],
+    ['write an agenda for Monday', 'outline'],
+    ['整理成要点', 'organize'],
+    ['Turn this into bullet points', 'organize'],
+    ['润色这段文案', 'rewrite'],
+    ['Polish this paragraph', 'rewrite'],
+  ])('routes charts, outlines, key points and text rewrites: %s → %s', (text, task) => {
+    expect(route(text).taskId).toBe(task);
+  });
+
+  it('routes to deck when files are attached', () => {
+    expect(route('季度经营汇报', true)).toEqual({ taskId: 'deck', reason: 'files' });
+  });
+
+  it.each([
+    ['做 10 页', 10],
+    ['十二页', 12],
+    ['两页', 2],
+    ['二十页', 20],
+    ['10 张幻灯片', 10],
+    ['a 10-slide deck', 10],
+    ['five slides', 5],
+    ['a 6-page deck', 6],
+    ['第 3 页改短一点', 8],
+    ['make slides 2–4 shorter', 8],
+    ['做一份 PPT，每一页都要有图表', 8],
+    ['加三张图', 8],
+    ['30 页', 20],
+    ['1 页', 2],
+    ['季度经营汇报', 8],
+  ])('reads the page count: %s → %d', (text, count) => {
+    expect(slideCount(text)).toBe(count);
+  });
+
+  it.each([
+    ['整份统一字体', 'all'],
+    ['Use one font on every slide', 'all'],
+    ['第 3 页改短一点', 'all'],
+    ['make slides 2–4 shorter', 'all'],
+    ['the whole deck', 'all'],
+    ['更简洁', 'selected'],
+    ['make this slide shorter', 'selected'],
+  ])('reads the scope: %s → %s', (text, scope) => {
+    expect(slideScope(text)).toBe(scope);
   });
 });
 

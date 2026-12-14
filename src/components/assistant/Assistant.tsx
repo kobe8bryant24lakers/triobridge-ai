@@ -2,17 +2,18 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getUiLanguage, t, useUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import { wordMarkdownFormat } from '../../../offline/app/word-markdown.mjs';
+import { supportsPresentationPro } from '../../../scripts/model-protocol.mjs';
 import {
   appendEditingTurn,
   buildEditingFollowUp,
   type EditingTurn,
 } from '../../core/editing-conversation';
 import { checkFigures } from '../../core/figures';
-import { TRANSLATION_LANGUAGES, chooseTask, targetLanguage } from '../../core/intent';
+import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
 import { complete } from '../../core/model-client';
 import { customFormatSuffix } from '../../core/model-presets';
-import { parseFormula } from '../../core/output';
+import { parseFormula, parseOutline } from '../../core/output';
 import type { ProfileState } from '../../core/profile-store';
 import {
   applyReportPlan,
@@ -43,10 +44,13 @@ import {
 import type {
   FormulaTarget,
   HostBridge,
+  HostKind,
   OutputKind,
   ReportContent,
   SelectionSnapshot,
+  SlideContent,
   TableContent,
+  TaskSpec,
   WriteKind,
   WritePlan,
 } from '../../core/types';
@@ -54,7 +58,7 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
-import type { MaterialContext } from '../../presentation/types';
+import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
@@ -65,15 +69,26 @@ import {
   FileText,
   FolderOpen,
   ListOrdered,
+  PanelsTopLeft,
   Pencil,
   ShieldCheck,
+  Sparkles,
   X,
 } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { MessageBar } from '../../ui/MessageBar';
 import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
+import { DataChart } from '../DataChart';
+import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../DeckGenerator';
 import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
+import { OutlineEditor } from '../OutlineEditor';
+import {
+  PresentationEdit,
+  openWorkingPresentation,
+  type WorkingPresentation,
+} from '../PresentationEdit';
+import { englishCount, type CardHandle, type CardStatus } from '../presentation-runtime';
 import { ReportEditor } from '../ReportEditor';
 import { ReportPlan } from '../ReportPlan';
 import { TableEditor } from '../TableEditor';
@@ -81,6 +96,18 @@ import { chipsFor } from '../workbench/chips';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
+import { isCardKind, pastedSource, pptActions } from './powerpoint/actions';
+import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
+import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
+import {
+  NO_CHART_DATA,
+  chartSource,
+  isTextReadError,
+  readSlides,
+  slidesLabel,
+  type ChartSource,
+} from './powerpoint/read';
+import { usePresentationRuntime } from './powerpoint/runtime';
 import { ResultCard } from './ResultCard';
 import {
   copyText,
@@ -125,6 +152,29 @@ const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
 const structured = (output: OutputKind) =>
   output === 'document' || output === 'table' || output === 'outline';
 const NO_REJECTIONS: ReadonlySet<number> = new Set();
+/** What the pill offers: PowerPoint's card actions sit around its text tasks. */
+const tasksFor = (host: HostKind): TaskSpec[] =>
+  host === 'powerpoint' ? pptActions() : assistantTasks(host);
+/** An outline slide with more text than this may shrink when PowerPoint fits it. */
+const DENSE_SLIDE = 450;
+/** What a deck card starts from: the words, the page count read from them, and any paste. */
+interface DeckEntry {
+  brief: string;
+  count: number;
+  pasted?: Material;
+}
+/** A slide change: its words, the slides read on Send, and text pasted with it. */
+interface SlidesEntry {
+  words: string;
+  snapshot: PresentationSnapshot;
+  pasted?: Material;
+}
+/** A chart: its words, and its data, pasted or a file table's id. */
+interface ChartEntry {
+  words: string;
+  source: string;
+  pasted: string;
+}
 
 /** A refined result replaces the draft only if it is a usable result of the same kind. */
 function checkRefined(output: OutputKind, text: string) {
@@ -139,6 +189,7 @@ function checkRefined(output: OutputKind, text: string) {
   if (output === 'document') parseReport(text);
   if (output === 'table') parseTable(text);
   if (output === 'formula') parseFormula(text);
+  if (output === 'outline') parseOutline(text);
 }
 
 /** The name a translation request gives its target, in the interface language. */
@@ -155,8 +206,9 @@ function focusIsLost() {
 }
 
 /**
- * Word and Excel's pane: one request box with starters, the conversation above it, and the
- * model in the header. Nothing is read before Send, and nothing is written without a click.
+ * The pane for Word, Excel and PowerPoint: one request box with starters, the conversation
+ * above it, and the model in the header. Nothing is read before Send, and nothing is written
+ * without a click. PowerPoint's full tools are a page of their own, More tools.
  */
 export function Assistant({
   bridge,
@@ -168,9 +220,9 @@ export function Assistant({
   onDemoScenarioChange,
   header,
 }: AssistantProps) {
-  const host = bridge.host === 'excel' ? 'excel' : 'word';
+  const host = bridge.host;
   const uiLanguage = useUiLanguage();
-  const tasks = assistantTasks(host);
+  const tasks = tasksFor(host);
   const [modelId, setModelId] = useState(
     profiles.activeId || (bridge.mode === 'demo' ? DEMO_MODEL : ''),
   );
@@ -222,6 +274,7 @@ export function Assistant({
   const [editing, setEditing] = useState(false);
   const [reportDraft, setReportDraft] = useState<ReportContent | null>(null);
   const [tableDraft, setTableDraft] = useState<TableContent | null>(null);
+  const [slideDraft, setSlideDraft] = useState<SlideContent[] | null>(null);
   // A table cell typed but not applied: refining or writing would miss it.
   const [pendingCell, setPendingCell] = useState(false);
   const editOriginal = useRef({ text: '', written: false });
@@ -261,34 +314,72 @@ export function Assistant({
   const operation = useRef(false);
   const disposed = useRef(false);
   const ids = useRef(0);
+  // PowerPoint's GPT-6 Pro reasoning: on for the model it was turned on for, for every request.
+  const [proProfile, setProProfile] = useState<string>();
+  const proAvailable =
+    host === 'powerpoint' &&
+    !isDemoModel &&
+    Boolean(model && supportsPresentationPro(model.baseUrl, model.apiFormat, model.model));
+  const modelStamp = `${model?.id || DEMO_MODEL}:${model?.model || ''}`;
+  const usePro = proAvailable && proProfile === modelStamp;
+  // PowerPoint's More tools: shown instead of the conversation, mounted from its first opening.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreMounted, setMoreMounted] = useState(false);
+  const [morePage, setMorePage] = useState<MoreToolsPage>('slides');
+  const [moreBusy, setMoreBusy] = useState(false);
+  const moreHeading = useRef<HTMLHeadingElement>(null);
+  // A deck from the box continuing in a working copy, for More tools › 工作副本.
+  const [generatedCopy, setGeneratedCopy] = useState<{ id: number; copy: WorkingPresentation }>();
+  // PowerPoint's cards: what the live one says about itself, and how a reply reaches it.
+  const [cardStatus, setCardStatus] = useState<CardStatus>();
+  const cardHandle = useRef<CardHandle>(null);
+  // The deck design belongs to the pane: the next deck, and one after 放弃, start from it.
+  const [deckDesign, setDeckDesign] = useState<DeckDesign>(DEFAULT_DESIGN);
   const active = Boolean(busy) || switchingModel;
+  // A card works from the files attached now, and from text pasted with its request.
+  const deckEntry = live?.card?.kind === 'deck' ? (live.card.entry as DeckEntry) : undefined;
+  const slidesEntry = live?.card?.kind === 'slides' ? (live.card.entry as SlidesEntry) : undefined;
+  const chartEntry = live?.card?.kind === 'chart' ? (live.card.entry as ChartEntry) : undefined;
+  const pastedWith = (deckEntry ?? slidesEntry)?.pasted;
+  const cardContext = useMemo(
+    () => (pastedWith ? { ...files, materials: [...files.materials, pastedWith] } : files),
+    [files, pastedWith],
+  );
+  const ppt = usePresentationRuntime({
+    context: cardContext,
+    access: bridge.presentation,
+    busy: active,
+    demo: isDemoModel,
+    modelStamp,
+    model,
+    pro: usePro,
+    operation,
+    controller: request,
+    disposed,
+    onBusy: setBusy,
+    checkModel,
+  });
+  // The pane is busy while the box or a More tools operation runs.
+  const paneBusy = active || moreBusy;
   const hasResult = Boolean(resultModel);
   const task = live?.task;
 
-  const refinable = Boolean(live) && hasResult;
+  // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
+  const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
+  const liveWritten = live?.card ? Boolean(cardStatus?.written) : written;
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
     ...(refinable ? [{ id: 'refine', label: t('修改结果', 'Refine') }] : []),
     ...tasks.map(({ id, label }) => ({ id, label })),
   ];
   const actionChoice =
-    actionId === 'default' ? (refinable && !written ? 'refine' : 'auto') : actionId;
+    actionId === 'default' ? (refinable && !liveWritten ? 'refine' : 'auto') : actionId;
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
-    action.id === 'auto'
-      ? host === 'excel'
-        ? t(
-            '选中数据后提问，例如：哪个区域增长最快？',
-            'Select data and ask, e.g. which region grew fastest?',
-          )
-        : t(
-            '选中内容后输入要求，例如：更正式一些',
-            'Select something, then say what you want, e.g. make it more formal',
-          )
-      : action.id === 'refine'
-        ? t('要怎么改？例如：再短一点', 'How should it change? For example: shorter')
-        : taskPlaceholder(action.id, host);
+    action.id === 'refine'
+      ? t('要怎么改？例如：再短一点', 'How should it change? For example: shorter')
+      : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto and Refine need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -296,9 +387,10 @@ export function Assistant({
     (action.id === 'refine' ? !pendingCell : !pasteTooLong) &&
     (Boolean(text.trim()) || Boolean(pinnedTask && !pinnedTask.needsInstruction));
 
-  const { report, table, formatError } = useMemo((): {
+  const { report, table, slides, formatError } = useMemo((): {
     report?: ReportContent;
     table?: TableContent;
+    slides?: SlideContent[];
     formatError: string;
   } => {
     if (!hasResult || !task) return { formatError: '' };
@@ -316,6 +408,7 @@ export function Assistant({
     try {
       if (task.output === 'document') return { report: parseReport(result), formatError: '' };
       if (task.output === 'table') return { table: parseTable(result), formatError: '' };
+      if (task.output === 'outline') return { slides: parseOutline(result), formatError: '' };
       if (task.output === 'formula') parseFormula(result);
       return { formatError: '' };
     } catch (error) {
@@ -384,9 +477,14 @@ export function Assistant({
   }, [hasResult, task, report, finalText, source, instruction, sentFiles, keepsFigures]);
 
   useEffect(() => {
-    onBusyChange(active);
+    onBusyChange(paneBusy);
     return () => onBusyChange(false);
-  }, [active, onBusyChange]);
+  }, [paneBusy, onBusyChange]);
+  // Pro stays with the model it was turned on for: another model, even the same one again
+  // later, starts without it.
+  useEffect(() => {
+    setProProfile((current) => (current === modelStamp ? current : undefined));
+  }, [modelStamp]);
   useEffect(() => {
     setModelId(profiles.activeId || (bridge.mode === 'demo' ? DEMO_MODEL : ''));
   }, [profiles.activeId, bridge.mode]);
@@ -419,6 +517,12 @@ export function Assistant({
     }
     if (focusIsLost()) panel.focus({ preventScroll: true });
   }, [revealed]);
+  // A card comes into view as a result does when it first shows something, and when what it
+  // shows changes kind, as a plan becoming a deck.
+  const cardShown = live?.card && cardStatus?.ready ? `${live.id}:${cardStatus.title}` : '';
+  useEffect(() => {
+    if (cardShown) setRevealed((count) => count + 1);
+  }, [cardShown]);
   // A notice in the card's footer, such as 已写入 or a failed write, comes up above the box.
   useEffect(() => {
     const footer = cardNotice && card.current?.querySelector('.action-footer');
@@ -466,6 +570,23 @@ export function Assistant({
     outcome: FrozenRun['outcome'] = written ? 'written' : copied ? 'copied' : 'unused',
   ) {
     if (!live) return;
+    if (live.card) {
+      const status = cardStatus;
+      setFrozen((list) => [
+        ...list,
+        {
+          id: live.id,
+          messages: live.messages,
+          title: cardTitle(status?.title ?? ''),
+          outcome: status?.written ? 'written' : 'unused',
+          text: status?.text ?? '',
+          output: live.task.output,
+          result: status?.text ?? '',
+        },
+      ]);
+      releaseSnapshot();
+      return;
+    }
     const task = live.task;
     const finished: FrozenRun = {
       id: live.id,
@@ -499,6 +620,7 @@ export function Assistant({
     setEditing(false);
     setReportDraft(null);
     setTableDraft(null);
+    setSlideDraft(null);
     setPendingCell(false);
     setDecisions({ result: '', rejected: NO_REJECTIONS });
     setMarkupView('markup');
@@ -506,6 +628,8 @@ export function Assistant({
     setPreviousOutline(undefined);
     setOutlineOpen(false);
     dismissPlan();
+    setCardStatus(undefined);
+    ppt.reset();
   }
 
   /**
@@ -527,26 +651,39 @@ export function Assistant({
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
     if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
+    // Excel's and PowerPoint's rules read only the words, so their task is known before reading.
+    const routed =
+      chosen ??
+      (host === 'word'
+        ? undefined
+        : tasks.find(
+            (item) =>
+              item.id ===
+              chooseTask(host, words, { selection: false, files: files.materials.length > 0 })
+                .taskId,
+          ));
+    if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
+      if (routed.id === 'deck') startDeck(routed, words, typed);
+      else if (routed.id === 'slides') await startSlides(routed, words, typed);
+      else startChart(routed, words, typed);
+      return;
+    }
     operation.current = true;
     setBusy('reading');
     setNotice(undefined);
     let generating: Run | undefined;
     try {
       const paste = pasted.trim() ? pasted : '';
-      // Excel's rules read only the words, so its task is known before reading.
-      let runTask =
-        chosen ??
-        (host === 'excel'
-          ? tasks.find(
-              (item) =>
-                item.id === chooseTask('excel', words, { selection: false, files: false }).taskId,
-            )
-          : undefined);
+      let runTask = routed;
+      // PowerPoint's outline works from the words, and pasted text if any: nothing is read.
+      const readsSelection = !(host === 'powerpoint' && runTask?.output === 'outline');
       let language = pinned?.language;
       let source = '';
       let context: SentContext | undefined;
       let readError: string | undefined;
       let empty = '';
+      // Nothing was read because no text was selected: in PowerPoint, perhaps slides were.
+      let noText = false;
       let next: SelectionSnapshot | undefined;
       let target: FormulaTarget | undefined;
       if (paste) {
@@ -564,7 +701,7 @@ export function Assistant({
           if (disposed.current) return;
           readError = officeError(error);
         }
-      } else if (!paste) {
+      } else if (!paste && readsSelection) {
         try {
           const read = await bridge.readSelection();
           if (disposed.current) {
@@ -582,9 +719,11 @@ export function Assistant({
           } else {
             void read.dispose?.().catch(() => {});
             empty = host === 'excel' ? EMPTY_RANGE : NO_SELECTION;
+            noText = true;
           }
         } catch (error) {
           if (disposed.current) return;
+          noText = isTextReadError(error);
           if (isEmptySelection(error)) empty = officeError(error);
           else readError = officeError(error);
         }
@@ -604,6 +743,14 @@ export function Assistant({
         (runTask.output === 'formula' && Boolean(bridge.formulaTarget) && !target) ||
         (runTask.needsSource && !source.trim());
       const error = readError ?? (blocked ? empty : undefined);
+      // PowerPoint's rewrite and organize need text selected inside a slide. With slides
+      // selected instead, the message offers to change those slides with the same words.
+      const offerSlides =
+        host === 'powerpoint' &&
+        noText &&
+        Boolean(error) &&
+        (runTask.id === 'rewrite' || runTask.id === 'organize') &&
+        Boolean(bridge.presentation?.capabilities.read);
       const id = ++ids.current;
       const runLanguage =
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
@@ -619,6 +766,7 @@ export function Assistant({
         snapshot: next,
         formulaTarget: target,
         files: runFiles,
+        offerSlides,
         messages: [
           {
             id,
@@ -626,10 +774,7 @@ export function Assistant({
             text: words,
             // The task's label in the language it is shown in.
             tag: () =>
-              taskTag(
-                assistantTasks(host).find((item) => item.id === sent.id) ?? sent,
-                runLanguage,
-              ),
+              taskTag(tasksFor(host).find((item) => item.id === sent.id) ?? sent, runLanguage),
             context,
             files: runFiles.materials.length || undefined,
             error: error || undefined,
@@ -661,6 +806,21 @@ export function Assistant({
 
   /** 修改结果: the draft as reviewed, the earlier turns and the new words. Nothing is read. */
   async function refine(words: string, typed: boolean) {
+    if (live?.card) {
+      if (!cardStatus?.ready || !words) return;
+      const id = ++ids.current;
+      setLive({
+        ...live,
+        messages: [
+          ...live.messages,
+          { id, kind: 'refine', text: words, tag: () => t('修改结果', 'Refine') },
+        ],
+      });
+      if (typed) setText('');
+      setActionId('default');
+      await cardHandle.current?.reply(words);
+      return;
+    }
     if (!live || !hasResult || !words || pendingCell) return;
     operation.current = true;
     try {
@@ -788,7 +948,9 @@ export function Assistant({
                 demoScenario,
                 bridge.host,
               )
-        : await complete(model!, messages, controller.signal);
+        : usePro
+          ? await complete(model!, messages, controller.signal, undefined, 'presentation-pro')
+          : await complete(model!, messages, controller.signal);
       if (controller.signal.aborted || disposed.current) return;
       // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
       const kept = run.task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
@@ -815,6 +977,7 @@ export function Assistant({
       setEditing(false);
       setReportDraft(null);
       setTableDraft(null);
+      setSlideDraft(null);
       // Built: the outline folds under the report.
       setOutlineOpen(false);
       if (isDemoModel && refining)
@@ -958,8 +1121,21 @@ export function Assistant({
       const outcome = await (choice ? next.commit(value, choice) : next.commit(value));
       if (!disposed.current) finishWrite(outcome);
     } catch (error) {
-      // The card stays live, so the person can read the selection again and retry.
-      if (!disposed.current) setCardNotice({ intent: 'error', text: () => officeError(error) });
+      // The card stays live, so the person can read the selection again and retry. New slides
+      // may have been added before a failure: the person checks before trying again.
+      if (!disposed.current)
+        setCardNotice({
+          intent: 'error',
+          text: () =>
+            `${officeError(error)}${
+              kind === 'slides'
+                ? t(
+                    ' 如已出现部分新页面，请先检查并撤销，再重试。',
+                    ' If any slides have already been added, check and undo those changes before trying again.',
+                  )
+                : ''
+            }`,
+        });
     } finally {
       void direct?.dispose?.().catch(() => {});
       operation.current = false;
@@ -1075,6 +1251,179 @@ export function Assistant({
     void send({ taskId, words: live.instruction });
   }
 
+  /** Opens More tools, on a page if given; focus goes to its heading. */
+  function openMoreTools(page?: MoreToolsPage) {
+    if (page) setMorePage(page);
+    setMoreMounted(true);
+    setMoreOpen(true);
+    requestAnimationFrame(() => moreHeading.current?.focus());
+  }
+
+  /** ← 返回对话: More tools keeps its state; focus goes back to the box. */
+  function closeMoreTools() {
+    if (moreBusy) return;
+    setMoreOpen(false);
+    requestAnimationFrame(() => input.current?.focus());
+  }
+
+  /**
+   * 数据图表: a card where the model recommends a chart from the data (P2-3): pasted text
+   * first, then the first table in the reference files. Without data, the message says how
+   * to add some, and the model isn't asked. It may be sent without words.
+   */
+  function startChart(task: TaskSpec, words: string, typed: boolean) {
+    let data: ChartSource | undefined;
+    let error: string | undefined;
+    try {
+      data = chartSource(pasted, files);
+      if (!data) error = NO_CHART_DATA;
+    } catch (failure) {
+      error = officeError(failure);
+    }
+    const id = ++ids.current;
+    const entry: ChartEntry | undefined = data && {
+      words,
+      source: data.source,
+      pasted: data.pasted,
+    };
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: entry?.pasted ?? '',
+      files,
+      card: entry && { kind: 'chart', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          detail: data?.label,
+          error,
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setNotice(undefined);
+    setFilesOpen(false);
+    setFilesError('');
+  }
+
+  /**
+   * 修改选中的页: reads the slides on Send (the selected ones, or the whole deck when the words
+   * ask) and opens a proposal card from them, with pasted text as one more source. A read that
+   * fails stays on the message with 重试, and the model isn't asked.
+   */
+  async function startSlides(task: TaskSpec, words: string, typed: boolean) {
+    const paste = pasted.trim() ? pasted : '';
+    operation.current = true;
+    setBusy('reading');
+    setNotice(undefined);
+    let read: PresentationSnapshot | undefined;
+    let error: string | undefined;
+    try {
+      read = await readSlides(bridge.presentation, words);
+    } catch (failure) {
+      error = officeError(failure);
+    } finally {
+      operation.current = false;
+      if (!disposed.current) setBusy('');
+    }
+    if (disposed.current) return;
+    const slides = read;
+    const id = ++ids.current;
+    const entry: SlidesEntry | undefined = slides && {
+      words,
+      snapshot: slides,
+      ...(paste ? { pasted: pastedSource(paste) } : {}),
+    };
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: entry && { kind: 'slides', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: slides && (() => slidesLabel(slides)),
+          error,
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setFilesOpen(false);
+    setFilesError('');
+  }
+
+  /**
+   * 做一份 PPT: a card that plans the deck from the words, with the page count read from them
+   * (P2-1), the attached files, and pasted text as one more source.
+   */
+  function startDeck(task: TaskSpec, words: string, typed: boolean) {
+    const count = slideCount(words);
+    const paste = pasted.trim() ? pasted : '';
+    const entry: DeckEntry = {
+      brief: words,
+      count,
+      ...(paste ? { pasted: pastedSource(paste) } : {}),
+    };
+    const id = ++ids.current;
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: { kind: 'deck', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: () => t(`${count} 页`, englishCount(count, 'slide')),
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setNotice(undefined);
+    setFilesOpen(false);
+    setFilesError('');
+  }
+
+  /**
+   * 在工作副本中继续编辑: the deck as a working copy in More tools › 工作副本. It runs inside
+   * the card's write, so a copy that fails to open says so on the card.
+   */
+  async function editGenerated(file: File, pageIndex: number) {
+    const copy = await openWorkingPresentation(file, file.name);
+    copy.startSlideId = copy.initial.slides[pageIndex]?.id;
+    setGeneratedCopy({ id: ++ids.current, copy });
+    openMoreTools('copy');
+  }
+
   function start({ taskId, send: now, language }: Start) {
     if (now) {
       // The starters give way to the conversation: focus goes to the box, as after Send.
@@ -1097,7 +1446,11 @@ export function Assistant({
     setFiles(NO_FILES);
     setLibrary(NO_LIBRARY);
     closeFiles();
-    input.current?.focus();
+    // From More tools, back to the fresh conversation.
+    if (moreOpen) {
+      setMoreOpen(false);
+      requestAnimationFrame(() => input.current?.focus());
+    } else input.current?.focus();
   }
 
   const conversation = frozen.length > 0 || Boolean(live);
@@ -1124,7 +1477,7 @@ export function Assistant({
           size="compact"
           label={t('新对话', 'New conversation')}
           icon={<ChatAdd size={20} />}
-          disabled={active}
+          disabled={paneBusy}
           onClick={newConversation}
         />
       )}
@@ -1133,42 +1486,67 @@ export function Assistant({
         modelId={modelId}
         onChooseModel={(id) => void chooseModel(id)}
         onSettings={onSettings}
-        disabled={active}
+        disabled={paneBusy}
       />
     </>
   );
   const title = <span className="assistant-title">{t('三桥 AI', 'TrioBridge AI')}</span>;
-  const plusEntries: MenuEntry[] = [
-    {
-      kind: 'item',
-      id: 'paste',
-      label: t('粘贴文字', 'Paste text'),
-      icon: <FileText size={16} />,
-      onSelect: () => {
-        setPasteOpen(true);
-        requestAnimationFrame(() => pasteInput.current?.focus());
-      },
+  const pasteEntry: MenuEntry = {
+    kind: 'item',
+    id: 'paste',
+    label: t('粘贴文字', 'Paste text'),
+    icon: <FileText size={16} />,
+    onSelect: () => {
+      setPasteOpen(true);
+      requestAnimationFrame(() => pasteInput.current?.focus());
     },
-    ...(host === 'word'
+  };
+  const filesEntry: MenuEntry = {
+    kind: 'item',
+    id: 'files',
+    label: t('参考文件…', 'Reference files…'),
+    icon: <FolderOpen size={16} />,
+    onSelect: () => {
+      setFilesOpen(true);
+      // Straight to 选择文件, the panel's usual first step.
+      requestAnimationFrame(() =>
+        filesPanel.current
+          ?.querySelector<HTMLButtonElement>('.button-row button:last-child')
+          ?.focus(),
+      );
+    },
+  };
+  const plusEntries: MenuEntry[] =
+    host === 'powerpoint'
       ? [
+          filesEntry,
+          pasteEntry,
+          ...(proAvailable
+            ? [
+                {
+                  kind: 'checkbox' as const,
+                  id: 'pro',
+                  label: t('使用 GPT-6 Pro 推理', 'Use GPT-6 Pro reasoning'),
+                  description: t(
+                    '适用于复杂的生成和改稿。开启后，模型请求可能耗时更长、使用更多 API 额度。',
+                    'For complex drafts and revisions. Model requests may take longer and use more API tokens.',
+                  ),
+                  checked: usePro,
+                  disabled: active,
+                  onSelect: () => setProProfile(usePro ? undefined : modelStamp),
+                },
+              ]
+            : []),
           {
-            kind: 'item' as const,
-            id: 'files',
-            label: t('参考文件…', 'Reference files…'),
-            icon: <FolderOpen size={16} />,
-            onSelect: () => {
-              setFilesOpen(true);
-              // Straight to 选择文件, the panel's usual first step.
-              requestAnimationFrame(() =>
-                filesPanel.current
-                  ?.querySelector<HTMLButtonElement>('.button-row button:last-child')
-                  ?.focus(),
-              );
-            },
+            kind: 'item',
+            id: 'more',
+            label: t('更多工具…', 'More tools…'),
+            icon: <PanelsTopLeft size={16} />,
+            disabled: active,
+            onSelect: () => openMoreTools(),
           },
         ]
-      : []),
-  ];
+      : [pasteEntry, ...(host === 'word' ? [filesEntry] : [])];
   const pastePanel = pasteOpen && (
     <div className="assistant-panel">
       <div className="assistant-panel-header">
@@ -1217,10 +1595,10 @@ export function Assistant({
   );
   // Reference files above the box; clearing them closes the panel, as removing pasted text does.
   const filesPanelId = 'assistant-files';
-  const referencePanel = host === 'word' && filesOpen && (
+  const referencePanel = host !== 'excel' && filesOpen && (
     <div ref={filesPanel} id={filesPanelId} className="assistant-panel assistant-files">
       <MaterialsPicker
-        purpose="report"
+        purpose={host === 'word' ? 'report' : 'deck'}
         context={files}
         library={library}
         onLibraryChange={(next) => {
@@ -1241,8 +1619,8 @@ export function Assistant({
       )}
     </div>
   );
-  // The files chip: how many go with the next report, and the panel to change them.
-  const filesChip = host === 'word' && (filesOpen || files.materials.length > 0) && (
+  // The files chip: how many go with the next report or deck, and the panel to change them.
+  const filesChip = host !== 'excel' && (filesOpen || files.materials.length > 0) && (
     <button
       type="button"
       className="assistant-chip"
@@ -1255,6 +1633,23 @@ export function Assistant({
         ? t(`参考文件 · ${files.materials.length}`, `Reference files · ${files.materials.length}`)
         : t('参考文件', 'Reference files')}
     </button>
+  );
+  // Pro, while on: every PowerPoint request uses it, until it is turned off here or in "+".
+  const proChip = usePro && (
+    <span className="assistant-chip assistant-chip--setting">
+      <Sparkles size={16} />
+      <span>{t('GPT-6 Pro 推理', 'GPT-6 Pro reasoning')}</span>
+      <IconButton
+        size="compact"
+        label={t('关闭 GPT-6 Pro 推理', 'Turn off GPT-6 Pro reasoning')}
+        icon={<X size={14} />}
+        disabled={active}
+        onClick={() => {
+          setProProfile(undefined);
+          input.current?.focus();
+        }}
+      />
+    </span>
   );
   // 先列提纲, beside a pinned report: the next Send makes an outline first.
   const outlineToggle = action.id === 'report' && (
@@ -1289,6 +1684,7 @@ export function Assistant({
   );
   const showCard =
     Boolean(live) &&
+    !live?.card &&
     (busy === 'generating' || hasResult || Boolean(generationError) || Boolean(outline));
   // After a write the selection is let go: the written card keeps its button's name, and an
   // edit after writing offers what still works without the selection.
@@ -1296,22 +1692,35 @@ export function Assistant({
     live &&
     writeOptions(live.task, bridge, written ? live.snapshot : snapshot.current, live.formulaTarget);
   const chips = task && hasResult ? chipsFor(task.id, bridge.host) : [];
+  const denseSlides = slides?.flatMap((slide, index) =>
+    slide.bullets.join('').length > DENSE_SLIDE ? [index + 1] : [],
+  );
   const resultChecks = [
     ...figureNotes(figureCheck, keepsFigures),
+    Boolean(denseSlides?.length) && (
+      <MessageBar key="dense" intent="warning">
+        {t(
+          `第 ${denseSlides!.join('、')} 页文字较多，自动适配可能缩小字号。建议拆分页面或精简要点后创建。`,
+          `Text is dense on slides ${denseSlides!.join(', ')}. Split the slides or shorten the bullets to avoid small text.`,
+        )}
+      </MessageBar>
+    ),
     formatError && (
       <MessageBar key="format" intent="warning">
         {uiMessage(formatError)}
       </MessageBar>
     ),
   ].filter(Boolean);
-  const structuredEditing = Boolean(reportDraft || tableDraft);
+  const structuredEditing = Boolean(reportDraft || tableDraft || slideDraft);
   function toggleStructuredEditor() {
     if (structuredEditing) {
       setReportDraft(null);
       setTableDraft(null);
+      setSlideDraft(null);
     } else {
       setReportDraft(report || null);
       setTableDraft(table || null);
+      setSlideDraft(slides || null);
     }
   }
   const editControls = task && (
@@ -1326,6 +1735,7 @@ export function Assistant({
             editOriginal.current = { text: result, written };
             setReportDraft(report || null);
             setTableDraft(table || null);
+            setSlideDraft(slides || null);
           }
           setEditing(!editing);
         }}
@@ -1344,6 +1754,7 @@ export function Assistant({
             setPendingCell(false);
             setReportDraft(null);
             setTableDraft(null);
+            setSlideDraft(null);
           }}
         >
           {t('取消本轮编辑', 'Cancel')}
@@ -1353,7 +1764,7 @@ export function Assistant({
         <Button
           variant="subtle"
           size="compact"
-          disabled={active || pendingCell || (!structuredEditing && !report && !table)}
+          disabled={active || pendingCell || (!structuredEditing && !report && !table && !slides)}
           onClick={toggleStructuredEditor}
         >
           {structuredEditing ? t('编辑 JSON', 'Edit JSON') : t('可视化编辑', 'Visual editor')}
@@ -1381,6 +1792,16 @@ export function Assistant({
         onChange={(next) => {
           setTableDraft(next);
           setResult(JSON.stringify(next, null, 2));
+          setWritten(false);
+        }}
+      />
+    ) : task.output === 'outline' && slideDraft ? (
+      <OutlineEditor
+        slides={slideDraft}
+        disabled={active}
+        onChange={(next) => {
+          setSlideDraft(next);
+          setResult(JSON.stringify({ slides: next }, null, 2));
           setWritten(false);
         }}
       />
@@ -1434,7 +1855,7 @@ export function Assistant({
           </HeaderPortal>
         </>
       )}
-      <section className="assistant" aria-label={t('助手', 'Assistant')}>
+      <section className="assistant" aria-label={t('助手', 'Assistant')} hidden={moreOpen}>
         {notice && (
           <MessageBar
             intent={notice.error ? 'error' : 'success'}
@@ -1509,7 +1930,78 @@ export function Assistant({
                       ? { onRetry: resend, disabled: active }
                       : undefined
                   }
+                  instead={
+                    live.offerSlides
+                      ? {
+                          label: t('改为修改选中的页', 'Change the selected slides instead'),
+                          onSelect: () => redo('slides'),
+                          disabled: active,
+                        }
+                      : undefined
+                  }
                 />
+                {live.card && (
+                  <PptCard
+                    panelRef={card}
+                    title={cardStatus?.title ?? startTitle(live.card.kind)}
+                    count={cardStatus?.count}
+                    status={
+                      cardStatus?.written
+                        ? { text: t('已写入', 'Written'), tone: 'done' }
+                        : undefined
+                    }
+                    generating={
+                      ppt.state.label &&
+                      `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
+                    }
+                    error={
+                      ppt.state.error && {
+                        text: uiMessage(ppt.state.error.text),
+                        stopped: ppt.state.error.stopped,
+                        onRetry: ppt.state.error.retry,
+                        retryDisabled: active || !ready,
+                      }
+                    }
+                    notice={ppt.state.notice}
+                    onDismissNotice={ppt.dismissNotice}
+                    onDiscard={discard}
+                    discardDisabled={active}
+                  >
+                    {deckEntry && (
+                      <DeckGenerator
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={deckEntry}
+                        design={deckDesign}
+                        onDesignChange={setDeckDesign}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                        onEditCopy={editGenerated}
+                      />
+                    )}
+                    {slidesEntry && (
+                      <PresentationEdit
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={slidesEntry}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                      />
+                    )}
+                    {chartEntry && (
+                      <DataChart
+                        key={live.id}
+                        {...ppt.runtime}
+                        variant="card"
+                        entry={chartEntry}
+                        handle={cardHandle}
+                        onStatus={setCardStatus}
+                      />
+                    )}
+                  </PptCard>
+                )}
                 {showCard && task && (
                   <ResultCard
                     panelRef={card}
@@ -1518,6 +2010,7 @@ export function Assistant({
                     text={reviewed}
                     report={report}
                     table={table}
+                    slides={slides}
                     formulaTarget={live.formulaTarget}
                     content={cardContent}
                     contentMode={editing ? 'editing' : showMarkup && markup ? 'markup' : undefined}
@@ -1538,7 +2031,7 @@ export function Assistant({
                                   ? '1 change'
                                   : `${markup.changes.length} changes`,
                               )
-                        : resultCount(task, { report, table }, result)
+                        : resultCount(task, { slides, report, table }, result)
                     }
                     headerExtra={
                       markupEligible && (
@@ -1615,6 +2108,15 @@ export function Assistant({
                         onDownload: download,
                         onDiscard: discard,
                         toggleRef: writeMenu,
+                        notes:
+                          options.primary?.kind === 'slides'
+                            ? [
+                                t(
+                                  '创建的是基础文字页，添加在演示文稿末尾，可在 PowerPoint 中排版。',
+                                  'Creates basic text slides at the end of the presentation. Format them in PowerPoint.',
+                                ),
+                              ]
+                            : undefined,
                         notice: cardNotice && (
                           <MessageBar
                             intent={cardNotice.intent}
@@ -1692,12 +2194,40 @@ export function Assistant({
               </>
             )
           }
-          attachments={filesChip}
+          attachments={
+            (filesChip || proChip) && (
+              <>
+                {filesChip}
+                {proChip}
+              </>
+            )
+          }
           extra={outlineToggle}
           inputRef={input}
           pinned={conversation}
         />
       </section>
+      {moreMounted && (
+        <MoreTools
+          open={moreOpen}
+          busy={moreBusy}
+          headingRef={moreHeading}
+          context={files}
+          library={library}
+          onContextChange={setFiles}
+          onLibraryChange={setLibrary}
+          usePro={usePro}
+          bridge={bridge}
+          model={model}
+          demoModel={isDemoModel}
+          sharedUnavailable={sharedUnavailable}
+          onBack={closeMoreTools}
+          onBusyChange={setMoreBusy}
+          page={morePage}
+          onPageChange={setMorePage}
+          generated={generatedCopy}
+        />
+      )}
       {plan && live && (
         <ConfirmWrite
           plan={plan}

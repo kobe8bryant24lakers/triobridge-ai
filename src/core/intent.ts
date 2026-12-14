@@ -92,8 +92,13 @@ const ANALYZE = /分析|趋势|异常|洞察|analy|trend|insight|anomal/i;
 const CALCULATE = /计算|求和|合计|平均|占比|calculate|\bsum\b|total|average|percent/i;
 
 /** The task a request runs. Rules apply in order; the first match wins. */
-export function chooseTask(host: 'word' | 'excel', text: string, context: ReadContext): TaskChoice {
+export function chooseTask(
+  host: 'word' | 'excel' | 'powerpoint',
+  text: string,
+  context: ReadContext,
+): TaskChoice {
   const request = text.trim();
+  if (host === 'powerpoint') return choosePowerPointTask(request, context);
   if (host === 'word') {
     if (context.files) return { taskId: 'report', reason: 'files' };
     if (TRANSLATE.test(request))
@@ -115,4 +120,119 @@ export function chooseTask(host: 'word' | 'excel', text: string, context: ReadCo
   if (isQuestion(request)) return { taskId: 'ask', reason: 'question' };
   if (CALCULATE.test(request)) return { taskId: 'formula', reason: 'calculate' };
   return { taskId: 'ask', reason: 'default' };
+}
+
+// PowerPoint. Outline nouns come first: the outline action is called 演示大纲, which also
+// names a presentation.
+const OUTLINE = /大纲|提纲|\boutline/i;
+// A new deck: a verb that makes something, then a measure or the noun at once (做一份…汇报,
+// 生成 8 页幻灯片, 做个 PPT), so "这页幻灯片做得更紧凑" stays an edit. In English, an article
+// or a number between the verb and the noun ("make a deck", not "make the slides shorter").
+const DECK_NOUN = '(?:PPT|演示|幻灯片|汇报|课件)';
+const DECK_ZH = new RegExp(
+  `(?:做|生成|制作|创建|新建|准备)\\s*(?:(?:一份|一套|一个|一版|个|份|套|[0-9一二两三四五六七八九十]+\\s*页)[\\s\\S]{0,20}?${DECK_NOUN}|${DECK_NOUN})`,
+  'i',
+);
+const DECK_EN =
+  /\b(?:make|create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:a|an|one|another|\d+|\d+-(?:slide|page)|[a-z]+-(?:slide|page))\b[\s\S]{0,40}?\b(?:deck|presentation|slides|slideshow|ppt)\b|\b(?:create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:slides|a deck|a presentation)\s+(?:about|for|on|from)\b/i;
+const CHART = /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|\bchart|\bgraph|\bplot/i;
+const AGENDA = /议程|\bagenda/i;
+const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
+const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
+const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
+
+function choosePowerPointTask(request: string, context: ReadContext): TaskChoice {
+  if (OUTLINE.test(request)) return { taskId: 'outline', reason: 'outline' };
+  if (DECK_ZH.test(request) || DECK_EN.test(request)) return { taskId: 'deck', reason: 'deck' };
+  if (CHART.test(request)) return { taskId: 'chart', reason: 'chart' };
+  if (AGENDA.test(request)) return { taskId: 'outline', reason: 'outline' };
+  if (ORGANIZE.test(request)) return { taskId: 'organize', reason: 'organize' };
+  if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))
+    return { taskId: 'rewrite', reason: 'rewrite' };
+  if (context.files) return { taskId: 'deck', reason: 'files' };
+  return { taskId: 'slides', reason: 'default' };
+}
+
+const DEFAULT_SLIDES = 8;
+const MIN_SLIDES = 2;
+const MAX_SLIDES = 20;
+const CHINESE_DIGITS: Record<string, number> = {
+  一: 1,
+  二: 2,
+  两: 2,
+  三: 3,
+  四: 4,
+  五: 5,
+  六: 6,
+  七: 7,
+  八: 8,
+  九: 9,
+};
+const ENGLISH_NUMBERS = [
+  'zero',
+  'one',
+  'two',
+  'three',
+  'four',
+  'five',
+  'six',
+  'seven',
+  'eight',
+  'nine',
+  'ten',
+  'eleven',
+  'twelve',
+  'thirteen',
+  'fourteen',
+  'fifteen',
+  'sixteen',
+  'seventeen',
+  'eighteen',
+  'nineteen',
+  'twenty',
+];
+
+/** 十二 → 12, 二十 → 20, 两 → 2; digits as they are. */
+function numberFrom(word: string): number {
+  if (/^\d+$/.test(word)) return Number(word);
+  const english = ENGLISH_NUMBERS.indexOf(word.toLowerCase());
+  if (english >= 0) return english;
+  const [tens, ones] = word.split('十');
+  if (ones === undefined) return CHINESE_DIGITS[word] ?? NaN;
+  return (
+    (tens ? (CHINESE_DIGITS[tens] ?? NaN) : 1) * 10 + (ones ? (CHINESE_DIGITS[ones] ?? NaN) : 0)
+  );
+}
+
+// A count comes before 页, 张 (of slides) or slides; a number after 第, 每 or "slide" names
+// slides to change, so it is scope (第 3 页, 每一页, slides 2–4). A bare 一 is never a count.
+const COUNT_ZH =
+  /(第|每)?\s*(\d{1,3}|[一二两三四五六七八九十]{1,3})\s*(?:页|张\s*(?:幻灯片|PPT|ppt))/g;
+const COUNT_EN = new RegExp(
+  `\\b(\\d{1,3}|${ENGLISH_NUMBERS.join('|')})[\\s-]+(?:slides?|pages?)\\b`,
+  'gi',
+);
+
+/** The page count a deck request asks for: 8 unless it names one, and always 2–20. */
+export function slideCount(text: string): number {
+  const counts: { at: number; value: number }[] = [];
+  for (const match of text.matchAll(COUNT_ZH)) {
+    if (match[1] || match[2] === '一') continue;
+    counts.push({ at: match.index ?? 0, value: numberFrom(match[2]) });
+  }
+  for (const match of text.matchAll(COUNT_EN))
+    counts.push({ at: match.index ?? 0, value: numberFrom(match[1]) });
+  const first = counts
+    .filter((count) => Number.isFinite(count.value))
+    .sort((a, b) => a.at - b.at)[0];
+  if (!first) return DEFAULT_SLIDES;
+  return Math.min(MAX_SLIDES, Math.max(MIN_SLIDES, first.value));
+}
+
+const WHOLE_DECK =
+  /整份|整套|全部|所有页|所有幻灯片|每一页|每页|整个演示|第\s*[\d一二两三四五六七八九十]+\s*页|\bwhole (?:deck|presentation)|\bentire (?:deck|presentation)|\ball (?:the )?slides|\bevery slide|\bslides?\s+\d/i;
+
+/** Which slides a slide change reads: the selected ones, unless the words name others. */
+export function slideScope(text: string): 'selected' | 'all' {
+  return WHOLE_DECK.test(text) ? 'all' : 'selected';
 }

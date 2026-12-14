@@ -1,0 +1,168 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Assistant } from '../src/components/assistant/Assistant';
+import { complete } from '../src/core/model-client';
+import { emptyProfile, type ProfileState } from '../src/core/profile-store';
+import type { ChatMessage } from '../src/core/types';
+import { setUiLanguage } from '../src/i18n';
+import { createDemoBridge } from '../src/office/demo';
+
+vi.mock('../src/core/model-client', async (original) => ({
+  ...(await original<typeof import('../src/core/model-client')>()),
+  complete: vi.fn(),
+}));
+const reply = vi.mocked(complete);
+
+beforeEach(() => {
+  act(() => setUiLanguage('zh-CN'));
+  reply.mockReset();
+});
+
+const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
+const withModel: ProfileState = { profiles: [profile], activeId: profile.id };
+
+function renderPpt() {
+  const onWrite = vi.fn();
+  const bridge = createDemoBridge('powerpoint', onWrite);
+  const read = vi.spyOn(bridge.presentation!, 'read');
+  const apply = vi.spyOn(bridge.presentation!, 'apply');
+  const readSelection = vi.spyOn(bridge, 'readSelection');
+  render(
+    <Assistant
+      bridge={bridge}
+      profiles={withModel}
+      onChooseModel={vi.fn()}
+      onSettings={vi.fn()}
+      onBusyChange={vi.fn()}
+    />,
+  );
+  return { onWrite, read, apply, readSelection };
+}
+
+const box = () => screen.getByRole('textbox', { name: '输入要求' });
+function say(text: string) {
+  fireEvent.change(box(), { target: { value: text } });
+  fireEvent.keyDown(box(), { key: 'Enter' });
+}
+/** The thread's sent messages, without the change rows inside a card. */
+async function sentMessages() {
+  const log = await screen.findByRole('log', { name: '对话记录' });
+  return Array.from(log.querySelectorAll<HTMLElement>('.assistant-message'));
+}
+const lastUserText = (messages: ChatMessage[]) =>
+  String(messages.filter((message) => message.role === 'user').slice(-1)[0].content);
+const changesCard = () => screen.findByRole('region', { name: '幻灯片修改' });
+async function pin(user: ReturnType<typeof userEvent.setup>, label: string) {
+  await user.click(screen.getByRole('button', { name: '操作：自动' }));
+  await user.click(screen.getByRole('menuitemradio', { name: label }));
+}
+const shorterTitle = JSON.stringify({
+  summary: '标题更短',
+  changes: [{ slideId: 'demo-1', shapeId: 'title', text: '回顾' }],
+});
+const NOT_IN_TEXT = '无法读取选区。请进入文本编辑状态，选中文字后重试。';
+
+describe('slide changes from the PowerPoint box', () => {
+  it('reads the selected slides on Send and applies at once', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(shorterTitle).mockResolvedValueOnce(shorterTitle);
+    const { onWrite, read, apply, readSelection } = renderPpt();
+    say('更简洁');
+    const card = await changesCard();
+    expect(read).toHaveBeenCalledWith('selected');
+    expect(readSelection).not.toHaveBeenCalled();
+    const [message] = await sentMessages();
+    expect(within(message).getByText('修改选中的页')).toBeInTheDocument();
+    expect(within(message).getByText('选中的 1 页 · 4 个对象')).toBeInTheDocument();
+    // The proposal comes from the words and the slides read on Send.
+    expect(await within(card).findByRole('checkbox', { name: '第 1 页 · 标题' })).toBeChecked();
+    expect(lastUserText(reply.mock.calls[0][1])).toContain('更简洁');
+    await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(within(card).queryByRole('button', { name: '确认应用改动' })).toBeNull();
+    expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('演示编辑：标题更短'));
+    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    // Applying is the write the card was for: the next Send reads the slides again.
+    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    say('统一字体');
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
+  });
+
+  it('reads the whole deck when the words ask', async () => {
+    reply.mockResolvedValueOnce(
+      JSON.stringify({
+        summary: '第 2 页标题更短',
+        changes: [{ slideId: 'demo-2', shapeId: 'title', text: '挑战' }],
+      }),
+    );
+    const { read } = renderPpt();
+    say('第 2 页标题改短');
+    const card = await changesCard();
+    expect(read).toHaveBeenCalledWith('all');
+    const [message] = await sentMessages();
+    expect(within(message).getByText(/^整份/)).toHaveTextContent('整份 3 页 · 12 个对象');
+    expect(await within(card).findByRole('checkbox', { name: '第 2 页 · 标题' })).toBeChecked();
+  });
+
+  it('asks before reordering slides', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(
+      JSON.stringify({
+        summary: '调整页序',
+        changes: [],
+        slideOrder: ['demo-2', 'demo-1', 'demo-3'],
+      }),
+    );
+    const { apply } = renderPpt();
+    await pin(user, '修改选中的页');
+    say('调换第 1 页和第 2 页');
+    const card = await changesCard();
+    await user.click(await within(card).findByRole('button', { name: '应用所选 1 项改动' }));
+    expect(within(card).getByRole('button', { name: '确认应用改动' })).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+    await user.click(within(card).getByRole('button', { name: '确认应用改动' }));
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+  });
+
+  it('offers the slide change when no text is selected', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(shorterTitle);
+    const { read, readSelection } = renderPpt();
+    readSelection.mockRejectedValue(new Error(NOT_IN_TEXT));
+    await pin(user, '改写文案');
+    say('更短');
+    const [message] = await sentMessages();
+    expect(await within(message).findByText(NOT_IN_TEXT)).toBeInTheDocument();
+    expect(within(message).getByRole('button', { name: '重试' })).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+    await user.click(within(message).getByRole('button', { name: '改为修改选中的页' }));
+    await changesCard();
+    expect(read).toHaveBeenCalledWith('selected');
+    const sent = await sentMessages();
+    const instead = sent[sent.length - 1];
+    expect(within(instead).getByText('修改选中的页')).toBeInTheDocument();
+    expect(within(instead).getByText('更短')).toBeInTheDocument();
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(lastUserText(reply.mock.calls[0][1])).toContain('更短');
+  });
+
+  it('shows a failed slide read with retry', async () => {
+    const user = userEvent.setup();
+    const { read } = renderPpt();
+    read.mockRejectedValue(new Error('请在左侧缩略图中选中至少一页。'));
+    say('更简洁');
+    const [message] = await sentMessages();
+    expect(await within(message).findByText('请在左侧缩略图中选中至少一页。')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '幻灯片修改' })).toBeNull();
+    await user.click(within(message).getByRole('button', { name: '重试' }));
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const sent = await sentMessages();
+    expect(
+      await within(sent[sent.length - 1]).findByText('请在左侧缩略图中选中至少一页。'),
+    ).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+  });
+});

@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Workbench } from '../src/components/Workbench';
+import { Assistant } from '../src/components/assistant/Assistant';
 import { complete } from '../src/core/model-client';
 import { emptyProfile } from '../src/core/profile-store';
 import { parseReport } from '../src/core/structured-output';
@@ -59,25 +59,21 @@ describe('complete long plain-text results', () => {
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty('max_tokens');
   });
 
-  it('previews, edits, confirms and replaces a long Word result without another model call', async () => {
+  it('shows, edits and writes a long Word result without another model call', async () => {
     const fetcher = vi.fn().mockImplementation(async () => response());
     vi.stubGlobal('fetch', fetcher);
-    const replace = vi.fn().mockResolvedValue(undefined);
-    const source = { text: '原文内容', label: 'Word · 当前选区', replace };
+    const commit = vi.fn().mockResolvedValue(undefined);
+    const source = { text: '原文内容', label: 'Word · 当前选区', replace: vi.fn() };
     const bridge: HostBridge = {
       host: 'word',
       mode: 'office',
       capabilities: { read: true, replace: true, insert: true, formula: false, slides: false },
       readSelection: vi.fn().mockResolvedValue(source),
-      prepareWrite: vi.fn(async () => ({
-        label: source.label,
-        before: source.text,
-        commit: replace,
-      })),
+      prepareWrite: vi.fn(async () => ({ label: source.label, before: source.text, commit })),
     };
     const user = userEvent.setup();
     render(
-      <Workbench
+      <Assistant
         bridge={bridge}
         profiles={{ profiles: [profile], activeId: profile.id }}
         onChooseModel={vi.fn()}
@@ -85,24 +81,23 @@ describe('complete long plain-text results', () => {
         onBusyChange={vi.fn()}
       />,
     );
-    await user.click(screen.getByRole('button', { name: '读取选区' }));
-    await user.click(screen.getByRole('button', { name: '生成预览' }));
-    await waitFor(() =>
-      expect(screen.getByRole('region', { name: '结果内容' }).textContent).toBe(longText),
-    );
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: '编辑' }));
+    const box = screen.getByRole('textbox', { name: '输入要求' });
+    fireEvent.change(box, { target: { value: '改得更正式' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    const card = await screen.findByRole('region', { name: '草稿' }, { timeout: 5000 });
+    const result = () => within(card).getByRole('region', { name: '结果内容' });
+    // A rewrite opens as tracked changes when it can; the final text is the whole reply.
+    const final = within(card).getByRole('radio', { name: '最终稿' });
+    if (final.getAttribute('aria-checked') !== 'true' && !final.hasAttribute('disabled'))
+      await user.click(final);
+    await waitFor(() => expect(result().textContent).toBe(longText));
+    expect(within(card).queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: '编辑' }));
     const edited = longText + '\n人工核对后的补充。';
-    fireEvent.change(screen.getByLabelText('编辑结果'), { target: { value: edited } });
-    await user.click(screen.getByRole('button', { name: '完成编辑' }));
-    await user.click(screen.getByRole('button', { name: '替换选区' }));
-    expect(await screen.findByRole('region', { name: '即将写入的结果' })).toHaveTextContent(
-      '人工核对后的补充。',
-    );
-    expect(screen.getByRole('region', { name: '即将写入的结果' }).textContent).toBe(edited);
-    expect(replace).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: '确认写入' }));
-    await waitFor(() => expect(replace).toHaveBeenCalledWith(edited));
+    fireEvent.change(within(card).getByLabelText('编辑结果'), { target: { value: edited } });
+    await user.click(within(card).getByRole('button', { name: '完成编辑' }));
+    await user.click(within(card).getByRole('button', { name: '替换选区' }));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith(edited));
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher.mock.calls[0][0]).toBe('http://localhost:8001/v1/messages');
     expect(JSON.parse(fetcher.mock.calls[0][1].body)).not.toHaveProperty('max_tokens');

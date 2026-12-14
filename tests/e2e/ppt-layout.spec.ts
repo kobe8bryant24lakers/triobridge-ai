@@ -1,70 +1,60 @@
-// PowerPoint's workflows on the new layout: they fit narrow panes in both languages, sit
-// side by side on desktop, keep a focused field clear of the pinned bar, and their tool
-// panels work from the keyboard.
-import { expect, test, type Page } from '@playwright/test';
-import { chooseApp, chooseTask } from './shell-helpers';
+// PowerPoint on the new layout: the deck card and More tools fit narrow panes in both
+// languages, the card keeps one column in the thread while More tools puts a tool's inputs
+// beside its result on desktop, the pinned box leaves a focused field clear, and the card's
+// design panel works from the keyboard.
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import { buildDeck, chooseApp, openMoreTools, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
-type Workflow = 'generate' | 'edit' | 'chart';
+type Workflow = 'deck' | 'slides' | 'chart';
 
 const COPY = {
   'zh-CN': {
-    generate: '素材生成',
-    brief: '演示要求',
-    briefText: '季度经营汇报',
-    generateDeck: '生成整套 PPT',
+    deckRequest: '做一份季度经营汇报',
     deckBar: '使用这份草稿',
-    edit: '编辑现有',
+    slides: '页面工具',
     read: '读取页面与对象',
     instructions: '编辑要求',
     instructionsText: '把标题改得更直接',
     propose: '生成局部修改方案',
     applyBar: '应用改动',
-    chart: '数据图表',
+    chart: '图表工具',
     data: '含表头的数据',
     chartBar: '使用这张图表',
   },
   en: {
-    generate: 'Create from files',
-    brief: 'Presentation brief',
-    briefText: 'Quarterly business review',
-    generateDeck: 'Generate deck',
+    deckRequest: 'Make a quarterly business review',
     deckBar: 'Use this draft',
-    edit: 'Edit slides',
+    slides: 'Slide tools',
     read: 'Read slides and objects',
     instructions: 'Editing instructions',
     instructionsText: 'Make the title more direct',
     propose: 'Generate edit proposal',
     applyBar: 'Apply changes',
-    chart: 'Charts',
+    chart: 'Chart builder',
     data: 'Data with headers',
     chartBar: 'Use this chart',
   },
 } as const;
 
-async function useLanguage(page: Page, language: Language) {
-  await page.addInitScript(
-    (value) => localStorage.setItem('triobridge.ui-language.v1', value),
-    language,
-  );
-}
-
-/** Runs a workflow to its result in the PowerPoint demo and returns the result's bar. */
+/**
+ * Runs a tool to its result in the PowerPoint demo and returns the result's bar: a deck from
+ * the box, or 页面工具 and 图表工具 in More tools.
+ */
 async function runWorkflow(page: Page, workflow: Workflow, language: Language = 'zh-CN') {
   const copy = COPY[language];
-  if (workflow === 'generate') {
-    await page.getByRole('textbox', { name: copy.brief, exact: true }).fill(copy.briefText);
-    await page.getByRole('button', { name: copy.generateDeck, exact: true }).click();
-    return page.getByRole('group', { name: copy.deckBar, exact: true });
+  if (workflow === 'deck') {
+    const deck = await buildDeck(page, copy.deckRequest);
+    return deck.getByRole('group', { name: copy.deckBar, exact: true });
   }
-  if (workflow === 'edit') {
-    await chooseTask(page, copy.edit);
+  if (workflow === 'slides') {
+    await openMoreTools(page, copy.slides);
     await page.getByRole('button', { name: copy.read, exact: true }).click();
     await page.getByRole('textbox', { name: copy.instructions }).fill(copy.instructionsText);
     await page.getByRole('button', { name: copy.propose, exact: true }).click();
     return page.getByRole('group', { name: copy.applyBar, exact: true });
   }
-  await chooseTask(page, copy.chart);
+  await openMoreTools(page, copy.chart);
   const data = page.getByLabel(copy.data);
   await data.fill((await data.getAttribute('placeholder'))!);
   return page.getByRole('group', { name: copy.chartBar, exact: true });
@@ -72,7 +62,7 @@ async function runWorkflow(page: Page, workflow: Workflow, language: Language = 
 
 for (const language of ['zh-CN', 'en'] as const)
   for (const width of [320, 420])
-    for (const workflow of ['generate', 'edit', 'chart'] as const)
+    for (const workflow of ['deck', 'slides', 'chart'] as const)
       test(`${language} ${width}px ${workflow}: fits`, async ({ page }) => {
         await useLanguage(page, language);
         await page.setViewportSize({ width, height: 700 });
@@ -92,31 +82,29 @@ for (const language of ['zh-CN', 'en'] as const)
       });
 
 for (const width of [1280, 960])
-  test(`desktop ${width}px puts sources, the slide and its inspector side by side`, async ({
+  test(`desktop ${width}px: the deck card puts the slide and its inspector side by side`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 860 });
     await page.goto('/?demo-host=powerpoint');
-    await runWorkflow(page, 'generate');
-    const figure = page.getByRole('figure', { name: '第 1 页预览' });
+    const deck = await buildDeck(page, '做一份季度经营汇报');
+    const figure = deck.getByRole('figure', { name: '第 1 页预览' });
     await expect(figure).toBeVisible();
-    const brief = (await page
-      .getByRole('textbox', { name: '演示要求', exact: true })
-      .boundingBox())!;
+    // The card sits in the thread, at most 760px wide, with the deck tools at its head.
+    const card = (await deck.boundingBox())!;
     const slide = (await figure.boundingBox())!;
-    const inspector = (await page.getByRole('region', { name: '修改第 1 页' }).boundingBox())!;
-    const tools = (await page.getByRole('group', { name: '整稿工具' }).boundingBox())!;
-    expect(brief.x + brief.width).toBeLessThan(slide.x);
+    const inspector = (await deck.getByRole('region', { name: '修改第 1 页' }).boundingBox())!;
+    const tools = (await deck.getByRole('group', { name: '整稿工具' }).boundingBox())!;
+    expect(card.width).toBeLessThanOrEqual(760);
     expect(inspector.x).toBeGreaterThan(slide.x + slide.width);
-    for (const box of [brief, slide, inspector])
-      expect(tools.y + tools.height).toBeLessThanOrEqual(box.y);
-    if (width === 960) expect(slide.width).toBeGreaterThanOrEqual(320);
+    for (const box of [slide, inspector]) expect(tools.y + tools.height).toBeLessThanOrEqual(box.y);
+    expect(slide.width).toBeGreaterThanOrEqual(320);
   });
 
-test("desktop puts each workflow's inputs beside its result", async ({ page }) => {
+test("desktop More tools puts each tool's inputs beside its result", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=powerpoint');
-  await runWorkflow(page, 'edit');
+  await runWorkflow(page, 'slides');
   const instructions = (await page.getByRole('textbox', { name: '编辑要求' }).boundingBox())!;
   const review = (await page.getByRole('region', { name: '改动预览' }).boundingBox())!;
   expect(instructions.x + instructions.width).toBeLessThan(review.x);
@@ -126,52 +114,86 @@ test("desktop puts each workflow's inputs beside its result", async ({ page }) =
   expect(data.x + data.width).toBeLessThan(chart.x);
 });
 
-test('the insert bar does not cover a focused field', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto('/?demo-host=powerpoint');
-  const bar = await runWorkflow(page, 'generate');
-  // In the pane the slide inspector (修改第 1 页) starts open, so its fields are showing.
-  const notes = page.getByRole('textbox', { name: '演讲备注' });
-  await expect(notes).toBeVisible();
+/** Puts `field` in the window but under `pinned`, focuses it, and expects it clear. */
+async function expectFocusClear(field: Locator, pinned: Locator) {
+  await expect(field).toBeVisible();
   const coveredBy = async () => {
-    const field = (await notes.boundingBox())!;
-    const pinned = (await bar.boundingBox())!;
-    return field.y + field.height - pinned.y;
+    const box = (await field.boundingBox())!;
+    return box.y + box.height - (await pinned.boundingBox())!.y;
   };
-  // Put the field inside the window but under the pinned bar: a browser sees it as visible
-  // and won't scroll to it on focus unless the field asks for room below it.
-  await notes.evaluate((field) => {
-    window.scrollBy(0, field.getBoundingClientRect().bottom - (innerHeight - 4));
+  // A browser sees such a field as visible and won't scroll to it on focus by itself.
+  await field.evaluate((element) => {
+    window.scrollBy(0, element.getBoundingClientRect().bottom - (innerHeight - 4));
   });
   expect(await coveredBy()).toBeGreaterThan(0);
-  await notes.focus();
+  await field.focus();
   await expect.poll(coveredBy).toBeLessThanOrEqual(0);
+}
+
+test('the pinned box does not cover a focused field in the deck card', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/?demo-host=powerpoint');
+  const deck = await buildDeck(page, '做一份季度经营汇报');
+  // In the thread the request box stays pinned, and the card's own bar scrolls with the card.
+  // In the pane the slide inspector (修改第 1 页) starts open, so its fields are showing.
+  await expectFocusClear(
+    deck.getByRole('textbox', { name: '演讲备注' }),
+    page.locator('form.assistant-composer'),
+  );
 });
 
-test('keyboard through a tool panel', async ({ page, browserName }) => {
+test('a new deck card comes into view from its title, under the header', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/?demo-host=powerpoint');
+  // The card is taller than the window and takes focus as it shows; the box above keeps a
+  // focused field clear, but must not scroll the card's title away.
+  const deck = await buildDeck(page, '做一份季度经营汇报');
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  );
+  const header = (await page.getByRole('banner').boundingBox())!;
+  const title = deck.getByRole('heading', { name: /^演示稿/ }).first();
+  await expect(title).toBeInViewport();
+  expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
+});
+
+test('the insert bar in More tools does not cover a focused field', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/?demo-host=powerpoint');
+  // More tools hides the conversation, so a tool's own bar is what stays pinned.
+  const bar = await runWorkflow(page, 'slides');
+  const review = page.getByRole('region', { name: '改动预览' });
+  await expectFocusClear(review.getByRole('checkbox').first(), bar);
+});
+
+test("keyboard through the deck card's design panel", async ({ page, browserName }) => {
   test.skip(
     browserName === 'webkit',
     'Safari skips buttons when tabbing without Full Keyboard Access',
   );
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=powerpoint');
-  const style = page.getByRole('button', { name: '样式', exact: true });
-  await page.getByRole('button', { name: '模板', exact: true }).focus();
-  await page.keyboard.press('Tab');
-  await expect(style).toBeFocused();
+  const deck = await buildDeck(page, '做一份季度经营汇报');
+  // A card gathers 模板, 样式 and 尺寸 under one 设计 panel, before the deck's tools.
+  const design = deck.getByRole('button', { name: '设计', exact: true });
+  await deck.getByRole('button', { name: '检查成稿', exact: true }).focus();
+  await page.keyboard.press('Shift+Tab');
+  await expect(design).toBeFocused();
   await page.keyboard.press('Enter');
-  const panel = page.getByRole('region', { name: '样式', exact: true });
+  const panel = deck.getByRole('region', { name: '设计', exact: true });
   await expect(panel).toBeVisible();
+  await expect(panel.getByRole('heading', { name: '样式', exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
-  await expect(style).toBeFocused();
+  await expect(design).toBeFocused();
 });
 
 test('a file picker styled as a button centres its text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto('/');
   await chooseApp(page, 'PowerPoint');
-  await chooseTask(page, '编辑现有');
+  // Before any copy, 工作副本 starts with opening one.
+  await openMoreTools(page, '工作副本');
   // The picker is a label around a hidden file input; its text must sit mid-button.
   const offset = await page.getByLabel('打开 PPTX 工作副本').evaluate((input) => {
     const label = input.closest('label')!;

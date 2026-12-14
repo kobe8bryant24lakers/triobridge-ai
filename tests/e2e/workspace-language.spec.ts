@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseTask, send, startWith } from './shell-helpers';
+import { chooseAction, send, startWith } from './shell-helpers';
 
 // Word and Excel: a request in English, then back to Chinese. The thread and the result stay,
 // and the labels on the messages and the card follow the language.
@@ -52,33 +52,28 @@ for (const host of ['word', 'excel'] as const)
     else await expect(first).toContainText('Sum B2:B4');
   });
 
-// PowerPoint's workbench keeps the source and the draft across the switch.
-test('powerpoint runs its English demo and keeps the draft when switching back to Chinese', async ({
+// PowerPoint: an outline in English, then back to Chinese. The card keeps the slides, and its
+// labels follow the language.
+test('powerpoint runs its English demo and keeps the outline when switching back to Chinese', async ({
   page,
 }) => {
   await page.goto('/?demo-host=powerpoint');
   const language = page.getByRole('button', { name: /Switch interface language/ });
   await language.click();
-  await chooseTask(page, 'Text');
-  await page.getByRole('button', { name: 'Read sample selection', exact: true }).click();
-  const source = page.getByLabel('Source text', { exact: true });
-  expect(await source.inputValue()).toMatch(/Quarterly review/);
-  const originalSource = await source.inputValue();
-  await page
-    .getByLabel(/Requirements/)
-    .first()
-    .fill('Create a quarterly review outline');
-  await page.getByRole('button', { name: 'Generate', exact: true }).click();
-  const result = page.getByRole('region', { name: 'Result content' });
-  await expect(result).toContainText('Quarterly review');
-  const draft = await result.innerText();
-  await page.getByRole('button', { name: 'Create slides', exact: true }).click();
-  const confirm = page.getByRole('dialog', { name: 'Create the slides?' });
-  await expect(confirm).toBeVisible();
-  await confirm.getByRole('button', { name: 'Back to review', exact: true }).click();
+  await chooseAction(page, 'Presentation Outline');
+  await send(page, 'Create a quarterly review outline');
+  const card = page.getByRole('region', { name: 'Outline', exact: true });
+  const content = card.getByRole('region', { name: 'Result content' });
+  await expect(content).toContainText('Quarterly review');
+  await expect(card.getByRole('button', { name: 'Create slides', exact: true })).toBeVisible();
+  const draft = await content.innerText();
   await language.click();
-  await expect(page.getByLabel('参考内容', { exact: true })).toHaveValue(originalSource);
-  await expect(page.getByRole('region', { name: '结果内容' })).toHaveText(draft, {
+  const after = page.getByRole('region', { name: '大纲', exact: true });
+  await expect(after.getByRole('region', { name: '结果内容' })).toHaveText(draft, {
     useInnerText: true,
   });
+  await expect(after.getByRole('button', { name: '创建幻灯片', exact: true })).toBeVisible();
+  const first = page.getByRole('log', { name: '对话记录' }).getByRole('article').first();
+  await expect(first.locator('.assistant-message-tag')).toHaveText('演示大纲');
+  await expect(first).toContainText('Create a quarterly review outline');
 });

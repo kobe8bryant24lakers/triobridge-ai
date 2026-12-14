@@ -182,9 +182,22 @@ textarea.assistant-input:disabled {
   border-radius: var(--radius);
   overflow-wrap: anywhere;
 }
-.assistant-chip--static {
+.assistant-chip--static,
+.assistant-chip--setting {
   display: inline-flex;
   align-items: center;
+}
+/* A setting that is on, such as GPT-6 Pro reasoning, with its off button. */
+.assistant-chip--setting {
+  padding-inline-end: 2px;
+  color: var(--brand);
+}
+.assistant-chip--setting .ui-icon-button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  color: var(--muted);
 }
 /* A result card in the thread: bordered, with its write buttons kept inside it rather than
    pinned, since the box is what stays at the bottom. */
@@ -194,9 +207,26 @@ textarea.assistant-input:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.assistant-run .action-footer {
+.assistant-run :is(.action-footer, .ppt-insert-bar) {
   position: static;
   padding-bottom: 0;
+}
+/* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
+   no second rule. 放弃草稿 and the last notice end the card. */
+.ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.ppt-card-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ppt-card-footer > .ui-message-bar {
+  flex: 1 0 100%;
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {
@@ -237,6 +267,12 @@ textarea.assistant-input:disabled {
 .assistant-message-error svg {
   flex: none;
   margin-top: 2px;
+}
+/* 重试, and in PowerPoint 改为修改选中的页, under a request that couldn't read. */
+.assistant-message-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 /* Quick refinements under the live card: each sends 修改结果 with its words. */
@@ -328,4 +364,20 @@ textarea.assistant-paste {
 .assistant-count {
   margin: 4px 0 0;
   text-align: end;
+}
+
+/* PowerPoint's More tools: its pages, with the way back to the conversation. */
+.more-tools-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.more-tools-header h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.more-tools > .ui-segmented {
+  margin-bottom: 16px;
 }

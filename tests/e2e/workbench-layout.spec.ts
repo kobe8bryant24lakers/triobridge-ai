@@ -1,9 +1,8 @@
-// The work page with a result. Word and Excel's assistant fits narrow panes in both languages,
-// shows a new result above its pinned box, and keeps one centred column on desktop;
-// PowerPoint's Text workbench keeps its pinned footer. The footer and markup work from the
-// keyboard and across views.
+// The work page with a result. The assistant fits narrow panes in both languages, shows a
+// new result above its pinned box, and keeps one centred column on desktop. The footer and
+// markup work from the keyboard and across views.
 import { expect, test, type Page } from '@playwright/test';
-import { chooseTask, send, startWith, useLanguage } from './shell-helpers';
+import { chooseAction, send, startWith, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 type Host = 'word' | 'excel' | 'powerpoint';
@@ -12,28 +11,22 @@ const COPY = {
   'zh-CN': {
     rewrite: '改写润色',
     formula: '求和 B2:B4',
-    card: { word: '草稿', excel: '公式' },
-    read: '读取示例选区',
-    generate: '生成预览',
-    text: '文案与大纲',
+    card: { word: '草稿', excel: '公式', powerpoint: '草稿' },
     slideRewrite: '改写文案',
+    shorter: '更简短',
     footer: '写入',
     toggle: '更多写入方式',
     discard: '放弃草稿',
-    result: '结果预览',
   },
   en: {
     rewrite: 'Rewrite',
     formula: 'Sum B2:B4',
-    card: { word: 'Draft', excel: 'Formula' },
-    read: 'Read sample selection',
-    generate: 'Generate',
-    text: 'Text',
+    card: { word: 'Draft', excel: 'Formula', powerpoint: 'Draft' },
     slideRewrite: 'Rewrite Slide Text',
+    shorter: 'Shorter',
     footer: 'Write',
     toggle: 'More ways to write',
     discard: 'Discard',
-    result: 'Result preview',
   },
 } as const;
 
@@ -45,14 +38,9 @@ async function sampleResult(page: Page, host: Host, language: Language) {
   const copy = COPY[language];
   await page.goto('/?demo-host=' + host);
   if (host === 'powerpoint') {
-    await chooseTask(page, copy.text);
-    await page.getByRole('radio', { name: copy.slideRewrite, exact: true }).click();
-    await page.getByRole('button', { name: copy.read, exact: true }).click();
-    await page.getByRole('button', { name: copy.generate, exact: true }).click();
-    const result = page.getByRole('region', { name: copy.result, exact: true });
-    return { result, footer: page.getByRole('group', { name: copy.footer, exact: true }) };
-  }
-  if (host === 'word') await startWith(page, copy.rewrite);
+    await chooseAction(page, copy.slideRewrite);
+    await send(page, copy.shorter);
+  } else if (host === 'word') await startWith(page, copy.rewrite);
   else await send(page, copy.formula);
   const result = page.getByRole('region', { name: copy.card[host], exact: true });
   return { result, footer: result.getByRole('group', { name: copy.footer, exact: true }) };
@@ -84,7 +72,7 @@ for (const language of ['zh-CN', 'en'] as const)
         // The new result comes into view below the header, and nothing pinned covers its title.
         const heading = result.getByRole('heading', { level: 2 }).first();
         const header = await box(page, '.app-header');
-        const pinned = host === 'powerpoint' ? footer : page.locator('.assistant-composer');
+        const pinned = page.locator('.assistant-composer');
         await expect
           .poll(async () => {
             const title = (await heading.boundingBox())!;

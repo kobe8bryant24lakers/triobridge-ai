@@ -1,7 +1,7 @@
 // The pages beside the workbench (Settings, Chat, Guide) and the rules shared by every
 // screen: fields read in regular weight, pages fit narrow panes, focus and scroll behave.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openPage, startWith, useLanguage, useTestModel } from './shell-helpers';
+import { buildDeck, openPage, startWith, useLanguage, useTestModel } from './shell-helpers';
 
 const weight = (locator: Locator) =>
   locator.evaluate((element) => getComputedStyle(element).fontWeight);
@@ -240,9 +240,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       // The demo model draws the sample deck.
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto('/?demo-host=powerpoint');
-      await page.getByRole('textbox', { name: '演示要求', exact: true }).fill('季度经营汇报');
-      await page.getByRole('button', { name: '生成整套 PPT', exact: true }).click();
-      await expect(page.getByRole('figure', { name: '第 1 页预览' })).toBeVisible();
+      const deck = await buildDeck(page, '做一份季度经营汇报');
+      await expect(deck.getByRole('figure', { name: '第 1 页预览' })).toBeVisible();
       expect(await lowContrast(page)).toEqual([]);
     });
   });

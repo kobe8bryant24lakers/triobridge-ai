@@ -1,5 +1,5 @@
-// Navigation helpers for end-to-end tests. From 960px the header is a top bar with tabs
-// and page buttons; below it, tasks, pages and apps sit in menus.
+// Navigation helpers for end-to-end tests. From 960px the header is a top bar with page
+// buttons; below it, pages and apps sit in a menu.
 import { expect, type Page } from '@playwright/test';
 
 export const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 960;
@@ -28,26 +28,26 @@ export async function chooseApp(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 }
 
-const taskTrigger = (page: Page) => page.getByRole('button', { name: /^(任务：|Task: )/ });
-
-/** Chooses a task, or one of PowerPoint's workflows. */
-export async function chooseTask(page: Page, name: string): Promise<void> {
-  if (isWide(page)) {
-    await page.getByRole('tab', { name, exact: true }).click();
-    return;
+/**
+ * PowerPoint: opens More tools from the box's "+" menu, unless it is open already, and shows
+ * one of its pages: 页面工具, 工作副本 or 图表工具.
+ */
+export async function openMoreTools(page: Page, name: string): Promise<void> {
+  const tools = page.getByRole('region', { name: /^(更多工具|More tools)$/ });
+  if (!(await tools.isVisible())) {
+    await page.getByRole('button', { name: /^(添加内容|Add content)$/ }).click();
+    await page.getByRole('menuitem', { name: /^(更多工具…|More tools…)$/ }).click();
   }
-  await taskTrigger(page).click();
-  await page.getByRole('menuitemradio', { name, exact: true }).click();
+  await tools.getByRole('radio', { name, exact: true }).click();
 }
 
-/** Expects the given task or workflow to be the current one. */
-export async function expectTask(page: Page, name: string): Promise<void> {
-  if (isWide(page))
-    await expect(page.getByRole('tab', { name, exact: true })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    );
-  else await expect(taskTrigger(page)).toHaveAccessibleName(new RegExp(`(：|: )${name}$`));
+/** PowerPoint: expects More tools to show the given page. */
+export async function expectMoreTools(page: Page, name: string): Promise<void> {
+  await expect(
+    page
+      .getByRole('region', { name: /^(更多工具|More tools)$/ })
+      .getByRole('radio', { name, exact: true }),
+  ).toHaveAttribute('aria-checked', 'true');
 }
 
 /** Sets the interface language before the page loads. */
@@ -106,7 +106,27 @@ export async function startWith(page: Page, label: string): Promise<void> {
 }
 
 /** Chooses what the next Send runs from the box's action menu: 自动, 修改结果 or a task. */
-export async function chooseAction(page: Page, label: string): Promise<void> {
+export async function chooseAction(page: Page, label: string | RegExp): Promise<void> {
   await page.getByRole('button', { name: /^(操作：|Action: )/ }).click();
   await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+}
+
+const buildFromPlan = /^(按规划生成整套 PPT|Build deck from plan)$/;
+
+/** PowerPoint: sends a deck request from the box and waits for its plan card. */
+export async function planDeck(page: Page, words: string) {
+  await chooseAction(page, /^(做一份 PPT|Make a Deck)$/);
+  await send(page, words);
+  const plan = page.getByRole('region', { name: /^(页面规划|Slide plan)$/ });
+  await expect(plan.getByRole('button', { name: buildFromPlan })).toBeEnabled();
+  return plan;
+}
+
+/** PowerPoint: plans and builds a deck from the box, and returns the deck's card. */
+export async function buildDeck(page: Page, words: string) {
+  const plan = await planDeck(page, words);
+  await plan.getByRole('button', { name: buildFromPlan }).click();
+  const deck = page.getByRole('region', { name: /^(演示稿|Deck)$/ });
+  await expect(deck.getByRole('combobox', { name: /^(预览页面|Preview slide)$/ })).toBeVisible();
+  return deck;
 }

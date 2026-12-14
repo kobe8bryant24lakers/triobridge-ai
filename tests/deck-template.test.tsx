@@ -85,7 +85,7 @@ beforeEach(() => {
 });
 afterEach(() => setUiLanguage('zh-CN'));
 
-describe('template themes in 素材生成', () => {
+describe('template themes in the deck generator', () => {
   it("applies a template file's colours and fonts to the deck", async () => {
     setup();
     await choose(await template());

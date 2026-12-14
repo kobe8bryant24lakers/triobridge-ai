@@ -55,25 +55,21 @@ for (const language of ['zh-CN', 'en'] as const)
         const models = page.getByRole('button', { name: /^(当前模型：|Current model: )/ });
         await expect(models).toBeVisible();
         expect(await headerLayout(page)).toEqual(ONE_ROW);
-        if (host === 'powerpoint') {
-          if (language === 'zh-CN' && width >= 320)
-            expect(
-              await trigger
-                .locator('.ui-menu-button__label')
-                .evaluate((label) => label.scrollWidth <= label.clientWidth),
-            ).toBe(true);
-          await trigger.click();
-          expect(await menuOnScreen(page)).toBe(true);
-          await page.keyboard.press('Escape');
-        } else {
-          // Word and Excel have no task switcher; a conversation adds 新对话 to the same row.
-          await expect(trigger).toHaveCount(0);
-          await send(page, language === 'en' ? 'Make it shorter' : '更简短一些');
-          await expect(
-            page.getByRole('button', { name: /^(新对话|New conversation)$/ }),
-          ).toBeVisible();
-          expect(await headerLayout(page)).toEqual(ONE_ROW);
-        }
+        // No app has a task switcher; a conversation adds 新对话 to the same row.
+        await expect(trigger).toHaveCount(0);
+        const request =
+          host === 'powerpoint'
+            ? language === 'en'
+              ? 'Write a 3-slide outline'
+              : '写一个 3 页提纲'
+            : language === 'en'
+              ? 'Make it shorter'
+              : '更简短一些';
+        await send(page, request);
+        await expect(
+          page.getByRole('button', { name: /^(新对话|New conversation)$/ }),
+        ).toBeVisible();
+        expect(await headerLayout(page)).toEqual(ONE_ROW);
         await models.click();
         expect(await menuOnScreen(page)).toBe(true);
         await page.keyboard.press('Escape');
@@ -87,7 +83,7 @@ for (const language of ['zh-CN', 'en'] as const)
 for (const language of ['zh-CN', 'en'] as const)
   for (const width of [960, 1280])
     for (const host of ['excel', 'powerpoint'] as const)
-      test(`${language} ${width}px ${host}: the top bar shows page buttons, and tabs for PowerPoint`, async ({
+      test(`${language} ${width}px ${host}: the top bar shows page buttons and no tabs`, async ({
         page,
       }) => {
         await useLanguage(page, language);
@@ -96,8 +92,8 @@ for (const language of ['zh-CN', 'en'] as const)
         await expect(
           page.getByRole('button', { name: language === 'en' ? 'Chat' : '对话模式', exact: true }),
         ).toBeVisible();
-        // Word and Excel ask in one box; only PowerPoint keeps its tasks as tabs.
-        await expect(page.getByRole('tablist')).toHaveCount(host === 'powerpoint' ? 1 : 0);
+        // Every app asks in one box: no tasks in the top bar.
+        await expect(page.getByRole('tablist')).toHaveCount(0);
         expect(await headerLayout(page)).toEqual({
           height: 44,
           bottom: 44,
@@ -105,16 +101,6 @@ for (const language of ['zh-CN', 'en'] as const)
           sideways: false,
         });
       });
-
-/** Tabs whose right edge runs past the tab row's: hidden under the model menu. */
-const hiddenTabs = (page: Page) =>
-  page.evaluate(() => {
-    const row = document.querySelector('.app-header__start')!;
-    const edge = row.getBoundingClientRect().right;
-    return [...row.querySelectorAll('[role=tab]')]
-      .filter((tab) => tab.getBoundingClientRect().right > edge + 0.5)
-      .map((tab) => tab.textContent);
-  });
 
 /** Draws the interface in Verdana: as wide as Linux's DejaVu Sans, so a fit holds on CI too. */
 const useWideFont = (page: Page) =>
@@ -131,14 +117,9 @@ for (const language of ['zh-CN', 'en'] as const)
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.goto(`/?demo-host=${host}`);
       await useWideFont(page);
-      if (host === 'powerpoint') {
-        await expect(page.getByRole('tablist')).toBeVisible();
-        expect(await hiddenTabs(page)).toEqual([]);
-      } else {
-        const title = page.locator('.assistant-title');
-        await expect(title).toBeVisible();
-        expect(await title.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
-      }
+      const title = page.locator('.assistant-title');
+      await expect(title).toBeVisible();
+      expect(await title.evaluate((label) => label.scrollWidth <= label.clientWidth)).toBe(true);
       const model = page
         .getByRole('button', { name: /^(当前模型：|Current model: )/ })
         .locator('.ui-menu-button__label');
@@ -148,38 +129,24 @@ for (const language of ['zh-CN', 'en'] as const)
       await expect(excel).toHaveAttribute('title', 'Excel');
     });
 
-test('a tab row too narrow for every task fades the edge that hides tabs', async ({ page }) => {
-  await useLanguage(page, 'en');
-  await page.setViewportSize({ width: 960, height: 800 });
-  await page.goto('/?demo-host=powerpoint');
-  const row = page.locator('.app-header__start');
-  await expect(page.getByRole('tablist')).toBeVisible();
-  // PowerPoint's four tabs fit a 960px window, so the row is narrowed until they don't.
-  const narrow = await page.addStyleTag({ content: '.app-header__start { max-width: 240px; }' });
-  await expect(row).toHaveAttribute('data-fade', 'end');
-  await row.evaluate((element) => element.scrollTo({ left: element.scrollWidth }));
-  await expect(row).toHaveAttribute('data-fade', 'start');
-  await narrow.evaluate((style) => (style as HTMLStyleElement).remove());
-  await expect(row).not.toHaveAttribute('data-fade');
-});
-
-test('the task menu works from the keyboard', async ({ page, browserName }) => {
+test('the action menu works from the keyboard', async ({ page, browserName }) => {
   test.skip(
     browserName === 'webkit',
     'Safari skips buttons when tabbing without Full Keyboard Access',
   );
+  await useTestModel(page, 'unused');
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto(OFFICE_PANE + '?host=powerpoint');
-  const trigger = page.getByRole('button', { name: /^任务：/ });
-  for (let i = 0; i < 8 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
+  const trigger = page.getByRole('button', { name: /^操作：/ });
+  for (let i = 0; i < 16 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
     await page.keyboard.press('Tab');
   await expect(trigger).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitemradio', { name: '素材生成' })).toBeFocused();
+  await expect(page.getByRole('menuitemradio', { name: '自动' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveAccessibleName('任务：编辑现有');
+  await expect(trigger).toHaveAccessibleName('操作：做一份 PPT');
 });
 
 test('the chat input stays pinned and a long answer starts in view', async ({ page }) => {

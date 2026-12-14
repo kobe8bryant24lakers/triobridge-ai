@@ -1,0 +1,92 @@
+import { act } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  chartSource,
+  isTextReadError,
+  readSlides,
+  slidesLabel,
+} from '../src/components/assistant/powerpoint/read';
+import { setUiLanguage } from '../src/i18n';
+import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
+import { createDemoPresentation } from '../src/office/presentation-demo';
+import type { MaterialContext } from '../src/presentation/types';
+
+beforeEach(() => act(() => setUiLanguage('zh-CN')));
+
+describe('reading slides for a slide change', () => {
+  it('labels what was read in both languages', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const selected = await access.read('selected');
+    const all = await access.read('all');
+    expect(slidesLabel(selected)).toBe('选中的 1 页 · 4 个对象');
+    expect(slidesLabel(all)).toBe('整份 3 页 · 12 个对象');
+    act(() => setUiLanguage('en'));
+    expect(slidesLabel(selected)).toBe('1 selected slide · 4 objects');
+    expect(slidesLabel(all)).toBe('Whole deck, 3 slides · 12 objects');
+  });
+
+  it('reads the scope the words ask for, and fails when no slides come back', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const read = vi.spyOn(access, 'read');
+    expect((await readSlides(access, '第 2 页标题改短')).scope).toBe('all');
+    expect(read).toHaveBeenLastCalledWith('all');
+    expect((await readSlides(access, '更简洁')).scope).toBe('selected');
+    read.mockResolvedValueOnce({ ...(await access.read('selected')), slides: [] });
+    await expect(readSlides(access, '更简洁')).rejects.toThrow('请在左侧缩略图中选中至少一页。');
+    await expect(
+      readSlides({ ...access, capabilities: { ...access.capabilities, read: false } }, '更简洁'),
+    ).rejects.toThrow('当前 PowerPoint 版本无法读取页面对象');
+    await expect(readSlides(undefined, '更简洁')).rejects.toThrow('当前 PowerPoint 版本');
+  });
+
+  it('knows a text read that found no text selected', () => {
+    expect(isTextReadError(new Error(NO_SELECTION))).toBe(true);
+    expect(isTextReadError(new Error(NO_TEXT_SELECTION))).toBe(true);
+    expect(isTextReadError(new Error('当前 Office 无法读取选区。可将内容粘贴到输入框。'))).toBe(
+      false,
+    );
+    expect(isTextReadError(NO_SELECTION)).toBe(false);
+  });
+});
+
+describe('the data a chart is made from', () => {
+  const files: MaterialContext = {
+    materials: [
+      { id: 'm1', name: 'notes.md', kind: 'text', text: '笔记', tables: [] },
+      {
+        id: 'm2',
+        name: 'sales.xlsx',
+        kind: 'spreadsheet',
+        text: '',
+        tables: [
+          { id: 'm2-t1', name: 'sales.xlsx · 收入', headers: ['月', '收入'], rows: [['1月', '1']] },
+        ],
+      },
+    ],
+    includeImages: false,
+  };
+  const none: MaterialContext = { materials: [], includeImages: false };
+
+  it('takes pasted data first, labelled with its rows in both languages', () => {
+    const found = chartSource('Month,Sales\nJan,120\nFeb,150', files)!;
+    expect(found).toMatchObject({ source: 'paste', pasted: 'Month,Sales\nJan,120\nFeb,150' });
+    expect(found.label()).toBe('粘贴的数据 · 2 行');
+    act(() => setUiLanguage('en'));
+    expect(found.label()).toBe('Pasted data · 2 rows');
+  });
+
+  it("then the files' first table, by its name", () => {
+    const found = chartSource('  ', files)!;
+    expect(found).toMatchObject({ source: 'm2-t1', pasted: '' });
+    expect(found.label()).toBe('sales.xlsx · 收入');
+    // Pasted text that isn't a table gives way to a file's table.
+    expect(chartSource('只有一行文字', files)).toMatchObject({ source: 'm2-t1' });
+  });
+
+  it('has nothing without data, and says why pasted text is not a table', () => {
+    expect(chartSource('', none)).toBeUndefined();
+    expect(() => chartSource('只有一行文字', none)).toThrow(
+      '请粘贴含表头、分类列及至少一列数值的数据。',
+    );
+  });
+});

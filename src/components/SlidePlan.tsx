@@ -26,6 +26,8 @@ interface Props {
   onReplan: () => void;
   onRestore: () => void;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** Off when a card's header already names the plan and counts its slides. */
+  heading?: boolean;
 }
 
 /** Edits a slide plan: one card per slide with its takeaway, layout, data and points. */
@@ -40,6 +42,7 @@ export function SlidePlan({
   onReplan,
   onRestore,
   headingRef,
+  heading = true,
 }: Props) {
   const support = layoutSupport(context);
   const layouts = supportedLayouts(support);
@@ -87,13 +90,15 @@ export function SlidePlan({
     focusLater(`slide-plan-title-${index + 1}`);
   }
   return (
-    <section className="slide-plan" aria-labelledby="slide-plan-heading">
-      <div className="section-heading">
-        <h2 id="slide-plan-heading" ref={headingRef} tabIndex={-1}>
-          {t('页面规划', 'Slide plan')}
-        </h2>
-        <span>{t(`${count} 页`, englishCount(count, 'slide'))}</span>
-      </div>
+    <section className="slide-plan" aria-labelledby={heading ? 'slide-plan-heading' : undefined}>
+      {heading && (
+        <div className="section-heading">
+          <h2 id="slide-plan-heading" ref={headingRef} tabIndex={-1}>
+            {t('页面规划', 'Slide plan')}
+          </h2>
+          <span>{t(`${count} 页`, englishCount(count, 'slide'))}</span>
+        </div>
+      )}
       <p className="field-help">
         {t(
           '每页写一句要让听众记住的结论，再选版式和要点。生成时会严格按此规划。',

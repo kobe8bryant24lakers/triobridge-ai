@@ -1,6 +1,8 @@
 import { useId } from 'react';
 import { t, type UiLanguage } from '../../i18n';
 import { assistantTasks } from '../../core/tasks';
+import type { HostKind } from '../../core/types';
+import { pptActions } from './powerpoint/actions';
 
 export interface Start {
   taskId: string;
@@ -14,7 +16,13 @@ interface Starter extends Start {
   label: string;
 }
 
-function startersFor(host: 'word' | 'excel', language: UiLanguage): Starter[] {
+function startersFor(host: HostKind, language: UiLanguage): Starter[] {
+  // PowerPoint's starters pin an action and wait for words.
+  if (host === 'powerpoint')
+    return [
+      { taskId: 'deck', send: false, label: t('做一份 PPT…', 'Make a deck…') },
+      { taskId: 'slides', send: false, label: t('修改选中的页', 'Change selected slides') },
+    ];
   if (host === 'excel')
     return [
       { taskId: 'formula', send: false, label: t('写公式…', 'Formula…') },
@@ -45,22 +53,27 @@ export function Starters({
   onStart,
   disabled,
 }: {
-  host: 'word' | 'excel';
+  host: HostKind;
   language: UiLanguage;
   onStart: (start: Start) => void;
   disabled: boolean;
 }) {
   const id = useId();
-  const tasks = assistantTasks(host);
+  const tasks = host === 'powerpoint' ? pptActions() : assistantTasks(host);
   return (
     <section className="assistant-starters" aria-labelledby={`${id}-title`}>
       <p id={`${id}-title`} className="assistant-starters-title">
         {host === 'excel'
           ? t('选中数据后从这里开始，或直接提问', 'Select data and start here, or ask a question')
-          : t(
-              '选中文字后从这里开始，或直接输入要求',
-              'Select text and start here, or type a request',
-            )}
+          : host === 'powerpoint'
+            ? t(
+                '选中幻灯片后从这里开始，或直接输入要求',
+                'Select slides and start here, or just type a request',
+              )
+            : t(
+                '选中文字后从这里开始，或直接输入要求',
+                'Select text and start here, or type a request',
+              )}
       </p>
       <ul>
         {startersFor(host, language).map(({ label, ...start }) => {

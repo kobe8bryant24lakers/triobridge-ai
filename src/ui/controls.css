@@ -132,6 +132,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.ui-menu__description {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
 .ui-menu__separator {
   height: 1px;
   margin: 4px 0;

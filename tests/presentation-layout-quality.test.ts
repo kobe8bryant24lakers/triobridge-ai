@@ -174,6 +174,8 @@ describe('existing slide layout repair', () => {
     render(
       createElement(PresentationEdit, {
         access: host,
+        // 工作副本 opens the file; 页面工具 edits the open presentation.
+        target: 'copy',
         context: { materials: [], includeImages: false },
         demo: false,
         busy: false,

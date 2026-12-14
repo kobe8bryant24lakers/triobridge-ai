@@ -1,6 +1,7 @@
 import { expect, test, type Route } from '@playwright/test';
+import { chooseAction, send } from './shell-helpers';
 
-test('a deck built from uploaded sources can finish after the model timeout and regeneration can still be stopped', async ({
+test('a deck from an attached file finishes after the model timeout, and a reply can still be stopped', async ({
   page,
 }) => {
   await page.addInitScript(() => {
@@ -22,28 +23,44 @@ test('a deck built from uploaded sources can finish after the model timeout and 
     );
   });
   await page.goto('/?demo-host=powerpoint');
+  await page.getByRole('button', { name: '添加内容' }).click();
+  await page.getByRole('menuitem', { name: '参考文件…' }).click();
   await page.getByLabel('选择素材文件', { exact: true }).setInputFiles({
     name: 'workshop.md',
     mimeType: 'text/markdown',
     buffer: Buffer.from('Workshop attendance was 24.'),
   });
-  await expect(page.getByRole('button', { name: '素材上下文 · 1 份已选' })).toBeVisible();
-  await page.getByLabel('演示要求', { exact: true }).fill('Summarize the workshop.');
-  await page.getByLabel('生成页数', { exact: true }).fill('2');
+  await expect(page.getByRole('button', { name: '参考文件 · 1', exact: true })).toBeVisible();
+  await chooseAction(page, '做一份 PPT');
   await page.clock.install();
   const endpoint = '**/delayed-model/v1/messages';
-  async function generate(button: string) {
+  /** Holds the next model request until the test answers it. */
+  async function held(action: () => Promise<void>) {
     let hold!: (route: Route) => void;
     const pending = new Promise<Route>((resolve) => {
       hold = resolve;
     });
     await page.route(endpoint, hold, { times: 1 });
-    await page.getByRole('button', { name: button, exact: true }).click();
+    await action();
     return pending;
   }
-  const request = await generate('生成整套 PPT');
-  expect(request.request().postData()).toContain('Workshop attendance was 24.');
+  const answer = (route: Route, value: unknown) =>
+    route.fulfill({
+      json: { stop_reason: 'end_turn', content: [{ type: 'text', text: JSON.stringify(value) }] },
+    });
+  // The plan comes first. It may arrive after the model's usual timeout.
+  const planning = await held(() => send(page, 'Summarize the workshop in 2 slides.'));
+  expect(planning.request().postData()).toContain('Workshop attendance was 24.');
   await page.clock.fastForward(65_000);
+  await answer(planning, {
+    title: 'Workshop review',
+    slides: [
+      { title: 'Workshop attendance', layout: 'cover', points: ['24 participants'], sources: [] },
+      { title: 'Next steps', layout: 'closing', points: ['Collect feedback'], sources: [] },
+    ],
+  });
+  const plan = page.getByRole('region', { name: '页面规划', exact: true });
+  await expect(plan.getByLabel('第 1 页结论', { exact: true })).toHaveValue('Workshop attendance');
   const deck = {
     title: 'Workshop review',
     slides: [
@@ -51,21 +68,19 @@ test('a deck built from uploaded sources can finish after the model timeout and 
       { title: 'Next steps', layout: 'closing', subtitle: 'Collect feedback' },
     ],
   };
-  await request.fulfill({
-    json: {
-      stop_reason: 'end_turn',
-      content: [{ type: 'text', text: JSON.stringify(deck) }],
-    },
-  });
-  const preview = page.getByRole('region', { name: '整稿预览' });
-  await expect(preview.getByLabel('文件标题')).toHaveValue(deck.title);
-  await expect(preview.getByRole('figure', { name: '第 1 页预览' })).toContainText(
-    '24 participants',
+  const building = await held(() =>
+    plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click(),
   );
+  await page.clock.fastForward(65_000);
+  await answer(building, deck);
+  const card = page.getByRole('region', { name: '演示稿', exact: true });
+  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await expect(card.getByRole('figure', { name: '第 1 页预览' })).toContainText('24 participants');
 
-  const retry = await generate('重新生成整套 PPT');
+  // A reply refines the deck; Stop ends it and keeps the deck as it was.
+  const refining = await held(() => send(page, '更简洁'));
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('已停止，之前的资料与预览仍保留。')).toBeVisible();
-  await expect(preview.getByLabel('文件标题')).toHaveValue(deck.title);
-  await retry.abort();
+  await expect(card.getByText('已停止，之前的资料与预览仍保留。')).toBeVisible();
+  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await refining.abort();
 });

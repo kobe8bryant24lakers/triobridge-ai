@@ -39,14 +39,28 @@ describe('assistant guidance about the interface', () => {
     expect(en.content).not.toContain('go into a new worksheet after confirmation');
   });
 
-  it('knows that a deck can be planned slide by slide before it is built', () => {
+  it('knows that sending a deck request shows the slide plan, which then builds the deck', () => {
     const question: ConversationTurn[] = [{ role: 'user', content: '怎样做出好的 PPT？' }];
     const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
-    expect(zh.content).toContain('「规划页面」');
+    expect(zh.content).toContain('先出页面规划');
     expect(zh.content).toContain('「按规划生成整套 PPT」');
+    expect(zh.content).not.toContain('「规划页面」');
     const [en] = buildConversationMessages(question, 'powerpoint', 'en');
-    expect(en.content).toContain('Plan slides');
+    expect(en.content).toContain('a slide plan comes first');
     expect(en.content).toContain('Build deck from plan');
+    expect(en.content).not.toContain('Plan slides first');
+  });
+
+  it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
+    const question: ConversationTurn[] = [{ role: 'user', content: 'PowerPoint 里怎么用？' }];
+    const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
+    for (const name of ['「做一份 PPT」', '「修改选中的页」', '「更多工具…」'])
+      expect(zh.content).toContain(name);
+    expect(zh.content).not.toMatch(/PPT 工作模式|素材生成|「编辑对话」/);
+    const [en] = buildConversationMessages(question, 'powerpoint', 'en');
+    for (const name of ['Make a Deck', 'Change Selected Slides', 'More tools…'])
+      expect(en.content).toContain(name);
+    expect(en.content).not.toMatch(/Create from Files|PPT work mode|Editing conversation/);
   });
 });
 

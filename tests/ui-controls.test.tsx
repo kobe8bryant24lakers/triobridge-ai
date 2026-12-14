@@ -115,6 +115,32 @@ describe('MenuButton', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  it('renders a checkbox entry with its description', async () => {
+    const user = userEvent.setup();
+    const onSelect = vi.fn();
+    renderMenu([
+      { kind: 'item', id: 'one', label: 'One', onSelect: vi.fn() },
+      {
+        kind: 'checkbox',
+        id: 'pro',
+        label: 'Pro',
+        checked: true,
+        description: 'Slower, and uses more tokens.',
+        onSelect,
+      },
+    ]);
+    trigger().focus();
+    await user.keyboard('{Enter}');
+    // A checked checkbox is a setting, not the current choice: the menu opens on its first item.
+    expect(screen.getByRole('menuitem', { name: 'One' })).toHaveFocus();
+    const pro = screen.getByRole('menuitemcheckbox', { name: 'Pro' });
+    expect(pro).toHaveAttribute('aria-checked', 'true');
+    expect(pro).toHaveAccessibleDescription('Slower, and uses more tokens.');
+    await user.click(pro);
+    expect(onSelect).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
+
   it('does not open while disabled', async () => {
     const user = userEvent.setup();
     renderMenu(radios(), { disabled: true });

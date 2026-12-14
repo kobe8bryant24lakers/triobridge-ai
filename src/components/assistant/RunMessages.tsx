@@ -48,10 +48,12 @@ interface RunMessagesProps {
   redo?: { entries: MenuEntry[]; disabled: boolean };
   /** A request that read nothing and never ran offers 重试: the same request, read again. */
   retry?: { onRetry: () => void; disabled: boolean };
+  /** …and, in PowerPoint, another way to run its words, such as 改为修改选中的页. */
+  instead?: { label: string; onSelect: () => void; disabled: boolean };
 }
 
 /** A run's sent messages: the task that ran, the words, what was read, and any read error. */
-export function RunMessages({ messages, redo, retry }: RunMessagesProps) {
+export function RunMessages({ messages, redo, retry, instead }: RunMessagesProps) {
   return (
     <>
       {messages.map((message) => (
@@ -79,21 +81,38 @@ export function RunMessages({ messages, redo, retry }: RunMessagesProps) {
               {t(`参考文件 · ${message.files}`, `Reference files · ${message.files}`)}
             </span>
           )}
+          {message.detail && (
+            <span className="assistant-chip assistant-chip--static">{message.detail()}</span>
+          )}
           {message.error && (
             <p className="assistant-message-error">
               <AlertCircle size={16} aria-hidden="true" />
               {uiMessage(message.error)}
             </p>
           )}
-          {message.error && retry && message.kind === 'request' && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={retry.onRetry}
-              disabled={retry.disabled}
-            >
-              {t('重试', 'Try again')}
-            </Button>
+          {message.error && (retry || instead) && message.kind === 'request' && (
+            <div className="assistant-message-actions">
+              {retry && (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={retry.onRetry}
+                  disabled={retry.disabled}
+                >
+                  {t('重试', 'Try again')}
+                </Button>
+              )}
+              {instead && (
+                <Button
+                  variant="secondary"
+                  size="compact"
+                  onClick={instead.onSelect}
+                  disabled={instead.disabled}
+                >
+                  {instead.label}
+                </Button>
+              )}
+            </div>
           )}
         </article>
       ))}

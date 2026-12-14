@@ -1,7 +1,20 @@
 import './deck-generator.css';
-import { englishCount } from './presentation-runtime';
+import {
+  englishCount,
+  type CardHandle,
+  type CardStatus,
+  type Variant,
+} from './presentation-runtime';
 import { t } from '../i18n';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -188,34 +201,67 @@ function sizeName(size: PageSize) {
   );
 }
 
+/** A deck's look: kept by the pane, so each new deck starts from the last one's. */
+export interface DeckDesign {
+  theme: typeof DEFAULT_THEME;
+  ratio: string;
+  /** The company template whose colours and fonts the deck uses, if any. */
+  template?: { name: string; size?: PageSize };
+  /** Its layouts and art, when it has some. */
+  templateArt?: TemplateArt;
+  /** Whether to build the deck inside the template's layouts. */
+  includeArt: boolean;
+}
+export const DEFAULT_DESIGN: DeckDesign = { theme: DEFAULT_THEME, ratio: 'wide', includeArt: true };
+
 export function DeckGenerator({
   onEditCopy,
   sources,
+  variant = 'page',
+  entry,
+  design: sharedDesign,
+  onDesignChange,
+  handle,
+  onStatus,
   ...runtime
 }: PresentationRuntime & {
   onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
   /** The sources picker, shown first in the inputs. */
   sources?: ReactNode;
+  /** A card in the thread: starts from `entry`, takes replies through `handle`, no form. */
+  variant?: Variant;
+  /** The sent request a card starts from. */
+  entry?: { brief: string; count: number };
+  /** The pane's deck design; without it the deck keeps its own. */
+  design?: DeckDesign;
+  onDesignChange?: (update: (previous: DeckDesign) => DeckDesign) => void;
+  handle?: Ref<CardHandle>;
+  onStatus?: (status: CardStatus) => void;
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
+  const card = variant === 'card';
   const localPictures = useBackgroundPictures(run);
   // The split button's toggle, and whichever control opened the insert confirmation,
   // so 返回预览 can return focus to it.
   const insertMenu = useRef<HTMLButtonElement>(null);
   const confirmFrom = useRef<HTMLElement | null>(null);
-  // One of the toolbar's deck settings is open at a time.
-  const [designPanel, setDesignPanel] = useState<'template' | 'style' | 'size'>();
-  const [brief, setBrief] = useState(''),
-    [countInput, setCountInput] = useState('8'),
-    [ratio, setRatio] = useState('wide'),
-    [theme, setTheme] = useState(DEFAULT_THEME);
-  // The company template whose colours and fonts the deck uses, if any.
-  const [template, setTemplate] = useState<{ name: string; size?: PageSize }>(),
-    [lastTemplate, setLastTemplate] = useState(loadTemplate),
+  // One of the toolbar's deck settings is open at a time; a card has one 设计 panel.
+  const [designPanel, setDesignPanel] = useState<'template' | 'style' | 'size' | 'design'>();
+  const [brief, setBrief] = useState(entry?.brief ?? ''),
+    [countInput, setCountInput] = useState(String(entry?.count ?? 8));
+  // The design: the pane's when it passes one, otherwise this deck's own. Every change is a
+  // functional update, so changes made together (a theme and no template) all land.
+  const [ownDesign, setOwnDesign] = useState<DeckDesign>(sharedDesign ?? DEFAULT_DESIGN);
+  const { theme, ratio, template, templateArt, includeArt } = sharedDesign ?? ownDesign;
+  const updateDesign = onDesignChange ?? setOwnDesign;
+  const setTheme = (next: DeckDesign['theme']) => updateDesign((d) => ({ ...d, theme: next }));
+  const setRatio = (next: string) => updateDesign((d) => ({ ...d, ratio: next }));
+  const setTemplate = (next?: DeckDesign['template']) =>
+    updateDesign((d) => ({ ...d, template: next }));
+  const setTemplateArt = (next?: TemplateArt) => updateDesign((d) => ({ ...d, templateArt: next }));
+  const setIncludeArt = (next: boolean) => updateDesign((d) => ({ ...d, includeArt: next }));
+  const [lastTemplate, setLastTemplate] = useState(loadTemplate),
     templateInput = useRef<HTMLInputElement>(null);
-  // Its layouts and art, when it has some, and whether to build the deck inside it.
-  const [templateArt, setTemplateArt] = useState<TemplateArt>(),
-    [includeArt, setIncludeArt] = useState(true);
   const art = includeArt ? templateArt : undefined;
   const deckTheme = useMemo(() => (art ? { ...theme, frame: art.frame } : theme), [art, theme]);
   const artFor = (slide: DeckSlide) =>
@@ -304,7 +350,8 @@ export function DeckGenerator({
     }
   }
   const [turns, setTurns] = useState<EditingTurn[]>([]),
-    [followUp, setFollowUp] = useState('');
+    [followUp, setFollowUp] = useState(''),
+    [planTurns, setPlanTurns] = useState<EditingTurn[]>([]);
   const count = Number(countInput),
     validCount = Number.isInteger(count) && count >= 2 && count <= 20;
   const fingerprint = JSON.stringify([
@@ -414,7 +461,8 @@ export function DeckGenerator({
   }
   // Shared by one-step generation and building from a plan.
   function acceptDeck(result: DeckContent) {
-    focusGeneratedPreview.current = true;
+    // A card leaves focus in the box; the deck shows in the thread.
+    focusGeneratedPreview.current = !card;
     setPlanOpen(false);
     setDraft(result);
     setUsedContext(context);
@@ -460,11 +508,12 @@ export function DeckGenerator({
         );
         if (signal.aborted) return;
         const result = parsePlan(raw, context, count);
-        focusPlan.current = true;
+        focusPlan.current = !card;
         setPreviousPlan(plan);
         setPlan(result);
         setPlanStamp(fingerprint);
         setPlanOpen(true);
+        setPlanTurns([{ instruction: brief, result: JSON.stringify(result) }]);
         notify(
           t(
             `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
@@ -493,9 +542,52 @@ export function DeckGenerator({
       true,
     );
   }
-  async function refine() {
-    if (!draft || !usedContext || outdated || busy || !followUp.trim()) return;
-    const instruction = followUp.trim();
+  /** A reply to a plan: the plan as it stands, revised; it keeps its slide count. */
+  async function refinePlan(words: string) {
+    const instruction = words.trim();
+    if (!plan || busy || !instruction) return;
+    const current = JSON.stringify(plan);
+    const pages = plan.slides.length;
+    await run(
+      t('根据对话调整页面规划', 'Refining the slide plan'),
+      async (signal) => {
+        const raw = await request(
+          buildEditingFollowUp(
+            planMessages(context, brief, pages),
+            planTurns,
+            current,
+            instruction,
+          ),
+          signal,
+          current,
+          'presentation-deck',
+        );
+        if (signal.aborted) return;
+        const result = parsePlan(raw, context, pages);
+        setPreviousPlan(plan);
+        setPlan(result);
+        setPlanStamp(fingerprint);
+        setPlanTurns((previous) =>
+          appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
+        );
+        notify(
+          runtime.demo
+            ? t(
+                '固定演示保留当前规划；连接真实模型后可按对话调整。',
+                'The demo keeps the current plan. Connect a model to refine it through conversation.',
+              )
+            : t(
+                '已更新页面规划，请检查后按规划生成。',
+                'Slide plan updated. Review it, then build the deck.',
+              ),
+        );
+      },
+      true,
+    );
+  }
+  async function refine(words = followUp) {
+    const instruction = words.trim();
+    if (!draft || !usedContext || outdated || busy || !instruction) return;
     await run(
       t('根据对话调整整套 PPT', 'Refining the deck'),
       async (signal) => {
@@ -550,8 +642,16 @@ export function DeckGenerator({
   const anchorPage =
     selectedTarget?.afterSlideId &&
     selectedTarget.slideIds.indexOf(selectedTarget.afterSlideId) + 1;
-  async function exportTo(target: 'download' | 'open' | 'append' | 'edit') {
-    if (!draft || !usedContext || outdated || (target === 'append' && !confirmAppend)) return;
+  /**
+   * `where` inserts at once, as a card does (decision P2-2): at the end, or after the slide
+   * selected in PowerPoint, read now. Without it, an append follows the confirmation.
+   */
+  async function exportTo(
+    target: 'download' | 'open' | 'append' | 'edit',
+    where?: 'end' | 'selected',
+  ) {
+    if (!draft || !usedContext || outdated || (target === 'append' && !confirmAppend && !where))
+      return;
     await run(
       target === 'append'
         ? t('插入完整页面', 'Inserting slides')
@@ -560,8 +660,23 @@ export function DeckGenerator({
         // Match the current deck when appending; never silently assume a custom slide size.
         const insertTarget =
           target === 'append' && access
-            ? selectedTarget || (await access.prepareInsert())
+            ? where === 'selected'
+              ? await access.prepareInsert('selected')
+              : (!where && selectedTarget) || (await access.prepareInsert())
             : undefined;
+        if (
+          where === 'selected' &&
+          (!insertTarget?.afterSlideId ||
+            !insertTarget.slideIds.includes(insertTarget.afterSlideId))
+        )
+          throw Error(
+            t(
+              '请在 PowerPoint 的缩略图中只选中一页，再插入。',
+              'Select exactly one slide in the PowerPoint thumbnail pane and try again.',
+            ),
+          );
+        const pinned = where === 'selected' ? insertTarget : where ? undefined : selectedTarget;
+        const anchor = pinned?.afterSlideId ? pinned.slideIds.indexOf(pinned.afterSlideId) + 1 : 0;
         if (target === 'append' && !insertTarget?.size)
           throw new Error(
             t(
@@ -609,13 +724,8 @@ export function DeckGenerator({
         if (target === 'append' && access && insertTarget) {
           setConfirmAppend(false);
           try {
-            if (selectedTarget)
-              await access.insert(
-                base64,
-                draft.slides.length,
-                insertTarget,
-                selectedTarget.afterSlideId,
-              );
+            if (pinned)
+              await access.insert(base64, draft.slides.length, insertTarget, pinned.afterSlideId);
             else await access.insert(base64, draft.slides.length, insertTarget);
           } catch (error) {
             // The host may have written some pages before returning an error.
@@ -624,10 +734,10 @@ export function DeckGenerator({
           }
           setAppended('done');
           notify(
-            anchorPage
+            anchor
               ? t(
-                  `已在原第 ${anchorPage} 页后插入 ${draft.slides.length} 页，后续原页已顺延。`,
-                  `Inserted ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}. The following slides moved down.`,
+                  `已在原第 ${anchor} 页后插入 ${draft.slides.length} 页，后续原页已顺延。`,
+                  `Inserted ${englishCount(draft.slides.length, 'slide')} after original slide ${anchor}. The following slides moved down.`,
                 )
               : t(
                   `已在当前演示稿末尾插入 ${draft.slides.length} 页，请检查页面。可使用 Office 撤销。`,
@@ -638,6 +748,43 @@ export function DeckGenerator({
       },
     );
   }
+  // A card plans from the request it was sent with, once (P2-1: the plan comes first).
+  const started = useRef(false);
+  useEffect(() => {
+    if (!card || !entry || started.current) return;
+    started.current = true;
+    void makePlan();
+  }, []);
+  // A reply refines the deck, or the plan while there is no deck yet.
+  useImperativeHandle(handle, () => ({
+    reply: (words: string) => (draft ? refine(words) : refinePlan(words)),
+  }));
+  const status: CardStatus | undefined = card
+    ? draft
+      ? {
+          // An outdated deck takes no reply until it is rebuilt, as on the page.
+          ready: !outdated,
+          written: appended === 'done',
+          title: t('演示稿', 'Deck'),
+          count: t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide')),
+          text: [draft.title, ...draft.slides.map((slide, i) => `${i + 1}. ${slide.title}`)].join(
+            '\n',
+          ),
+        }
+      : {
+          ready: Boolean(plan),
+          written: false,
+          title: t('页面规划', 'Slide plan'),
+          count: plan && t(`${plan.slides.length} 页`, englishCount(plan.slides.length, 'slide')),
+          text: plan
+            ? [plan.title, ...plan.slides.map((slide, i) => `${i + 1}. ${slide.title}`)].join('\n')
+            : '',
+        }
+    : undefined;
+  const statusKey = JSON.stringify(status);
+  useEffect(() => {
+    if (status) onStatus?.(status);
+  }, [statusKey]);
   const current = draft?.slides[page];
   // One stable context per draft, so unchanged slide canvases skip re-drawing while editing.
   const previewContext = useMemo(
@@ -667,9 +814,29 @@ export function DeckGenerator({
         setPreviousPlan(undefined);
       }}
       headingRef={planHeading}
+      // A plan card's header names the plan; folded under a deck, the plan names itself.
+      heading={!card || Boolean(draft)}
     />
   );
-  const wide = useWideLayout();
+  // A card keeps the pane's one-column stage at every width: the thread column is narrow.
+  const wideWindow = useWideLayout();
+  const wide = wideWindow && !card;
+  // After a build the plan folds: under the brief on the page, under the deck in a card.
+  const foldedPlan = plan && draft && (
+    <details
+      className="slide-plan-details"
+      open={planOpen}
+      onToggle={(event) => setPlanOpen(event.currentTarget.open)}
+    >
+      <summary>
+        {t(
+          `页面规划（${plan.slides.length} 页）`,
+          `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
+        )}
+      </summary>
+      {slidePlan}
+    </details>
+  );
   // The deck's slides as thumbnails: above the slide in the pane, below it on desktop.
   const filmstrip = draft && usedContext && (
     <Filmstrip
@@ -701,7 +868,47 @@ export function DeckGenerator({
   // behind the split button. Inserting is blocked while busy, outdated or already tried.
   const insertBlocked = busy || outdated || Boolean(appended);
   const exportBlocked = busy || outdated;
-  const deckActions = [
+  const download = {
+    id: 'download',
+    label: t('下载完整 PPT', 'Download full deck'),
+    icon: <Download size={16} />,
+    disabled: exportBlocked,
+    run: () => void exportTo('download'),
+  };
+  // A card writes at once (P2-2): appending at the end leads, as the spec's write bar shows.
+  const cardActions = [
+    access?.capabilities.insert && {
+      id: 'append',
+      label: t('插入当前演示稿末尾', 'Append to current deck'),
+      icon: <FileInput size={16} />,
+      disabled: insertBlocked,
+      run: () => void exportTo('append', 'end'),
+    },
+    access?.capabilities.insert &&
+      access.capabilities.selected && {
+        id: 'selected',
+        label: t('插入到选中页后', 'Insert after selected slide'),
+        icon: <FileInput size={16} />,
+        disabled: insertBlocked,
+        run: () => void exportTo('append', 'selected'),
+      },
+    access?.capabilities.create && {
+      id: 'open',
+      label: t('在 PowerPoint 中打开', 'Open in PowerPoint'),
+      icon: <Presentation size={16} />,
+      disabled: exportBlocked,
+      run: () => void exportTo('open'),
+    },
+    download,
+    onEditCopy && {
+      id: 'edit',
+      label: t('在工作副本中继续编辑', 'Continue editing in a working copy'),
+      icon: <FilePenLine size={16} />,
+      disabled: exportBlocked,
+      run: () => void exportTo('edit'),
+    },
+  ];
+  const pageActions = [
     access?.capabilities.insert &&
       access.capabilities.selected && {
         id: 'selected',
@@ -737,7 +944,8 @@ export function DeckGenerator({
       disabled: exportBlocked,
       run: () => void exportTo('edit'),
     },
-  ].filter((action) => Boolean(action)) as {
+  ];
+  const deckActions = (card ? cardActions : pageActions).filter((action) => Boolean(action)) as {
     id: string;
     label: string;
     icon: ReactNode;
@@ -745,8 +953,9 @@ export function DeckGenerator({
     run: (trigger: HTMLElement | null) => void;
   }[];
   const [mainAction, ...otherActions] = deckActions;
+  // The note describes the main button: a card's appends, the page's follows the selection.
   const insertNote = access?.capabilities.insert
-    ? access.capabilities.selected
+    ? access.capabilities.selected && !card
       ? t(
           '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
           'Inserts after the slide selected in PowerPoint; later slides move down.',
@@ -768,11 +977,211 @@ export function DeckGenerator({
         `Planning and generating send the brief and ${englishCount(checked, 'selected file')}${context.includeImages ? ', with image previews' : ''}.`,
       )
     : t('规划和生成会发送演示要求。', 'Planning and generating send the brief.');
-  const designToggle = (panel: 'template' | 'style' | 'size') => (open: boolean) =>
+  const designToggle = (panel: 'template' | 'style' | 'size' | 'design') => (open: boolean) =>
     setDesignPanel(open ? panel : undefined);
-  // Deck settings, then the whole-draft tools once a draft exists. Open sheets span the row.
-  const toolbar = (
-    <div className="ppt-toolbar" role="group" aria-label={t('整稿工具', 'Deck tools')}>
+  // The deck settings' fields: the page shows each in its own panel.
+  const templateFields = (
+    <>
+      {template && (
+        <p className="template-theme-status" role="status">
+          {t(
+            `正在使用模板：${template.name}${template.size ? `（${sizeName(template.size)}）` : ''}`,
+            `Using template: ${template.name}${template.size ? ` (${sizeName(template.size)})` : ''}`,
+          )}
+        </p>
+      )}
+      <div className="button-row">
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => templateInput.current?.click()}
+        >
+          {t('使用模板文件…', 'Use a template file…')}
+        </button>
+        {access?.capabilities.backup && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={readOpenPresentation}
+          >
+            {t('使用当前演示稿', 'Use the open presentation')}
+          </button>
+        )}
+        {lastTemplate && !template && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy}
+            onClick={() => applyLastTemplate(lastTemplate)}
+          >
+            {t(`使用上次的模板：${lastTemplate.name}`, `Use last template: ${lastTemplate.name}`)}
+          </button>
+        )}
+        {template && (
+          <button type="button" className="secondary" disabled={busy} onClick={restoreDefaultTheme}>
+            {t('改回默认主题', 'Restore default theme')}
+          </button>
+        )}
+      </div>
+      <input
+        ref={templateInput}
+        type="file"
+        hidden
+        accept=".pptx,.potx"
+        aria-label={t('选择模板文件', 'Choose a template file')}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          // Reset, so choosing the same file again reads it again.
+          event.target.value = '';
+          if (file) readTemplateFile(file);
+        }}
+      />
+      {templateArt && (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={includeArt}
+            disabled={busy}
+            onChange={(event) => setIncludeArt(event.target.checked)}
+          />
+          {t(
+            '带入徽标和背景（使用模板版式）',
+            'Include logos and backgrounds (use the template layouts)',
+          )}
+        </label>
+      )}
+      <p className="field-help">
+        {t(
+          '读取模板的颜色、字体、页面尺寸以及徽标和背景等版式图形，在本机处理，不发送给模型。',
+          'Reads the template’s colours, fonts, page size and layout art such as logos and backgrounds on this device; nothing is sent to a model.',
+        )}
+      </p>
+    </>
+  );
+  const styleFields = (
+    <>
+      <div className="ppt-field-grid">
+        <label>
+          {t('字体', 'Font')}
+          <select
+            value={theme.font}
+            disabled={busy}
+            onChange={(e) => updateTheme({ ...theme, font: e.target.value })}
+          >
+            {[...new Set([...themeFonts, theme.font])].map((f) => (
+              <option key={f} value={f}>
+                {f}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          {t('主题色', 'Accent color')}
+          <input
+            type="color"
+            value={theme.accent}
+            disabled={busy}
+            onChange={(e) => updateTheme({ ...theme, accent: e.target.value })}
+          />
+        </label>
+      </div>
+      <fieldset disabled={busy} className="deck-style-choice">
+        <legend>{t('风格', 'Style')}</legend>
+        {DECK_STYLES.map((style) => (
+          <label key={style}>
+            <input
+              type="radio"
+              name="deck-style"
+              value={style}
+              checked={(theme.style ?? 'classic') === style}
+              onChange={() => updateTheme({ ...theme, style })}
+            />
+            {STYLE_LABELS[style]}
+          </label>
+        ))}
+        <p className="field-help">{STYLE_HINTS[theme.style ?? 'classic']}</p>
+      </fieldset>
+      {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
+      <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
+        <legend>{t('整稿默认背景', 'Deck background')}</legend>
+        {art && (
+          <p className="field-help">
+            {t(
+              '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
+              'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
+            )}
+          </p>
+        )}
+        <BackgroundPicker
+          fill={theme.fill || { kind: 'solid', color: theme.background }}
+          context={localPictures.withPictures(context)}
+          pickPicture={localPictures.pick}
+          defaultColor={theme.background}
+          onChange={(fill) => updateTheme({ ...theme, fill })}
+        />
+      </fieldset>
+      <p className="field-help">
+        {t(
+          '使用本机 Office 可用字体；缺失字体会由 Office 替换。',
+          'Office substitutes fonts that are unavailable on this computer.',
+        )}
+      </p>
+    </>
+  );
+  const sizeFields = (
+    <>
+      <label>
+        {t('页面比例', 'Aspect ratio')}
+        <select
+          value={ratio}
+          disabled={busy || Boolean(art)}
+          onChange={(e) => setRatio(e.target.value)}
+        >
+          <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
+          <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
+          {customSize && (
+            <option value="template">
+              {t(`模板尺寸（${sizeName(customSize)}）`, `Template size (${sizeName(customSize)})`)}
+            </option>
+          )}
+        </select>
+      </label>
+      {art && (
+        <p className="field-help">
+          {t(
+            '使用模板版式时页面尺寸与模板一致。',
+            'With the template layouts, the slide size matches the template.',
+          )}
+        </p>
+      )}
+    </>
+  );
+  // A card gathers the three under one 设计 panel, beside the plan and the deck.
+  const designTools = card ? (
+    <ToolPanel
+      id="deck-design"
+      label={t('设计', 'Design')}
+      icon={<Slides size={16} />}
+      open={designPanel === 'design'}
+      onToggle={designToggle('design')}
+    >
+      <section className="deck-design-group" aria-labelledby="deck-design-template">
+        <h3 id="deck-design-template">{t('模板', 'Template')}</h3>
+        {templateFields}
+      </section>
+      <section className="deck-design-group" aria-labelledby="deck-design-style">
+        <h3 id="deck-design-style">{t('样式', 'Style')}</h3>
+        {styleFields}
+      </section>
+      <section className="deck-design-group" aria-labelledby="deck-design-size">
+        <h3 id="deck-design-size">{t('尺寸', 'Size')}</h3>
+        {sizeFields}
+      </section>
+    </ToolPanel>
+  ) : (
+    <>
       <ToolPanel
         id="deck-template"
         label={t('模板', 'Template')}
@@ -780,87 +1189,7 @@ export function DeckGenerator({
         open={designPanel === 'template'}
         onToggle={designToggle('template')}
       >
-        {template && (
-          <p className="template-theme-status" role="status">
-            {t(
-              `正在使用模板：${template.name}${template.size ? `（${sizeName(template.size)}）` : ''}`,
-              `Using template: ${template.name}${template.size ? ` (${sizeName(template.size)})` : ''}`,
-            )}
-          </p>
-        )}
-        <div className="button-row">
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy}
-            onClick={() => templateInput.current?.click()}
-          >
-            {t('使用模板文件…', 'Use a template file…')}
-          </button>
-          {access?.capabilities.backup && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={readOpenPresentation}
-            >
-              {t('使用当前演示稿', 'Use the open presentation')}
-            </button>
-          )}
-          {lastTemplate && !template && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={() => applyLastTemplate(lastTemplate)}
-            >
-              {t(`使用上次的模板：${lastTemplate.name}`, `Use last template: ${lastTemplate.name}`)}
-            </button>
-          )}
-          {template && (
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy}
-              onClick={restoreDefaultTheme}
-            >
-              {t('改回默认主题', 'Restore default theme')}
-            </button>
-          )}
-        </div>
-        <input
-          ref={templateInput}
-          type="file"
-          hidden
-          accept=".pptx,.potx"
-          aria-label={t('选择模板文件', 'Choose a template file')}
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            // Reset, so choosing the same file again reads it again.
-            event.target.value = '';
-            if (file) readTemplateFile(file);
-          }}
-        />
-        {templateArt && (
-          <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={includeArt}
-              disabled={busy}
-              onChange={(event) => setIncludeArt(event.target.checked)}
-            />
-            {t(
-              '带入徽标和背景（使用模板版式）',
-              'Include logos and backgrounds (use the template layouts)',
-            )}
-          </label>
-        )}
-        <p className="field-help">
-          {t(
-            '读取模板的颜色、字体、页面尺寸以及徽标和背景等版式图形，在本机处理，不发送给模型。',
-            'Reads the template’s colours, fonts, page size and layout art such as logos and backgrounds on this device; nothing is sent to a model.',
-          )}
-        </p>
+        {templateFields}
       </ToolPanel>
       <ToolPanel
         id="deck-style"
@@ -869,72 +1198,7 @@ export function DeckGenerator({
         open={designPanel === 'style'}
         onToggle={designToggle('style')}
       >
-        <div className="ppt-field-grid">
-          <label>
-            {t('字体', 'Font')}
-            <select
-              value={theme.font}
-              disabled={busy}
-              onChange={(e) => updateTheme({ ...theme, font: e.target.value })}
-            >
-              {[...new Set([...themeFonts, theme.font])].map((f) => (
-                <option key={f} value={f}>
-                  {f}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            {t('主题色', 'Accent color')}
-            <input
-              type="color"
-              value={theme.accent}
-              disabled={busy}
-              onChange={(e) => updateTheme({ ...theme, accent: e.target.value })}
-            />
-          </label>
-        </div>
-        <fieldset disabled={busy} className="deck-style-choice">
-          <legend>{t('风格', 'Style')}</legend>
-          {DECK_STYLES.map((style) => (
-            <label key={style}>
-              <input
-                type="radio"
-                name="deck-style"
-                value={style}
-                checked={(theme.style ?? 'classic') === style}
-                onChange={() => updateTheme({ ...theme, style })}
-              />
-              {STYLE_LABELS[style]}
-            </label>
-          ))}
-          <p className="field-help">{STYLE_HINTS[theme.style ?? 'classic']}</p>
-        </fieldset>
-        {/* Inside a template, slides show its layouts' backgrounds instead of a deck fill. */}
-        <fieldset disabled={busy || Boolean(art)} className="ppt-tool-fields">
-          <legend>{t('整稿默认背景', 'Deck background')}</legend>
-          {art && (
-            <p className="field-help">
-              {t(
-                '使用模板版式时，背景来自模板；可在「本页背景」中为单页另选背景。',
-                'With the template layouts, the background comes from the template. Choose one for a single slide under Slide background.',
-              )}
-            </p>
-          )}
-          <BackgroundPicker
-            fill={theme.fill || { kind: 'solid', color: theme.background }}
-            context={localPictures.withPictures(context)}
-            pickPicture={localPictures.pick}
-            defaultColor={theme.background}
-            onChange={(fill) => updateTheme({ ...theme, fill })}
-          />
-        </fieldset>
-        <p className="field-help">
-          {t(
-            '使用本机 Office 可用字体；缺失字体会由 Office 替换。',
-            'Office substitutes fonts that are unavailable on this computer.',
-          )}
-        </p>
+        {styleFields}
       </ToolPanel>
       <ToolPanel
         id="deck-size"
@@ -943,34 +1207,14 @@ export function DeckGenerator({
         open={designPanel === 'size'}
         onToggle={designToggle('size')}
       >
-        <label>
-          {t('页面比例', 'Aspect ratio')}
-          <select
-            value={ratio}
-            disabled={busy || Boolean(art)}
-            onChange={(e) => setRatio(e.target.value)}
-          >
-            <option value="wide">{t('宽屏 16:9', 'Widescreen 16:9')}</option>
-            <option value="standard">{t('标准 4:3', 'Standard 4:3')}</option>
-            {customSize && (
-              <option value="template">
-                {t(
-                  `模板尺寸（${sizeName(customSize)}）`,
-                  `Template size (${sizeName(customSize)})`,
-                )}
-              </option>
-            )}
-          </select>
-        </label>
-        {art && (
-          <p className="field-help">
-            {t(
-              '使用模板版式时页面尺寸与模板一致。',
-              'With the template layouts, the slide size matches the template.',
-            )}
-          </p>
-        )}
+        {sizeFields}
       </ToolPanel>
+    </>
+  );
+  // Deck settings, then the whole-draft tools once a draft exists. Open sheets span the row.
+  const toolbar = (
+    <div className="ppt-toolbar" role="group" aria-label={t('整稿工具', 'Deck tools')}>
+      {designTools}
       {draft && current && usedContext && (
         <>
           <DeckReview
@@ -1044,89 +1288,79 @@ export function DeckGenerator({
   return (
     <div className="ppt-flow">
       {toolbar}
-      <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
-        {sources}
-        <label className="field-label" htmlFor="deck-brief">
-          {t('演示要求', 'Presentation brief')}
-        </label>
-        <textarea
-          id="deck-brief"
-          value={brief}
-          maxLength={6000}
-          disabled={busy}
-          rows={5}
-          placeholder={t(
-            '例如：给管理层做 8 页季度经营汇报。根据目录中的报告与销售表，突出增长、风险和下季度行动；用图表呈现月度趋势。',
-            'Example: Create an eight-slide quarterly review for management. Use the report and sales figures to show growth, risks and next steps.',
-          )}
-          onChange={(e) => setBrief(e.target.value)}
-        />
-        <label className="ppt-count">
-          {t('页数', 'Slide count')}
-          <input
-            aria-label={t('生成页数', 'Number of slides')}
-            type="number"
-            min={2}
-            max={20}
-            value={countInput}
+      {!card && (
+        <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
+          {sources}
+          <label className="field-label" htmlFor="deck-brief">
+            {t('演示要求', 'Presentation brief')}
+          </label>
+          <textarea
+            id="deck-brief"
+            value={brief}
+            maxLength={6000}
             disabled={busy}
-            onChange={(e) => setCountInput(e.target.value)}
+            rows={5}
+            placeholder={t(
+              '例如：给管理层做 8 页季度经营汇报。根据目录中的报告与销售表，突出增长、风险和下季度行动；用图表呈现月度趋势。',
+              'Example: Create an eight-slide quarterly review for management. Use the report and sales figures to show growth, risks and next steps.',
+            )}
+            onChange={(e) => setBrief(e.target.value)}
           />
-        </label>
-        {!validCount && (
-          <p className="notice warning">
-            {t('页数请输入 2–20 之间的整数。', 'Enter a whole number from 2 to 20.')}
+          <label className="ppt-count">
+            {t('页数', 'Slide count')}
+            <input
+              aria-label={t('生成页数', 'Number of slides')}
+              type="number"
+              min={2}
+              max={20}
+              value={countInput}
+              disabled={busy}
+              onChange={(e) => setCountInput(e.target.value)}
+            />
+          </label>
+          {!validCount && (
+            <p className="notice warning">
+              {t('页数请输入 2–20 之间的整数。', 'Enter a whole number from 2 to 20.')}
+            </p>
+          )}
+          <div className="button-row">
+            <button
+              type="button"
+              className="primary"
+              disabled={busy || !brief.trim() || !validCount}
+              aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+              onClick={() => void makePlan()}
+            >
+              <ListOrdered size={17} aria-hidden="true" />
+              {t('规划页面', 'Plan slides')}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={busy || !brief.trim() || !validCount}
+              aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+              onClick={() => void generate()}
+            >
+              <Sparkles size={17} />
+              {draft
+                ? t('重新生成整套 PPT', 'Regenerate deck')
+                : t('生成整套 PPT', 'Generate deck')}
+            </button>
+          </div>
+          {!busy && !brief.trim() && (
+            <p id="deck-generate-blocker" className="generate-blocker">
+              {t('先填写演示要求。', 'Enter a presentation brief first.')}
+            </p>
+          )}
+          <p className="privacy-note">
+            <ShieldCheck size={14} />
+            {sentNote}
           </p>
-        )}
-        <div className="button-row">
-          <button
-            type="button"
-            className="primary"
-            disabled={busy || !brief.trim() || !validCount}
-            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
-            onClick={() => void makePlan()}
-          >
-            <ListOrdered size={17} aria-hidden="true" />
-            {t('规划页面', 'Plan slides')}
-          </button>
-          <button
-            type="button"
-            className="secondary"
-            disabled={busy || !brief.trim() || !validCount}
-            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
-            onClick={() => void generate()}
-          >
-            <Sparkles size={17} />
-            {draft ? t('重新生成整套 PPT', 'Regenerate deck') : t('生成整套 PPT', 'Generate deck')}
-          </button>
-        </div>
-        {!busy && !brief.trim() && (
-          <p id="deck-generate-blocker" className="generate-blocker">
-            {t('先填写演示要求。', 'Enter a presentation brief first.')}
-          </p>
-        )}
-        <p className="privacy-note">
-          <ShieldCheck size={14} />
-          {sentNote}
-        </p>
-        {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
-        {plan && draft && (
-          <details
-            className="slide-plan-details"
-            open={planOpen}
-            onToggle={(event) => setPlanOpen(event.currentTarget.open)}
-          >
-            <summary>
-              {t(
-                `页面规划（${plan.slides.length} 页）`,
-                `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
-              )}
-            </summary>
-            {slidePlan}
-          </details>
-        )}
-      </section>
-      {!plan && !draft && (
+          {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
+          {foldedPlan}
+        </section>
+      )}
+      {!card && !plan && !draft && (
         <p className="ppt-empty">
           {t(
             '填写演示要求后，可先规划页面，或直接生成整套 PPT。',
@@ -1504,32 +1738,39 @@ export function DeckGenerator({
               </button>
             )}
           </SlideInspector>
-          <section className="deck-refine" aria-labelledby="draft-deck-tools-heading">
-            <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
-            <EditingConversation
-              id="deck-conversation"
-              turns={turns}
-              value={followUp}
-              onChange={setFollowUp}
-              onSubmit={() => void refine()}
-              onReset={() => {
-                setTurns([]);
-                setFollowUp('');
-              }}
-              disabled={busy}
-              stale={outdated}
-            />
-          </section>
+          {!card && (
+            <section className="deck-refine" aria-labelledby="draft-deck-tools-heading">
+              <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
+              <EditingConversation
+                id="deck-conversation"
+                turns={turns}
+                value={followUp}
+                onChange={setFollowUp}
+                onSubmit={() => void refine()}
+                onReset={() => {
+                  setTurns([]);
+                  setFollowUp('');
+                }}
+                disabled={busy}
+                stale={outdated}
+              />
+            </section>
+          )}
           <InsertBar
             label={t('使用这份草稿', 'Use this draft')}
             // The note describes the main action; an open confirmation says what it will do.
             note={confirmAppend && !outdated ? undefined : insertNote}
-            download={{
-              label: t('下载完整 PPT', 'Download full deck'),
-              icon: <Download size={16} />,
-              onClick: () => void exportTo('download'),
-              disabled: exportBlocked,
-            }}
+            // A card has 下载完整 PPT behind the main button's arrow.
+            download={
+              card
+                ? undefined
+                : {
+                    label: download.label,
+                    icon: download.icon,
+                    onClick: download.run,
+                    disabled: exportBlocked,
+                  }
+            }
             primary={
               mainAction && {
                 label: mainAction.label,
@@ -1601,6 +1842,7 @@ export function DeckGenerator({
           </InsertBar>
         </section>
       )}
+      {card && foldedPlan}
     </div>
   );
 }

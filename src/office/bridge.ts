@@ -29,6 +29,8 @@ const MAX_CELLS = 2000;
 export const NO_SELECTION = '没有读取到内容。请先在文档中选中文字或单元格。';
 /** Reading found selected cells with nothing in them. */
 export const EMPTY_RANGE = '选区为空，请选中包含数据或公式的单元格。';
+/** Office couldn't read text from the selection: in PowerPoint, slides rather than text are selected. */
+export const NO_TEXT_SELECTION = '无法读取选区。请进入文本编辑状态，选中文字后重试。';
 
 function requireText(text: string): string {
   if (!text.trim()) throw new Error(NO_SELECTION);
@@ -44,7 +46,7 @@ function selectedText(): Promise<string> {
   return new Promise((resolve, reject) =>
     Office.context.document.getSelectedDataAsync(Office.CoercionType.Text, (result) => {
       if (result.status === Office.AsyncResultStatus.Succeeded) resolve(String(result.value ?? ''));
-      else reject(new Error('无法读取选区。请进入文本编辑状态，选中文字后重试。'));
+      else reject(new Error(NO_TEXT_SELECTION));
     }),
   );
 }

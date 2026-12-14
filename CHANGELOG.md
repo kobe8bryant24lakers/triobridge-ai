@@ -9,7 +9,12 @@
   - Refine a result by typing in the box or with the chips under it, such as Shorter or More formal. Tracked changes, the figure check and editing stay on the card. Earlier results stay in the thread with Show and Copy, and New conversation starts over.
   - Word reports take reference files from + and can outline first.
   - The current model is in the header. The conversation stays while you visit Settings, Chat or the Guide.
-- PowerPoint keeps its current workbench in this release.
+- **PowerPoint works in the same request box.** Start from Make a deck… or Change selected slides; the action button also holds Presentation Outline, Rewrite Slide Text, Organize Key Points and Chart.
+  - Make a Deck: Send shows the slide plan as a card. Edit it, then Build deck from plan makes the deck in the thread, with its preview, slide-by-slide editing and design tools. Append to current deck writes it at once; Insert after selected slide, Open in PowerPoint, Download full deck and Continue editing in a working copy are behind the arrow. A reply revises the deck.
+  - Change Selected Slides: Send reads the selected slides, or the whole deck when your words name it, and the card lists the proposed changes. Applying writes at once; only reordering, adding, splitting or deleting slides asks first. A reply refines the proposal.
+  - Chart: Send takes the data from pasted text or the first table in your reference files, and the card shows the chart the model recommends. Insert editable chart adds it at once.
+  - Reference files and pasted text come from +. More tools… there holds Slide tools, Working copy and the Chart builder; Create from files leaves, as decks are made in the box.
+- A field you move to with the keyboard in a card is no longer hidden behind the pinned request box.
 
 ### 简体中文
 
@@ -20,7 +25,12 @@
   - 可以在输入框中继续提要求，或点卡片下方的“更简短”“更正式”等快速修改来调整结果。修订视图、数字核对和编辑都保留在卡片上。之前的结果留在对话中，可以展开或复制；“新对话”会重新开始。
   - Word 报告可以从“+”添加参考文件，并可先列提纲。
   - 当前模型显示在顶部栏。打开设置、对话模式或使用指南再返回，对话仍在。
-- 本版本中 PowerPoint 仍使用原来的工作台。
+- **PowerPoint 也改为同一个输入框。** 可以从“做一份 PPT…”或“修改选中的页”开始；操作按钮里还有“演示大纲”“改写文案”“整理要点”和“数据图表”。
+  - 做一份 PPT：发送后先以卡片显示页面规划。修改后点“按规划生成整套 PPT”，演示稿在对话中生成，可以预览、逐页修改并使用设计工具。“插入当前演示稿末尾”会直接写入；“插入到选中页后”“在 PowerPoint 中打开”“下载完整 PPT”“在工作副本中继续编辑”在按钮旁的箭头里。继续发送要求会修改演示稿。
+  - 修改选中的页：点“发送”时读取选中的页，要求中提到某几页或整份演示稿时读取对应内容，卡片列出改动。应用会直接写入；只有调整页序、增加、拆分或删除页面时会先确认。继续发送要求会修改方案。
+  - 数据图表：发送时使用粘贴的数据，或参考文件中的第一张表，卡片显示模型推荐的图表。“插入可编辑图表”会直接写入。
+  - 参考文件和粘贴文字从“+”添加。“+”中的“更多工具…”包含页面工具、工作副本和图表工具；“素材生成”已移除，整套 PPT 在输入框中生成。
+- 用键盘移到卡片中的输入框时，不再被固定在底部的输入框遮住。
 
 ## 0.16.2 — 2026-12-08
 

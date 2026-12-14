@@ -177,9 +177,36 @@ export function writeOptions(
   };
 }
 
-/** The example shown in an empty request box for a task. */
+/** The example shown in an empty request box for a task, or for Auto. */
 export function taskPlaceholder(taskId: string, host: HostKind): string {
   switch (taskId) {
+    case 'auto':
+      return host === 'excel'
+        ? t(
+            '选中数据后提问，例如：哪个区域增长最快？',
+            'Select data and ask, e.g. which region grew fastest?',
+          )
+        : host === 'powerpoint'
+          ? t(
+              '例如：季度经营汇报，10 页，面向管理层',
+              'Example: a quarterly business review, 10 slides, for management',
+            )
+          : t(
+              '选中内容后输入要求，例如：更正式一些',
+              'Select something, then say what you want, e.g. make it more formal',
+            );
+    case 'deck':
+      return t(
+        '例如：季度经营汇报，10 页，面向管理层',
+        'Example: a quarterly business review, 10 slides, for management',
+      );
+    case 'slides':
+      return t(
+        '例如：标题改短，先写结论',
+        'Example: Shorten the titles and lead with the conclusion.',
+      );
+    case 'chart':
+      return t('例如：按月份比较各区域销售额', 'Example: Compare sales by region and month.');
     case 'formula':
       return t(
         '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
