@@ -37,7 +37,7 @@
   - in cards, only an Apply that changes the deck's structure asks first (P2-2). Structure changes are `slideOrder` and the `insert` and `split` actions; `EditProposal` has no delete.
 - **Pane-level state** (survives new runs, 放弃 and More tools): the deck design (theme, ratio, template, template art, include art), reference files, Pro, and the working copy.
 - **Packaged-app check:** the work page keeps `<h1 id="page-title-work" class="sr-only">` named `PowerPoint 工作台` / `PowerPoint Workspace`. `tests/installer-ui-check.test.tsx` must pass.
-- **Commits:** end every commit message with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
+- **Commits:** end every commit message with the Co-Authored-By trailer the session's attribution gives. No model identifiers in commits, docs or code.
 - **Per-task gate:**
   - `npm test`, plus the Playwright specs the task names (run with `--trace off --project=chromium`);
   - the full Playwright run, both browsers, before the PR.
