@@ -325,10 +325,10 @@ export function Assistant({
   // PowerPoint's More tools: shown instead of the conversation, mounted from its first opening.
   const [moreOpen, setMoreOpen] = useState(false);
   const [moreMounted, setMoreMounted] = useState(false);
-  const [morePage, setMorePage] = useState<MoreToolsPage>('generate');
+  const [morePage, setMorePage] = useState<MoreToolsPage>('slides');
   const [moreBusy, setMoreBusy] = useState(false);
   const moreHeading = useRef<HTMLHeadingElement>(null);
-  // A deck from the box continuing in a working copy, for More tools › 编辑现有.
+  // A deck from the box continuing in a working copy, for More tools › 工作副本.
   const [generatedCopy, setGeneratedCopy] = useState<{ id: number; copy: WorkingPresentation }>();
   // PowerPoint's cards: what the live one says about itself, and how a reply reaches it.
   const [cardStatus, setCardStatus] = useState<CardStatus>();
@@ -1414,14 +1414,14 @@ export function Assistant({
   }
 
   /**
-   * 在工作副本中继续编辑: the deck as a working copy in More tools › 编辑现有. It runs inside
+   * 在工作副本中继续编辑: the deck as a working copy in More tools › 工作副本. It runs inside
    * the card's write, so a copy that fails to open says so on the card.
    */
   async function editGenerated(file: File, pageIndex: number) {
     const copy = await openWorkingPresentation(file, file.name);
     copy.startSlideId = copy.initial.slides[pageIndex]?.id;
     setGeneratedCopy({ id: ++ids.current, copy });
-    openMoreTools('edit');
+    openMoreTools('copy');
   }
 
   function start({ taskId, send: now, language }: Start) {

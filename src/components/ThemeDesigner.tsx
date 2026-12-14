@@ -536,8 +536,8 @@ export function ThemeDesigner({
               {kind === 'draft' && !canStyleHost && (
                 <p className="field-help">
                   {t(
-                    '此入口只能更新生成预览。要调整现有页面，请在「编辑现有」打开 PPTX 工作副本。',
-                    'This entry updates the preview. To style existing slides, open a PPTX working copy in Edit existing.',
+                    '此入口只能更新生成预览。要调整现有页面，请在「更多工具 › 工作副本」打开 PPTX。',
+                    'This entry updates the preview. To style existing slides, open a PPTX in More tools › Working copy.',
                   )}
                 </p>
               )}

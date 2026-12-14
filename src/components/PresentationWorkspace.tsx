@@ -12,16 +12,12 @@ import type { MaterialContext } from '../presentation/types';
 import { complete } from '../core/model-client';
 import { officeError } from '../office/bridge';
 import { MaterialsPicker, type MaterialLibrary } from './MaterialsPicker';
-import { DeckGenerator } from './DeckGenerator';
-import {
-  openWorkingPresentation,
-  PresentationEdit,
-  type WorkingPresentation,
-} from './PresentationEdit';
+import { PresentationEdit, type WorkingPresentation } from './PresentationEdit';
 import { DataChart } from './DataChart';
 import type { PresentationRuntime } from './presentation-runtime';
 
-export type PresentationMode = 'generate' | 'edit' | 'chart' | 'text';
+/** PowerPoint's More tools pages: 页面工具, 工作副本 and 图表工具. */
+export type PresentationMode = 'slides' | 'copy' | 'chart';
 
 export function PresentationWorkspace({
   bridge,
@@ -30,7 +26,6 @@ export function PresentationWorkspace({
   sharedUnavailable,
   mode,
   onBusyChange,
-  onModeChange,
   context,
   onContextChange,
   library,
@@ -44,7 +39,6 @@ export function PresentationWorkspace({
   sharedUnavailable: boolean;
   mode: PresentationMode;
   onBusyChange: (busy: boolean) => void;
-  onModeChange?: (mode: PresentationMode) => void;
   /** The pane's reference files: the checked ones go with each workflow. */
   context: MaterialContext;
   onContextChange: (context: MaterialContext) => void;
@@ -53,7 +47,10 @@ export function PresentationWorkspace({
   onLibraryChange: (library: MaterialLibrary) => void;
   /** GPT-6 Pro reasoning for every model request, as the pane's setting has it. */
   usePro: boolean;
-  /** A working copy of a deck generated in the box, opened for editing. A new id opens it. */
+  /**
+   * A deck from the box, continued as a working copy on 工作副本. A new id opens it, or asks
+   * whether to keep the copy already there.
+   */
   generated?: { id: number; copy: WorkingPresentation };
 }) {
   const [busy, setBusy] = useState<{ label: string; cancellable: boolean }>(),
@@ -61,18 +58,10 @@ export function PresentationWorkspace({
   const [draftCopy, setDraftCopy] = useState<WorkingPresentation>();
   const [candidate, setCandidate] = useState<WorkingPresentation>();
   const [editingDraft, setEditingDraft] = useState(false);
-  async function editGenerated(file: File, pageIndex: number) {
-    const copy = await openWorkingPresentation(file, file.name);
-    copy.startSlideId = copy.initial.slides[pageIndex]?.id;
-    if (draftCopy) setCandidate(copy);
-    else setDraftCopy(copy);
-    setEditingDraft(true);
-    onModeChange?.('edit');
-  }
   const operation = useRef<AbortController | null>(null),
     alive = useRef(true);
   const modelStamp = `${model?.id || '__demo__'}:${model?.model || ''}`;
-  // A deck from the box continues in a working copy, as one generated here does.
+  // A deck from the box continues in a working copy: the first one opens, a later one asks.
   useEffect(() => {
     if (!generated) return;
     if (draftCopy) setCandidate(generated.copy);
@@ -176,7 +165,6 @@ export function PresentationWorkspace({
   return (
     <div
       className="presentation-workspace"
-      hidden={mode === 'text'}
       onChangeCapture={() => {
         if (!busy) setNotice(undefined);
       }}
@@ -205,14 +193,14 @@ export function PresentationWorkspace({
           )}
         </div>
       )}
-      <div className="ppt-mode" hidden={mode !== 'generate'} aria-hidden={mode !== 'generate'}>
-        <DeckGenerator
+      <div className="ppt-mode" hidden={mode !== 'slides'} aria-hidden={mode !== 'slides'}>
+        <PresentationEdit
           {...runtime}
-          sources={mode === 'generate' ? sources() : undefined}
-          onEditCopy={onModeChange ? editGenerated : undefined}
+          target="open"
+          sources={mode === 'slides' ? sources(true) : undefined}
         />
       </div>
-      <div className="ppt-mode" hidden={mode !== 'edit'} aria-hidden={mode !== 'edit'}>
+      <div className="ppt-mode" hidden={mode !== 'copy'} aria-hidden={mode !== 'copy'}>
         {draftCopy && (
           <div
             className="ppt-edit-session"
@@ -273,7 +261,8 @@ export function PresentationWorkspace({
         <div hidden={editingDraft}>
           <PresentationEdit
             {...runtime}
-            sources={mode === 'edit' && !editingDraft ? sources(true) : undefined}
+            target="copy"
+            sources={mode === 'copy' && !editingDraft ? sources(true) : undefined}
           />
         </div>
         {draftCopy && (
@@ -281,7 +270,8 @@ export function PresentationWorkspace({
             <PresentationEdit
               key={draftCopy.id}
               {...runtime}
-              sources={mode === 'edit' && editingDraft ? sources(true) : undefined}
+              target="copy"
+              sources={mode === 'copy' && editingDraft ? sources(true) : undefined}
               initialCopy={draftCopy}
             />
           </div>

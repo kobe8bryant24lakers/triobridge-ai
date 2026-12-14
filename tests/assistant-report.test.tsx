@@ -88,7 +88,9 @@ async function pinReport() {
 describe('reports from reference files', () => {
   it('Auto makes a report from attached files, sends them and cites them', async () => {
     reply.mockResolvedValueOnce(
-      report([{ heading: '收入', paragraphs: ['九月收入 1840 万。'], sources: ['m1'] }]),
+      report([
+        { heading: '收入', paragraphs: ['九月收入 1840 万，同比增长 12%。'], sources: ['m1'] },
+      ]),
     );
     renderAssistant(word().bridge, withModel);
     await attach(notes());
@@ -99,8 +101,23 @@ describe('reports from reference files', () => {
     const message = within(thread()).getAllByRole('article')[0];
     expect(within(message).getByText('结构化报告')).toBeInTheDocument();
     expect(within(message).getByText('参考文件 · 1')).toBeInTheDocument();
-    // The figure check counts the files as a source: 1840 is in notes.md.
-    expect(screen.queryByText(/^原文中没有/)).not.toBeInTheDocument();
+    // The figure check counts the files as a source: 1840 is in notes.md, 12% is not.
+    const added = within(card).getByText(/^原文中没有：/);
+    expect(added).toHaveTextContent('原文中没有：12%');
+    expect(added).not.toHaveTextContent('1840');
+  });
+
+  it('refuses files over the limit without asking the model', async () => {
+    renderAssistant(word().bridge, withModel);
+    await attach(
+      new File(['长'.repeat(35_000)], 'a.txt', { type: 'text/plain' }),
+      new File(['长'.repeat(35_000)], 'b.txt', { type: 'text/plain' }),
+    );
+    say('整理成文档');
+    expect(
+      await screen.findByText(/所选文件、要求和参考内容合计超过 60,000 字符/),
+    ).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
   });
 
   it('keeps the files for the next request until they are cleared', async () => {

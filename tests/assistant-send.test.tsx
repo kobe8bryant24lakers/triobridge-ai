@@ -140,6 +140,25 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(await screen.findByRole('region', { name: '公式' })).toHaveTextContent('=SUM(B2:B4)');
   });
 
+  it('a formula stops when its target is not one cell, and the model is not called', async () => {
+    const bridge: HostBridge = {
+      host: 'excel',
+      mode: 'office',
+      capabilities: { read: true, replace: false, insert: false, formula: true, slides: false },
+      formulaTarget: vi.fn().mockRejectedValue(new Error('请先选中一个要放公式的单元格。')),
+      readSelection: vi.fn(),
+      prepareWrite: vi.fn(),
+    };
+    renderAssistant(bridge, withModel);
+    await say('用公式计算合计');
+    const thread = await findLog();
+    expect(await within(thread).findByText('请先选中一个要放公式的单元格。')).toBeInTheDocument();
+    expect(within(thread).getByText('生成公式')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '公式' })).not.toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+    expect(bridge.readSelection).not.toHaveBeenCalled();
+  });
+
   it('a task that needs a selection stops at an empty one, and the model is not called', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValue('项目进度邮件');
@@ -255,6 +274,17 @@ describe('sending reads the selection, routes the request and shows the result',
     );
     expect(reply).toHaveBeenCalledTimes(2);
     expect(readSelection).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows one line naming the model while the answer comes', async () => {
+    reply.mockImplementationOnce(() => new Promise(() => {}));
+    const readSelection = vi.fn().mockResolvedValue({ text: '原文', label: 'Word' });
+    renderAssistant(officeWord(readSelection), withModel);
+    await say('更正式一些');
+    // The card has no kind yet: it is the result to come.
+    const card = await screen.findByRole('region', { name: '结果' });
+    expect(within(card).getByRole('status')).toHaveTextContent(/正在生成….*测试模型/);
+    expect(within(card).queryByRole('region', { name: '结果内容' })).not.toBeInTheDocument();
   });
 
   it('ignores a second send while generating', async () => {

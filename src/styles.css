@@ -766,19 +766,6 @@ label:is(.primary, .secondary, .danger) {
   color: var(--muted);
   margin: 11px 0 25px;
 }
-/* One column in the pane; from 960px a 400px input column and a flexible result column. */
-.workspace-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-  align-items: start;
-}
-@media (min-width: 960px) {
-  .workspace-grid {
-    grid-template-columns: 400px minmax(0, 1fr);
-    gap: 32px;
-  }
-}
 .section-heading {
   display: flex;
   align-items: center;
@@ -790,29 +777,6 @@ label:is(.primary, .secondary, .danger) {
 .section-heading h2 {
   margin: 0;
   flex-shrink: 0;
-}
-.source-input {
-  min-height: 120px;
-  font-size: 13px;
-  padding: 10px 12px;
-  line-height: 1.65;
-}
-.instruction-label {
-  font-size: 13px;
-  margin-bottom: 8px;
-  display: flex;
-  justify-content: space-between;
-}
-.instruction-input {
-  min-height: 0;
-  padding: 8px 10px;
-  font-size: 14px;
-  line-height: 1.45;
-  resize: none;
-}
-.language-field {
-  margin: 0 0 20px;
-  font-size: 13px;
 }
 .generate-blocker {
   display: flex;
@@ -973,12 +937,6 @@ label:is(.primary, .secondary, .danger) {
   padding-left: 18px;
   font-size: 13px;
   color: var(--muted);
-}
-/* 参考文件 in the report task: the file list's own rule ends it, without a second one. */
-.report-files .ppt-materials {
-  padding-bottom: 0;
-  border-bottom: 0;
-  margin-bottom: 20px;
 }
 /* 报告提纲: one card per section, like the slide plan, with its files and table. */
 .report-plan {
@@ -1638,10 +1596,8 @@ summary {
   .write-comparison [role='region'] {
     max-height: 170px;
   }
-  .source-input,
   .conversation-composer textarea,
   .editing-conversation textarea,
-  .instruction-input,
   .result-editor,
   .slide-editor input,
   .slide-editor textarea,

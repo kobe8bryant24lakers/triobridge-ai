@@ -1,13 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import { Assistant } from '../src/components/assistant/Assistant';
 import { Composer } from '../src/components/assistant/Composer';
-import type { ProfileState } from '../src/core/profile-store';
+import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
-import { openOverflow, openPage } from './helpers/shell';
+import { chooseModel, openOverflow, openPage } from './helpers/shell';
 
 function renderAssistant(
   bridge: HostBridge,
@@ -109,6 +109,52 @@ describe('the assistant shell', () => {
     await user.click(screen.getByRole('button', { name: '添加模型' }));
     expect(onSettings).toHaveBeenCalledTimes(1);
     expect(bridge.readSelection).not.toHaveBeenCalled();
+    // Inside Office, no model means no demo model either.
+    expect(screen.queryByText('演示模型 · 无需 API Key')).not.toBeInTheDocument();
+  });
+
+  it('keeps a newer shared activation when an earlier choice finishes', async () => {
+    const { parseSharedState } = await import('../src/core/shared-model-client');
+    const shared = parseSharedState({
+      version: 2,
+      revision: 1,
+      activeId: 'a',
+      storage: 'macos-keychain',
+      profiles: ['a', 'b', 'c'].map((id) => ({
+        id,
+        name: id,
+        baseUrl: 'https://example.com/v1',
+        model: id,
+        timeoutSeconds: 60,
+        hasKey: true,
+        revision: 1,
+      })),
+    });
+    let finish!: () => void;
+    const onChooseModel = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const props = {
+      bridge: createDemoBridge('word', vi.fn()),
+      onChooseModel,
+      onSettings: vi.fn(),
+      onBusyChange: vi.fn(),
+      profiles: {
+        ...shared,
+        mode: 'shared' as const,
+        connection: 'ready' as const,
+        legacyAvailable: false,
+      },
+    };
+    const { rerender } = render(<Assistant {...props} />);
+    await chooseModel(userEvent, /^b · b/);
+    rerender(<Assistant {...props} profiles={{ ...props.profiles, activeId: 'c', revision: 3 }} />);
+    expect(screen.getByRole('button', { name: /^当前模型：c · c/ })).toBeInTheDocument();
+    await act(async () => finish());
+    expect(screen.getByRole('button', { name: /^当前模型：c · c/ })).toBeInTheDocument();
   });
 
   it('shows the shared settings state on the same card', () => {
@@ -131,6 +177,77 @@ describe('the assistant shell', () => {
     );
     expect(screen.getByText(/演示模式：使用示例内容和固定结果/)).toBeInTheDocument();
     expect(screen.getByLabelText('示例文档')).toHaveValue('basic');
+  });
+});
+
+describe('the model menu in the header', () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const office = (): HostBridge => ({ ...createDemoBridge('word', vi.fn()), mode: 'office' });
+  const profile = (id: string) => ({ ...emptyProfile(), id, name: id, model: id });
+  const modelTrigger = () => screen.getByRole('button', { name: /^当前模型：/ });
+  function renderWith(profiles: ProfileState, bridge = office()) {
+    const props = {
+      bridge,
+      profiles,
+      onChooseModel: vi.fn(),
+      onSettings: vi.fn(),
+      onBusyChange: vi.fn(),
+    };
+    return { ...props, ...render(<Assistant {...props} />) };
+  }
+
+  it('chooses a model and opens model settings', async () => {
+    const user = userEvent.setup();
+    const props = renderWith({ profiles: [profile('a'), profile('b')], activeId: 'a' });
+    expect(modelTrigger()).toHaveAccessibleName('当前模型：a · a · OpenAI 格式');
+    await chooseModel(user, 'b · b · OpenAI 格式');
+    expect(props.onChooseModel).toHaveBeenCalledWith('b');
+    await user.click(modelTrigger());
+    await user.click(screen.getByRole('menuitem', { name: '模型设置…' }));
+    expect(props.onSettings).toHaveBeenCalledOnce();
+  });
+
+  it('offers only model settings when no model exists', async () => {
+    const user = userEvent.setup();
+    renderWith({ profiles: [], activeId: '' });
+    expect(modelTrigger()).toHaveTextContent('添加模型');
+    await user.click(modelTrigger());
+    expect(screen.queryByRole('menuitemradio')).not.toBeInTheDocument();
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['模型设置…']);
+  });
+
+  it('is disabled while a request runs', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(() => new Promise<Response>(() => {})),
+    );
+    const user = userEvent.setup();
+    renderWith(
+      { profiles: [profile('pending')], activeId: 'pending' },
+      createDemoBridge('word', vi.fn()),
+    );
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    await screen.findByRole('button', { name: '停止' });
+    expect(modelTrigger()).toBeDisabled();
+  });
+
+  it('renders through the header slots, and not at all while hidden', () => {
+    const start = document.body.appendChild(document.createElement('div'));
+    const end = document.body.appendChild(document.createElement('div'));
+    const props = {
+      bridge: createDemoBridge('word', vi.fn()),
+      profiles: { profiles: [], activeId: '' },
+      onChooseModel: vi.fn(),
+      onSettings: vi.fn(),
+      onBusyChange: vi.fn(),
+    };
+    const { rerender } = render(<Assistant {...props} header={{ wide: false, start, end }} />);
+    expect(within(start).getByText('三桥 AI')).toBeInTheDocument();
+    expect(within(end).getByRole('button', { name: /^当前模型：/ })).toBeInTheDocument();
+    rerender(<Assistant {...props} header={null} />);
+    expect(screen.queryByRole('button', { name: /^当前模型：/ })).not.toBeInTheDocument();
+    start.remove();
+    end.remove();
   });
 });
 

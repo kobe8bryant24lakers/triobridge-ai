@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { chooseApp, expectMoreTools, openMoreTools } from './shell-helpers';
+import { buildDeck, chooseApp, expectMoreTools, openMoreTools } from './shell-helpers';
 
 test('edit a generated working copy twice, keep other sessions, and download the reviewed slides', async ({
   page,
@@ -9,24 +9,22 @@ test('edit a generated working copy twice, keep other sessions, and download the
   await page.setViewportSize({ width: 375, height: 820 });
   await page.goto('/');
   const button = (name: string) => page.getByRole('button', { name, exact: true });
-  // Editing a working copy sits behind the insert bar's split button.
-  const editWorkingCopy = async () => {
-    await button('更多使用方式').click();
-    await page.getByRole('menuitem', { name: '在工作副本中继续编辑' }).click();
-  };
   await chooseApp(page, 'PowerPoint');
-  // An open presentation can already have a pending edit when a generated copy is opened.
-  await openMoreTools(page, '编辑现有');
+  // The open presentation can already have a pending edit on 页面工具 when a copy opens.
+  await openMoreTools(page, '页面工具');
   await button('读取页面与对象').click();
   await button('直接改文字').click();
   await page.getByLabel('修改后的文字').fill('宿主中等待预览的文字');
-  await openMoreTools(page, '素材生成');
-  await page.getByLabel('演示要求', { exact: true }).fill('季度项目复盘');
-  await page.getByLabel('生成页数', { exact: true }).fill('3');
-  await button('生成整套 PPT').click();
-  await button('下一页').click();
+  await button('返回对话').click();
+  const deck = await buildDeck(page, '做一份 3 页的季度项目复盘');
+  await deck.getByRole('button', { name: '下一页', exact: true }).click();
+  // Editing a working copy sits behind the deck's split button.
+  const editWorkingCopy = async () => {
+    await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();
+    await page.getByRole('menuitem', { name: '在工作副本中继续编辑' }).click();
+  };
   await editWorkingCopy();
-  await expectMoreTools(page, '编辑现有');
+  await expectMoreTools(page, '工作副本');
   const editor = page.getByRole('region', { name: '已有页面编辑' });
   // The slide tools sit in the toolbar above the inputs, and show when the copy opens.
   const tools = page.getByRole('group', { name: '页面工具' });
@@ -55,9 +53,14 @@ test('edit a generated working copy twice, keep other sessions, and download the
   await tools.getByRole('button', { name: '预览文字改动' }).click();
   await review.getByRole('button', { name: '应用所选 1 项改动' }).click();
   await expect(review).toBeHidden();
+  // 其他演示稿 holds a PPTX of its own; the open presentation's edit waits on 页面工具.
   await button('其他演示稿').click();
-  await expect(tools.getByLabel('修改后的文字')).toHaveValue('宿主中等待预览的文字');
-  await openMoreTools(page, '素材生成');
+  await expect(page.getByLabel('打开 PPTX 工作副本')).toBeVisible();
+  await openMoreTools(page, '页面工具');
+  await expect(page.getByRole('textbox', { name: '修改后的文字' })).toHaveValue(
+    '宿主中等待预览的文字',
+  );
+  await button('返回对话').click();
   await editWorkingCopy();
   await button('继续编辑已有副本').click();
   await expect(input).toHaveValue('已验收的最终标题');

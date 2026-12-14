@@ -171,6 +171,8 @@ describe('the PowerPoint box', () => {
       }),
     ).toBeInTheDocument();
     const card = await screen.findByRole('region', { name: '草稿' });
+    // A slide's rewrite reads as tracked changes too.
+    expect(within(card).getByRole('radiogroup', { name: '视图' })).toBeInTheDocument();
     const sent = JSON.parse(String(reply.mock.calls[0][1][1].content));
     expect(sent.task).toBe('改写文案');
     expect(sent.documentContent).toBe(DEMO_SOURCES.powerpoint);
@@ -232,7 +234,7 @@ describe('the PowerPoint box', () => {
     ]);
   });
 
-  it('opens More tools and comes back with its state kept', async () => {
+  it('More tools holds slide tools, the working copy and the chart builder', async () => {
     const user = userEvent.setup();
     renderPpt();
     await openMoreTools(user);
@@ -242,17 +244,38 @@ describe('the PowerPoint box', () => {
       within(pages)
         .getAllByRole('radio')
         .map((item) => item.textContent),
-    ).toEqual(['素材生成', '编辑现有', '数据图表']);
+    ).toEqual(['页面工具', '工作副本', '图表工具']);
+    // 页面工具 works on the open presentation; copies open on their own page.
+    expect(within(tools).getByRole('radio', { name: '页面工具' })).toBeChecked();
+    expect(within(tools).getByRole('button', { name: '读取页面与对象' })).toBeInTheDocument();
+    expect(within(tools).getByLabelText('打开 PPTX 工作副本')).not.toBeVisible();
+    await user.click(within(tools).getByRole('radio', { name: '工作副本' }));
+    expect(within(tools).getByLabelText('打开 PPTX 工作副本')).toBeVisible();
+    // With no copy open, there is nothing to read yet.
+    expect(within(tools).queryByRole('button', { name: '读取页面与对象' })).toBeNull();
+    await user.click(within(tools).getByRole('radio', { name: '图表工具' }));
+    expect(within(tools).getByRole('textbox', { name: '含表头的数据' })).toBeInTheDocument();
+  });
+
+  it('opens More tools and comes back with its state kept', async () => {
+    const user = userEvent.setup();
+    renderPpt();
+    await openMoreTools(user);
+    const tools = moreTools();
+    await user.click(within(tools).getByRole('radio', { name: '图表工具' }));
     // The box and the thread give way while More tools is open.
     expect(screen.queryByRole('textbox', { name: '输入要求' })).toBeNull();
-    fireEvent.change(within(tools).getByRole('textbox', { name: '演示要求' }), {
-      target: { value: '新品发布' },
+    fireEvent.change(within(tools).getByRole('textbox', { name: '含表头的数据' }), {
+      target: { value: 'Month,Sales\nJan,120' },
     });
     await user.click(within(tools).getByRole('button', { name: '返回对话' }));
     expect(screen.queryByRole('region', { name: '更多工具' })).toBeNull();
     await waitFor(() => expect(box()).toHaveFocus());
     await openMoreTools(user);
-    expect(within(moreTools()).getByRole('textbox', { name: '演示要求' })).toHaveValue('新品发布');
+    expect(within(moreTools()).getByRole('radio', { name: '图表工具' })).toBeChecked();
+    expect(within(moreTools()).getByRole('textbox', { name: '含表头的数据' })).toHaveValue(
+      'Month,Sales\nJan,120',
+    );
   });
 
   it('disables More tools while a request runs, and back while a tool runs', async () => {
@@ -281,10 +304,11 @@ describe('the PowerPoint box', () => {
     );
     await openMoreTools(user);
     const tools = moreTools();
-    fireEvent.change(within(tools).getByRole('textbox', { name: '演示要求' }), {
-      target: { value: '新品发布' },
+    await user.click(within(tools).getByRole('radio', { name: '图表工具' }));
+    fireEvent.change(within(tools).getByRole('textbox', { name: '含表头的数据' }), {
+      target: { value: 'Month,Sales\nJan,120\nFeb,150' },
     });
-    await user.click(within(tools).getByRole('button', { name: '规划页面' }));
+    await user.click(within(tools).getByRole('button', { name: '让模型推荐图表' }));
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     expect(within(tools).getByRole('button', { name: '返回对话' })).toBeDisabled();
     expect(onBusyChange).toHaveBeenLastCalledWith(true);

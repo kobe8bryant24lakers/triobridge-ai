@@ -5,6 +5,7 @@ import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button } from '../../ui/Button';
 import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
 import { Plus, Send, Square } from '../../ui/icons';
+import { useKeepFocusClear } from '../../ui/useKeepFocusClear';
 
 /** What Send runs: `auto`, `refine`, or a task id. */
 export interface ActionChoice {
@@ -60,6 +61,9 @@ export function Composer({
 }: ComposerProps) {
   const id = useId();
   const composing = useRef(false);
+  // Pinned under the conversation, the box must not hide a field focused in a card above it.
+  const form = useRef<HTMLFormElement>(null);
+  useKeepFocusClear(form);
   const tooLong = value.length > MAX_INSTRUCTION_LENGTH;
   const sendable = !disabled && !generating && !tooLong && canSend;
   function send() {
@@ -67,6 +71,7 @@ export function Composer({
   }
   return (
     <form
+      ref={form}
       className={`assistant-composer${pinned ? ' pinned' : ''}`}
       onSubmit={(event) => {
         event.preventDefault();

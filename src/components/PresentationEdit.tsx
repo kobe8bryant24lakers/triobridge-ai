@@ -94,6 +94,7 @@ export function PresentationEdit({
   entry,
   handle,
   onStatus,
+  target = 'open',
 }: PresentationRuntime & {
   initialCopy?: WorkingPresentation;
   /** The sources picker, shown in the inputs before the slide range. */
@@ -104,6 +105,11 @@ export function PresentationEdit({
   entry?: { words: string; snapshot: PresentationSnapshot };
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /**
+   * On a page, what it edits: the open presentation (More tools › 页面工具), or working copies
+   * only, opened from a PPTX or the open deck, or given as `initialCopy` (› 工作副本).
+   */
+  target?: 'open' | 'copy';
 }) {
   const card = variant === 'card';
   const editHeading = useRef<HTMLHeadingElement>(null);
@@ -123,7 +129,10 @@ export function PresentationEdit({
   const [layoutOpen, setLayoutOpen] = useState(false),
     [layoutTarget, setLayoutTarget] = useState('all'),
     [layoutAction, setLayoutAction] = useState('align');
-  const access: PresentationAccess | undefined = working?.file || host;
+  const access: PresentationAccess | undefined =
+    working?.file || (target === 'copy' ? undefined : host);
+  // 工作副本 before a copy is open: only the ways to open one.
+  const waiting = target === 'copy' && !working;
   const [themeUndo, setThemeUndo] = useState<{
     previous: NonNullable<typeof working>;
     applied: PresentationSnapshot;
@@ -710,8 +719,8 @@ export function PresentationEdit({
           {!(working || access?.capabilities.backgrounds) && (
             <p className="field-help ppt-toolbar__note">
               {t(
-                '此 PowerPoint 入口不支持直接应用主题。请打开 PPTX 工作副本后换主题。',
-                'This PowerPoint entry cannot apply a theme in place. Open a PPTX working copy to change themes.',
+                '此 PowerPoint 入口不支持直接应用主题。请在「工作副本」打开 PPTX 后换主题。',
+                'This PowerPoint entry cannot apply a theme in place. Open a PPTX on Working copy to change themes.',
               )}
             </p>
           )}
@@ -724,7 +733,7 @@ export function PresentationEdit({
               {t('编辑生成稿工作副本', 'Edit the generated working copy')}
             </h2>
           )}
-          {!initialCopy && (
+          {target === 'copy' && !initialCopy && (
             <div className="ppt-file-actions">
               <label className="secondary ppt-file-button">
                 {t('打开 PPTX 工作副本', 'Open a PPTX working copy')}
@@ -767,56 +776,47 @@ export function PresentationEdit({
                     {t('在 PowerPoint 打开副本', 'Open copy in PowerPoint')}
                   </button>
                 )}
-                {host && !initialCopy && (
-                  <button
-                    className="text-button"
-                    disabled={busy}
-                    onClick={() => {
-                      setWorking(undefined);
-                      explicitlyRead.current = undefined;
-                      setScope(host.capabilities.selected ? 'selected' : 'all');
-                      setSnapshot(undefined);
-                      setProposal(undefined);
-                      setPlanStamp('');
-                      setNeedsRead(false);
-                      setThumbnail('');
-                    }}
-                  >
-                    {t('返回当前演示稿', 'Return to open deck')}
-                  </button>
-                )}
               </div>
             </div>
           )}
-          <div className="ppt-field-grid">
-            <label>
-              {t('页面范围', 'Slide range')}
-              <select
-                aria-label={t('页面范围', 'Slide range')}
-                value={scope}
-                disabled={busy}
-                onChange={(e) => {
-                  setScope(e.target.value as 'selected' | 'all');
-                  setConfirmed(false);
-                }}
+          {waiting ? (
+            <p className="field-help">
+              {t(
+                '打开一个 PPTX，或把当前演示稿读取为副本。修改保存在副本中，可下载或在 PowerPoint 打开。',
+                'Open a PPTX, or use a copy of the open deck. Your edits stay in the copy until you download it or open it in PowerPoint.',
+              )}
+            </p>
+          ) : (
+            <div className="ppt-field-grid">
+              <label>
+                {t('页面范围', 'Slide range')}
+                <select
+                  aria-label={t('页面范围', 'Slide range')}
+                  value={scope}
+                  disabled={busy}
+                  onChange={(e) => {
+                    setScope(e.target.value as 'selected' | 'all');
+                    setConfirmed(false);
+                  }}
+                >
+                  <option value="selected" disabled={!access?.capabilities.selected}>
+                    {t('当前选中页', 'Selected slides')}
+                  </option>
+                  <option value="all">{t('整份演示稿', 'Entire deck')}</option>
+                </select>
+              </label>
+              <button
+                className="secondary"
+                disabled={busy || !access?.capabilities.read}
+                onClick={() => void read()}
               >
-                <option value="selected" disabled={!access?.capabilities.selected}>
-                  {t('当前选中页', 'Selected slides')}
-                </option>
-                <option value="all">{t('整份演示稿', 'Entire deck')}</option>
-              </select>
-            </label>
-            <button
-              className="secondary"
-              disabled={busy || !access?.capabilities.read}
-              onClick={() => void read()}
-            >
-              <RefreshCw size={16} />
-              {snapshot
-                ? t('重新读取页面', 'Read slides again')
-                : t('读取页面与对象', 'Read slides and objects')}
-            </button>
-          </div>
+                <RefreshCw size={16} />
+                {snapshot
+                  ? t('重新读取页面', 'Read slides again')
+                  : t('读取页面与对象', 'Read slides and objects')}
+              </button>
+            </div>
+          )}
           {needsRead && !proposal && (
             <MessageBar intent="warning">
               {t(
@@ -825,11 +825,11 @@ export function PresentationEdit({
               )}
             </MessageBar>
           )}
-          {!access?.capabilities.read && (
+          {!waiting && !access?.capabilities.read && (
             <MessageBar intent="warning">
               {t(
-                '可打开本地 PPTX 工作副本读取并编辑页面。',
-                'Open a local PPTX working copy to read and edit its slides.',
+                '当前 PowerPoint 无法读取页面。可在「工作副本」打开本地 PPTX 后编辑。',
+                "This PowerPoint can't read its slides. Open a local PPTX on Working copy to edit it.",
               )}
             </MessageBar>
           )}
@@ -1118,7 +1118,7 @@ export function PresentationEdit({
           )}
         </p>
       )}
-      {!card && !(proposal && snapshot) && (
+      {!card && !waiting && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(
             '读取页面后，填写编辑要求并生成修改方案。',

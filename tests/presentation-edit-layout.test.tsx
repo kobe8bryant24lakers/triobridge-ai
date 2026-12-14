@@ -77,10 +77,10 @@ describe('Edit slides on the PowerPoint toolbar', () => {
     await waitFor(() => expect(apply).toHaveFocus());
   });
 
-  it('shows read warnings as message bars', () => {
+  it('shows read warnings as message bars, pointing to 工作副本', () => {
     setup({ read: false });
     expect(screen.getByRole('status')).toHaveTextContent(
-      '可打开本地 PPTX 工作副本读取并编辑页面。',
+      '当前 PowerPoint 无法读取页面。可在「工作副本」打开本地 PPTX 后编辑。',
     );
   });
 });

@@ -327,3 +327,133 @@ describe('Redo as', () => {
     expect(screen.getByRole('region', { name: '草稿' })).toBeInTheDocument();
   });
 });
+
+describe('the write menu, edits and late writes', () => {
+  const fill = {
+    choices: [
+      { id: 'cell', label: '只写入 E2' },
+      { id: 'column', label: '填充 E2:E5（4 行）' },
+    ],
+  };
+  const menuItems = () => screen.getAllByRole('menuitem').map((item) => item.textContent);
+
+  it('offers the other ways to use a draft behind the arrow', async () => {
+    const user = userEvent.setup();
+    renderAssistant(createDemoBridge('word', vi.fn()));
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    const card = await findCard('草稿');
+    expect(within(card).getByRole('button', { name: '替换选区' })).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
+    expect(menuItems()).toEqual(['插入到光标处', '复制', '下载文本']);
+  });
+
+  it('an answer offers Copy first, and the download behind the arrow', async () => {
+    const user = userEvent.setup();
+    renderAssistant(createDemoBridge('excel', vi.fn()));
+    say('哪个区域合计最高？');
+    const card = await findCard('回答');
+    expect(within(card).getByRole('button', { name: '复制' })).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
+    expect(menuItems()).toEqual(['下载文本']);
+  });
+
+  it('返回检查 returns focus to the arrow the dialog was opened from', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValue('=SUM(A2:D2)');
+    const { bridge, commit } = officeExcel(fill);
+    renderAssistant(bridge, withModel);
+    say('用公式计算合计');
+    const card = await findCard('公式');
+    const arrow = within(card).getByRole('button', { name: '更多写入方式' });
+    await user.click(arrow);
+    await user.click(screen.getByRole('menuitem', { name: '填充到下方…' }));
+    const dialog = await screen.findByRole('dialog', { name: '写入公式？' });
+    await user.click(within(dialog).getByRole('button', { name: '返回检查' }));
+    await waitFor(() => expect(arrow).toHaveFocus());
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('a fill goes to the target read on Send, and the card says where it went', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValue('=SUM(A2:D2)');
+    const commit = vi.fn(async () => ({ done: '已在 E2:E5 写入公式。' }));
+    const { bridge } = officeExcel({ ...fill, commit });
+    renderAssistant(bridge, withModel);
+    say('用公式计算合计');
+    const card = await findCard('公式');
+    await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
+    await user.click(screen.getByRole('menuitem', { name: '填充到下方…' }));
+    const dialog = await screen.findByRole('dialog', { name: '写入公式？' });
+    await user.click(within(dialog).getByRole('button', { name: '确认写入' }));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith('=SUM(A2:D2)', 'column'));
+    expect(vi.mocked(bridge.prepareWrite).mock.calls[0][3]).toMatchObject({
+      address: 'Sheet1!E2',
+    });
+    expect(await within(card).findByText('已在 E2:E5 写入公式。')).toBeInTheDocument();
+  });
+
+  it('writes the formula as edited', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValue('=C2/B2');
+    const { bridge, commit } = officeExcel();
+    renderAssistant(bridge, withModel);
+    say('用公式计算合计');
+    const card = await findCard('公式');
+    await user.click(within(card).getByRole('button', { name: '编辑' }));
+    fireEvent.change(within(card).getByLabelText('编辑结果'), {
+      target: { value: '=IFERROR(C2/B2,0)' },
+    });
+    await user.click(within(card).getByRole('button', { name: '完成编辑' }));
+    await user.click(within(card).getByRole('button', { name: '写入 Sheet1!E2' }));
+    await waitFor(() => expect(commit).toHaveBeenCalledWith('=IFERROR(C2/B2,0)'));
+  });
+
+  it("drops a table's dropdown or total that does not fit its rows, and keeps the rest", async () => {
+    reply.mockResolvedValue(
+      JSON.stringify({
+        name: '任务进度',
+        headers: ['任务', '状态', '收入', '工时'],
+        formats: ['text', 'text', 'number', 'number'],
+        rows: [
+          ['A', '未开始', 100, 8],
+          ['B', '待补充', '待补充', 6],
+        ],
+        totals: [null, null, 'sum', 'sum'],
+        options: [null, ['未开始', '进行中'], null, null],
+      }),
+    );
+    const { bridge } = officeExcel();
+    renderAssistant(bridge, withModel);
+    say('新建一个任务进度表');
+    const card = await findCard('新工作表');
+    const result = within(card).getByRole('region', { name: '结果内容' });
+    await waitFor(() => expect(result).toHaveTextContent('待补充'));
+    const rows = within(result).getAllByRole('row');
+    expect(
+      within(rows[rows.length - 1])
+        .getAllByRole('cell')
+        .map((cell) => cell.textContent),
+    ).toEqual(['合计', '', '', '求和']);
+    expect(within(result).queryByText(/▾/)).not.toBeInTheDocument();
+  });
+
+  it('lets go of a write that is prepared after the pane is gone', async () => {
+    const user = userEvent.setup();
+    let resolve!: (value: WritePlan) => void;
+    const bridge = createDemoBridge('word', vi.fn());
+    bridge.prepareWrite = () =>
+      new Promise((done) => {
+        resolve = done;
+      });
+    const { unmount } = renderAssistant(bridge);
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    const card = await findCard('草稿');
+    await user.click(within(card).getByRole('button', { name: '替换选区' }));
+    unmount();
+    const dispose = vi.fn().mockResolvedValue(undefined);
+    const commit = vi.fn();
+    await act(async () => resolve({ label: 'late', before: '', commit, dispose }));
+    expect(dispose).toHaveBeenCalledTimes(1);
+    expect(commit).not.toHaveBeenCalled();
+  });
+});

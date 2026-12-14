@@ -1,4 +1,5 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmWrite } from '../src/components/ConfirmWrite';
 import type { WriteKind } from '../src/core/types';
@@ -105,5 +106,43 @@ describe('the previews in the confirmation', () => {
     );
     for (const name of ['目标当前内容', '即将写入的结果'])
       expect(screen.getByRole('region', { name })).toHaveAttribute('tabindex', '0');
+  });
+});
+
+describe('the keyboard cycle in the confirmation', () => {
+  stubDialogMethods();
+  it('keeps the chosen way to write in the cycle', async () => {
+    const user = userEvent.setup();
+    render(
+      <ConfirmWrite
+        plan={{
+          label: '写入 Sheet1!E2',
+          before: '（空单元格）',
+          commit: vi.fn(),
+          choices: [
+            { id: 'cell', label: '只写入 E2' },
+            { id: 'column', label: '填充 E2:E13（12 行）', detail: '每行的引用随行调整。' },
+          ],
+        }}
+        kind="formula"
+        output="=C2/B2"
+        busy={false}
+        error=""
+        onCancel={vi.fn()}
+        onConfirm={vi.fn()}
+      />,
+    );
+    const dialog = screen.getByRole('dialog');
+    const tab = (shiftKey = false) => fireEvent.keyDown(dialog, { key: 'Tab', shiftKey });
+    const cancel = within(dialog).getByRole('button', { name: '返回检查' });
+    await waitFor(() => expect(cancel).toHaveFocus());
+    // 返回检查 → 确认写入 → current content → content to write → the checked choice.
+    for (let i = 0; i < 4; i++) tab();
+    expect(within(dialog).getByRole('radio', { name: '只写入 E2' })).toHaveFocus();
+    await user.click(within(dialog).getByRole('radio', { name: '填充 E2:E13（12 行）' }));
+    tab();
+    expect(cancel).toHaveFocus();
+    tab(true);
+    expect(within(dialog).getByRole('radio', { name: '填充 E2:E13（12 行）' })).toHaveFocus();
   });
 });

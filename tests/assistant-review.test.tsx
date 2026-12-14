@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
 import { complete } from '../src/core/model-client';
 import { emptyProfile, type ProfileState } from '../src/core/profile-store';
@@ -13,13 +13,25 @@ vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
   complete: vi.fn(),
 }));
+// A diff that gives up: the card shows only the final text.
+const giveUp = vi.hoisted(() => ({ value: false }));
+vi.mock('../src/core/markup', async (original) => {
+  const real = await original<typeof import('../src/core/markup')>();
+  return {
+    ...real,
+    markupOf: (...args: Parameters<typeof real.markupOf>) =>
+      giveUp.value ? undefined : real.markupOf(...args),
+  };
+});
 const reply = vi.mocked(complete);
 stubDialogMethods();
 
 beforeEach(() => {
   act(() => setUiLanguage('zh-CN'));
   reply.mockReset();
+  giveUp.value = false;
 });
+afterEach(() => vi.unstubAllGlobals());
 
 const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
 const withModel: ProfileState = { profiles: [profile], activeId: profile.id };
@@ -130,6 +142,63 @@ describe('reviewing a rewrite', () => {
     await reject(card, 0);
     expect(within(card).getByText('原文中的 1 个数字都已保留')).toBeInTheDocument();
   });
+
+  it('rejects a change from the keyboard, and focus returns to it', async () => {
+    const user = userEvent.setup();
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    changes(card)[0].focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('menu', { name: '修改 1/2' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitemradio', { name: '接受' })).toHaveFocus();
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(within(card).getByText('接受 1 / 2 处修改')).toBeInTheDocument();
+    expect(changes(card)[0]).toHaveFocus();
+    expect(changes(card)[0]).toHaveTextContent('cat');
+  });
+
+  it('copies the text as reviewed', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    await reject(card, 1);
+    await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
+    await user.click(screen.getByRole('menuitem', { name: '复制' }));
+    expect(writeText).toHaveBeenCalledWith('The dog sat on the mat.');
+  });
+
+  it('shows the final text when switched', async () => {
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    await reject(card, 0);
+    await finalView(card);
+    expect(content(card)).toHaveTextContent('The cat sat on a mat.');
+    expect(within(content(card)).queryAllByRole('button', { name: /删除：|插入：/ })).toHaveLength(
+      0,
+    );
+  });
+
+  it('shows only the final text for a formatted result', async () => {
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite('# 标题\n\n正文');
+    expect(within(card).getByRole('radio', { name: '修订' })).toBeDisabled();
+    expect(within(card).getByText('含格式的结果只显示最终稿')).toBeInTheDocument();
+  });
+
+  it('shows only the final text when the changes are too many to mark', async () => {
+    giveUp.value = true;
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    expect(within(card).getByRole('radio', { name: '修订' })).toBeDisabled();
+    expect(within(card).getByText('改动太多，无法逐处标注')).toBeInTheDocument();
+  });
 });
 
 describe('refining the live result', () => {
@@ -174,6 +243,66 @@ describe('refining the live result', () => {
     expect(request).toContain('换个词');
     expect(request).toContain('The cat sat on a rug.');
     expect(request).not.toContain(RESULT);
+  });
+
+  it('a refinement builds on a hand edit, not on the answer before it', async () => {
+    const user = userEvent.setup();
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    await user.click(within(card).getByRole('button', { name: '编辑' }));
+    fireEvent.change(within(card).getByLabelText('编辑结果'), {
+      target: { value: 'A hand-made line.' },
+    });
+    await user.click(within(card).getByRole('button', { name: '完成编辑' }));
+    reply.mockResolvedValueOnce('A better hand-made line.');
+    say('保留这句');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    expect(fromEnd(sent(1), 2)).toEqual({ role: 'assistant', content: 'A hand-made line.' });
+    expect(JSON.stringify(sent(1))).not.toContain(RESULT);
+  });
+
+  it('a reply that arrives after Stop is ignored, and the draft stays', async () => {
+    const user = userEvent.setup();
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    const card = await rewrite();
+    let finish!: (value: string) => void;
+    reply.mockImplementationOnce(
+      () =>
+        new Promise<string>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    say('加一个标题');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    const signal = reply.mock.calls[1][2];
+    await user.click(screen.getByRole('button', { name: '停止' }));
+    expect(signal?.aborted).toBe(true);
+    await act(async () => finish('A late reply.'));
+    expect(content(card)).toHaveTextContent('dog');
+    expect(screen.queryByText('A late reply.')).not.toBeInTheDocument();
+  });
+
+  it('a new request sends nothing of the run before it', async () => {
+    const { bridge } = officeWord();
+    renderAssistant(bridge, withModel);
+    await rewrite();
+    reply.mockResolvedValueOnce('The dog sat.');
+    say('旧要求：再短一点');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: '停止' })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: '操作：修改结果' }));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: '自动' }));
+    reply.mockResolvedValueOnce('A new answer.');
+    say('新的要求');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
+    const request = JSON.stringify(sent(2));
+    expect(request).toContain('新的要求');
+    expect(request).toContain(SOURCE);
+    expect(request).not.toContain('旧要求');
+    expect(request).not.toContain(RESULT);
+    expect(request).not.toContain('The dog sat.');
   });
 
   it('a refine chip sends that refinement', async () => {

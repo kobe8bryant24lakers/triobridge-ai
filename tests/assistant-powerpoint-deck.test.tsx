@@ -23,12 +23,21 @@ beforeEach(() => {
 const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
 const withModel: ProfileState = { profiles: [profile], activeId: profile.id };
 
-function renderPpt() {
+const astra = {
+  ...emptyProfile(),
+  id: 'astra',
+  name: 'Astra',
+  model: 'gpt-6.2-astra',
+  baseUrl: 'https://api.openai.com/v1',
+};
+const proModel: ProfileState = { profiles: [astra], activeId: astra.id };
+
+function renderPpt(profiles: ProfileState = withModel) {
   const onWrite = vi.fn();
   render(
     <Assistant
       bridge={createDemoBridge('powerpoint', onWrite)}
-      profiles={withModel}
+      profiles={profiles}
       onChooseModel={vi.fn()}
       onSettings={vi.fn()}
       onBusyChange={vi.fn()}
@@ -138,6 +147,25 @@ describe('decks from the PowerPoint box', () => {
     );
   });
 
+  it('sends a reply with Pro once it is turned on after the first draft', async () => {
+    const user = userEvent.setup();
+    reply
+      .mockResolvedValueOnce(planJson(3))
+      .mockResolvedValueOnce(deckJson(3))
+      .mockResolvedValueOnce(deckJson(3, '按需求第'));
+    renderPpt(proModel);
+    const deck = await buildDeck(user, '做一份 3 页的季度汇报');
+    await within(deck).findByRole('combobox', { name: '预览页面' });
+    expect(reply.mock.calls[1][4]).toBe('presentation-deck');
+    await user.click(screen.getByRole('button', { name: '添加内容' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: '使用 GPT-6 Pro 推理' }));
+    say('讲清楚如何验收');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
+    expect(reply.mock.calls[2][4]).toBe('presentation-pro');
+    // The reply builds on the deck in the preview.
+    expect(lastUserText(reply.mock.calls[2][1])).toContain('讲清楚如何验收');
+  });
+
   it('stops and retries a plan', async () => {
     const user = userEvent.setup();
     reply.mockImplementationOnce(held).mockResolvedValueOnce(planJson(8));
@@ -198,7 +226,7 @@ describe('decks from the PowerPoint box', () => {
     await user.click(await within(deck).findByRole('button', { name: '更多使用方式' }));
     await user.click(screen.getByRole('menuitem', { name: '在工作副本中继续编辑' }));
     const tools = await screen.findByRole('region', { name: '更多工具' });
-    expect(within(tools).getByRole('radio', { name: '编辑现有' })).toBeChecked();
+    expect(within(tools).getByRole('radio', { name: '工作副本' })).toBeChecked();
     expect(
       await within(tools).findByRole('heading', { name: '编辑生成稿工作副本' }),
     ).toBeInTheDocument();

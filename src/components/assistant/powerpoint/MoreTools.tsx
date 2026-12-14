@@ -7,15 +7,15 @@ import { ArrowLeft } from '../../../ui/icons';
 import { Segmented } from '../../../ui/Segmented';
 import type { MaterialLibrary } from '../../MaterialsPicker';
 import type { WorkingPresentation } from '../../PresentationEdit';
-import { PresentationWorkspace } from '../../PresentationWorkspace';
+import { PresentationWorkspace, type PresentationMode } from '../../PresentationWorkspace';
 
-export type MoreToolsPage = 'generate' | 'edit' | 'chart';
+export type MoreToolsPage = PresentationMode;
 
 function pages(): { id: MoreToolsPage; label: string }[] {
   return [
-    { id: 'generate', label: t('素材生成', 'Create from files') },
-    { id: 'edit', label: t('编辑现有', 'Edit slides') },
-    { id: 'chart', label: t('数据图表', 'Charts') },
+    { id: 'slides', label: t('页面工具', 'Slide tools') },
+    { id: 'copy', label: t('工作副本', 'Working copy') },
+    { id: 'chart', label: t('图表工具', 'Chart builder') },
   ];
 }
 
@@ -59,7 +59,7 @@ export function MoreTools({
   onBusyChange: (busy: boolean) => void;
   page: MoreToolsPage;
   onPageChange: (page: MoreToolsPage) => void;
-  /** A deck from the box, opened as a working copy on 编辑现有. */
+  /** A deck from the box, opened as a working copy on 工作副本. */
   generated?: { id: number; copy: WorkingPresentation };
 }) {
   const id = useId();
@@ -91,9 +91,6 @@ export function MoreTools({
         demoModel={demoModel}
         sharedUnavailable={sharedUnavailable}
         mode={page}
-        onModeChange={(mode) => {
-          if (mode !== 'text') onPageChange(mode);
-        }}
         onBusyChange={onBusyChange}
         context={context}
         onContextChange={onContextChange}
