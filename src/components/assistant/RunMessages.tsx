@@ -46,10 +46,12 @@ interface RunMessagesProps {
   messages: RunMessage[];
   /** The live run's request offers 换成…: the same words again as another task. */
   redo?: { entries: MenuEntry[]; disabled: boolean };
+  /** A request that read nothing and never ran offers 重试: the same request, read again. */
+  retry?: { onRetry: () => void; disabled: boolean };
 }
 
 /** A run's sent messages: the task that ran, the words, what was read, and any read error. */
-export function RunMessages({ messages, redo }: RunMessagesProps) {
+export function RunMessages({ messages, redo, retry }: RunMessagesProps) {
   return (
     <>
       {messages.map((message) => (
@@ -82,6 +84,16 @@ export function RunMessages({ messages, redo }: RunMessagesProps) {
               <AlertCircle size={16} aria-hidden="true" />
               {uiMessage(message.error)}
             </p>
+          )}
+          {message.error && retry && message.kind === 'request' && (
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={retry.onRetry}
+              disabled={retry.disabled}
+            >
+              {t('重试', 'Try again')}
+            </Button>
           )}
         </article>
       ))}

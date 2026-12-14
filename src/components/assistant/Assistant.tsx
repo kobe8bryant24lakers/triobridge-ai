@@ -1052,6 +1052,16 @@ export function Assistant({
   }
 
   /** 换成…: the live request's words again, as another task, reading the context afresh. */
+  /** 重试 on a request that read nothing: the same request, reading the selection again. */
+  function resend() {
+    if (!live || operation.current) return;
+    void send({
+      taskId: live.task.id,
+      words: live.instruction,
+      language: live.language || undefined,
+    });
+  }
+
   function redo(taskId: string) {
     if (!live || operation.current) return;
     const next = tasks.find((item) => item.id === taskId);
@@ -1493,6 +1503,12 @@ export function Assistant({
                 <RunMessages
                   messages={live.messages}
                   redo={{ entries: redoEntries, disabled: active }}
+                  // Stopped before the model, by what it couldn't read: nothing else re-sends it.
+                  retry={
+                    !showCard && live.messages[0]?.error
+                      ? { onRetry: resend, disabled: active }
+                      : undefined
+                  }
                 />
                 {showCard && task && (
                   <ResultCard

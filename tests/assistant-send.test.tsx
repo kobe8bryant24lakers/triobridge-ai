@@ -157,6 +157,25 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(within(log()).queryByRole('button', { name: /^选区/ })).not.toBeInTheDocument();
   });
 
+  it('retries a request stopped by an empty selection, reading the selection again', async () => {
+    const user = userEvent.setup();
+    const read = vi
+      .fn()
+      .mockRejectedValueOnce(new Error(NO_SELECTION))
+      .mockResolvedValueOnce({ text: '原文。', label: 'Word' });
+    reply.mockResolvedValueOnce('改写后的文字。');
+    renderAssistant(officeWord(read), withModel);
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    expect(await within(log()).findByText(NO_SELECTION)).toBeInTheDocument();
+    // The starters are gone; Retry sends the same request once something is selected.
+    await user.click(within(log()).getByRole('button', { name: '重试' }));
+    expect(await screen.findByRole('region', { name: '草稿' })).toHaveTextContent('改写后的文字');
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(within(log()).getAllByText('改写润色')).toHaveLength(2);
+    // Only a request that is still stopped offers it.
+    expect(within(log()).queryByRole('button', { name: '重试' })).not.toBeInTheDocument();
+  });
+
   it('treats a blank selection as no selection, and releases it', async () => {
     const user = userEvent.setup();
     const dispose = vi.fn().mockResolvedValue(undefined);
