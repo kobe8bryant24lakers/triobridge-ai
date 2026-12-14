@@ -1,32 +1,35 @@
-// The Word and Excel workbench (and PowerPoint's Text mode) with a result: it fits narrow
-// panes in both languages, sits side by side on desktop, and its footer and markup work
-// from the keyboard and across views.
+// The work page with a result. Word and Excel's assistant fits narrow panes in both languages,
+// shows a new result above its pinned box, and keeps one centred column on desktop;
+// PowerPoint's Text workbench keeps its pinned footer. The footer and markup work from the
+// keyboard and across views.
 import { expect, test, type Page } from '@playwright/test';
-import { chooseTask } from './shell-helpers';
+import { chooseTask, send, startWith, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 type Host = 'word' | 'excel' | 'powerpoint';
 
 const COPY = {
   'zh-CN': {
+    rewrite: '改写润色',
+    formula: '求和 B2:B4',
+    card: { word: '草稿', excel: '公式' },
     read: '读取示例选区',
     generate: '生成预览',
-    instructions: /具体要求|补充要求/,
-    formula: '求和',
     text: '文案与大纲',
-    rewrite: '改写文案',
+    slideRewrite: '改写文案',
     footer: '写入',
     toggle: '更多写入方式',
     discard: '放弃草稿',
     result: '结果预览',
   },
   en: {
+    rewrite: 'Rewrite',
+    formula: 'Sum B2:B4',
+    card: { word: 'Draft', excel: 'Formula' },
     read: 'Read sample selection',
     generate: 'Generate',
-    instructions: /Requirements|Instructions/,
-    formula: 'Sum B2:B4',
     text: 'Text',
-    rewrite: 'Rewrite Slide Text',
+    slideRewrite: 'Rewrite Slide Text',
     footer: 'Write',
     toggle: 'More ways to write',
     discard: 'Discard',
@@ -34,80 +37,88 @@ const COPY = {
   },
 } as const;
 
-async function useLanguage(page: Page, language: Language) {
-  await page.addInitScript(
-    (value) => localStorage.setItem('triobridge.ui-language.v1', value),
-    language,
-  );
-}
-
-/** Opens the browser demo for a host and generates its sample result. */
-async function generateSample(page: Page, host: Host, language: Language) {
+/**
+ * Opens the browser demo for a host and makes its sample result: a rewrite in Word, a
+ * formula in Excel, slide text in PowerPoint. Returns the result's region and its footer.
+ */
+async function sampleResult(page: Page, host: Host, language: Language) {
   const copy = COPY[language];
   await page.goto('/?demo-host=' + host);
   if (host === 'powerpoint') {
     await chooseTask(page, copy.text);
-    await page.getByRole('radio', { name: copy.rewrite, exact: true }).click();
+    await page.getByRole('radio', { name: copy.slideRewrite, exact: true }).click();
+    await page.getByRole('button', { name: copy.read, exact: true }).click();
+    await page.getByRole('button', { name: copy.generate, exact: true }).click();
+    const result = page.getByRole('region', { name: copy.result, exact: true });
+    return { result, footer: page.getByRole('group', { name: copy.footer, exact: true }) };
   }
-  await page.getByRole('button', { name: copy.read, exact: true }).click();
-  if (host === 'excel') await page.getByLabel(copy.instructions).first().fill(copy.formula);
-  await page.getByRole('button', { name: copy.generate, exact: true }).click();
-  return page.getByRole('group', { name: copy.footer, exact: true });
+  if (host === 'word') await startWith(page, copy.rewrite);
+  else await send(page, copy.formula);
+  const result = page.getByRole('region', { name: copy.card[host], exact: true });
+  return { result, footer: result.getByRole('group', { name: copy.footer, exact: true }) };
 }
+
+const box = async (page: Page, selector: string) =>
+  (await page.locator(selector).first().boundingBox())!;
 
 for (const language of ['zh-CN', 'en'] as const)
   for (const width of [320, 420])
     for (const host of ['word', 'excel', 'powerpoint'] as const)
-      test(`${language} ${width}px ${host}: the workbench fits with a result`, async ({ page }) => {
+      test(`${language} ${width}px ${host}: the work page fits with a result`, async ({ page }) => {
         await useLanguage(page, language);
         await page.setViewportSize({ width, height: 700 });
-        const footer = await generateSample(page, host, language);
+        const { result, footer } = await sampleResult(page, host, language);
         await expect(footer).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         );
-        await expect
-          .poll(async () => {
-            const box = (await footer.boundingBox())!;
-            return box.y + box.height;
-          })
-          .toBeLessThanOrEqual(700);
         const copy = COPY[language];
         const buttons = footer.getByRole('button');
         const main = (await buttons.first().boundingBox())!;
         const toggle = (await footer.getByRole('button', { name: copy.toggle }).boundingBox())!;
         const discard = (await footer.getByRole('button', { name: copy.discard }).boundingBox())!;
-        const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+        const middle = (item: { y: number; height: number }) => item.y + item.height / 2;
         expect(Math.abs(middle(toggle) - middle(main))).toBeLessThanOrEqual(1);
         expect(Math.abs(middle(discard) - middle(main))).toBeLessThanOrEqual(1);
         expect(discard.x + discard.width).toBeLessThanOrEqual(width);
-        // The new result comes into view; the pinned footer doesn't cover its heading.
-        const heading = page
-          .getByRole('region', { name: copy.result, exact: true })
-          .getByRole('heading', { level: 2 });
+        // The new result comes into view below the header, and nothing pinned covers its title.
+        const heading = result.getByRole('heading', { level: 2 }).first();
+        const header = await box(page, '.app-header');
+        const pinned = host === 'powerpoint' ? footer : page.locator('.assistant-composer');
         await expect
           .poll(async () => {
-            const box = (await heading.boundingBox())!;
-            return box.y + box.height <= (await footer.boundingBox())!.y && box.y >= 0;
+            const title = (await heading.boundingBox())!;
+            const cover = (await pinned.boundingBox())!;
+            return title.y >= header.y + header.height && title.y + title.height <= cover.y;
           })
           .toBe(true);
+        // A short result shows whole, its write buttons above the box.
+        if (host === 'excel')
+          await expect
+            .poll(async () => {
+              const actions = (await footer.boundingBox())!;
+              return actions.y + actions.height <= (await box(page, '.assistant-composer')).y;
+            })
+            .toBe(true);
       });
 
-test('desktop puts input and result side by side', async ({ page }) => {
+test('desktop keeps the conversation in one centred column', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await generateSample(page, 'word', 'zh-CN');
-  await expect(page.getByRole('group', { name: '写入' })).toBeVisible();
-  const input = (await page.getByRole('region', { name: '输入与任务' }).boundingBox())!;
-  const instructions = (await page.getByLabel(COPY['zh-CN'].instructions).first().boundingBox())!;
-  const result = (await page.getByRole('region', { name: '结果预览', exact: true }).boundingBox())!;
-  // A 400px input column, and the result beside it taking the rest.
-  expect(Math.round(input.width)).toBe(400);
-  expect(result.x).toBeGreaterThanOrEqual(instructions.x + 400);
-  expect(result.width).toBeGreaterThan(input.width);
-  expect(Math.abs(result.y - input.y)).toBeLessThanOrEqual(1);
+  const { result } = await sampleResult(page, 'word', 'zh-CN');
+  await expect(result.getByRole('group', { name: '写入' })).toBeVisible();
+  const column = await box(page, '.assistant');
+  const card = (await result.boundingBox())!;
+  const composer = await box(page, '.assistant-composer');
+  const view = await page.evaluate(() => document.documentElement.clientWidth);
+  expect(Math.round(column.width)).toBe(760);
+  expect(Math.abs(column.x - (view - column.width) / 2)).toBeLessThanOrEqual(1);
+  for (const part of [card, composer]) {
+    expect(Math.round(part.x)).toBe(Math.round(column.x));
+    expect(Math.round(part.width)).toBe(760);
+  }
 });
 
-test('keyboard path through the split button and the confirm dialog', async ({
+test('keyboard path through the split button and the fill-down dialog', async ({
   page,
   browserName,
 }) => {
@@ -116,16 +127,17 @@ test('keyboard path through the split button and the confirm dialog', async ({
     'Safari skips buttons when tabbing without Full Keyboard Access',
   );
   await page.setViewportSize({ width: 360, height: 700 });
-  await generateSample(page, 'word', 'zh-CN');
-  const toggle = page.getByRole('button', { name: '更多写入方式' });
-  await expect(page.getByRole('region', { name: '结果预览', exact: true })).toBeFocused();
+  const { result } = await sampleResult(page, 'excel', 'zh-CN');
+  const toggle = result.getByRole('button', { name: '更多写入方式' });
+  await expect(toggle).toBeVisible();
+  // Back from the box, past the refine chips and 放弃草稿, to the write menu.
   for (let i = 0; i < 40 && !(await toggle.evaluate((el) => el === document.activeElement)); i++)
-    await page.keyboard.press('Tab');
+    await page.keyboard.press('Shift+Tab');
   await expect(toggle).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('menuitem', { name: '插入到光标处' })).toBeFocused();
+  await expect(page.getByRole('menuitem', { name: '填充到下方…' })).toBeFocused();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: '插入到光标处？' });
+  const dialog = page.getByRole('dialog', { name: '写入公式？' });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('button', { name: '返回检查' })).toBeFocused();
   await page.keyboard.press('Escape');
@@ -135,8 +147,8 @@ test('keyboard path through the split button and the confirm dialog', async ({
 
 test("the last change's menu shows in full, not cut off by the preview", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
-  await generateSample(page, 'word', 'zh-CN');
-  const changes = page.getByRole('region', { name: '结果内容' }).getByRole('button');
+  const { result } = await sampleResult(page, 'word', 'zh-CN');
+  const changes = result.getByRole('region', { name: '结果内容' }).getByRole('button');
   await expect(changes.first()).toBeVisible();
   await changes.last().focus();
   await page.keyboard.press('Enter');
@@ -145,8 +157,11 @@ test("the last change's menu shows in full, not cut off by the preview", async (
   // Hit-test where 拒绝 is drawn; a click would scroll the box to reach a cut-off item.
   expect(
     await reject.evaluate((item) => {
-      const box = item.getBoundingClientRect();
-      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      const where = item.getBoundingClientRect();
+      const hit = document.elementFromPoint(
+        where.left + where.width / 2,
+        where.top + where.height / 2,
+      );
       return hit?.closest('[role="menuitemradio"]') === item;
     }),
   ).toBe(true);
@@ -154,18 +169,17 @@ test("the last change's menu shows in full, not cut off by the preview", async (
 
 test('the result editor shows the draft in regular text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
-  await generateSample(page, 'word', 'zh-CN');
-  await page.getByRole('button', { name: '编辑', exact: true }).click();
-  const editor = page.getByLabel('编辑结果');
+  const { result } = await sampleResult(page, 'word', 'zh-CN');
+  await result.getByRole('button', { name: '编辑', exact: true }).click();
+  const editor = result.getByLabel('编辑结果');
   await expect(editor).toBeVisible();
   expect(await editor.evaluate((el) => getComputedStyle(el).fontWeight)).toBe('400');
 });
 
 test('markup decisions survive switching to Final and back', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await generateSample(page, 'word', 'zh-CN');
-  const result = page.getByRole('region', { name: '结果预览', exact: true });
-  const changes = page.getByRole('region', { name: '结果内容' }).getByRole('button');
+  const { result } = await sampleResult(page, 'word', 'zh-CN');
+  const changes = result.getByRole('region', { name: '结果内容' }).getByRole('button');
   await expect(changes.first()).toBeVisible();
   const total = await changes.count();
   expect(total).toBeGreaterThan(1);
@@ -175,9 +189,9 @@ test('markup decisions survive switching to Final and back', async ({ page }) =>
   await page.getByRole('menuitemradio', { name: '拒绝' }).click();
   const count = `接受 ${total - 1} / ${total} 处修改`;
   await expect(result).toContainText(count);
-  await page.getByRole('radio', { name: '最终稿' }).click();
+  await result.getByRole('radio', { name: '最终稿' }).click();
   await expect(changes).toHaveCount(0);
-  await page.getByRole('radio', { name: '修订' }).click();
+  await result.getByRole('radio', { name: '修订' }).click();
   await expect(changes.first()).toContainText('已拒绝');
   await expect(result).toContainText(count);
 });

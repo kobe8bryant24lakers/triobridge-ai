@@ -253,6 +253,7 @@ export function Assistant({
   const input = useRef<HTMLTextAreaElement>(null);
   const pasteInput = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLElement>(null);
+  const chipRow = useRef<HTMLDivElement>(null);
   // The live run's selection, released when the run is frozen or the pane goes away.
   const snapshot = useRef<SelectionSnapshot | undefined>(undefined);
   const request = useRef<AbortController | null>(null);
@@ -400,13 +401,32 @@ export function Assistant({
       activePlan.current = undefined;
     };
   }, []);
-  // A new result scrolls into view above the box; focus moves to it only if it was lost.
+  // A new result shows whole between the header and the pinned box, with its write buttons
+  // and the refine chips under it; one too tall for that shows from its title, as Chat does.
+  // Focus moves to it only if it was lost.
   useEffect(() => {
     if (!revealed) return;
     const panel = card.current;
-    panel?.scrollIntoView?.({ block: 'nearest' });
-    if (focusIsLost()) panel?.focus({ preventScroll: true });
+    if (!panel) return;
+    const first = panel.getBoundingClientRect();
+    const bottom = Math.max(first.bottom, chipRow.current?.getBoundingClientRect().bottom ?? 0);
+    const height = bottom - first.top;
+    const top = document.querySelector('.app-header')?.getBoundingClientRect().bottom ?? 0;
+    const limit = input.current?.closest('form')?.getBoundingClientRect().top ?? innerHeight;
+    if (first.height && !(first.top >= top && bottom <= limit - 12)) {
+      if (height > limit - top - 24) panel.scrollIntoView?.({ block: 'start' });
+      else window.scrollBy({ top: bottom - limit + 12 });
+    }
+    if (focusIsLost()) panel.focus({ preventScroll: true });
   }, [revealed]);
+  // A notice in the card's footer, such as 已写入 or a failed write, comes up above the box.
+  useEffect(() => {
+    const footer = cardNotice && card.current?.querySelector('.action-footer');
+    if (!footer) return;
+    const bottom = footer.getBoundingClientRect().bottom;
+    const limit = input.current?.closest('form')?.getBoundingClientRect().top ?? innerHeight;
+    if (bottom > limit - 12) window.scrollBy({ top: bottom - limit + 12 });
+  }, [cardNotice]);
 
   async function chooseModel(id: string) {
     if (switchingModel) return;
@@ -1039,6 +1059,8 @@ export function Assistant({
 
   function start({ taskId, send: now, language }: Start) {
     if (now) {
+      // The starters give way to the conversation: focus goes to the box, as after Send.
+      input.current?.focus();
       void send({ taskId, language });
       return;
     }
@@ -1579,6 +1601,7 @@ export function Assistant({
                 )}
                 {chips.length > 0 && (
                   <div
+                    ref={chipRow}
                     className="assistant-chips"
                     role="group"
                     aria-label={t('快速修改', 'Quick refinements')}

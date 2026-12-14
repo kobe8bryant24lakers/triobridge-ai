@@ -85,6 +85,8 @@
   position: sticky;
   bottom: 0;
   z-index: 3;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 .assistant-composer-box {
   padding: 6px 8px 8px;
@@ -140,9 +142,9 @@ textarea.assistant-input:disabled {
   align-items: flex-start;
   gap: 4px;
   align-self: flex-end;
-  max-width: 88%;
+  max-width: 85%;
   padding: 8px 12px;
-  background: var(--brand-tint);
+  background: var(--surface);
   border-radius: var(--radius);
 }
 .assistant-message-head {
@@ -183,6 +185,18 @@ textarea.assistant-input:disabled {
 .assistant-chip--static {
   display: inline-flex;
   align-items: center;
+}
+/* A result card in the thread: bordered, with its write buttons kept inside it rather than
+   pinned, since the box is what stays at the bottom. */
+.assistant-run .result-area {
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-run .action-footer {
+  position: static;
+  padding-bottom: 0;
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

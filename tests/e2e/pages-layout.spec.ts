@@ -1,7 +1,7 @@
 // The pages beside the workbench (Settings, Chat, Guide) and the rules shared by every
 // screen: fields read in regular weight, pages fit narrow panes, focus and scroll behave.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { openPage, useLanguage, useTestModel } from './shell-helpers';
+import { openPage, startWith, useLanguage, useTestModel } from './shell-helpers';
 
 const weight = (locator: Locator) =>
   locator.evaluate((element) => getComputedStyle(element).fontWeight);
@@ -223,8 +223,7 @@ for (const colorScheme of ['light', 'dark'] as const)
       await useTestModel(page, '这是回答。\n\n- 第一点\n- 第二点');
       await page.setViewportSize({ width: 1280, height: 860 });
       await page.goto('/?demo-host=word');
-      await page.getByRole('button', { name: '读取示例选区', exact: true }).click();
-      await page.getByRole('button', { name: '生成预览', exact: true }).click();
+      await startWith(page, '改写润色');
       await expect(page.locator('.result-content')).toBeVisible();
       const failures: Record<string, string[]> = { work: await lowContrast(page) };
       await openPage(page, '模型设置');

@@ -7,7 +7,7 @@ import { Composer } from '../src/components/assistant/Composer';
 import type { ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
-import { openOverflow } from './helpers/shell';
+import { openOverflow, openPage } from './helpers/shell';
 
 function renderAssistant(
   bridge: HostBridge,
@@ -228,6 +228,19 @@ describe('the app', () => {
     await user.click(screen.getByRole('menuitemradio', { name: 'PowerPoint' }));
     expect(screen.getByRole('button', { name: '任务：素材生成' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '操作：自动' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the conversation across Settings', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    const card = await screen.findByRole('region', { name: '草稿' }, { timeout: 5000 });
+    await openPage(user, '模型设置');
+    expect(screen.queryByRole('region', { name: '草稿' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '返回工作台' }));
+    expect(screen.getByRole('region', { name: '草稿' })).toBe(card);
+    const thread = screen.getByRole('log', { name: '对话记录' });
+    expect(within(thread).getByText('改写润色')).toBeInTheDocument();
   });
 
   it('shows the title in the header', () => {

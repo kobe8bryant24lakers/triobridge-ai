@@ -91,3 +91,22 @@ export async function useTestModel(
     }),
   );
 }
+
+const requestBox = (page: Page) => page.getByRole('textbox', { name: /^(输入要求|Your request)$/ });
+
+/** Types a request in Word or Excel's box and sends it with Enter. */
+export async function send(page: Page, text: string): Promise<void> {
+  await requestBox(page).fill(text);
+  await requestBox(page).press('Enter');
+}
+
+/** Clicks one of Word or Excel's starters, such as 改写润色 or 写一份报告…. */
+export async function startWith(page: Page, label: string): Promise<void> {
+  await page.getByRole('button', { name: label, exact: true }).click();
+}
+
+/** Chooses what the next Send runs from the box's action menu: 自动, 修改结果 or a task. */
+export async function chooseAction(page: Page, label: string): Promise<void> {
+  await page.getByRole('button', { name: /^(操作：|Action: )/ }).click();
+  await page.getByRole('menuitemradio', { name: label, exact: true }).click();
+}

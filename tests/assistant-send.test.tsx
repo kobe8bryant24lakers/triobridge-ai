@@ -79,6 +79,16 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(screen.queryByRole('button', { name: '提炼摘要' })).not.toBeInTheDocument();
   });
 
+  it('a starter that sends moves focus to the box, however soon the answer comes', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce('改写后的文字。');
+    renderAssistant(createDemoBridge('word', vi.fn()), withModel);
+    // The starter goes away as the conversation starts; focus must not go with it.
+    await user.click(screen.getByRole('button', { name: '改写润色' }));
+    expect(await screen.findByRole('region', { name: '草稿' })).toHaveTextContent('改写后的文字');
+    expect(box()).toHaveFocus();
+  });
+
   it('routes a typed Excel question to Ask, and keeps focus in the box', async () => {
     renderAssistant(createDemoBridge('excel', vi.fn()));
     box().focus();

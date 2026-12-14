@@ -1,12 +1,15 @@
-// Dark mode: the workbench follows a dark system theme in the browser demo, previews keep
-// their output colours, and a theme change while the app is open reaches everything.
+// Dark mode: the app follows a dark system theme in the browser demo, previews keep their
+// output colours, and a theme change while the app is open reaches everything.
 import { expect, test, type Locator } from '@playwright/test';
+import { startWith } from './shell-helpers';
 
 test.use({ colorScheme: 'dark' });
 
 const DARK_BG = 'rgb(15, 21, 36)';
 const LIGHT_BG = 'rgb(255, 255, 255)';
 const LIGHT_LINE = 'rgb(221, 227, 238)';
+const DARK_SURFACE = 'rgb(24, 33, 58)';
+const DARK_LINE = 'rgb(42, 53, 84)';
 const style = (locator: Locator, property: string) =>
   locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
@@ -20,8 +23,7 @@ test('the app follows a dark system theme', async ({ page }) => {
 test('previews stay light', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=word');
-  await page.getByRole('button', { name: '读取示例选区', exact: true }).click();
-  await page.getByRole('button', { name: '生成预览', exact: true }).click();
+  await startWith(page, '改写润色');
   const result = page.locator('.result-content');
   await expect(result).toBeVisible();
   expect(await style(result, 'background-color')).toBe(LIGHT_BG);
@@ -35,6 +37,28 @@ test('previews stay light', async ({ page }) => {
   expect(await style(slide, 'border-top-color')).toBe(LIGHT_LINE);
   expect(await style(slide, 'color-scheme')).toBe('light');
 });
+
+for (const width of [360, 1280])
+  test(`${width}px: the assistant draws in the dark tokens`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/?demo-host=word');
+    const starter = page.locator('.assistant-starter').first();
+    await expect(starter).toBeVisible();
+    expect(await style(starter, 'background-color')).toBe(DARK_SURFACE);
+    await startWith(page, '改写润色');
+    const card = page.locator('.assistant-run .result-area');
+    await expect(card.getByRole('group', { name: '写入' })).toBeVisible();
+    expect(await style(page.locator('.assistant-message').first(), 'background-color')).toBe(
+      DARK_SURFACE,
+    );
+    expect(await style(card, 'background-color')).toBe(DARK_BG);
+    expect(await style(card, 'border-top-color')).toBe(DARK_LINE);
+    expect(await style(page.locator('.assistant-composer'), 'background-color')).toBe(DARK_BG);
+    expect(await style(page.locator('.assistant-composer-box'), 'background-color')).toBe(DARK_BG);
+    await page.screenshot({
+      path: `test-results/assistant-dark-${width}-${test.info().project.name}.png`,
+    });
+  });
 
 test('follows a system theme change at runtime', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
