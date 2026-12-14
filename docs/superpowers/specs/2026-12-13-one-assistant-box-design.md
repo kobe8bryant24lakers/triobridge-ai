@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, its decisions awaiting the user · phase 4 outlined
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below and approved 2026-12-14 ("go": the defaults) · phase 4 outlined
 
 ## Why
 
@@ -579,7 +579,7 @@ Each task leaves the whole suite green.
 
 ## Phase 3: Chat in the thread
 
-Proposed 2026-12-14. The decisions below wait for the user's answer.
+Approved 2026-12-14: the user answered "go", which accepts the default for each decision below.
 
 The approved outline:
 
@@ -665,7 +665,7 @@ What Chat has today, and where it is in the box:
   - Auto doesn't take them all as questions. For example, "这个插件怎么用？请介绍主要功能和操作步骤。" makes a draft in Word.
   - That's why they live behind the 对话… starter.
 
-### Decisions to make with the user (proposed defaults in bold)
+### Decisions made with the user (approved defaults in bold)
 
 1. **P3-1 Follow-ups.** **After an answer, Send asks a follow-up (追问) with up to 7 earlier question-and-answer pairs within 150,000 characters, as Chat does. It reads on Send like any request. Earlier answers stay open in the thread.**
    - This is a deliberate exception to Goal 3, for answers only. Drafts, reports, tables, decks and charts are still refined by a reply.
