@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, awaiting approval · phases 3–4 outlined
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below and approved 2026-12-13 ("go": the defaults) · phases 3–4 outlined
 
 ## Why
 
@@ -292,7 +292,7 @@ Other parts:
 
 ## Phase 2: PowerPoint
 
-Drafted 2026-12-13 for approval. Three decisions are open (see "Decisions for the user"); "go" accepts the defaults.
+Approved 2026-12-13: the user answered "go", which accepts the default for each decision below.
 
 ### What changes
 
@@ -533,7 +533,7 @@ A page inside the pane, with ← back to the conversation. It holds today's comp
 - **PowerPoint code in its own folder.** The PowerPoint send paths and cards live in `src/components/assistant/powerpoint/`, so `Assistant.tsx` grows little.
 - **Some state belongs to the pane, not a card:** the design settings, the files, the Pro setting and the working copy.
 
-### Decisions for the user (defaults in bold)
+### Decisions made with the user (approved defaults in bold)
 
 1. **P2-1 Plan first.** **Send on a deck request shows the slide plan, and 按规划生成 builds.** The alternative: Send builds at once, with a 先规划页面 (*Plan first*) toggle like reports' 先列提纲.
 2. **P2-2 Asking before a write.** **Only 应用 that reorders, adds, splits or deletes slides asks first.** Inserting a deck, 创建幻灯片, inserting a chart, and text or object changes write at once. Today, inserting a deck and an edit that touches several slides also ask.
