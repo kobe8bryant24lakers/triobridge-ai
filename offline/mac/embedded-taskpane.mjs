@@ -45,8 +45,8 @@ export const EMBEDDED_README = `三桥 AI · Mac 可选 Office 内嵌窗格
 启用内嵌窗格
 1. 解压整个 ZIP，保存文档并完全退出 Word、Excel、PowerPoint。
 2. 双击 Enable-Embedded-Taskpane.command，按系统提示信任本次安装的 localhost HTTPS 证书。
-3. 重新打开 Office，在“主页 → 加载项”选择“三桥 AI（本机共享）”。
-   不同 Office 版本可能将入口放在“插入 → 加载项”。
+3. 重新打开 Office，在“开始”选项卡点击“打开三桥 AI”。关闭窗格后可再次点击打开。
+   如果没有该按钮，在“主页 → 加载项”或“插入 → 加载项”选择“三桥 AI（本机共享）”。
 4. 模型设置应显示“本机共享”。两种入口复用当前账号的模型目录和钥匙串，不必重新填写模型。
 
 网络与运行条件
@@ -68,6 +68,7 @@ Uninstall.command 只移除独立工作台。完全卸载两个入口时，先�
 
 Optional embedded Office taskpane for Mac
 Enable-Embedded-Taskpane.command installs a trusted localhost HTTPS certificate and a per-user login service.
+On the Home tab, choose Open TrioBridge AI to open or reopen the task pane.
 Microsoft Office.js still requires Internet access. Use the independent workbench for offline startup.
 Both entries share model profiles and Keychain credentials. Disable removes only the embedded component;
 Uninstall removes only the independent workbench. Run both to remove both entries. Model credentials are preserved.

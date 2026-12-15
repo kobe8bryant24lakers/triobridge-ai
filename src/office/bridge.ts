@@ -145,6 +145,10 @@ async function readWord(): Promise<SelectionSnapshot> {
         Word.run(range, async (ctx) => {
           const formatted = wordMarkdownFormat(value);
           const boundaries = formatted?.block ? wordBlockBoundaries(range, false) : null;
+          // Word can substitute its default CJK font on insertText. Read the
+          // current selection's East Asian font alongside the stale-content check.
+          const font = !formatted && supports('WordApiDesktop', '1.3') ? range.font : null;
+          font?.load('nameFarEast');
           range.load('text');
           const currentOoxml = range.getOoxml();
           await ctx.sync();
@@ -153,7 +157,13 @@ async function readWord(): Promise<SelectionSnapshot> {
           if (structureWarning) throw new Error(structureWarning);
           const html = wordInsertionHtml(formatted, boundaries);
           if (html) range.insertHtml(html, Word.InsertLocation.replace);
-          else range.insertText(value, Word.InsertLocation.replace);
+          else {
+            const eastAsianFont = font?.nameFarEast;
+            const inserted = range.insertText(value, Word.InsertLocation.replace);
+            // A mixed selection has no single font. Leave Latin fonts and the
+            // surrounding paragraph alone, and commit in the same Word batch.
+            if (eastAsianFont?.trim()) inserted.font.nameFarEast = eastAsianFont;
+          }
           await ctx.sync();
         }),
       dispose: async () => {

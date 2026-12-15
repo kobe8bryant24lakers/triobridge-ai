@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.17.1 — 2026-12-15
+
+- Word's embedded pane preserves a selection's East Asian font when replacing plain text on supported desktop versions. It leaves mixed fonts and formatted Markdown alone.
+- PowerPoint now recognizes questions such as “当前页的标题是什么？请只回答标题。” in Auto mode. Quoted questions in replacement titles still work as slide edits.
+- The optional Mac task pane adds **Open TrioBridge AI** to the Home tab in Word, Excel and PowerPoint. Run **Enable-Embedded-Taskpane.command** from the new package to update the local add-in. If the button is missing, the standalone workbench remains available from **Services**.
+- The desktop workbench and local service close idle OpenRouter connections and retry once after a temporary connection failure only when the request has not been sent. HTTP errors, partial replies and uncertain delivery still require manual review.
+
+### 简体中文
+
+- 在支持的桌面版 Word 中，内嵌窗格替换纯文本时会保留选区的东亚字体。混合字体和 Markdown 排版内容沿用原有处理方式。
+- PowerPoint 的“自动”模式可以识别“当前页的标题是什么？请只回答标题。”这类问题。改标题时，放在引号里的问句仍作为替换内容处理。
+- Mac 可选内嵌窗格在 Word、Excel 和 PowerPoint 的“开始”选项卡增加“打开三桥 AI”命令。升级时请运行新安装包中的 **Enable-Embedded-Taskpane.command**。若未显示按钮，可从“服务”菜单打开独立工作台。
+- 独立工作台和本机服务不再复用空闲的 OpenRouter 连接。遇到临时连接故障时，只有确认请求尚未发送才会自动重试一次。收到 HTTP 错误、部分回复或无法确定请求是否送达时不会自动重发。
+
 ## 0.17.0 — 2026-12-15
 
 - **Word and Excel work in one request box, like a chat.** The work page is now a conversation, with the box pinned at the bottom.

@@ -105,8 +105,12 @@ describe('Office API version fallback', () => {
 describe('Word tracked range and stale content protection', () => {
   const leadingBoundary = '<p class="trioWordBefore"><br></p>';
   const trailingBoundary = '<p class="trioWordAfter"><br></p>';
-  function setup(boundaryApi = false) {
-    office(['WordApi:1.1', ...(boundaryApi ? ['WordApi:1.3'] : [])]);
+  function setup(boundaryApi = false, desktopApi = false) {
+    office([
+      'WordApi:1.1',
+      ...(boundaryApi ? ['WordApi:1.3'] : []),
+      ...(desktopApi ? ['WordApiDesktop:1.3'] : []),
+    ]);
     const paragraph = { insertHtml: vi.fn() };
     const boundary = { before: 'After', after: 'Before' };
     const paragraphStart = {},
@@ -126,6 +130,7 @@ describe('Word tracked range and stale content protection', () => {
     };
     const range = {
       text: 'Original',
+      font: { load: vi.fn(), nameFarEast: 'PingFang SC' },
       paragraphs,
       getRange: vi.fn((_location: string) => point),
       load: vi.fn(),
@@ -159,6 +164,40 @@ describe('Word tracked range and stale content protection', () => {
     expect(range.insertHtml).not.toHaveBeenCalled();
     await source.dispose!();
     expect(context.trackedObjects.remove).toHaveBeenCalledWith(range);
+  });
+  it('restores the current East Asian font only on the replaced text in the same batch', async () => {
+    const { range, context } = setup(true, true);
+    const inserted = { font: { nameAscii: 'Arial', nameFarEast: 'SimSun' } };
+    range.insertText.mockReturnValue(inserted);
+    range.font.nameFarEast = 'SimHei';
+    const source = await (await createOfficeBridge('word')).readSelection();
+    // A change of font while reviewing the preview must be respected.
+    range.font.nameFarEast = 'PingFang SC';
+    const before = context.sync.mock.calls.length;
+    await source.replace!('共 126 人到场。');
+    expect(range.font.load).toHaveBeenCalledWith('nameFarEast');
+    expect(inserted.font).toEqual({ nameAscii: 'Arial', nameFarEast: 'PingFang SC' });
+    expect(context.sync).toHaveBeenCalledTimes(before + 2);
+  });
+  it('does not impose a single font on a mixed selection or request unsupported font APIs', async () => {
+    for (const desktop of [true, false]) {
+      const { range } = setup(true, desktop);
+      if (desktop) range.font.nameFarEast = '';
+      const inserted = { font: {} };
+      range.insertText.mockReturnValue(inserted);
+      const source = await (await createOfficeBridge('word')).readSelection();
+      await source.replace!('新文字');
+      expect(range.font.load).toHaveBeenCalledTimes(desktop ? 1 : 0);
+      expect(inserted.font).toEqual({});
+    }
+  });
+  it('does not apply a plain-text font over formatted Markdown on desktop Word', async () => {
+    const { range } = setup(true, true);
+    const source = await (await createOfficeBridge('word')).readSelection();
+    await source.replace!('保留**强调**。');
+    expect(range.insertHtml).toHaveBeenCalledOnce();
+    expect(range.insertText).not.toHaveBeenCalled();
+    expect(range.font.load).not.toHaveBeenCalled();
   });
   it('refuses to overwrite user edits after generating a preview', async () => {
     const { range } = setup();
