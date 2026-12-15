@@ -141,6 +141,16 @@ for (const language of ['zh-CN', 'en'] as const)
         );
       });
 
+test('an earlier answer shows in full, with no scroll box of its own', async ({ page }) => {
+  await useTestModel(page, '第一行\n\n' + '一段较长的回答，用于检查高度。\n\n'.repeat(40));
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.goto('/');
+  await chat(page, 'zh-CN', ['一个问题', '第二个问题']);
+  const earlier = page.locator('.assistant-answer-text');
+  await expect(earlier).toContainText('第一行');
+  expect(await earlier.evaluate((text) => text.scrollHeight <= text.clientHeight)).toBe(true);
+});
+
 for (const width of [1280, 360])
   test(`${width}px: focuses the page heading after navigating`, async ({ page }) => {
     await page.setViewportSize({ width, height: 760 });

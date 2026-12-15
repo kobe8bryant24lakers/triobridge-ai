@@ -282,7 +282,10 @@ textarea.assistant-input:disabled {
   gap: 6px;
 }
 
-/* An earlier answer stays open, formatted like its card, with Copy. */
+/*
+ * An earlier answer stays open in full, formatted like its card, with Copy. The thread scrolls,
+ * not the answer: a box of its own couldn't be scrolled from the keyboard in WebKit.
+ */
 .assistant-answer {
   display: flex;
   flex-direction: column;
@@ -295,9 +298,7 @@ textarea.assistant-input:disabled {
 }
 .assistant-answer-text {
   min-width: 0;
-  max-height: 360px;
   margin: 0 8px 0 0;
-  overflow: auto;
   line-height: 1.65;
   overflow-wrap: anywhere;
 }
