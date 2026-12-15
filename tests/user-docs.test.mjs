@@ -298,8 +298,10 @@ test('TESTING.md quotes the messages the app shows with no model and no selectio
   }
 });
 
-test("the changelog's Unreleased notes say the guides teach the box, in both languages", () => {
-  const [en, zh = ''] = section(read('CHANGELOG.md'), '## Unreleased').split('### 简体中文');
+test("the changelog's 0.17.0 notes say the guides teach the box, in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.17.0 — 2026-12-15').split(
+    '### 简体中文',
+  );
   assert.match(en, /illustrated user guides/i);
   assert.match(zh, /图解使用指南/);
 });
