@@ -131,6 +131,34 @@ function readDeck(path) {
   };
 }
 
+/**
+ * The file properties Office keeps for a deck (docProps/app.xml): its slide and notes counts,
+ * and its slide titles, which follow the fonts and themes in TitlesOfParts.
+ */
+function appProps(path) {
+  const zip = unzipSync(new Uint8Array(readFileSync(new URL(path, ROOT))));
+  const xml = strFromU8(zip['docProps/app.xml']);
+  const count = (tag) => Number(new RegExp(`<${tag}>(\\d+)</${tag}>`).exec(xml)?.[1]);
+  const pairs = [
+    ...(/<HeadingPairs>([\s\S]*?)<\/HeadingPairs>/.exec(xml)?.[1] ?? '').matchAll(
+      /<vt:lpstr>([^<]*)<\/vt:lpstr>[\s\S]*?<vt:i4>(\d+)<\/vt:i4>/g,
+    ),
+  ].map(([, name, n]) => [decode(name), Number(n)]);
+  const at = pairs.findIndex(([name]) => name === 'Slide Titles');
+  const skip = pairs.slice(0, at).reduce((sum, [, n]) => sum + n, 0);
+  const parts = [
+    ...(/<TitlesOfParts>([\s\S]*?)<\/TitlesOfParts>/.exec(xml)?.[1] ?? '').matchAll(
+      /<vt:lpstr>([^<]*)<\/vt:lpstr>/g,
+    ),
+  ].map(([, title]) => decode(title));
+  return {
+    slides: count('Slides'),
+    notes: count('Notes'),
+    titleCount: pairs[at]?.[1],
+    titles: parts.slice(skip),
+  };
+}
+
 for (const [lang, path] of Object.entries(GUIDES)) {
   const { slides } = readDeck(path);
   const total = slides.length;
@@ -177,6 +205,17 @@ for (const [lang, path] of Object.entries(GUIDES)) {
         assert.ok(!slide.text.includes(term), `slide ${i + 1} text names "${term}"`);
         assert.ok(!slide.notes.includes(term), `slide ${i + 1} notes name "${term}"`);
       }
+    });
+  });
+
+  test(`${lang} guide's file properties describe its real slides`, () => {
+    const props = appProps(path);
+    assert.equal(props.slides, total, 'app.xml Slides');
+    assert.equal(props.notes, total, 'app.xml Notes');
+    assert.equal(props.titleCount, total, 'app.xml Slide Titles count');
+    assert.equal(props.titles.length, total, 'app.xml slide titles');
+    props.titles.forEach((title, i) => {
+      assert.ok(slides[i].text.includes(title), `app.xml titles slide ${i + 1} "${title}"`);
     });
   });
 
