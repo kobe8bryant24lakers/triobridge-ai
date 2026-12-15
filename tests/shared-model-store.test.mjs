@@ -632,6 +632,79 @@ test('connection test rechecks the revision after another Office changes the cat
   assert.equal(keys.size, 1);
 });
 
+const routerUrl = 'https://openrouter.ai/api/v1';
+const connectTo = (store, signal, baseUrl = routerUrl) =>
+  store.upsert(
+    {
+      expectedRevision: 0,
+      profile: profile('router', { baseUrl }),
+      credential: replace(),
+      testConnection: true,
+    },
+    signal,
+  );
+const socketError = (bytesWritten) =>
+  new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET', socket: { bytesWritten } } });
+
+test('OpenRouter uses fresh connections and retries one unsent POST with the original deadline', async (t) => {
+  const calls = [];
+  const { store } = await fixture(t, {
+    fetcher: async (_url, init) => {
+      calls.push(init);
+      if (calls.length === 1) throw socketError(0);
+      return Response.json(body('OK'));
+    },
+  });
+  await connectTo(store);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[0].headers.connection, 'close');
+  assert.equal(calls[1].signal, calls[0].signal);
+  assert.equal(calls[1].body, calls[0].body);
+  assert.equal((await store.state()).revision, 1);
+});
+
+test('OpenRouter never replays ambiguous writes, HTTP errors or partial responses', async (t) => {
+  for (const [failure, expected, attempts] of [
+    [socketError(0), 'network', 2],
+    [socketError(100), 'network', 1],
+    [socketError(undefined), 'network', 1],
+    [new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } }), 'network', 1],
+    [new Response(null, { status: 429 }), 'upstream', 1],
+    [new Response(null, { status: 503 }), 'upstream', 1],
+    [new Response('{"choices":['), 'response', 1],
+  ]) {
+    let calls = 0;
+    const { store, keys } = await fixture(t, {
+      fetcher: async () => {
+        calls++;
+        if (failure instanceof Error) throw failure;
+        return failure;
+      },
+    });
+    await assert.rejects(connectTo(store), { code: expected });
+    assert.equal(calls, attempts);
+    assert.equal(keys.size, 0);
+  }
+});
+
+test('OpenRouter retry respects cancellation and does not apply to other hosts', async (t) => {
+  const controller = new AbortController();
+  let calls = 0;
+  const { store } = await fixture(t, {
+    fetcher: async (url, init) => {
+      calls++;
+      if (url.startsWith(routerUrl)) setImmediate(() => controller.abort());
+      else assert.equal(init.headers.connection, undefined);
+      throw socketError(0);
+    },
+  });
+  await assert.rejects(connectTo(store, controller.signal), { code: 'cancelled' });
+  await assert.rejects(connectTo(store, undefined, 'https://openrouter.ai.example.test/v1'), {
+    code: 'network',
+  });
+  assert.equal(calls, 2);
+});
+
 test('disconnect aborts an upstream request and does not persist document contents', async (t) => {
   let started;
   const waiting = new Promise((resolve) => {

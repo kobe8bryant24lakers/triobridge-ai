@@ -12,10 +12,10 @@
 
 | 系统和芯片 | 安装包 |
 | --- | --- |
-| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Windows-x64.zip) |
-| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Windows-arm64.zip) |
-| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Mac-arm64.zip) |
-| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Mac-x64.zip) |
+| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Windows-x64.zip) |
+| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Windows-arm64.zip) |
+| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Mac-arm64.zip) |
+| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Mac-x64.zip) |
 
 **Windows** 保存文档，完全退出三款 Office，解压 ZIP，再双击 **Install.cmd**。安装后用同一 Windows 账户以普通权限打开文档，在“三桥 AI”功能区选择“打开侧边栏”或“打开独立窗口”。Intel / AMD 电脑选 x64，ARM 电脑选 ARM64。
 
@@ -27,7 +27,7 @@
 
 Windows 安装后，在 Word、Excel 或 PowerPoint 的 **三桥 AI → 打开侧边栏** 打开当前文档的工作台。选择 **打开独立窗口** 可同时使用大窗口。两个入口共用模型设置。侧边栏从安装目录加载页面，连接本地模型时可以断网使用。如果电脑缺少 WebView2，请关闭 Office，运行同一 ZIP 根目录中的 Microsoft Edge WebView2 离线安装程序，再打开 Office。
 
-Mac 的内嵌窗格可按需启用。退出三款 Office，双击 **Enable-Embedded-Taskpane.command**，按提示信任本机 HTTPS 证书。重新打开 Office，在“我的加载项”中选择名称含“三桥 AI”和“本机共享”的加载项。该窗格通过本机服务访问模型，加载 Office.js 需要网络。独立窗口仍可从“服务”菜单打开并离线使用。升级 Mac 窗格时，再运行新包中的 **Enable-Embedded-Taskpane.command**。完整卸载两个入口时，先运行 **Disable-Embedded-Taskpane.command**，再运行 **Uninstall.command**。
+Mac 的内嵌窗格可按需启用。退出三款 Office，双击 **Enable-Embedded-Taskpane.command**，按提示信任本机 HTTPS 证书。重新打开 Office，在“我的加载项”中选择名称含“三桥 AI”和“本机共享”的加载项。如果“开始”选项卡显示“打开三桥 AI”按钮，关闭窗格后可点击该按钮重新打开。该窗格通过本机服务访问模型，加载 Office.js 需要网络。独立窗口仍可从“服务”菜单打开并离线使用。升级 Mac 窗格时，再运行新包中的 **Enable-Embedded-Taskpane.command**。完整卸载两个入口时，先运行 **Disable-Embedded-Taskpane.command**，再运行 **Uninstall.command**。
 
 Mac 包使用临时签名，Windows 包未签署 Authenticode。系统可能提示无法验证发布者，受管设备需符合组织的软件安装策略。
 

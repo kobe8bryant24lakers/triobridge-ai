@@ -5,7 +5,57 @@ import { enforcePrivatePath } from './private-local-permissions.mjs';
 
 export const LOCAL_MANIFEST_ID = 'd7cf6e8b-6d03-4a54-9c31-5b7d5427618e';
 
-export function renderLocalManifest(template, capability) {
+// Mac's Add-ins menu doesn't reliably reopen a dismissed developer pane.
+// Keep the base manifest usable by hosts without add-in commands. All three
+// buttons share the same private URL and the document's auto-open pane ID.
+function macRibbon(source) {
+  const sizes = [16, 32, 80];
+  const icon = `<Icon>${sizes.map((size) => `<bt:Image size="${size}" resid="Trio.Icon${size}"/>`).join('')}</Icon>`;
+  const hosts = ['Document', 'Workbook', 'Presentation'].map(
+    (host) => `<Host xsi:type="${host}">
+      <DesktopFormFactor>
+        <ExtensionPoint xsi:type="PrimaryCommandSurface">
+          <OfficeTab id="TabHome">
+            <Group id="Trio.${host}.Group">
+              <Label resid="Trio.Group"/>
+              ${icon}
+              <Control xsi:type="Button" id="Trio.${host}.Open">
+                <Label resid="Trio.Open"/>
+                <Supertip><Title resid="Trio.Open"/><Description resid="Trio.Description"/></Supertip>
+                ${icon}
+                <Action xsi:type="ShowTaskpane">
+                  <TaskpaneId>Office.AutoShowTaskpaneWithDocument</TaskpaneId>
+                  <SourceLocation resid="Trio.Pane"/>
+                </Action>
+              </Control>
+            </Group>
+          </OfficeTab>
+        </ExtensionPoint>
+      </DesktopFormFactor>
+    </Host>`,
+  );
+  return `<VersionOverrides xmlns="http://schemas.microsoft.com/office/taskpaneappversionoverrides"
+      xmlns:bt="http://schemas.microsoft.com/office/officeappbasictypes/1.0" xsi:type="VersionOverridesV1_0">
+    <Hosts>${hosts.join('\n')}</Hosts>
+    <Resources>
+      <bt:Images>${sizes.map((size) => `<bt:Image id="Trio.Icon${size}" DefaultValue="https://localhost:3000/icon-${size}.png"/>`).join('')}</bt:Images>
+      <bt:Urls><bt:Url id="Trio.Pane" DefaultValue="${source}"/></bt:Urls>
+      <bt:ShortStrings>
+        <bt:String id="Trio.Group" DefaultValue="TrioBridge AI"/>
+        <bt:String id="Trio.Open" DefaultValue="打开三桥 AI">
+          <bt:Override Locale="en-US" Value="Open TrioBridge AI"/>
+        </bt:String>
+      </bt:ShortStrings>
+      <bt:LongStrings>
+        <bt:String id="Trio.Description" DefaultValue="打开三桥 AI 本机共享窗格">
+          <bt:Override Locale="en-US" Value="Open the TrioBridge AI local task pane"/>
+        </bt:String>
+      </bt:LongStrings>
+    </Resources>
+  </VersionOverrides>`;
+}
+
+export function renderLocalManifest(template, capability, platform = process.platform) {
   if (!/^[a-f0-9]{64}$/.test(capability)) throw new Error('Invalid local installation capability.');
   if (!template.includes(`<Id>${LOCAL_MANIFEST_ID}</Id>`))
     throw new Error('The manifest is not the TrioBridge local app.');
@@ -20,15 +70,17 @@ export function renderLocalManifest(template, capability) {
   )
     throw new Error('The local app must use its fixed HTTPS loopback origin.');
   url.hash = `local-token=${capability}`;
-  return template
-    .replace(
-      entries[0][0],
-      `<SourceLocation DefaultValue="${url.href.replaceAll('&', '&amp;')}" />`,
-    )
+  const source = url.href.replaceAll('&', '&amp;');
+  const manifest = template
+    .replace(entries[0][0], `<SourceLocation DefaultValue="${source}" />`)
     .replace(
       'DisplayName DefaultValue="TrioBridge AI · 三桥 AI"',
       'DisplayName DefaultValue="TrioBridge AI · 三桥 AI（本机共享）"',
     );
+  if (platform !== 'darwin') return manifest;
+  if (manifest.includes('<VersionOverrides') || !manifest.includes('</OfficeApp>'))
+    throw new Error('Expected a base Office manifest without ribbon overrides.');
+  return manifest.replace('</OfficeApp>', `  ${macRibbon(source)}\n</OfficeApp>`);
 }
 
 export async function preflightLocalManifest(destination) {

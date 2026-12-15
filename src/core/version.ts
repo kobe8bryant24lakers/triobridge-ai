@@ -1,2 +1,2 @@
 /** The app version shown under Settings › About; a test keeps it equal to package.json. */
-export const APP_VERSION = '0.17.0';
+export const APP_VERSION = '0.17.1';

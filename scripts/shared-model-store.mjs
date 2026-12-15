@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat, open, readFile, rename, unlink } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createNativeModelVault } from './shared-model-vault.mjs';
 import { ensurePrivateModelDirectory } from './local-capability.mjs';
 import { enforcePrivatePath } from './private-local-permissions.mjs';
@@ -218,6 +219,33 @@ async function readResponse(response) {
   }
 }
 
+// A model POST can be billable even when no response reaches us. Retry only
+// when DNS, connection setup or a zero-byte socket failed before transmission.
+function failedBeforeSend(error) {
+  const cause = error?.cause ?? error;
+  if (cause?.code === 'EAI_AGAIN' || cause?.code === 'UND_ERR_CONNECT_TIMEOUT') return true;
+  if (cause?.code === 'ETIMEDOUT') return cause.syscall === 'connect';
+  return (
+    ['ECONNRESET', 'EPIPE', 'UND_ERR_SOCKET'].includes(cause?.code) &&
+    (cause.syscall === 'connect' || cause.socket?.bytesWritten === 0)
+  );
+}
+
+async function fetchModel(fetcher, url, init) {
+  if (new URL(url).origin !== 'https://openrouter.ai' || init.method !== 'POST')
+    return fetcher(url, init);
+  // Avoid reusing idle gateway sockets between interactive Office requests.
+  const options = { ...init, headers: { ...init.headers, connection: 'close' } };
+  try {
+    return await fetcher(url, options);
+  } catch (error) {
+    if (init.signal.aborted || !failedBeforeSend(error)) throw error;
+    await delay(250, undefined, { signal: init.signal });
+    init.signal.throwIfAborted();
+    return fetcher(url, options);
+  }
+}
+
 async function requestCompletion(profile, secret, messages, signal, fetcher, purpose) {
   const controller = new AbortController();
   let timeout = false;
@@ -234,7 +262,7 @@ async function requestCompletion(profile, secret, messages, signal, fetcher, pur
   const endpoint = requestEndpoint(profile.endpoint, profile.apiFormat, profile.model, purpose);
   try {
     const response = await sendModelRequest(
-      fetcher,
+      (url, init) => fetchModel(fetcher, url, init),
       profile.endpoint,
       profile.apiFormat,
       profile.model,

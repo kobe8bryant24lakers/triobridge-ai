@@ -12,10 +12,10 @@ The workbench opens in Simplified Chinese by default. To switch to **English**, 
 
 | System and processor | Installer |
 | --- | --- |
-| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Windows-x64.zip) |
-| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Windows-arm64.zip) |
-| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Mac-arm64.zip) |
-| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.0/TrioBridge-AI-Mac-x64.zip) |
+| Windows · Intel/AMD x64 | [TrioBridge-AI-Windows-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Windows-x64.zip) |
+| Windows · ARM64 | [TrioBridge-AI-Windows-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Windows-arm64.zip) |
+| Mac · Apple silicon | [TrioBridge-AI-Mac-arm64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Mac-arm64.zip) |
+| Mac · Intel | [TrioBridge-AI-Mac-x64.zip](https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.17.1/TrioBridge-AI-Mac-x64.zip) |
 
 **Windows** Save your documents, close all three desktop Office apps, extract the ZIP, then double-click **Install.cmd**. Open Office normally under the same Windows account and choose **打开侧边栏** (task pane) or **打开独立窗口** (separate window) on the **三桥 AI** ribbon.
 
@@ -29,7 +29,7 @@ The Mac package uses an ad hoc signature. The Windows package has no Authenticod
 
 On Windows, open **三桥 AI → 打开侧边栏** in Word, Excel, or PowerPoint to use the workbench beside the current document. Choose **打开独立窗口** to use a separate window at the same time. Both use the same model profiles. The pane loads its files from the installation and works offline with a local model. If WebView2 is missing, close Office and run the Microsoft Edge WebView2 offline installer included at the root of the ZIP.
 
-On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the optional local HTTPS service, trust its certificate, and register the task pane. Open the local shared add-in under **My Add-ins**. This pane requires network access to load Office.js. The standalone workbench remains available offline from **Services**. When upgrading the Mac task pane, run **Enable-Embedded-Taskpane.command** from the new ZIP again. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
+On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the optional local HTTPS service, trust its certificate, and register the task pane. Select the local shared add-in under **My Add-ins**. When the **Open TrioBridge AI** button appears on the **Home** tab, use it to reopen a closed pane. This pane requires network access to load Office.js. The standalone workbench remains available offline from **Services**. When upgrading the Mac task pane, run **Enable-Embedded-Taskpane.command** from the new ZIP again. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
 
 ## Model settings
 

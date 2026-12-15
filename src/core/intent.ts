@@ -53,6 +53,12 @@ const QUESTION_START =
   /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do|did|is|are|was|were|can|could|should|would|will)\b/i;
 const ANSWER_REQUEST = /^(问|告诉我|解释|说明|讲讲|介绍)|^(tell me|explain|describe)\b/i;
 
+// Chinese questions can put the interrogative after the subject. Look for a
+// complete first question, ignoring quoted titles supplied as replacement text.
+const FACT_QUESTION = /(?:是什么|是多少|有多少|是谁|在哪里|有几(?:个|人|次|页|项))\s*(?:[?？。]|$)/;
+const ANSWER_FORMAT =
+  /[?？]\s*(?:请)?(?:只需|仅需|只|仅)?(?:回答|答复|回复|给出|返回|输出|answer\b|reply\b|respond\b)/i;
+
 /** A question to answer, as opposed to a change to make. */
 export function isQuestion(text: string): boolean {
   const request = text.trim();
@@ -61,7 +67,9 @@ export function isQuestion(text: string): boolean {
     const rest = request.slice(polite[0].length).replace(/^[\s,，、]+/, '');
     return QUESTION_START.test(rest) || ANSWER_REQUEST.test(rest);
   }
-  return /[?？]\s*$/.test(request) || QUESTION_START.test(request);
+  if (/[?？]$/.test(request) || QUESTION_START.test(request)) return true;
+  const unquoted = request.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|「[^」]*」/g, '…');
+  return FACT_QUESTION.test(unquoted) || ANSWER_FORMAT.test(unquoted);
 }
 
 export interface TaskChoice {

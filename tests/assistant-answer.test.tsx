@@ -196,6 +196,32 @@ describe('answers in the box', () => {
     expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('结论清楚');
   });
 
+  it('answers a multi-sentence slide question with output instructions without proposing edits', async () => {
+    const answer = '冬季读书会活动回顾，报名 135 人次，到场 126 人次';
+    reply.mockResolvedValueOnce(answer);
+    const { bridge, readSlides } = powerpoint(
+      vi.fn().mockRejectedValue(new Error(NO_SELECTION)),
+      snapshot([
+        {
+          id: 's1',
+          index: 0,
+          title: '冬季读书会活动回顾',
+          shapes: [shape('a', '报名 135 人次'), shape('b', '到场 126 人次')],
+        },
+      ]),
+    );
+    const write = vi.spyOn(bridge, 'prepareWrite');
+    renderAssistant(bridge);
+    say('当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。');
+    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent(answer);
+    expect(readSlides).toHaveBeenCalledWith('selected');
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(systemText()).toContain(askTask().instruction);
+    expect(documentContent()).toBe('第 1 页：冬季读书会活动回顾\n报名 135 人次\n到场 126 人次');
+    expect(screen.queryByRole('button', { name: /应用所选/ })).not.toBeInTheDocument();
+    expect(write).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['no slides come back', true],
     ['the slides cannot be read', false],

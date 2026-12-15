@@ -76,6 +76,9 @@ describe('PowerPoint', () => {
     'make slide 3 shorter',
     '更简洁',
     '背景换成深蓝',
+    '把标题改成“今年的目标是什么？”',
+    '请把标题改短一点？',
+    '把标题改成“增长了多少”',
     '润色第 2 页的文字',
   ])('routes slide edits that mention slides to slides: %s', (text) => {
     expect(route(text)).toMatchObject({ taskId: 'slides', reason: 'default' });
@@ -104,6 +107,10 @@ describe('PowerPoint', () => {
 
   it.each([
     '这页讲清楚了吗？',
+    '当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。',
+    '当前页的标题是什么',
+    '这页的报名人数是多少。只回答数字。',
+    'Attendance on this slide? Answer with a number.',
     '这份 PPT 还缺什么？',
     '怎样让这页更有说服力？',
     '为什么这页看起来很乱？',
