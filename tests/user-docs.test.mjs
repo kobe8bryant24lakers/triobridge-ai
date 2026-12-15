@@ -5,7 +5,10 @@ import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 
 // The illustrated user guides: what each must keep true whenever its slides change.
-const GUIDES = { en: 'docs/assets/TrioBridge-AI-User-Guide-en.pptx' };
+const GUIDES = {
+  en: 'docs/assets/TrioBridge-AI-User-Guide-en.pptx',
+  'zh-CN': 'docs/assets/TrioBridge-AI-User-Guide-zh-CN.pptx',
+};
 const SECTIONS = {
   en: [
     'Getting started',
@@ -16,6 +19,17 @@ const SECTIONS = {
     'PowerPoint',
     'Ask and follow up',
     'Troubleshooting',
+  ],
+  'zh-CN': [
+    '开始使用',
+    '模型设置',
+    '输入框',
+    'Word',
+    'Excel',
+    'PowerPoint',
+    '提问与追问',
+    '排查与维护',
+    '成稿优化',
   ],
 };
 // Screens and buttons the request box replaced; a guide that names them teaches the old add-in.
@@ -28,12 +42,25 @@ const RETIRED = {
     'Create from files',
     'Edit slides',
   ],
+  'zh-CN': [
+    '对话模式',
+    '表格问答',
+    '编辑现有',
+    '文案与大纲',
+    '素材生成',
+    '「读取选区」',
+    '「生成预览」',
+  ],
 };
 // Where each guide's slide count is quoted, as a pattern whose first group is the count.
 const COUNTS = {
   en: [
     ['README.md', /\(PowerPoint, (\d+) slides\)/],
     ['docs/index.html', /PowerPoint · (\d+) slides · English/],
+  ],
+  'zh-CN': [
+    ['README.zh-CN.md', /（PowerPoint，(\d+) 页）/],
+    ['docs/zh-CN.html', /PowerPoint · (\d+) 页 · 简体中文/],
   ],
 };
 
