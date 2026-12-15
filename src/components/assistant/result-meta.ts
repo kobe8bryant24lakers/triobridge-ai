@@ -226,6 +226,10 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
               '例如：哪个区域的季度合计最高？',
               'Example: Which region has the highest quarterly total?',
             );
+    case 'chat':
+      return host === 'powerpoint'
+        ? t('例如：帮我梳理一份 PPT 的思路', 'Example: Help me plan a presentation')
+        : t('例如：这个插件怎么用？', 'Example: How do I use this add-in?');
     case 'generate':
       return t(
         '例如：写一封项目进度邮件，包含已完成事项和下周计划',

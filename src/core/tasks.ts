@@ -228,10 +228,23 @@ export function askTask(): TaskSpec {
 
 /**
  * The text tasks the assistant offers: Word and PowerPoint add Ask; Excel's Ask is among its
- * own. PowerPoint's pill adds its card actions around these.
+ * own. Every app ends with Chat. PowerPoint's pill adds its card actions around these.
  */
 export function assistantTasks(host: HostKind): TaskSpec[] {
-  return host === 'excel' ? TASKS.excel : [...TASKS[host], askTask()];
+  return [...(host === 'excel' ? TASKS.excel : [...TASKS[host], askTask()]), chatTask()];
+}
+
+/**
+ * 对话: a question asked without the document. Nothing is read, so it goes on the general
+ * path; with pasted text, the ask prompt answers from the paste.
+ */
+export function chatTask(): TaskSpec {
+  return {
+    ...askTask(),
+    id: 'chat',
+    label: t('对话', 'Chat'),
+    description: t('不读取文档，直接回答问题', 'Answers without reading the document'),
+  };
 }
 
 /** An answer: Ask, or Chat, which answers without reading the document. */

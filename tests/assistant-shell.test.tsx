@@ -43,7 +43,7 @@ const officeBridge = (host: 'word' | 'excel'): HostBridge => ({
 describe('the assistant shell', () => {
   it('renders starters per host', () => {
     renderAssistant(createDemoBridge('word', vi.fn()));
-    for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写一份报告…'])
+    for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写一份报告…', '对话…'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     // Each starter is described by its task's description.
     expect(screen.getByRole('button', { name: '改写润色' })).toHaveAccessibleDescription(
@@ -53,7 +53,7 @@ describe('the assistant shell', () => {
 
   it('renders the Excel starters', () => {
     renderAssistant(createDemoBridge('excel', vi.fn()));
-    for (const name of ['写公式…', '解释公式', '分析数据', '新建表格…'])
+    for (const name of ['写公式…', '解释公式', '分析数据', '新建表格…', '对话…'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '改写润色' })).not.toBeInTheDocument();
   });
@@ -94,6 +94,7 @@ describe('the assistant shell', () => {
       '起草内容',
       '结构化报告',
       '提问',
+      '对话',
     ]);
     await user.click(screen.getByRole('menuitemradio', { name: '提问' }));
     expect(screen.getByRole('button', { name: '操作：提问' })).toBeInTheDocument();

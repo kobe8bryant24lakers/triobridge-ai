@@ -17,6 +17,14 @@ interface Starter extends Start {
 }
 
 function startersFor(host: HostKind, language: UiLanguage): Starter[] {
+  // 对话… comes last in every app: a question without the document.
+  return [
+    ...hostStarters(host, language),
+    { taskId: 'chat', send: false, label: t('对话…', 'Chat…') },
+  ];
+}
+
+function hostStarters(host: HostKind, language: UiLanguage): Starter[] {
   // PowerPoint's starters pin an action and wait for words.
   if (host === 'powerpoint')
     return [

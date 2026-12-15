@@ -679,7 +679,9 @@ export function Assistant({
       const paste = pasted.trim() ? pasted : '';
       let runTask = routed;
       // PowerPoint's outline works from the words, and pasted text if any: nothing is read.
-      const readsSelection = !(host === 'powerpoint' && runTask?.output === 'outline');
+      // 对话 never reads.
+      const readsSelection =
+        !(host === 'powerpoint' && runTask?.output === 'outline') && runTask?.id !== 'chat';
       let language = pinned?.language;
       let source = '';
       let context: SentContext | undefined;

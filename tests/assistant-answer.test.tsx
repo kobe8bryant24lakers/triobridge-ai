@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
 import { generalInstruction } from '../src/core/conversation';
@@ -229,5 +230,108 @@ describe('answers in the box', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '重试' })).toBeInTheDocument();
     expect(screen.queryByText(/长{100}/)).not.toBeInTheDocument();
+  });
+});
+
+describe('对话, the action that never reads', () => {
+  async function pinChat(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: '操作：自动' }));
+    await user.click(screen.getByRole('menuitemradio', { name: '对话' }));
+  }
+  const question = '怎样把一个复杂的问题拆解成可执行的步骤？';
+
+  it.each(['word', 'excel', 'powerpoint'] as const)('对话 never reads: %s', async (host) => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce('先写下目标，再拆成小步。');
+    const readSelection = vi.fn();
+    const formulaTarget = vi.fn();
+    const slides = powerpoint(readSelection);
+    const bridge =
+      host === 'powerpoint'
+        ? slides.bridge
+        : host === 'excel'
+          ? {
+              ...office('excel', readSelection),
+              capabilities: {
+                read: true,
+                replace: true,
+                insert: true,
+                formula: true,
+                slides: false,
+              },
+              formulaTarget,
+            }
+          : office('word', readSelection);
+    renderAssistant(bridge);
+    await pinChat(user);
+    say(question);
+    const thread = await findLog();
+    await expectGeneral(host, question);
+    expect(within(thread).getByText('对话')).toBeInTheDocument();
+    expect(readSelection).not.toHaveBeenCalled();
+    expect(formulaTarget).not.toHaveBeenCalled();
+    expect(slides.readSlides).not.toHaveBeenCalled();
+    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('拆成小步');
+  });
+
+  it('neither does a redo as 对话', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce('讲本季度收入。').mockResolvedValueOnce('可以先列出目标。');
+    const read = vi.fn().mockResolvedValue({ text: '本季度收入增长。', label: 'Word' });
+    renderAssistant(office('word', read));
+    say('这段在说什么？');
+    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('本季度收入');
+    const thread = screen.getByRole('log', { name: '对话记录' });
+    await user.click(within(thread).getByRole('button', { name: '换成…' }));
+    await user.click(screen.getByRole('menuitem', { name: '换成 对话' }));
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(sent(1)).toEqual([
+      { role: 'system', content: generalInstruction('word') },
+      { role: 'user', content: '这段在说什么？' },
+    ]);
+    expect(within(thread).getByText('对话')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['word', '例如：这个插件怎么用？'],
+    ['excel', '例如：这个插件怎么用？'],
+    ['powerpoint', '例如：帮我梳理一份 PPT 的思路'],
+  ] as const)('the 对话… starter pins 对话 with its example: %s', async (host, example) => {
+    const user = userEvent.setup();
+    renderAssistant(createDemoBridge(host, vi.fn()));
+    const starter = screen.getByRole('button', { name: '对话…' });
+    expect(starter).toHaveAccessibleDescription('不读取文档，直接回答问题');
+    // The last starter in each app.
+    const list = within(starter.closest('ul')!).getAllByRole('button');
+    expect(list[list.length - 1]).toBe(starter);
+    await user.click(starter);
+    expect(screen.getByRole('button', { name: '操作：对话' })).toBeInTheDocument();
+    expect(box()).toHaveAttribute('placeholder', example);
+    expect(box()).toHaveFocus();
+  });
+
+  it('对话 with pasted text answers from the paste', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce('这段在讲迁移。');
+    const read = vi.fn();
+    renderAssistant(office('word', read));
+    await pinChat(user);
+    await user.click(screen.getByRole('button', { name: '添加内容' }));
+    await user.click(screen.getByRole('menuitem', { name: '粘贴文字' }));
+    const pasted = '本季度团队完成了迁移。';
+    fireEvent.change(screen.getByRole('textbox', { name: '参考内容' }), {
+      target: { value: pasted },
+    });
+    say('这段在讲什么？');
+    const thread = await findLog();
+    expect(
+      await within(thread).findByRole('button', { name: `粘贴的文字 · ${pasted.length} 字` }),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(systemText()).toContain(askTask().instruction);
+    expect(documentContent()).toBe(pasted);
+    expect(read).not.toHaveBeenCalled();
+    expect(within(thread).getByText('对话')).toBeInTheDocument();
   });
 });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseTask, isQuestion, slideCount, slideScope, targetLanguage } from '../src/core/intent';
-import { askTask, assistantTasks, isAnswer } from '../src/core/tasks';
+import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
 
 describe('chooseTask picks a task from the request and what was read', () => {
@@ -227,6 +227,7 @@ describe('the assistant task lists', () => {
       'generate',
       'report',
       'ask',
+      'chat',
     ]);
     expect(assistantTasks('excel').map((task) => task.id)).toEqual([
       'formula',
@@ -234,18 +235,31 @@ describe('the assistant task lists', () => {
       'ask',
       'analyze',
       'table',
+      'chat',
     ]);
     expect(assistantTasks('powerpoint').map((task) => task.id)).toEqual([
       'outline',
       'rewrite',
       'organize',
       'ask',
+      'chat',
     ]);
     const excelAsk = assistantTasks('excel').find((task) => task.id === 'ask')!;
     expect(excelAsk).toMatchObject({ label: '提问', needsSource: false, output: 'text' });
     // Only the label and description change: the table prompt stays as tuned.
     expect(excelAsk.instruction).toContain('只根据给定表格回答');
     expect(excelAsk.description).toBe('针对选中的数据提问，或问任何问题。');
+  });
+
+  it('Chat answers like Ask, under its own name, and ends every list', () => {
+    expect(chatTask()).toEqual({
+      ...askTask(),
+      id: 'chat',
+      label: '对话',
+      description: '不读取文档，直接回答问题',
+    });
+    for (const host of ['word', 'excel', 'powerpoint'] as const)
+      expect(assistantTasks(host).slice(-1)).toEqual([chatTask()]);
   });
 
   it('an answer is an Ask or a Chat result', () => {
