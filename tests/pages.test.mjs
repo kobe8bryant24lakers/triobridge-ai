@@ -69,3 +69,40 @@ test('the Pages preview port matches its Playwright config and stays below the p
   assert.deepEqual(urls, [port, port]);
   assert.ok(port >= 1024 && port < 32768, `port ${port} should be from 1024 to 32767`);
 });
+
+// Each homepage walks through the request box in four steps, drops the terms of the screens the
+// box replaced, and says how to undo a write and which writes ask first.
+const HOMEPAGES = {
+  'docs/index.html': {
+    steps: ['Connect a model', 'Select and send', 'Check the card', 'Write'],
+    retired: ['Review the preview', 'Confirm the destination', 'Material folders'],
+    undo: 'Undo',
+    asksFirst: 'ask first',
+  },
+  'docs/zh-CN.html': {
+    steps: ['连接模型', '选中并发送', '检查卡片', '写入'],
+    retired: ['表格问答', '素材生成', '确认写入'],
+    undo: '撤销',
+    asksFirst: '先请你确认',
+  },
+};
+
+for (const [page, want] of Object.entries(HOMEPAGES))
+  test(`the homepages teach the request box: ${page}`, async () => {
+    const html = await readFile(new URL(`../${page}`, import.meta.url), 'utf8');
+    const guide = /<section id="guide"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    const steps = [...guide.matchAll(/<h3>([^<]*)<\/h3>/g)].map(([, step]) => step);
+    assert.deepEqual(steps, want.steps);
+    for (const term of want.retired) assert.ok(!html.includes(term), `${page} names "${term}"`);
+    assert.ok(guide.includes(want.undo), `${page} should say how to undo a write`);
+    assert.ok(guide.includes(want.asksFirst), `${page} should name the writes that ask first`);
+  });
+
+test('the workbench screenshot keeps the size both homepages declare', async () => {
+  const png = await readFile(new URL('../docs/assets/workbench.png', import.meta.url));
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1440, 877]);
+  for (const page of Object.keys(HOMEPAGES)) {
+    const html = await readFile(new URL(`../${page}`, import.meta.url), 'utf8');
+    assert.match(html, /src="\.\/assets\/workbench\.png"\s+width="1440"\s+height="877"/);
+  }
+});
