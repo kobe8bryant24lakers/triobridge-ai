@@ -62,7 +62,7 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   await expect(page.getByRole('region', { name: '回答', exact: true })).toContainText(
     '华东季度合计 468',
   );
-  // A typed follow-up refines the answer; 生成公式 makes it a new request.
+  // Typing after an answer asks a follow-up; 生成公式 makes it a new request.
   await chooseAction(page, '生成公式');
   await send(page, '计算 B2:B4 合计');
   const formula = page.getByRole('region', { name: '公式', exact: true });
@@ -70,7 +70,10 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   await formula.getByRole('button', { name: '写入 销售汇总!B6' }).click();
   await expect(formula.getByText('已写入', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.getByRole('group', { name: '回答 · 未使用' })).toBeVisible();
+  // The earlier answer stays open in the thread.
+  await expect(page.getByRole('group', { name: '回答', exact: true })).toContainText(
+    '华东季度合计 468',
+  );
 });
 
 test('PowerPoint: an outline card, edit validation, and slide creation', async ({ page }) => {
