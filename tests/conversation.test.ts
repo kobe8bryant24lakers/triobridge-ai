@@ -1,66 +1,213 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildConversationMessages,
+  checkAnswer,
+  generalInstruction,
+  generalMessages,
+  MAX_ANSWER_LENGTH,
+  MAX_ASK_HISTORY_PAIRS,
   MAX_CONVERSATION_HISTORY_PAIRS,
   MAX_CONVERSATION_INPUT_LENGTH,
+  MAX_HISTORY_LENGTH,
+  nextHistory,
   replyToConversation,
+  withHistory,
+  type AskTurn,
   type ConversationTurn,
 } from '../src/core/conversation';
 import { emptyProfile } from '../src/core/profile-store';
 import * as capability from '../src/core/local-capability';
 import { setUiLanguage } from '../src/i18n';
-import type { ModelProfile, SharedModelProfile } from '../src/core/types';
+import type { ChatMessage, ModelProfile, SharedModelProfile } from '../src/core/types';
 
-describe('assistant guidance about the interface', () => {
-  it('names the navigation labels and language button people actually see', () => {
-    const question: ConversationTurn[] = [{ role: 'user', content: '怎么切换页面？' }];
-    const [zh] = buildConversationMessages(question, 'word', 'zh-CN');
-    expect(zh.content).toContain('「工作台」「对话」「设置」「指南」');
-    expect(zh.content).toContain('文A');
-    const [en] = buildConversationMessages(question, 'word', 'en');
-    expect(en.content).toContain('Workbench, Chat, Settings, and Guide');
-    expect(en.content).toContain('文A');
+describe("the general path's guidance", () => {
+  it("describes the box's pages and language button, and no Chat page", () => {
+    const zh = generalInstruction('word', 'zh-CN');
+    for (const text of ['「设置」', '「指南」', '文A', '「返回工作台」'])
+      expect(zh).toContain(text);
+    const en = generalInstruction('word', 'en');
+    for (const text of ['Settings', 'Guide', '文A', 'Back to workbench'])
+      expect(en).toContain(text);
+    for (const text of [zh, en])
+      expect(text).not.toMatch(
+        /对话模式|「对话」「设置」|分别保留历史|Chat page|Workbench, Chat|separate histories/,
+      );
+  });
+
+  it('says nothing from the document came with the question, and nothing is written without a click', () => {
+    const zh = generalInstruction('word', 'zh-CN');
+    expect(zh).toContain('这个问题没有附带文档内容');
+    expect(zh).toContain('点写入按钮才会写入');
+    expect(zh).not.toContain('没有读取或编辑文档的工具');
+    const en = generalInstruction('word', 'en');
+    expect(en).toContain('Nothing from the document was sent with this question');
+    expect(en).toContain('nothing is written until');
+    expect(en).not.toContain('no document reading or editing tools');
+  });
+
+  it('describes asking in the box: with a selection, without one, Chat and follow-ups', () => {
+    const zh = generalInstruction('excel', 'zh-CN');
+    for (const text of [
+      '根据选中的内容回答',
+      '「对话」不读取文档',
+      '「追问」',
+      '针对选中的数据提问',
+    ])
+      expect(zh).toContain(text);
+    expect(zh).not.toContain('表格问答');
+    const en = generalInstruction('excel', 'en');
+    for (const text of [
+      'the answer comes from it',
+      'Chat never reads the document',
+      'Follow up',
+      'answer questions about selected data',
+    ])
+      expect(en).toContain(text);
   });
 
   it('describes the Word and Excel request box: Send reads the selection, a click writes', () => {
-    const question: ConversationTurn[] = [{ role: 'user', content: '怎么改写选中的文字？' }];
-    const [zh] = buildConversationMessages(question, 'word', 'zh-CN');
-    expect(zh.content).toContain('点「发送」时才读取选区');
-    expect(zh.content).toContain('点卡片上的写入按钮即直接写入');
-    expect(zh.content).toContain('「填充到下方…」');
-    expect(zh.content).toContain('引导用户去「工作台」生成、检查后写入');
-    expect(zh.content).not.toContain('生成后检查预览，再确认写入');
-    expect(zh.content).not.toContain('生成的新表经确认后写入新工作表');
-    const [en] = buildConversationMessages(question, 'word', 'en');
-    expect(en.content).toContain('Send reads the selection');
-    expect(en.content).toContain("the card's write button writes it at once");
-    expect(en.content).toContain('Fill down…');
-    expect(en.content).not.toContain('generate a preview, review it, then confirm the write');
-    expect(en.content).not.toContain('go into a new worksheet after confirmation');
+    const zh = generalInstruction('word', 'zh-CN');
+    expect(zh).toContain('点「发送」时才读取选区');
+    expect(zh).toContain('点卡片上的写入按钮即直接写入');
+    expect(zh).toContain('「填充到下方…」');
+    expect(zh).not.toContain('工作台」中');
+    const en = generalInstruction('word', 'en');
+    expect(en).toContain('Send reads the selection');
+    expect(en).toContain("the card's write button writes it at once");
+    expect(en).toContain('Fill down…');
+    expect(en).not.toContain('In the Workbench');
   });
 
   it('knows that sending a deck request shows the slide plan, which then builds the deck', () => {
-    const question: ConversationTurn[] = [{ role: 'user', content: '怎样做出好的 PPT？' }];
-    const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
-    expect(zh.content).toContain('先出页面规划');
-    expect(zh.content).toContain('「按规划生成整套 PPT」');
-    expect(zh.content).not.toContain('「规划页面」');
-    const [en] = buildConversationMessages(question, 'powerpoint', 'en');
-    expect(en.content).toContain('a slide plan comes first');
-    expect(en.content).toContain('Build deck from plan');
-    expect(en.content).not.toContain('Plan slides first');
+    const zh = generalInstruction('powerpoint', 'zh-CN');
+    expect(zh).toContain('先出页面规划');
+    expect(zh).toContain('「按规划生成整套 PPT」');
+    const en = generalInstruction('powerpoint', 'en');
+    expect(en).toContain('a slide plan comes first');
+    expect(en).toContain('Build deck from plan');
   });
 
   it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
-    const question: ConversationTurn[] = [{ role: 'user', content: 'PowerPoint 里怎么用？' }];
-    const [zh] = buildConversationMessages(question, 'powerpoint', 'zh-CN');
+    const zh = generalInstruction('powerpoint', 'zh-CN');
     for (const name of ['「做一份 PPT」', '「修改选中的页」', '「更多工具…」'])
-      expect(zh.content).toContain(name);
-    expect(zh.content).not.toMatch(/PPT 工作模式|素材生成|「编辑对话」/);
-    const [en] = buildConversationMessages(question, 'powerpoint', 'en');
+      expect(zh).toContain(name);
+    expect(zh).not.toMatch(/PPT 工作模式|素材生成|「编辑对话」/);
+    const en = generalInstruction('powerpoint', 'en');
     for (const name of ['Make a Deck', 'Change Selected Slides', 'More tools…'])
-      expect(en.content).toContain(name);
-    expect(en.content).not.toMatch(/Create from Files|PPT work mode|Editing conversation/);
+      expect(en).toContain(name);
+    expect(en).not.toMatch(/Create from Files|PPT work mode|Editing conversation/);
+  });
+
+  it.each(['zh-CN', 'en'] as const)(
+    'keeps the model settings, the shared edition and planning help in %s',
+    (language) => {
+      const text = generalInstruction('powerpoint', language);
+      for (const fact of ['OpenAI', 'Anthropic', language === 'en' ? 'Model Settings' : '模型设置'])
+        expect(text).toContain(fact);
+      expect(text).toContain(language === 'en' ? 'audience' : '受众');
+      expect(text).toContain(
+        language === 'en'
+          ? 'General questions do not need to relate to Office'
+          : '普通问题不必与 Office 有关',
+      );
+    },
+  );
+
+  it("ends with the current app's name", () => {
+    expect(generalInstruction('powerpoint', 'zh-CN').endsWith('当前 Office 应用: PowerPoint')).toBe(
+      true,
+    );
+    expect(generalInstruction('excel', 'en').endsWith('Current Office app: Excel')).toBe(true);
+  });
+});
+
+describe('general questions and follow-ups', () => {
+  // Questions of three characters (Q10–Q99), so a pair's length is easy to count.
+  const pair = (n: number, size = 10): AskTurn => ({ question: `Q${n}`, answer: 'a'.repeat(size) });
+
+  it('generalMessages sends the guidance, the earlier pairs, then the question', () => {
+    expect(
+      generalMessages('word', ' 还有呢？ ', [{ question: 'Q1', answer: 'A1' }], 'zh-CN'),
+    ).toEqual([
+      { role: 'system', content: generalInstruction('word', 'zh-CN') },
+      { role: 'user', content: 'Q1' },
+      { role: 'assistant', content: 'A1' },
+      { role: 'user', content: '还有呢？' },
+    ]);
+  });
+
+  it('generalMessages refuses an empty question or one over 4,000 characters', () => {
+    expect(() => generalMessages('word', '  ')).toThrow('请先输入问题。');
+    expect(() => generalMessages('word', 'x'.repeat(4_001))).toThrow('问题超过 4,000 字符');
+    setUiLanguage('en');
+    expect(() => generalMessages('word', 'x'.repeat(4_001))).toThrow(
+      'Your question exceeds 4,000 characters',
+    );
+  });
+
+  it('withHistory puts the pairs between the system prompt and the request', () => {
+    const base: ChatMessage[] = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: '{"instruction":"Q3"}' },
+    ];
+    expect(withHistory(base, [pair(10), pair(11)])).toEqual([
+      base[0],
+      { role: 'user', content: 'Q10' },
+      { role: 'assistant', content: pair(10).answer },
+      { role: 'user', content: 'Q11' },
+      { role: 'assistant', content: pair(11).answer },
+      base[1],
+    ]);
+  });
+
+  it('withHistory leaves a request without history as it was', () => {
+    const base: ChatMessage[] = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'Q' },
+    ];
+    expect(withHistory(base)).toEqual(base);
+    expect(withHistory(base, [])).toEqual(base);
+  });
+
+  it('nextHistory keeps the newest whole pairs within 7 and 100,000 characters', () => {
+    const seven = Array.from({ length: 7 }, (_, n) => pair(n + 10));
+    expect(nextHistory(seven, pair(17)).map((turn) => turn.question)).toEqual([
+      'Q11',
+      'Q12',
+      'Q13',
+      'Q14',
+      'Q15',
+      'Q16',
+      'Q17',
+    ]);
+    // Thirty pairs of 20,000 characters each: the five newest make exactly 100,000.
+    const long = Array.from({ length: 30 }, (_, n) => pair(n + 10, 19_997));
+    expect(nextHistory(long, pair(40, 19_997)).map((turn) => turn.question)).toEqual([
+      'Q36',
+      'Q37',
+      'Q38',
+      'Q39',
+      'Q40',
+    ]);
+    expect(MAX_ASK_HISTORY_PAIRS).toBe(7);
+    expect(MAX_HISTORY_LENGTH).toBe(100_000);
+  });
+
+  it('nextHistory keeps the newest pair even when it alone is over the limit', () => {
+    const huge = { question: 'Q', answer: 'a'.repeat(MAX_HISTORY_LENGTH + 1) };
+    expect(nextHistory([pair(10)], huge)).toEqual([huge]);
+  });
+
+  it("nextHistory doesn't change the history it was given", () => {
+    const history = [pair(10)];
+    nextHistory(history, pair(11));
+    expect(history).toEqual([pair(10)]);
+  });
+
+  it('checkAnswer refuses an answer over 100,000 characters', () => {
+    expect(checkAnswer('好')).toBe('好');
+    expect(checkAnswer('x'.repeat(MAX_ANSWER_LENGTH))).toHaveLength(100_000);
+    expect(() => checkAnswer('x'.repeat(MAX_ANSWER_LENGTH + 1))).toThrow('回答超过 100,000 字符');
   });
 });
 
@@ -85,29 +232,6 @@ afterEach(() => {
 });
 
 describe('read-only conversation requests', () => {
-  it.each(['zh-CN', 'en'] as const)(
-    'includes grounded plugin help and a read-only boundary in %s',
-    (language) => {
-      const messages = buildConversationMessages(turns, 'powerpoint', language);
-      expect(messages.slice(1)).toEqual(turns);
-      expect(messages[0].role).toBe('system');
-      expect(messages[0].content).toContain('PowerPoint');
-      expect(messages[0].content).toContain('OpenAI');
-      expect(messages[0].content).toContain('Anthropic');
-      expect(messages[0].content).toContain(
-        language === 'en' ? 'no document reading or editing tools' : '没有读取或编辑文档的工具',
-      );
-      expect(messages[0].content).toContain(
-        language === 'en'
-          ? 'General questions do not need to relate to Office'
-          : '普通问题不必与 Office 有关',
-      );
-      expect(messages[0].content).toContain(language === 'en' ? 'Model Settings' : '模型设置');
-      expect(messages[0].content).toContain(language === 'en' ? 'audience' : '受众');
-      expect(JSON.stringify(messages)).not.toContain(profile.apiKey);
-    },
-  );
-
   it.each(['openai', 'anthropic'] as const)(
     'preserves user and assistant history in %s without action fields',
     async (apiFormat) => {
