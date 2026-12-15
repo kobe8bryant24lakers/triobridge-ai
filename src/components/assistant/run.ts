@@ -1,5 +1,6 @@
 import { t, getUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
+import type { AskTurn } from '../../core/conversation';
 import { TRANSLATION_LANGUAGES } from '../../core/intent';
 import type {
   FormulaTarget,
@@ -55,6 +56,8 @@ export interface Run {
   card?: { kind: CardKind; entry: unknown };
   /** A PowerPoint text request that found slides, not text, selected: it offers a slide change. */
   offerSlides?: boolean;
+  /** A follow-up's earlier questions and answers, oldest first: the pairs this run sends. */
+  history?: AskTurn[];
 }
 
 /** A finished run: its messages and a one-line summary of what became of its result. */
@@ -68,6 +71,8 @@ export interface FrozenRun {
   text: string;
   output: OutputKind;
   result: string;
+  /** An answer stays open in the thread, formatted, rather than folding to one line. */
+  answer?: boolean;
 }
 
 const count = (length: number) =>
@@ -75,6 +80,11 @@ const count = (length: number) =>
     `${length.toLocaleString()} 字`,
     `${length.toLocaleString()} ${length === 1 ? 'character' : 'characters'}`,
   );
+
+/** The chip on a follow-up: how many earlier questions and answers went with it. */
+export function historyLabel(count: number): string {
+  return t(`含前 ${count} 轮问答`, `With ${count} earlier Q&A${count === 1 ? '' : 's'}`);
+}
 
 /** The chip for a read selection: its address in Excel, its size in Word and PowerPoint. */
 export function contextLabel(snapshot: SelectionSnapshot, host: HostKind): string {

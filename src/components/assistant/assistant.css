@@ -282,6 +282,35 @@ textarea.assistant-input:disabled {
   gap: 6px;
 }
 
+/* An earlier answer stays open, formatted like its card, with Copy. */
+.assistant-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 2px 4px 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.assistant-answer-text {
+  min-width: 0;
+  max-height: 360px;
+  margin: 0 8px 0 0;
+  overflow: auto;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+.assistant-answer-text pre,
+.assistant-answer-text table {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.assistant-answer .field-help,
+.assistant-answer .field-error {
+  margin: 0;
+}
+
 /* A finished run's result: one line, what became of it, Show and Copy. */
 .assistant-summary {
   display: flex;
