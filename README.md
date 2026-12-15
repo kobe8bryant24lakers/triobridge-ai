@@ -4,7 +4,7 @@
 
 Use your own models in Word, Excel, and PowerPoint. Open the workbench in a separate desktop window or beside your document in an Office task pane.
 
-Learn how to connect a model, generate content, and confirm changes in each Office app. [Download the illustrated user guide in English (PowerPoint, 34 slides)](https://kobe8bryant24lakers.github.io/triobridge-ai/assets/TrioBridge-AI-User-Guide-en.pptx)
+Learn how to connect a model, ask in the request box, and write the result into Word, Excel, and PowerPoint. [Download the illustrated user guide in English (PowerPoint, 34 slides)](https://kobe8bryant24lakers.github.io/triobridge-ai/assets/TrioBridge-AI-User-Guide-en.pptx)
 
 The workbench opens in Simplified Chinese by default. To switch to **English**, select the 文A language button at the right of the top bar, or choose English from the ⋯ menu in the Office task pane and other narrow windows. Do the same to return to **简体中文**. The installed workbench shares this preference across Word, Excel and PowerPoint.
 
@@ -41,13 +41,20 @@ Cloud inference requires a connection to your provider. Local inference uses you
 
 ## Working with documents
 
-- **Word** Rewrite, summarize, or translate a selection, or generate a structured report. Reports can draw on source files (Word, Excel, PowerPoint, PDF, text). Agree an outline first if you like, and each section cites the files it used. Preview Markdown results, then insert or replace text with editable Word headings, lists, tables, and emphasis.
-- **Excel** Read values and formulas from a contiguous selection. Generate a formula for the selected cell from the table around it, and write that cell or fill the column. Create a new worksheet whose columns fit their content, with a frozen header, a totals row and dropdowns for status columns.
-- **PowerPoint** Generate editable PPTX slides, charts, and tables from a local materials folder. Plan the slides first, preview the whole deck as drawn slides, build inside your company template with its colours, fonts, logos and backgrounds, and choose a classic, bold or minimal style. Read existing slides and review changes to text, styling, and positions. Insert generated slides after a selected slide or at the end, including from the Mac standalone workbench. Apply a theme to selected slides or the whole open presentation while preserving text, charts and speaker notes.
+Each app has one request box, pinned below the conversation. Start from a suggestion or type what you need. **Auto** picks the action from your words and your selection, and the action button next to **+** pins one.
 
-To edit a generated slide, choose **Continue editing in a working copy** from **More ways to use this deck** at the bottom of the preview. The editor opens on that slide. Choose a text box, review the original and revised text, apply the changes, then download the working copy. You can also edit a selected slide in the open presentation and continue with the next edit on the updated text.
+- **Nothing is read until you send.** **Send** reads the selection, or text you paste from **+**, and your message shows what it read. The result appears under it as a card.
+- **The card’s button writes at once,** and Office Undo reverses it. A formula over a filled cell, **Fill down…**, and reordering, adding, splitting, or deleting slides ask first.
+- **Refine a result** by typing in the box, or with the chips under the card, such as **Shorter** or **More formal**.
+- **Ask and follow up.** With something selected, the answer comes from it. With nothing selected, the box answers directly, including how to use this add-in. **Chat** never reads the document. Typing after an answer follows up, and sends up to seven earlier questions and answers with it.
 
-Set a background for the entire deck or selected pages. Open a PPTX working copy to match another slide, insert or split slides, update a chart and its embedded workbook, or review comments and layout issues. [PowerPoint editing guide (Chinese)](docs/POWERPOINT.md)
+In each app:
+
+- **Word** Rewrite, summarize, or translate a selection, draft from an idea, or write a structured report. A rewrite shows tracked changes, and a check on this device lists any numbers it lost or added. **Replace selection** and **Insert at cursor** write editable Word headings, lists, tables, and emphasis. Reports take reference files (Word, Excel, PowerPoint, PDF, text) from **+**, can agree an outline first, and cite the files each section used.
+- **Excel** Send reads the values and formulas of a contiguous selection. Ask for a formula for the selected cell, built from the table around it, or explain a formula, analyze data, or describe a table to create. A formula card names the cell it writes to, and can fill the column. **Create sheet** adds a worksheet whose columns fit their content, with a frozen header, a totals row, and dropdowns for status columns.
+- **PowerPoint** **Make a deck…** sends your request with any reference files and shows a slide plan to edit. **Build deck from plan** makes an editable deck in the conversation, inside your company template if you like, in a classic, bold, or minimal style. **Append to current deck** adds it at once; **Insert after selected slide**, **Open in PowerPoint**, **Download full deck**, and **Continue editing in a working copy** are behind the arrow. **Change selected slides** lists the changes it proposes for the slides you select, and applies the ones you keep. **Chart** turns pasted data or a reference file’s table into a native, editable chart.
+
+In PowerPoint, **More tools…** under **+** holds Slide tools, the Working copy, and the Chart builder. Find and replace across slides, set the background of the whole deck or selected slides, apply a theme to the open presentation, match another slide, insert or split slides, update a chart and its embedded workbook, or review comments and layout issues. [PowerPoint guide (Chinese)](docs/POWERPOINT.md)
 
 The integration targets desktop Office for Windows and Mac. Interactive Windows Office acceptance is manual. [Verification notes](docs/TESTING.md) · [Download and installation guide](https://kobe8bryant24lakers.github.io/triobridge-ai/#install)
 

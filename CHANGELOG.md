@@ -20,6 +20,8 @@
   - Typing after an answer is a Follow up: it sends up to seven earlier questions and answers with it, and your message says how many. Earlier answers stay open in the thread, with Copy.
   - In PowerPoint, a question reads the selected text or, with none, the text on the selected slides.
 - A field you move to with the keyboard in a card is no longer hidden behind the pinned request box.
+- The last items of a card's More ways to write menu, Copy and Download text, are no longer hidden behind the request box when the card ends just above it.
+- **The illustrated user guides, the README and the homepage teach the request box.** Both guides are rebuilt with fresh screenshots: 34 slides in English and 38 in Chinese. The homepage's features and four steps follow the box, with a new workbench screenshot.
 
 ### 简体中文
 
@@ -41,6 +43,8 @@
   - 回答之后继续输入即为“追问”，会连同之前最多 7 轮问答一起发送，你的消息上会显示含前几轮问答。之前的回答在对话中保持展开，可以复制。
   - PowerPoint 中提问读取选中的文字；没有选中文字时，读取选中幻灯片上的文字。
 - 用键盘移到卡片中的输入框时，不再被固定在底部的输入框遮住。
+- 卡片紧贴输入框上方时，“更多写入方式”菜单最后的“复制”和“下载文本”不再被输入框遮住。
+- **图解使用指南、README 和主页改为讲解输入框。** 两份指南重做并全部重拍截图：英文 34 页，中文 38 页。主页的功能介绍和四个步骤围绕输入框重写，并换上新的工作台截图。
 
 ## 0.16.2 — 2026-12-08
 

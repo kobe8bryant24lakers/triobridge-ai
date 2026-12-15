@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { posix } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
@@ -232,4 +233,57 @@ test('English slides keep 文A out of their text', () => {
   readDeck(GUIDES.en).slides.forEach((slide, i) => {
     assert.ok(!slide.text.includes('文A'), `slide ${i + 1} shows 文A`);
   });
+});
+
+const read = (doc) => readFileSync(new URL(doc, ROOT), 'utf8');
+
+// A Markdown section's text: from its heading line to the next heading at its level or above.
+function section(markdown, heading) {
+  const start = markdown.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `missing "${heading}"`);
+  const level = heading.indexOf(' ');
+  const rest = markdown.slice(start + heading.length + 2);
+  const end = rest.search(new RegExp(`^#{1,${level}} `, 'm'));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+test('the READMEs teach the request box, not the retired screens', () => {
+  const en = read('README.md');
+  for (const term of ['Read selection', 'Chat page']) {
+    assert.ok(!en.includes(term), `README.md names "${term}"`);
+  }
+  assert.doesNotMatch(section(en, '## Working with documents'), /preview/i);
+  const zh = read('README.zh-CN.md');
+  for (const term of ['生成预览', '编辑现有', '读取选区']) {
+    assert.ok(!zh.includes(term), `README.zh-CN.md names "${term}"`);
+  }
+});
+
+test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
+  const doc = read('docs/POWERPOINT.md');
+  for (const term of ['做一份 PPT…', '修改选中的页', '数据图表', '更多工具']) {
+    assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
+  }
+  for (const term of ['素材生成', '编辑现有']) {
+    assert.ok(!doc.includes(term), `POWERPOINT.md names "${term}"`);
+  }
+});
+
+// TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old
+// "## 跨版本 Office 验收清单" at da1c638. Only the checklist after them changes.
+const RECORDS_SHA256 = 'ea9d64184a525a8d47e143d8f4a37e330c0ce9e6aa83f851de435f38e831b75b';
+
+test('TESTING.md keeps its dated records and checks the request box in real Office', () => {
+  const doc = read('docs/TESTING.md');
+  assert.ok(!doc.includes('## 跨版本 Office 验收清单'), 'the old checklist is still there');
+  const at = doc.indexOf('\n## 输入框：真实 Office 验收清单\n');
+  assert.ok(at > 0, 'TESTING.md should have the request box checklist');
+  const records = doc.slice(0, at + 1);
+  assert.equal(createHash('sha256').update(records).digest('hex'), RECORDS_SHA256);
+});
+
+test("the changelog's Unreleased notes say the guides teach the box, in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## Unreleased').split('### 简体中文');
+  assert.match(en, /illustrated user guides/i);
+  assert.match(zh, /图解使用指南/);
 });
