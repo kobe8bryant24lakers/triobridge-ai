@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.0 — 2026-12-15
+
 - **Word and Excel work in one request box, like a chat.** The work page is now a conversation, with the box pinned at the bottom.
   - Start from a suggestion (Rewrite, Summarize, Translate, Draft… or Report… in Word; Formula…, Explain a formula, Analyze data or Create a table… in Excel) or type what you want. Auto picks the task from your words and the selection, and the action button next to + pins one.
   - Nothing is read until you send. Send reads the selection, or text pasted from +, and your message shows what it read. The result appears under it as a card: Draft, Answer, Formula, Report, New sheet and so on.
