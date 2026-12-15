@@ -1,0 +1,169 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
+
+// The illustrated user guides: what each must keep true whenever its slides change.
+const GUIDES = { en: 'docs/assets/TrioBridge-AI-User-Guide-en.pptx' };
+const SECTIONS = {
+  en: [
+    'Getting started',
+    'Model settings',
+    'The request box',
+    'Word',
+    'Excel',
+    'PowerPoint',
+    'Ask and follow up',
+    'Troubleshooting',
+  ],
+};
+// Screens and buttons the request box replaced; a guide that names them teaches the old add-in.
+const RETIRED = {
+  en: [
+    'Read selection',
+    'Generate a preview',
+    'Chat page',
+    'Table Q&A',
+    'Create from files',
+    'Edit slides',
+  ],
+};
+// Where each guide's slide count is quoted, as a pattern whose first group is the count.
+const COUNTS = {
+  en: [
+    ['README.md', /\(PowerPoint, (\d+) slides\)/],
+    ['docs/index.html', /PowerPoint · (\d+) slides · English/],
+  ],
+};
+
+const ROOT = new URL('../', import.meta.url);
+const pad2 = (n) => String(n).padStart(2, '0');
+const decode = (text) =>
+  text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/** Each paragraph's text, its runs joined. */
+function paragraphs(xml) {
+  return [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)]
+    .map(([, body]) =>
+      [...body.matchAll(/<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>/g)].map(([, t]) => decode(t)).join(''),
+    )
+    .filter((line) => line.trim());
+}
+
+/**
+ * Reads a deck in slide order: each slide's label (its first line of text), its text, its
+ * speaker notes (the notes body only) and the 1-based slides its internal links jump to.
+ */
+function readDeck(path) {
+  const zip = unzipSync(new Uint8Array(readFileSync(new URL(path, ROOT))));
+  const file = (name) => (zip[name] ? strFromU8(zip[name]) : '');
+  const rels = (part) => {
+    const xml = file(`${posix.dirname(part)}/_rels/${posix.basename(part)}.rels`);
+    const map = new Map();
+    for (const [tag] of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+      const attr = (name) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? '';
+      map.set(attr('Id'), {
+        type: attr('Type'),
+        target: posix.normalize(posix.join(posix.dirname(part), attr('Target'))),
+      });
+    }
+    return map;
+  };
+  const deckRels = rels('ppt/presentation.xml');
+  const order = [...file('ppt/presentation.xml').matchAll(/<p:sldId\b[^>]*\br:id="([^"]+)"/g)].map(
+    ([, id]) => deckRels.get(id).target,
+  );
+  const position = new Map(order.map((part, i) => [part, i + 1]));
+  return {
+    slides: order.map((part) => {
+      const xml = file(part);
+      const slideRels = rels(part);
+      const lines = paragraphs(xml);
+      const notesPart = [...slideRels.values()].find((r) => r.type.endsWith('/notesSlide'));
+      const notesBody = notesPart
+        ? [...file(notesPart.target).matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)]
+            .map(([shape]) => shape)
+            .filter((shape) => /<p:ph\b[^>]*type="body"/.test(shape))
+        : [];
+      const links = [...xml.matchAll(/<a:hlinkClick\b[^>]*>/g)]
+        .filter(([tag]) => tag.includes('ppaction://hlinksldjump'))
+        .map(([tag]) => position.get(slideRels.get(/r:id="([^"]+)"/.exec(tag)[1])?.target));
+      return {
+        label: lines[0] ?? '',
+        text: lines.join('\n'),
+        notes: notesBody.flatMap(paragraphs).join('\n'),
+        links,
+      };
+    }),
+  };
+}
+
+for (const [lang, path] of Object.entries(GUIDES)) {
+  const { slides } = readDeck(path);
+  const total = slides.length;
+
+  test(`${lang} guide numbers its pages out of its real slide count`, () => {
+    slides.slice(1).forEach((slide, i) => {
+      const page = `${pad2(i + 2)}  /  ${total}`;
+      assert.ok(slide.text.includes(page), `slide ${i + 2} should show "${page}"`);
+    });
+  });
+
+  test(`${lang} guide's Contents rows jump to the first slide of their ranges`, () => {
+    const ranges = [...slides[1].text.matchAll(/(\d{2})–(\d{2})/g)].map(([, a, b]) => [+a, +b]);
+    assert.ok(ranges.length > 0, 'Contents should list page ranges');
+    const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+    assert.equal(sorted[0][0], 3, 'the first range should start at slide 3');
+    sorted.slice(1).forEach(([start], i) => {
+      assert.equal(start, sorted[i][1] + 1, `range ${start} should follow ${sorted[i][1]}`);
+    });
+    assert.equal(sorted.at(-1)[1], total, 'the last range should end at the last slide');
+    assert.deepEqual(
+      [...new Set(slides[1].links)].sort((a, b) => a - b),
+      sorted.map(([start]) => start),
+    );
+  });
+
+  test(`${lang} guide runs its sections in order`, () => {
+    const labels = slides
+      .slice(2)
+      .map((slide) => slide.label)
+      .filter((label, i, all) => label !== all[i - 1]);
+    assert.deepEqual(labels, SECTIONS[lang]);
+  });
+
+  test(`${lang} guide has speaker notes on every slide after the cover`, () => {
+    slides.slice(1).forEach((slide, i) => {
+      assert.ok(slide.notes.trim(), `slide ${i + 2} should have speaker notes`);
+    });
+  });
+
+  test(`${lang} guide teaches the box, not the retired screens`, () => {
+    slides.forEach((slide, i) => {
+      for (const term of RETIRED[lang]) {
+        assert.ok(!slide.text.includes(term), `slide ${i + 1} text names "${term}"`);
+        assert.ok(!slide.notes.includes(term), `slide ${i + 1} notes name "${term}"`);
+      }
+    });
+  });
+
+  test(`${lang} READMEs and homepages quote the guide's real slide count`, () => {
+    for (const [doc, pattern] of COUNTS[lang]) {
+      const quoted = pattern.exec(readFileSync(new URL(doc, ROOT), 'utf8'));
+      assert.ok(quoted, `${doc} should quote the ${lang} guide's slide count`);
+      assert.equal(Number(quoted[1]), total, `${doc} quotes ${quoted[1]} slides`);
+    }
+  });
+}
+
+test('English slides keep 文A out of their text', () => {
+  readDeck(GUIDES.en).slides.forEach((slide, i) => {
+    assert.ok(!slide.text.includes('文A'), `slide ${i + 1} shows 文A`);
+  });
+});
