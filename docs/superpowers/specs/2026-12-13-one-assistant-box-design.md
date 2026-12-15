@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, approved 2026-12-14 ("go": the defaults) and shipped in #50 · phase 4 detailed below and approved 2026-12-15 ("go": the defaults)
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, approved 2026-12-14 ("go": the defaults) and shipped in #50 · phase 4 detailed below and approved 2026-12-14 ("go": the defaults)
 
 ## Why
 
@@ -739,7 +739,7 @@ Phases 1–3 changed every screen that the guides, the README and the homepage s
   - the Chat page.
 - **The README**, in both languages. "Working with documents" and the guide line describe previews, confirmed writes and 编辑现有.
 - **The homepage** (`docs/index.html`, `docs/zh-CN.html`):
-  - the three app previews (`office-word.webp`, `office-excel.webp`, `office-powerpoint.webp`) and `workbench.png` show the old workbench;
+  - `workbench.png`, which both homepages share, shows the old workbench. The three app previews (`office-word.webp`, `office-excel.webp`, `office-powerpoint.webp`) are drawings of a book, a sheet and a deck, with no interface in them;
   - the features list 表格问答 and material folders;
   - the four steps end with "Review the preview" and "Confirm the destination".
 - **`docs/POWERPOINT.md`**, the Chinese PowerPoint guide, is written for 素材生成 and 编辑现有.
@@ -747,14 +747,14 @@ Phases 1–3 changed every screen that the guides, the README and the homepage s
 
 ### Decisions made with the user (approved defaults in bold)
 
-The user answered "go" on 2026-12-15, accepting all five defaults.
+The user answered "go" on 2026-12-14, accepting all five defaults. One correction followed the same day: the three app previews turned out to be drawings with no interface, so P4-2 retakes `workbench.png` only.
 
 1. **P4-1 The illustrated guides.** **Rebuild both around the box, in the current deck design, at about 30–34 slides per language.**
    - Each slide covers one job, with a fresh screenshot and notes (steps and sample prompts).
    - Kept, with updated text: the workshop sample data, the linked Contents slide, installation, model settings and troubleshooting.
    - Removed: the slides for screens that are gone. These are the task and workflow choosers, the four modes, preview-then-confirm and the Chat page.
    - The alternative: keep the 45- and 49-slide structure, retake each screenshot and rewrite slide by slide, turning each removed screen into a slide on its replacement.
-2. **P4-2 The homepage.** **Retake the three app previews and the workbench screenshot to show the box, in both languages.**
+2. **P4-2 The homepage.** **Retake the workbench screenshot to show the box, and rewrite both homepages' text.** (Corrected after approval: the three app previews are drawings with no interface, and they stay.)
    - The features are rewritten around what you ask for in each app, plus "Ask and follow up".
    - The four steps become: Connect a model, Select and send, Check the card, Write. Undo reverses a write. A formula over a filled cell, Fill down and slide reorders ask first.
    - The alternative: retake the images only and keep the text.
@@ -817,7 +817,7 @@ English numbering; the Chinese guide keeps its extra slides where they still app
   - every slide is rendered to PNG (LibreOffice, with the CJK fonts configured) and reviewed as a contact sheet;
   - every quoted UI label in the slides and notes must exist in the app's current strings, in its language;
   - English slides keep 文A out of their text.
-- **Homepage previews and `workbench.png`** keep their files' names and sizes. `tests/pages.test.mjs` and `tests/pages-e2e` keep checking them.
+- **`workbench.png`** keeps its name and size (1440×877), and both homepages keep sharing it, in Chinese as today. `tests/pages.test.mjs` and `tests/pages-e2e` keep checking it.
 
 ### Testing (phase 4)
 
