@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import { APP_VERSION } from '../src/core/version';
@@ -62,8 +62,43 @@ describe('app shell', () => {
     const user = userEvent.setup();
     render(<App />);
     await openOverflow(user);
-    for (const name of ['对话模式', '模型设置', '使用指南'])
+    for (const name of ['模型设置', '使用指南'])
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
+  });
+
+  it('the navigation lists Settings and Guide, and no Chat', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    // The pane's menu.
+    await openOverflow(user);
+    expect(screen.getByRole('menuitem', { name: '模型设置' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: '使用指南' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: '对话模式' })).toBeNull();
+    await user.keyboard('{Escape}');
+    act(() => setUiLanguage('en'));
+    await openOverflow(user);
+    expect(screen.getByRole('menuitem', { name: 'Model settings' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'User guide' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Chat' })).toBeNull();
+  });
+
+  it('the top bar lists Settings and Guide, and no Chat', () => {
+    // From 960px the pages are buttons in the top bar.
+    vi.stubGlobal('matchMedia', (media: string) => ({
+      media,
+      matches: true,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
+    render(<App />);
+    const banner = screen.getByRole('banner');
+    for (const name of ['模型设置', '使用指南'])
+      expect(within(banner).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(banner).queryByRole('button', { name: '对话模式' })).toBeNull();
+    act(() => setUiLanguage('en'));
+    for (const name of ['Model settings', 'User guide'])
+      expect(within(banner).getByRole('button', { name })).toBeInTheDocument();
+    expect(within(banner).queryByRole('button', { name: 'Chat' })).toBeNull();
   });
 
   it('toggles the interface language in one tap', async () => {
@@ -75,7 +110,7 @@ describe('app shell', () => {
     expect(document.documentElement.lang).toBe('en');
     await openOverflow(user);
     expect(language()).toHaveTextContent('中文');
-    for (const name of ['Chat', 'Model settings', 'User guide'])
+    for (const name of ['Model settings', 'User guide'])
       expect(screen.getByRole('menuitem', { name })).toBeInTheDocument();
     await user.click(language());
     expect(document.documentElement.lang).toBe('zh-CN');
@@ -121,7 +156,7 @@ describe('app shell', () => {
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     await screen.findByRole('button', { name: '停止' });
     await openOverflow(user);
-    for (const name of ['对话模式', '模型设置', '使用指南'])
+    for (const name of ['模型设置', '使用指南'])
       expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
     for (const name of ['Word', 'Excel', 'PowerPoint'])
       expect(screen.getByRole('menuitemradio', { name })).toHaveAttribute('aria-disabled', 'true');

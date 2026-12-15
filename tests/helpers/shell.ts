@@ -8,7 +8,7 @@ export async function openOverflow(user: Clicker): Promise<void> {
   await user.click(screen.getByRole('button', { name: /^(更多选项|More options)$/ }));
 }
 
-/** Opens a page by its full name, such as 对话模式 or 模型设置. */
+/** Opens a page by its full name, such as 模型设置 or 使用指南. */
 export async function openPage(user: Clicker, name: string): Promise<void> {
   await openOverflow(user);
   await user.click(screen.getByRole('menuitem', { name }));

@@ -7,7 +7,6 @@ import { AppHeader, type Page } from './shell/AppHeader';
 import { useWideLayout } from './shell/useWideLayout';
 import { ModelSettings } from './components/ModelSettings';
 import { Assistant } from './components/assistant/Assistant';
-import { Conversation } from './components/Conversation';
 import { WordTextPreview } from './components/WordTextPreview';
 import { HOST_NAMES } from './core/tasks';
 import { APP_VERSION } from './core/version';
@@ -42,9 +41,7 @@ export default function App({ officeBridge }: Props) {
     profileController.start();
     return () => profileController.stop();
   }, [profileController]);
-  const [workBusy, setWorkBusy] = useState(false);
-  const [conversationBusy, setConversationBusy] = useState(false);
-  const busy = workBusy || conversationBusy;
+  const [busy, setBusy] = useState(false);
   const [demoDocument, setDemoDocument] = useState('');
   const [demoScenario, setDemoScenario] = useState<DemoScenario>('basic');
   const bridge = useMemo(
@@ -111,7 +108,7 @@ export default function App({ officeBridge }: Props) {
     profiles,
     onChooseModel: (id: string) => profileController.activate(id),
     onSettings: () => navigate('settings'),
-    onBusyChange: setWorkBusy,
+    onBusyChange: setBusy,
     header: page === 'work' ? { wide, start: startSlot, end: endSlot } : null,
     demoScenario,
     onDemoScenarioChange: (next: DemoScenario) => {
@@ -167,16 +164,6 @@ export default function App({ officeBridge }: Props) {
         ) : page === 'help' ? (
           <GuidePage />
         ) : null}
-        <div hidden={page !== 'conversation'}>
-          <Conversation
-            host={host}
-            profiles={profiles}
-            visible={page === 'conversation'}
-            onChooseModel={(id) => profileController.activate(id)}
-            onSettings={() => navigate('settings')}
-            onBusyChange={setConversationBusy}
-          />
-        </div>
         <div hidden={page !== 'work'}>
           <Assistant key={`${host}-${demoScenario}`} {...workProps} />
           {demoDocument && (

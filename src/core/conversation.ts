@@ -1,12 +1,7 @@
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
-import { complete, ModelError } from './model-client';
+import { ModelError } from './model-client';
 import { HOST_NAMES, MAX_INSTRUCTION_LENGTH } from './tasks';
-import type { ChatMessage, HostKind, RuntimeModelProfile } from './types';
-
-export interface ConversationTurn {
-  role: 'user' | 'assistant';
-  content: string;
-}
+import type { ChatMessage, HostKind } from './types';
 
 /** One earlier question and its answer, as text: what a follow-up sends as history. */
 export interface AskTurn {
@@ -14,16 +9,12 @@ export interface AskTurn {
   answer: string;
 }
 
-export const MAX_CONVERSATION_INPUT_LENGTH = 4_000;
-export const MAX_CONVERSATION_HISTORY_PAIRS = 7;
 /** A follow-up sends at most this many earlier pairs… */
 export const MAX_ASK_HISTORY_PAIRS = 7;
-/** …within this many characters, so a request stays within Chat's 150,000. */
+/** …within this many characters, so a request stays under 150,000, as Chat's did. */
 export const MAX_HISTORY_LENGTH = 100_000;
 /** The longest answer kept, as in Chat. */
 export const MAX_ANSWER_LENGTH = 100_000;
-const MAX_CONVERSATION_RESULT_LENGTH = MAX_ANSWER_LENGTH;
-const MAX_REQUEST_TEXT_LENGTH = 150_000;
 
 /**
  * The general path's system prompt: Chat's verified guidance, for a question answered in the
@@ -132,78 +123,6 @@ export function nextHistory(history: readonly AskTurn[], turn: AskTurn): AskTurn
 /** An answer as Chat kept them: at most MAX_ANSWER_LENGTH characters. */
 export function checkAnswer(answer: string): string {
   if (answer.length > MAX_ANSWER_LENGTH)
-    throw new ModelError(
-      t(
-        '回答超过 100,000 字符，请缩小问题范围后重试。',
-        'The reply exceeds 100,000 characters. Narrow your question and try again.',
-      ),
-      'response',
-    );
-  return answer;
-}
-
-/** Only text turns and the host name enter conversation requests, never an Office bridge. */
-export function buildConversationMessages(
-  turns: readonly ConversationTurn[],
-  host: HostKind,
-  language: UiLanguage = getUiLanguage(),
-): ChatMessage[] {
-  if (!turns.length || turns.length % 2 !== 1)
-    throw new Error(t('请先输入问题。', 'Enter a question first.'));
-  for (const [index, turn] of turns.entries()) {
-    if (
-      !turn ||
-      turn.role !== (index % 2 === 0 ? 'user' : 'assistant') ||
-      typeof turn.content !== 'string' ||
-      !turn.content.trim()
-    )
-      throw new Error(
-        t('对话记录无效，请开始新对话。', 'Invalid conversation. Start a new conversation.'),
-      );
-    if (turn.role === 'user' && turn.content.length > MAX_CONVERSATION_INPUT_LENGTH)
-      throw new Error(
-        t(
-          '问题超过 4,000 字符，请缩短后重试。',
-          'Your question exceeds 4,000 characters. Shorten it and try again.',
-        ),
-      );
-    if (turn.role === 'assistant' && turn.content.length > MAX_CONVERSATION_RESULT_LENGTH)
-      throw new Error(
-        t('对话回答过长，请开始新对话。', 'A reply is too long. Start a new conversation.'),
-      );
-  }
-  const system = generalInstruction(host, language);
-  const latest = turns[turns.length - 1];
-  const selected: ConversationTurn[] = [{ role: 'user', content: latest.content.trim() }];
-  let length = system.length + selected[0].content.length;
-  for (
-    let index = turns.length - 3, pairs = 0;
-    index >= 0 && pairs < MAX_CONVERSATION_HISTORY_PAIRS;
-    index -= 2, pairs++
-  ) {
-    const user = turns[index],
-      assistant = turns[index + 1];
-    const pairLength = user.content.length + assistant.content.length;
-    if (length + pairLength > MAX_REQUEST_TEXT_LENGTH) break;
-    selected.unshift(
-      { role: 'user', content: user.content },
-      { role: 'assistant', content: assistant.content },
-    );
-    length += pairLength;
-  }
-  return [{ role: 'system', content: system }, ...selected];
-}
-
-export async function replyToConversation(
-  profile: RuntimeModelProfile,
-  turns: readonly ConversationTurn[],
-  host: HostKind,
-  signal?: AbortSignal,
-  fetcher?: typeof fetch,
-): Promise<string> {
-  const answer = await complete(profile, buildConversationMessages(turns, host), signal, fetcher);
-  if (signal?.aborted) throw new ModelError(t('已停止回答。', 'Reply stopped.'), 'cancelled');
-  if (answer.length > MAX_CONVERSATION_RESULT_LENGTH)
     throw new ModelError(
       t(
         '回答超过 100,000 字符，请缩小问题范围后重试。',

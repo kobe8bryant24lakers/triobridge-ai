@@ -335,3 +335,117 @@ describe('对话, the action that never reads', () => {
     expect(within(thread).getByText('对话')).toBeInTheDocument();
   });
 });
+
+// What the Chat page did, as the box does it now.
+describe('answers keep what Chat did', () => {
+  function renderWith(bridge: HostBridge, profiles: ProfileState = withModel) {
+    const handlers = { onChooseModel: vi.fn(), onSettings: vi.fn(), onBusyChange: vi.fn() };
+    const view = render(<Assistant bridge={bridge} profiles={profiles} {...handlers} />);
+    return { ...view, ...handlers };
+  }
+
+  it('the model menu waits while an answer runs, and keeps Model settings', async () => {
+    const user = userEvent.setup();
+    let answer!: (text: string) => void;
+    reply.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const { onSettings } = renderWith(
+      office('word', vi.fn().mockRejectedValue(new Error(NO_SELECTION))),
+    );
+    const menu = screen.getByRole('button', { name: /^当前模型：测试模型/ });
+    await user.type(box(), '这个插件怎么用？');
+    await user.click(screen.getByRole('button', { name: '发送' }));
+    await waitFor(() => expect(menu).toBeDisabled());
+    // A click on Send leaves the caret in the box, as Chat did, for the next question.
+    expect(box()).toHaveFocus();
+    await act(async () => answer('先连接模型。'));
+    expect(menu).toBeEnabled();
+    expect(box()).toHaveFocus();
+    await user.click(menu);
+    await user.click(screen.getByRole('menuitem', { name: '模型设置…' }));
+    expect(onSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed answer retries once, without repeating the question', async () => {
+    const user = userEvent.setup();
+    reply
+      .mockRejectedValueOnce(new Error('模型暂时不可用。'))
+      .mockResolvedValueOnce('已恢复回答。');
+    renderWith(office('word', vi.fn().mockRejectedValue(new Error(NO_SELECTION))));
+    say('这个插件怎么配置模型？');
+    expect(await screen.findByText('模型暂时不可用。')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '重试' }));
+    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('已恢复回答。');
+    expect(sent(1)).toEqual(sent(0));
+    expect(screen.getAllByText('这个插件怎么配置模型？')).toHaveLength(1);
+  });
+
+  it('closing the pane stops an answer that is still coming', async () => {
+    reply.mockImplementationOnce(() => new Promise<string>(() => {}));
+    const { unmount } = renderWith(
+      office('word', vi.fn().mockRejectedValue(new Error(NO_SELECTION))),
+    );
+    say('解释一下如何组织材料。');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    const signal = reply.mock.calls[0][2];
+    unmount();
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('the shared service going offline blocks Send and keeps the typed words', async () => {
+    const { parseSharedState } = await import('../src/core/shared-model-client');
+    const shared = parseSharedState({
+      version: 2,
+      revision: 1,
+      activeId: 'a',
+      storage: 'macos-keychain',
+      profiles: [
+        {
+          id: 'a',
+          name: 'a',
+          baseUrl: 'http://localhost:8001/v1',
+          model: 'a',
+          timeoutSeconds: 60,
+          hasKey: true,
+          revision: 1,
+        },
+      ],
+    });
+    const ready = {
+      ...shared,
+      mode: 'shared' as const,
+      connection: 'ready' as const,
+      legacyAvailable: false,
+    };
+    const bridge = office('word', vi.fn());
+    const handlers = { onChooseModel: vi.fn(), onSettings: vi.fn(), onBusyChange: vi.fn() };
+    const { rerender } = render(<Assistant bridge={bridge} profiles={ready} {...handlers} />);
+    fireEvent.change(box(), { target: { value: '保留离线草稿。' } });
+    rerender(
+      <Assistant
+        bridge={bridge}
+        profiles={{ ...ready, connection: 'offline' as const }}
+        {...handlers}
+      />,
+    );
+    expect(screen.getByText('本机模型服务未就绪，请在模型设置中检查连接。')).toBeInTheDocument();
+    expect(box()).toBeDisabled();
+    expect(box()).toHaveValue('保留离线草稿。');
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(reply).not.toHaveBeenCalled();
+    rerender(<Assistant bridge={bridge} profiles={ready} {...handlers} />);
+    expect(box()).toHaveValue('保留离线草稿。');
+    expect(screen.getByRole('button', { name: '发送' })).toBeEnabled();
+  });
+
+  it('a language switch keeps the typed words and the answer', async () => {
+    reply.mockResolvedValueOnce('可以先列出你想表达的结论。');
+    renderWith(office('word', vi.fn().mockRejectedValue(new Error(NO_SELECTION))));
+    say('怎样整理想法？');
+    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('结论');
+    fireEvent.change(box(), { target: { value: '保留这段中文草稿。' } });
+    act(() => setUiLanguage('en'));
+    expect(screen.getByRole('textbox', { name: 'Your request' })).toHaveValue('保留这段中文草稿。');
+    expect(screen.getByRole('region', { name: 'Answer' })).toHaveTextContent('结论');
+    expect(screen.getByRole('button', { name: 'Send' })).toBeEnabled();
+  });
+});

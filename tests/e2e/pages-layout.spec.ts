@@ -1,28 +1,36 @@
-// The pages beside the workbench (Settings, Chat, Guide) and the rules shared by every
-// screen: fields read in regular weight, pages fit narrow panes, focus and scroll behave.
+// The pages beside the workbench (Settings, Guide), answers in the box, and the rules shared
+// by every screen: fields read in regular weight, pages fit narrow panes, focus and scroll behave.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { buildDeck, openPage, startWith, useLanguage, useTestModel } from './shell-helpers';
+import {
+  buildDeck,
+  chooseAction,
+  openPage,
+  send,
+  startWith,
+  useLanguage,
+  useTestModel,
+} from './shell-helpers';
 
 const weight = (locator: Locator) =>
   locator.evaluate((element) => getComputedStyle(element).fontWeight);
 
-const CHAT = {
-  'zh-CN': { page: '对话模式', input: '你的问题', send: '发送' },
-  en: { page: 'Chat', input: 'Your message', send: 'Send' },
-} as const;
+const ANSWER = { 'zh-CN': '回答', en: 'Answer' } as const;
 
-/** Opens Chat and sends each question, waiting for its answer. */
+/** The live answer's card. */
+const answerCard = (page: Page, language: 'zh-CN' | 'en') =>
+  page.getByRole('region', { name: ANSWER[language], exact: true });
+
+/**
+ * Asks each question in the box with 对话, waiting for each answer: the first is asked, the
+ * rest follow up, and each earlier answer stays open above the live one.
+ */
 async function chat(page: Page, language: 'zh-CN' | 'en', questions: string[]) {
-  const copy = CHAT[language];
-  await openPage(page, copy.page);
-  const input = page.getByLabel(copy.input);
+  await chooseAction(page, language === 'en' ? 'Chat' : '对话');
   for (const [index, question] of questions.entries()) {
-    await input.fill(question);
-    await page.getByRole('button', { name: copy.send, exact: true }).click();
-    await expect(page.locator('.conversation-answer')).toHaveCount(index + 1);
-    // Wait for the answer itself, not the pending 正在回答… line.
-    await expect(page.locator('.conversation-pending')).toHaveCount(0);
-    await expect(page.locator('.conversation-answer').last()).toContainText('回答');
+    await send(page, question);
+    await expect(page.locator('.assistant-answer')).toHaveCount(index);
+    await expect(answerCard(page, language)).toBeVisible();
+    await expect(page.getByRole('button', { name: /^(停止|Stop)$/ })).toHaveCount(0);
   }
 }
 
@@ -34,8 +42,9 @@ test('buttons on every page are Office-sized', async ({ page }) => {
   const height = (locator: Locator) =>
     locator.evaluate((element) => (element as HTMLElement).offsetHeight);
   expect(await height(page.getByRole('button', { name: '连接并保存' }))).toBe(36);
-  await openPage(page, '对话模式');
-  expect(await height(page.getByRole('button', { name: '发送', exact: true }))).toBe(36);
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click();
+  // The box's buttons are compact, as in Office's own panes.
+  expect(await height(page.getByRole('button', { name: '发送', exact: true }))).toBe(32);
 });
 
 test('labelled fields read in regular weight', async ({ page }) => {
@@ -55,8 +64,8 @@ for (const language of ['zh-CN', 'en'] as const)
     await page.setViewportSize({ width: 320, height: 640 });
     await page.goto('/');
     await chat(page, language, ['第一个问题', '第二个问题']);
-    const answer = page.locator('.conversation-answer').last();
-    const composer = page.locator('.conversation-composer');
+    const answer = answerCard(page, language);
+    const composer = page.locator('.assistant-composer');
     await expect
       .poll(async () => {
         const reply = (await answer.boundingBox())!;
@@ -100,43 +109,29 @@ for (const [width, layout] of [
     else expect(text.bottom).toBeLessThanOrEqual(field.top);
   });
 
-test('chat keeps no bubbles', async ({ page }) => {
-  await useTestModel(page, '回答。');
-  await page.setViewportSize({ width: 1280, height: 860 });
-  await page.goto('/');
-  await chat(page, 'zh-CN', ['一个问题']);
-  const transcript = (await page.getByRole('log', { name: '对话记录' }).boundingBox())!;
-  const question = page.locator('.conversation-question').first();
-  // Your message spans the list on the surface colour; the answer sits on the page.
-  expect((await question.boundingBox())!.width).toBeGreaterThanOrEqual(transcript.width - 16);
-  expect(await question.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
-    'rgb(243, 245, 250)',
-  );
-  const answer = page.locator('.conversation-answer').first();
-  expect(await answer.evaluate((element) => getComputedStyle(element).backgroundColor)).toBe(
-    'rgba(0, 0, 0, 0)',
-  );
-});
-
 const PAGES = {
-  'zh-CN': { settings: '模型设置', chat: '对话模式', guide: '使用指南' },
-  en: { settings: 'Model settings', chat: 'Chat', guide: 'User guide' },
+  'zh-CN': { settings: '模型设置', guide: '使用指南' },
+  en: { settings: 'Model settings', guide: 'User guide' },
 } as const;
 
 for (const language of ['zh-CN', 'en'] as const)
   for (const width of [320, 420])
-    for (const screen of ['settings', 'chat', 'chat with an answer', 'guide'] as const)
+    for (const screen of ['settings', 'answers', 'guide'] as const)
       test(`${language} ${width}px ${screen}: fits`, async ({ page }) => {
         await useLanguage(page, language);
-        if (screen === 'chat with an answer')
+        if (screen === 'answers')
           await useTestModel(
             page,
             '这是一段回答，带一个很长的地址 https://example.test/' + 'a'.repeat(80),
           );
         await page.setViewportSize({ width, height: 700 });
         await page.goto('/');
-        if (screen === 'chat with an answer') await chat(page, language, ['一个问题']);
-        else await openPage(page, PAGES[language][screen]);
+        // Two questions: the first answer stays open above the live one.
+        if (screen === 'answers') {
+          await chat(page, language, ['一个问题', '第二个问题']);
+          const earlier = page.locator('.assistant-answer-text');
+          expect(await earlier.evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true);
+        } else await openPage(page, PAGES[language][screen]);
         if (screen === 'settings')
           await page
             .getByRole('combobox', { name: /模型服务|Model service/ })
@@ -152,7 +147,6 @@ for (const width of [1280, 360])
     await page.goto('/');
     for (const [name, heading] of [
       ['模型设置', '模型设置'],
-      ['对话模式', '对话模式'],
       ['使用指南', '使用指南'],
     ]) {
       await openPage(page, name);
@@ -229,11 +223,13 @@ for (const colorScheme of ['light', 'dark'] as const)
       await openPage(page, '模型设置');
       await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
       failures.settings = await lowContrast(page);
-      await chat(page, 'zh-CN', ['一个问题']);
-      failures.chat = await lowContrast(page);
+      await page.getByRole('button', { name: '返回工作台', exact: true }).click();
+      // An earlier answer, open, and the live one.
+      await chat(page, 'zh-CN', ['一个问题', '第二个问题']);
+      failures.answers = await lowContrast(page);
       await openPage(page, '使用指南');
       failures.guide = await lowContrast(page);
-      expect(failures).toEqual({ work: [], settings: [], chat: [], guide: [] });
+      expect(failures).toEqual({ work: [], settings: [], answers: [], guide: [] });
     });
 
     test('text meets AA contrast on the deck preview', async ({ page }) => {

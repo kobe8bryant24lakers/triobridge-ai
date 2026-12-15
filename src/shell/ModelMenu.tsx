@@ -21,8 +21,8 @@ export interface ModelMenuProps {
 }
 
 /**
- * The model menu, shared by the workbench header and Chat: the current model on the
- * button, the models as radio items, then Model settings….
+ * The model menu in the workbench header: the current model on the button, the models as
+ * radio items, then Model settings….
  */
 export function ModelMenu({
   models,
