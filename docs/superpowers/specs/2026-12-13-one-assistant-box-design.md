@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, approved 2026-12-14 ("go": the defaults) and shipped in #50 · phase 4 detailed below, awaiting approval
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, approved 2026-12-14 ("go": the defaults) and shipped in #50 · phase 4 detailed below and approved 2026-12-15 ("go": the defaults)
 
 ## Why
 
@@ -745,7 +745,9 @@ Phases 1–3 changed every screen that the guides, the README and the homepage s
 - **`docs/POWERPOINT.md`**, the Chinese PowerPoint guide, is written for 素材生成 and 编辑现有.
 - **`docs/TESTING.md`** keeps dated records, which stay as written. Its 跨版本 Office 验收清单 predates the box.
 
-### Decisions for the user (proposed defaults in bold)
+### Decisions made with the user (approved defaults in bold)
+
+The user answered "go" on 2026-12-15, accepting all five defaults.
 
 1. **P4-1 The illustrated guides.** **Rebuild both around the box, in the current deck design, at about 30–34 slides per language.**
    - Each slide covers one job, with a fresh screenshot and notes (steps and sample prompts).
