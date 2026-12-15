@@ -282,6 +282,22 @@ test('TESTING.md keeps its dated records and checks the request box in real Offi
   assert.equal(createHash('sha256').update(records).digest('hex'), RECORDS_SHA256);
 });
 
+// The checklist's rows for no model and no selection quote what the app shows, so a tester can
+// tell a pass from a fail. Each message must still be in the app's source.
+const CHECKLIST_MESSAGES = [
+  ['src/components/assistant/Assistant.tsx', '连接你的模型后即可开始。'],
+  ['src/office/bridge.ts', '没有读取到内容。请先在文档中选中文字或单元格。'],
+];
+
+test('TESTING.md quotes the messages the app shows with no model and no selection', () => {
+  const doc = read('docs/TESTING.md');
+  const checklist = doc.slice(doc.indexOf('\n## 输入框：真实 Office 验收清单\n'));
+  for (const [source, message] of CHECKLIST_MESSAGES) {
+    assert.ok(read(source).includes(message), `${source} no longer shows "${message}"`);
+    assert.ok(checklist.includes(`“${message}”`), `the checklist should quote "${message}"`);
+  }
+});
+
 test("the changelog's Unreleased notes say the guides teach the box, in both languages", () => {
   const [en, zh = ''] = section(read('CHANGELOG.md'), '## Unreleased').split('### 简体中文');
   assert.match(en, /illustrated user guides/i);
