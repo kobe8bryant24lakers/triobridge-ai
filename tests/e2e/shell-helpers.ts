@@ -8,7 +8,7 @@ export async function openOverflow(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^(更多选项|More options)$/ }).click();
 }
 
-/** Opens a page by its full name (对话模式, 模型设置, 使用指南). */
+/** Opens a page by its full name (模型设置, 使用指南). */
 export async function openPage(page: Page, name: string): Promise<void> {
   if (isWide(page)) {
     await page.getByRole('button', { name, exact: true }).click();

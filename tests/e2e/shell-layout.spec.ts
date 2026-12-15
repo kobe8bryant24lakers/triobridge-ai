@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  chooseAction,
   openOverflow,
   openPage,
   send,
@@ -90,8 +91,15 @@ for (const language of ['zh-CN', 'en'] as const)
         await page.setViewportSize({ width, height: 800 });
         await page.goto(`/?demo-host=${host}`);
         await expect(
-          page.getByRole('button', { name: language === 'en' ? 'Chat' : '对话模式', exact: true }),
+          page.getByRole('button', {
+            name: language === 'en' ? 'Model settings' : '模型设置',
+            exact: true,
+          }),
         ).toBeVisible();
+        // Questions are asked in the box: there is no Chat page.
+        await expect(
+          page.getByRole('button', { name: language === 'en' ? 'Chat' : '对话模式', exact: true }),
+        ).toHaveCount(0);
         // Every app asks in one box: no tasks in the top bar.
         await expect(page.getByRole('tablist')).toHaveCount(0);
         expect(await headerLayout(page)).toEqual({
@@ -149,33 +157,29 @@ test('the action menu works from the keyboard', async ({ page, browserName }) =>
   await expect(trigger).toHaveAccessibleName('操作：做一份 PPT');
 });
 
-test('the chat input stays pinned and a long answer starts in view', async ({ page }) => {
+test('the box stays pinned and a long answer starts in view, from its title', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/');
-  await openPage(page, '对话模式');
-  await page.getByLabel('你的问题').fill('请给一个很长的回答');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  // The answer renders as one block, so its heading marks where the answer starts.
-  const answerStart = page.locator('.conversation-answer h3').last();
-  await expect(page.locator('.conversation-answer')).toContainText('第一行');
-  await expect
-    .poll(async () => (await answerStart.boundingBox())?.y ?? -1)
-    .toBeGreaterThanOrEqual(48);
-  const composer = (await page.locator('.conversation-composer').boundingBox())!;
+  await chooseAction(page, '对话');
+  await send(page, '请给一个很长的回答');
+  const card = page.getByRole('region', { name: '回答', exact: true });
+  await expect(card).toContainText('第一行');
+  const title = card.getByRole('heading', { name: '回答', exact: true });
+  await expect.poll(async () => (await title.boundingBox())?.y ?? -1).toBeGreaterThanOrEqual(48);
+  const composer = (await page.locator('.assistant-composer').boundingBox())!;
   expect(Math.abs(composer.y + composer.height - 700)).toBeLessThanOrEqual(2);
-  const heading = (await answerStart.boundingBox())!;
+  const heading = (await title.boundingBox())!;
   expect(heading.y + heading.height).toBeLessThanOrEqual(composer.y);
 });
 
-test('the input does not cover the suggestions before a conversation starts', async ({ page }) => {
-  // A short pane, where a pinned input would sit over the suggestions.
+test('the box does not cover the starters before a conversation starts', async ({ page }) => {
+  // A short pane, where a pinned box would sit over the starters.
   await page.setViewportSize({ width: 360, height: 560 });
   await page.goto('/');
-  await openPage(page, '对话模式');
-  const suggestions = (await page.getByRole('group', { name: '提问示例' }).boundingBox())!;
-  const composer = (await page.locator('.conversation-composer').boundingBox())!;
-  expect(suggestions.y + suggestions.height).toBeLessThanOrEqual(composer.y);
+  const starters = (await page.locator('.assistant-starters').boundingBox())!;
+  const composer = (await page.locator('.assistant-composer').boundingBox())!;
+  expect(starters.y + starters.height).toBeLessThanOrEqual(composer.y);
 });
 
 test('a write notice shows in view above the pinned box in a narrow pane', async ({ page }) => {
@@ -252,17 +256,16 @@ test('the header keeps the whole keyboard focus ring visible', async ({ page, br
   expect(rings.every((ring) => ring.inside)).toBe(true);
 });
 
-test('returning to the chat restores where you were reading', async ({ page }) => {
+test('returning to the work page keeps where you were reading an answer', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto(OFFICE_PANE + '?host=word');
-  await openPage(page, '对话模式');
-  await page.getByLabel('你的问题').fill('请给一个很长的回答');
-  await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.conversation-answer')).toContainText('第一行');
+  await chooseAction(page, '对话');
+  await send(page, '请给一个很长的回答');
+  await expect(page.getByRole('region', { name: '回答', exact: true })).toContainText('第一行');
   await page.evaluate(() => window.scrollTo(0, 0));
   await openPage(page, '模型设置');
-  await openPage(page, '对话模式');
+  await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   await page.waitForTimeout(200);
   expect(await page.evaluate(() => scrollY)).toBe(0);
 });

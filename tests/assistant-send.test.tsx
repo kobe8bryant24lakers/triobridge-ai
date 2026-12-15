@@ -115,12 +115,20 @@ describe('sending reads the selection, routes the request and shows the result',
     box().focus();
     await say('哪个区域合计最高？');
     const thread = await findLog();
-    expect(within(thread).getByText('表格问答')).toBeInTheDocument();
+    expect(within(thread).getByText('提问')).toBeInTheDocument();
     expect(within(thread).getByText('哪个区域合计最高？')).toBeInTheDocument();
     expect(box()).toHaveValue('');
     const card = await screen.findByRole('region', { name: '回答' });
     expect(card).toHaveTextContent('华东');
     expect(box()).toHaveFocus();
+  });
+
+  it('answers render formatted in every app', async () => {
+    reply.mockResolvedValueOnce('## 结论\n\n华东最高。');
+    renderAssistant(createDemoBridge('excel', vi.fn()), withModel);
+    await say('哪个区域合计最高？');
+    const card = await screen.findByRole('region', { name: '回答' });
+    expect(await within(card).findByRole('heading', { name: '结论' })).toBeInTheDocument();
   });
 
   it('a formula reads its target cell, not the selection', async () => {

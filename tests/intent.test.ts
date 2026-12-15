@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chooseTask, isQuestion, slideCount, slideScope, targetLanguage } from '../src/core/intent';
-import { assistantTasks, wordAskTask } from '../src/core/tasks';
+import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
 
 describe('chooseTask picks a task from the request and what was read', () => {
@@ -103,6 +103,34 @@ describe('PowerPoint', () => {
   });
 
   it.each([
+    '这页讲清楚了吗？',
+    '这份 PPT 还缺什么？',
+    '怎样让这页更有说服力？',
+    '为什么这页看起来很乱？',
+    'how can I improve this slide?',
+    "what's missing from this deck?",
+    'Is the story clear?',
+  ])('answers questions: %s', (text) => {
+    expect(route(text)).toEqual({ taskId: 'ask', reason: 'question' });
+  });
+
+  it.each([
+    ['能帮我做一份季度汇报 PPT 吗？', 'deck'],
+    ['这页的要点是什么？', 'organize'],
+    ['能帮我把这段改写得更正式吗？', 'rewrite'],
+  ])('job words win over a question: %s → %s', (text, task) => {
+    expect(route(text).taskId).toBe(task);
+  });
+
+  it('a question with files attached still makes a deck', () => {
+    expect(route('这些资料讲了什么？', true)).toEqual({ taskId: 'deck', reason: 'files' });
+  });
+
+  it("requests that aren't questions still change the selected slides", () => {
+    expect(route('标题改短一点')).toEqual({ taskId: 'slides', reason: 'default' });
+  });
+
+  it.each([
     ['做 10 页', 10],
     ['十二页', 12],
     ['两页', 2],
@@ -132,6 +160,30 @@ describe('PowerPoint', () => {
     ['make this slide shorter', 'selected'],
   ])('reads the scope: %s → %s', (text, scope) => {
     expect(slideScope(text)).toBe(scope);
+  });
+});
+
+// Chat's three suggestions, as typed into the box with nothing selected. Auto doesn't take
+// them all as questions, which is why they live behind the 对话… starter (phase 3).
+describe("Chat's suggestions, typed into the box", () => {
+  it.each([
+    // text, Word, Excel, PowerPoint
+    ['这个插件怎么用？请介绍主要功能和操作步骤。', 'generate', 'ask', 'slides'],
+    ['How do I use this add-in? Explain its main features and steps.', 'ask', 'explain', 'ask'],
+    ['帮我梳理一份 PPT 的思路，先问我主题、听众和希望达到的目标。', 'generate', 'ask', 'slides'],
+    [
+      'Help me plan a presentation. Start by asking about the topic, audience, and goal.',
+      'generate',
+      'ask',
+      'slides',
+    ],
+    ['怎样把一个复杂的问题拆解成可执行的步骤？', 'ask', 'ask', 'ask'],
+    ['How can I break a complex problem into actionable steps?', 'ask', 'ask', 'ask'],
+  ] as const)('%s → Word %s, Excel %s, PowerPoint %s', (text, word, excel, powerpoint) => {
+    const context = { selection: false, files: false };
+    expect(chooseTask('word', text, context).taskId).toBe(word);
+    expect(chooseTask('excel', text, context).taskId).toBe(excel);
+    expect(chooseTask('powerpoint', text, context).taskId).toBe(powerpoint);
   });
 });
 
@@ -167,7 +219,7 @@ describe('isQuestion', () => {
 });
 
 describe('the assistant task lists', () => {
-  it('adds Ask to Word and keeps Excel as it is', () => {
+  it("adds Ask to Word and PowerPoint, and Excel's Ask takes any question", () => {
     expect(assistantTasks('word').map((task) => task.id)).toEqual([
       'rewrite',
       'summarize',
@@ -175,6 +227,7 @@ describe('the assistant task lists', () => {
       'generate',
       'report',
       'ask',
+      'chat',
     ]);
     expect(assistantTasks('excel').map((task) => task.id)).toEqual([
       'formula',
@@ -182,11 +235,42 @@ describe('the assistant task lists', () => {
       'ask',
       'analyze',
       'table',
+      'chat',
     ]);
+    expect(assistantTasks('powerpoint').map((task) => task.id)).toEqual([
+      'outline',
+      'rewrite',
+      'organize',
+      'ask',
+      'chat',
+    ]);
+    const excelAsk = assistantTasks('excel').find((task) => task.id === 'ask')!;
+    expect(excelAsk).toMatchObject({ label: '提问', needsSource: false, output: 'text' });
+    // Only the label and description change: the table prompt stays as tuned.
+    expect(excelAsk.instruction).toContain('只根据给定表格回答');
+    expect(excelAsk.description).toBe('针对选中的数据提问，或问任何问题。');
   });
 
-  it('Word Ask needs a question but no selection, and answers in text', () => {
-    const ask = wordAskTask();
+  it('Chat answers like Ask, under its own name, and ends every list', () => {
+    expect(chatTask()).toEqual({
+      ...askTask(),
+      id: 'chat',
+      label: '对话',
+      description: '不读取文档，直接回答问题',
+    });
+    for (const host of ['word', 'excel', 'powerpoint'] as const)
+      expect(assistantTasks(host).slice(-1)).toEqual([chatTask()]);
+  });
+
+  it('an answer is an Ask or a Chat result', () => {
+    expect(isAnswer({ id: 'ask' })).toBe(true);
+    expect(isAnswer({ id: 'chat' })).toBe(true);
+    expect(isAnswer({ id: 'rewrite' })).toBe(false);
+    expect(isAnswer({ id: 'explain' })).toBe(false);
+  });
+
+  it('Ask needs a question but no selection, and answers in text', () => {
+    const ask = askTask();
     expect(ask).toMatchObject({
       id: 'ask',
       label: '提问',
@@ -197,9 +281,26 @@ describe('the assistant task lists', () => {
     expect(ask.instruction).toContain('不要声称读取了文档');
   });
 
+  it('the demo answers PowerPoint questions about its slides, and general questions with a sample', async () => {
+    const signal = new AbortController().signal;
+    const slides = await demoComplete(
+      askTask(),
+      DEMO_SOURCES.powerpoint,
+      '这页讲清楚了吗？',
+      signal,
+      'basic',
+      'powerpoint',
+    );
+    expect(slides).not.toContain('华东');
+    expect(slides).toContain('未调用 AI');
+    const general = await demoComplete(askTask(), '', '这个插件怎么用？', signal, 'basic', 'word');
+    expect(general).toContain('这是演示模型的固定回答，未调用 AI');
+    expect(general).not.toContain('24 小时');
+  });
+
   it('the demo answers a Word question about its sample, not with Excel figures', async () => {
     const answer = await demoComplete(
-      wordAskTask(),
+      askTask(),
       DEMO_SOURCES.word,
       '重点是什么？',
       new AbortController().signal,

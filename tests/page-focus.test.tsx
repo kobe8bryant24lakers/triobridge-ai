@@ -26,8 +26,6 @@ describe('page headings', () => {
     expect(screen.getByRole('heading', { level: 1, name: '模型设置' })).toHaveFocus();
     await user.click(screen.getByRole('button', { name: '返回工作台' }));
     expect(screen.getByRole('heading', { level: 1, name: 'Excel 工作台' })).toHaveFocus();
-    await open(user, '对话模式');
-    expect(screen.getByRole('heading', { level: 1, name: '对话模式' })).toHaveFocus();
     await open(user, '使用指南');
     expect(screen.getByRole('heading', { level: 1, name: '使用指南' })).toHaveFocus();
   });
@@ -43,10 +41,6 @@ describe('page headings', () => {
     await open(user, '模型设置');
     expect(screen.queryByRole('heading', { name: '连接你的模型' })).not.toBeInTheDocument();
     expect(screen.queryByText('选择服务，填入 API Key，即可连接。')).not.toBeInTheDocument();
-    await open(user, '对话模式');
-    expect(
-      screen.queryByText('了解插件用法、梳理 PPT 思路，或聊聊其他问题。'),
-    ).not.toBeInTheDocument();
     await open(user, '使用指南');
     expect(screen.queryByRole('heading', { name: '把 AI 接入你的工作' })).not.toBeInTheDocument();
   });

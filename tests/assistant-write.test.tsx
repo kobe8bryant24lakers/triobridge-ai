@@ -45,8 +45,9 @@ function say(text: string) {
 const findCard = (name: string) => screen.findByRole('region', { name });
 const thread = () => screen.getByRole('log', { name: '对话记录' });
 // With a result live the box refines it; these tests start a new request instead.
+/** From the default after a result: 修改结果, or 追问 after an answer. */
 async function chooseAuto() {
-  await userEvent.click(screen.getByRole('button', { name: '操作：修改结果' }));
+  await userEvent.click(screen.getByRole('button', { name: /^操作：(修改结果|追问)$/ }));
   await userEvent.click(screen.getByRole('menuitemradio', { name: '自动' }));
 }
 const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';

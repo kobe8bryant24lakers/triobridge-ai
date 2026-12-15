@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below and approved 2026-12-13 ("go": the defaults) · phases 3–4 outlined
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below and approved 2026-12-14 ("go": the defaults) · phase 4 outlined
 
 ## Why
 
@@ -577,13 +577,155 @@ Each task leaves the whole suite green.
    - the Workbench is deleted, and its tests are ported or retired.
 8. **Docs:** Chat's guidance, the guide page, PRODUCT.md and the changelog.
 
-## Phase 3: Chat in the thread (outline)
+## Phase 3: Chat in the thread
+
+Approved 2026-12-14: the user answered "go", which accepts the default for each decision below.
+
+The approved outline:
 
 - **Questions are answered in the same conversation.**
   - If there's a selection, they are answered with it.
   - Without one, they are answered generally, as Chat does today.
 - **The separate Chat page and its navigation entry go away.**
 - **The no-document guarantee is retired.** Chat's "receives no bridge" guarantee is replaced by the box's rule: reads only on Send, shown on the message.
+
+### What changes
+
+The Chat page and its 对话 (*Chat*) entry go away. The pane's menu and the top bar from 960px keep 设置 (*Settings*) and 指南 (*Guide*). Questions are answered in the box's thread instead, in all three apps:
+
+- **A question reads on Send, like any request.** With something selected, the answer comes from it, and the message shows what was read. With nothing read, the question is answered generally, with the guidance Chat has today (P3-2).
+- **对话 (*Chat*) never reads.** It's a new action for asking without the document. It's a starter in each app, and an entry in the action menu and in 换成… (P3-3).
+- **Follow-ups keep the conversation.** After an answer, the box shows 追问 (*Follow up*). Send asks with the earlier questions and answers, and earlier answers stay readable (P3-1).
+- **PowerPoint answers questions.** Today a question there goes to 修改选中的页 (P3-4).
+
+```
+┌ ◫ 三桥 AI ──────────── [✎] [DeepSeek ▾] [⋯] ┐
+│                ┌ 提问 · 选区 · 86 字 ┐        │   your message
+│                │ 这段的重点是什么？   │        │
+│ ┌ 回答 ──────────────────────── [复制] ┐     │   an earlier answer, open
+│ │ 1. 第一阶段已完成……                  │     │
+│ └──────────────────────────────────────┘     │
+│                ┌ 追问 · 含前 1 轮问答 ┐       │   a follow-up
+│                │ 第二点展开说说       │       │
+│ ┌ 回答 · 980 字符 ─────────── [复制 ▾] ┐     │   the live answer card
+│ │ ……                                    │     │
+│ └──────────────────────────────────────┘     │
+│ ┌──────────────────────────────────────────┐ │
+│ │ 继续提问，例如：举个例子                  │ │
+│ │ [+] [追问 ▾]                      [发送 ↑] │ │
+│ └──────────────────────────────────────────┘ │
+└──────────────────────────────────────────────┘
+```
+
+### Nothing lost
+
+What Chat has today, and where it is in the box:
+
+- **Model menu** → the box's model menu.
+- **清空对话 (*Clear chat*)** → 新对话 (*New conversation*).
+- **Its three suggestions** (插件怎么用, 梳理 PPT 思路, 聊聊其他问题) → the 对话… starter.
+  - The box's example under it: 这个插件怎么用？ in Word and Excel, 帮我梳理一份 PPT 的思路 in PowerPoint.
+- **Recent history,** 7 question-and-answer pairs within 150,000 characters → follow-ups (P3-1).
+- **Its guidance** (how the plugin works, help planning a deck) → the general path (P3-2), rewritten for the box.
+- **Stop and Retry** → the box's Stop, and Retry on a failed card.
+- **The 4,000-character limit** → the box's, also 4,000.
+- **The 100,000-character limit on an answer** → kept for answers.
+- **Formatted answers** → answer cards use the same renderer, `WordTextPreview`.
+- **Every answer stays on screen** → earlier answers stay open (P3-1).
+- **The boundary note and the retention note** → P3-5.
+
+### How it's built
+
+- **The general path.** `src/core/conversation.ts` keeps Chat's guidance and its history trimming, rewritten for the box.
+  - The guidance describes the box, Settings and Guide. The Chat page, the "Workbench" and "separate histories" leave it.
+  - It says that nothing from the document was read for this question, and that nothing is written until a write button is clicked.
+  - `replyToConversation` and Chat's "conversation mode" framing go.
+- **One prompt per Send.**
+  - Something read: the app's ask prompt from `tasks.ts`, unchanged (Goal 6).
+  - Nothing read, or 对话: the general path's prompt.
+- **Ask in all three apps.**
+  - Word: 提问 as today.
+  - Excel: 表格问答 becomes 提问 (*Ask*), as in Word, and no longer blocks without a selection. Its prompt for a read range is unchanged.
+  - PowerPoint: gains 提问, with Word's prompt.
+- **An answer's buttons.** Copy is the main action for every answer, in every app, and Word keeps 插入到光标处 (*Insert at cursor*) beside it.
+  - An answer never offers 替换选区 (*Replace selection*).
+  - Today only Word's answers are kept from it. A PowerPoint answer about selected slide text would offer to replace that text.
+- **A run carries its chain.** A follow-up's run holds the earlier questions and answers as text, trimmed when sent.
+  - Earlier reads aren't sent again. Each Send reads afresh, or, in a 对话 chain, not at all.
+- **The Chat page goes:** `Conversation.tsx` and its styles. `'conversation'` leaves `Page`, and App drops `conversationBusy`.
+- **Demo:** the demo model gives a sample answer on the general path and to follow-ups, labelled as a sample.
+
+### Routing (my calls)
+
+- **PowerPoint:** a question takes only what used to fall through to 修改选中的页.
+  - Outline, deck, chart, agenda, organize, rewrite, and files → deck keep their order, and each wins over a question. "能帮我做一份季度汇报 PPT 吗？" still plans a deck.
+  - "这页讲清楚了吗？" is answered.
+- **Word and Excel:** unchanged.
+- **Chat's three suggestions** go into the intent table for all three apps, as typed.
+  - Auto doesn't take them all as questions. For example, "这个插件怎么用？请介绍主要功能和操作步骤。" makes a draft in Word.
+  - That's why they live behind the 对话… starter.
+
+### Decisions made with the user (approved defaults in bold)
+
+1. **P3-1 Follow-ups.** **After an answer, Send asks a follow-up (追问) with up to 7 earlier question-and-answer pairs within 150,000 characters, as Chat does. It reads on Send like any request. Earlier answers stay open in the thread.**
+   - This is a deliberate exception to Goal 3, for answers only. Drafts, reports, tables, decks and charts are still refined by a reply.
+   - Once an answer is inserted, the default goes back to 自动 (*Auto*), as for a written draft.
+   - The alternative: a reply refines the answer like any card, and each question starts fresh.
+2. **P3-2 Questions with nothing read.** **They're answered on the general path with Chat's guidance, in all three apps. Excel stops asking for a selection first.**
+   - The alternative: Word answers without the guidance, as today, and Excel still asks for a selection.
+3. **P3-3 Asking without the document.** **A 对话 (*Chat*) action never reads.** It's a 对话… starter in each app, and an entry in the action menu and in 换成…. Its follow-ups don't read either.
+   - The alternative: no such action. To keep the document out, select nothing first.
+   - That's hard in PowerPoint, where the current slide usually counts as selected, and Excel always has an active cell.
+4. **P3-4 What a PowerPoint question reads.** **The selected text. With no text selected, the text of the selected slides: titles and text boxes, shown as 选中的 N 页. With neither, nothing.**
+   - The alternative: selected text only, as 改写 does, so a question about a slide needs its text selected.
+5. **P3-5 Chat's two notes.** **Both go. The message shows what each Send read, and a follow-up's message also says how many earlier pairs went with it (含前 2 轮问答).**
+   - The alternative: keep the retention note under the box: 发送时会将问题及近期对话发送给所选模型。记录仅保留在当前窗口，刷新后清空。
+
+### Risks (phase 3)
+
+- **Excel answers a question about something else from the selected data**, because Excel always reads its selection. 对话 asks without it.
+- **A question misfiled by Auto**, as in phase 1. The tag on the message shows the task, and 换成… re-runs it as 提问 or 对话.
+
+### What's removed
+
+- **The Chat page:** `src/components/Conversation.tsx`, its styles, its navigation entry, and `replyToConversation`.
+- **Tests:**
+  - `tests/conversation-ui.test.tsx` is retired. What carries over is ported to `assistant-*` tests: the suggestions as a starter, Stop, Retry, the limit, the history and New conversation.
+  - `tests/assistant-chat-visit.test.tsx` is ported to a visit to Settings.
+  - `tests/conversation.test.ts` is rewritten for the general path. Its no-bridge assertions become box tests: a general question sends no document text, and 对话 never calls a read.
+  - `tests/shell.test.tsx`, `tests/page-focus.test.tsx` and `tests/app.test.tsx` drop Chat from their page lists.
+  - `tests/e2e/pages-layout.spec.ts` moves Chat's 320px, long-answer and language checks to answers in the box. `tests/e2e/shell-layout.spec.ts` drops the Chat entry.
+- **Unchanged:** `offline/verify-ui.mjs` and `tests/installer-ui-check.test.tsx` use only 模型设置 and 返回工作台, which Settings and the Guide keep.
+
+### Testing (phase 3)
+
+- **Unit.**
+  - The intent table: PowerPoint questions in both languages, and Chat's three suggestions in all three apps.
+  - The general path's messages: the guidance and the app's name, history trimmed to 7 pairs and 150,000 characters, and no document text.
+  - An answer's buttons in all three apps.
+- **Component tests on `Assistant`:**
+  - a question with a selection in each app, with the message showing what was read;
+  - a question with nothing read: no document text sent, and the guidance sent; Excel without a selection;
+  - 对话 never reads, in each app, and neither do its follow-ups;
+  - follow-ups: the history sent, the 含前 N 轮问答 chip, earlier answers open, Stop and Retry, New conversation clearing the chain, 换成… on a follow-up, and an insert turning the default back to 自动;
+  - PowerPoint: the selected text, then the slides, then nothing. An answer never replaces slide text;
+  - the demo model, a language switch, and no model.
+- **Shell.** The menu and the top bar list Settings and Guide; focus lands on page titles; a visit to Settings keeps the thread.
+- **End-to-end.** Answers in the box at 320px and 360px in both languages, a long answer, dark mode, and the navigation without Chat.
+- **Packaged app.** The unchanged checks keep passing.
+- **Gallery.** It goes to the user before the PR.
+
+### Task order
+
+Each task leaves the whole suite green.
+
+1. **Routing:** PowerPoint questions, and the suggestion rows.
+2. **The general path:** `conversation.ts` for the box, with its tests.
+3. **Ask in all three apps:** PowerPoint's read, Excel without a selection, an answer's buttons, and the general path when nothing was read.
+4. **对话:** the action, the starter and 换成….
+5. **Follow-ups:** 追问, the chain, the chip, and earlier answers left open.
+6. **The Chat page goes:** AppHeader, App and `Conversation.tsx`, with their tests ported or retired.
+7. **Docs:** the in-app guide, PRODUCT.md and the changelog (Unreleased, both languages). The README, the illustrated guides and the Pages screenshots wait for phase 4.
 
 ## Phase 4: Guides and release (outline)
 

@@ -9,7 +9,6 @@ import {
   FileText,
   Grid2X2,
   Languages,
-  MessageCircle,
   MoreHorizontal,
   Presentation,
   Settings2,
@@ -18,7 +17,7 @@ import { Mark } from '../ui/Mark';
 import { MenuButton, type MenuEntry } from '../ui/MenuButton';
 import { useEdgeFade } from './useEdgeFade';
 
-export type Page = 'work' | 'conversation' | 'settings' | 'help';
+export type Page = 'work' | 'settings' | 'help';
 
 const HOSTS: HostKind[] = ['word', 'excel', 'powerpoint'];
 const HOST_ICONS = { word: FileText, excel: Grid2X2, powerpoint: Presentation };
@@ -26,12 +25,6 @@ const HOST_ICONS = { word: FileText, excel: Grid2X2, powerpoint: Presentation };
 // Short visible labels in the top bar; each accessible name is the full page name,
 // which contains the short label.
 const PAGES = [
-  {
-    page: 'conversation',
-    Icon: MessageCircle,
-    short: () => t('对话', 'Chat'),
-    name: () => t('对话模式', 'Chat'),
-  },
   {
     page: 'settings',
     Icon: Settings2,

@@ -8,6 +8,7 @@ import {
   buildEditingFollowUp,
   type EditingTurn,
 } from '../../core/editing-conversation';
+import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../core/conversation';
 import { checkFigures } from '../../core/figures';
 import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
@@ -40,6 +41,7 @@ import {
   MAX_SOURCE_LENGTH,
   assistantTasks,
   buildMessages,
+  isAnswer,
 } from '../../core/tasks';
 import type {
   FormulaTarget,
@@ -105,6 +107,7 @@ import {
   isTextReadError,
   readSlides,
   slidesLabel,
+  slidesText,
   type ChartSource,
 } from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
@@ -120,6 +123,7 @@ import {
 } from './result-meta';
 import {
   contextLabel,
+  historyLabel,
   isEmptySelection,
   pastedLabel,
   targetLabel,
@@ -128,7 +132,7 @@ import {
   type Run,
   type SentContext,
 } from './run';
-import { FrozenSummary, RunMessages } from './RunMessages';
+import { FrozenAnswer, FrozenSummary, RunMessages } from './RunMessages';
 import { Starters, type Start } from './Starters';
 
 export interface AssistantProps {
@@ -366,22 +370,36 @@ export function Assistant({
 
   // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
+  // An answer takes a follow-up instead: a new question sent with the earlier ones.
+  const followable = refinable && !live?.card && Boolean(task && isAnswer(task));
   const liveWritten = live?.card ? Boolean(cardStatus?.written) : written;
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
-    ...(refinable ? [{ id: 'refine', label: t('修改结果', 'Refine') }] : []),
+    ...(followable
+      ? [{ id: 'followup', label: t('追问', 'Follow up') }]
+      : refinable
+        ? [{ id: 'refine', label: t('修改结果', 'Refine') }]
+        : []),
     ...tasks.map(({ id, label }) => ({ id, label })),
   ];
   const actionChoice =
-    actionId === 'default' ? (refinable && !liveWritten ? 'refine' : 'auto') : actionId;
+    actionId === 'default'
+      ? refinable && !liveWritten
+        ? followable
+          ? 'followup'
+          : 'refine'
+        : 'auto'
+      : actionId;
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
     action.id === 'refine'
       ? t('要怎么改？例如：再短一点', 'How should it change? For example: shorter')
-      : taskPlaceholder(action.id, host);
+      : action.id === 'followup'
+        ? t('继续提问，例如：举个例子', 'Ask a follow-up, e.g. give an example')
+        : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
-  // Auto and Refine need words; a pinned task runs without them unless it needs them.
+  // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
     !busy &&
     (action.id === 'refine' ? !pendingCell : !pasteTooLong) &&
@@ -596,6 +614,7 @@ export function Assistant({
       text: hasResult ? resultText(live.task.output, reviewed) : '',
       output: live.task.output,
       result: hasResult ? result : '',
+      answer: isAnswer(task),
     };
     setFrozen((list) => [...list, finished]);
     releaseSnapshot();
@@ -645,7 +664,19 @@ export function Assistant({
       await refine(words, typed);
       return;
     }
-    const chosen = tasks.find((item) => item.id === choice);
+    // 追问: the live answer's task again, sent with the earlier questions and answers.
+    const followUp =
+      choice === 'followup' && live && !live.card && hasResult && isAnswer(live.task)
+        ? {
+            task: tasks.find((item) => item.id === live.task.id) ?? live.task,
+            history: nextHistory(live.history ?? [], {
+              question: live.instruction,
+              answer: reviewed,
+            }),
+          }
+        : undefined;
+    if (choice === 'followup' && !followUp) return;
+    const chosen = followUp?.task ?? tasks.find((item) => item.id === choice);
     // 先列提纲 applies to a report pinned in the box.
     const outlining = choice === 'report' && outlineFirst && action.id === 'report';
     if (!chosen && !words) return;
@@ -676,7 +707,9 @@ export function Assistant({
       const paste = pasted.trim() ? pasted : '';
       let runTask = routed;
       // PowerPoint's outline works from the words, and pasted text if any: nothing is read.
-      const readsSelection = !(host === 'powerpoint' && runTask?.output === 'outline');
+      // 对话 never reads.
+      const readsSelection =
+        !(host === 'powerpoint' && runTask?.output === 'outline') && runTask?.id !== 'chat';
       let language = pinned?.language;
       let source = '';
       let context: SentContext | undefined;
@@ -728,6 +761,21 @@ export function Assistant({
           else readError = officeError(error);
         }
       }
+      // A PowerPoint question with no text selected reads the selected slides' text instead.
+      // With nothing to read there either, it is answered generally: no error to show.
+      if (host === 'powerpoint' && runTask?.id === 'ask' && !source && noText) {
+        readError = undefined;
+        if (bridge.presentation?.capabilities.read) {
+          try {
+            const slides = await readSlides(bridge.presentation, words);
+            if (disposed.current) return;
+            source = slidesText(slides);
+            context = { label: () => slidesLabel(slides), text: source };
+          } catch {
+            if (disposed.current) return;
+          }
+        }
+      }
       // Word's rules look at what was read, and at the files attached.
       if (!runTask) {
         const choice = chooseTask('word', words, {
@@ -767,16 +815,20 @@ export function Assistant({
         formulaTarget: target,
         files: runFiles,
         offerSlides,
+        history: followUp?.history,
         messages: [
           {
             id,
             kind: 'request',
             text: words,
             // The task's label in the language it is shown in.
-            tag: () =>
-              taskTag(tasksFor(host).find((item) => item.id === sent.id) ?? sent, runLanguage),
+            tag: followUp
+              ? () => t('追问', 'Follow up')
+              : () =>
+                  taskTag(tasksFor(host).find((item) => item.id === sent.id) ?? sent, runLanguage),
             context,
             files: runFiles.materials.length || undefined,
+            detail: followUp && (() => historyLabel(followUp.history.length)),
             error: error || undefined,
           },
         ],
@@ -903,12 +955,15 @@ export function Assistant({
     let succeeded = false;
     const refining = refine !== undefined;
     try {
-      const textMessages = buildMessages(
-        run.task,
-        run.source,
-        run.instruction,
-        languageName(run.language),
-      );
+      // An answer with nothing read goes on the general path: the guidance and the question.
+      const general = isAnswer(run.task) && !run.source.trim();
+      // A follow-up's earlier questions and answers go between the prompt and the request.
+      const textMessages = general
+        ? generalMessages(bridge.host, run.instruction, run.history)
+        : withHistory(
+            buildMessages(run.task, run.source, run.instruction, languageName(run.language)),
+            run.history,
+          );
       // A report with files or an outline goes to the model with its files; refinements
       // build on the files and the words, not the outline.
       const usesFiles =
@@ -954,6 +1009,7 @@ export function Assistant({
       if (controller.signal.aborted || disposed.current) return;
       // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
       const kept = run.task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
+      if (isAnswer(run.task)) checkAnswer(kept);
       // An invalid refinement must not replace a usable draft or enter its history.
       if (refining) checkRefined(run.task.output, kept);
       // A report made with files follows its outline, if any, and cites checked files only;
@@ -1916,7 +1972,8 @@ export function Assistant({
             {frozen.map((run) => (
               <div key={run.id} className="assistant-run assistant-run--frozen">
                 <RunMessages messages={run.messages} />
-                {run.result && <FrozenSummary run={run} />}
+                {run.result &&
+                  (run.answer ? <FrozenAnswer run={run} /> : <FrozenSummary run={run} />)}
               </div>
             ))}
             {live && (

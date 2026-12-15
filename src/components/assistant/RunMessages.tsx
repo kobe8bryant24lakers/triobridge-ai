@@ -5,6 +5,7 @@ import { officeError } from '../../office/bridge';
 import { Button } from '../../ui/Button';
 import { AlertCircle, ChevronDown, ChevronRight, Copy, MoreHorizontal } from '../../ui/icons';
 import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
+import { WordTextPreview } from '../WordTextPreview';
 import { copyText } from './result-meta';
 import type { FrozenRun, RunMessage, SentContext } from './run';
 
@@ -126,20 +127,68 @@ const OUTCOMES: Record<FrozenRun['outcome'], () => string> = {
   unused: () => t('未使用', 'Not used'),
 };
 
-/** A finished run's result: one line, what became of it, and the result to show or copy. */
-export function FrozenSummary({ run }: { run: FrozenRun }) {
-  const [open, setOpen] = useState(false);
+/** Copy for a finished run's result, and whether it worked. */
+function useCopy(text: string) {
   const [copied, setCopied] = useState<{ error?: string }>();
-  const id = useId();
-  const summary = `${run.title()} · ${OUTCOMES[run.outcome]()}`;
   async function copy() {
     try {
-      await copyText(run.text);
+      await copyText(text);
       setCopied({});
     } catch (error) {
       setCopied({ error: officeError(error) });
     }
   }
+  const status =
+    copied &&
+    (copied.error ? (
+      <p className="field-error" role="alert">
+        {uiMessage(copied.error)}
+      </p>
+    ) : (
+      <p className="field-help" role="status">
+        {t('结果已复制。', 'Result copied.')}
+      </p>
+    ));
+  return { copy, status };
+}
+
+/**
+ * An earlier answer, open in the thread and formatted as its card showed it, with Copy. It
+ * says what became of it only when something did: 已写入 or 已复制.
+ */
+export function FrozenAnswer({ run }: { run: FrozenRun }) {
+  const { copy, status } = useCopy(run.text);
+  const id = useId();
+  const name =
+    run.outcome === 'unused' ? run.title() : `${run.title()} · ${OUTCOMES[run.outcome]()}`;
+  return (
+    <div className="assistant-answer" role="group" aria-labelledby={`${id}-name`}>
+      <div className="assistant-summary-row">
+        <span id={`${id}-name`} className="assistant-summary-text">
+          {name}
+        </span>
+        <Button
+          variant="subtle"
+          size="compact"
+          icon={<Copy size={16} />}
+          aria-describedby={`${id}-name`}
+          onClick={() => void copy()}
+        >
+          {t('复制', 'Copy')}
+        </Button>
+      </div>
+      <WordTextPreview text={run.text} className="assistant-answer-text" />
+      {status}
+    </div>
+  );
+}
+
+/** A finished run's result: one line, what became of it, and the result to show or copy. */
+export function FrozenSummary({ run }: { run: FrozenRun }) {
+  const [open, setOpen] = useState(false);
+  const { copy, status } = useCopy(run.text);
+  const id = useId();
+  const summary = `${run.title()} · ${OUTCOMES[run.outcome]()}`;
   return (
     <div className="assistant-summary" role="group" aria-label={summary}>
       <div className="assistant-summary-row">
@@ -178,16 +227,7 @@ export function FrozenSummary({ run }: { run: FrozenRun }) {
           {run.text}
         </pre>
       )}
-      {copied &&
-        (copied.error ? (
-          <p className="field-error" role="alert">
-            {uiMessage(copied.error)}
-          </p>
-        ) : (
-          <p className="field-help" role="status">
-            {t('结果已复制。', 'Result copied.')}
-          </p>
-        ))}
+      {status}
     </div>
   );
 }

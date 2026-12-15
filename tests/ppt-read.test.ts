@@ -5,11 +5,12 @@ import {
   isTextReadError,
   readSlides,
   slidesLabel,
+  slidesText,
 } from '../src/components/assistant/powerpoint/read';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
 import { createDemoPresentation } from '../src/office/presentation-demo';
-import type { MaterialContext } from '../src/presentation/types';
+import type { MaterialContext, PresentationSnapshot } from '../src/presentation/types';
 
 beforeEach(() => act(() => setUiLanguage('zh-CN')));
 
@@ -37,6 +38,48 @@ describe('reading slides for a slide change', () => {
       readSlides({ ...access, capabilities: { ...access.capabilities, read: false } }, '更简洁'),
     ).rejects.toThrow('当前 PowerPoint 版本无法读取页面对象');
     await expect(readSlides(undefined, '更简洁')).rejects.toThrow('当前 PowerPoint 版本');
+  });
+
+  it("slidesText lists each slide's number, title and text, skipping the title's repeat", () => {
+    const shape = (id: string, text?: string) => ({
+      id,
+      name: id,
+      type: 'GeometricShape',
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 40,
+      text,
+    });
+    const read: PresentationSnapshot = {
+      scope: 'selected',
+      slides: [
+        {
+          id: 's1',
+          index: 0,
+          title: '季度回顾',
+          shapes: [
+            shape('t', '季度回顾'),
+            shape('b', '  收入增长 12%  '),
+            shape('e', '   '),
+            shape('p'),
+            shape('c', '客户满意度 92%'),
+          ],
+        },
+        { id: 's3', index: 2, title: '', shapes: [shape('n', '下一步：扩大试点')] },
+      ],
+      slideIds: ['s1', 's3'],
+      selectedShapeIds: [],
+      size: null,
+      skipped: 0,
+    };
+    expect(slidesText(read)).toBe(
+      '第 1 页：季度回顾\n收入增长 12%\n客户满意度 92%\n\n第 3 页\n下一步：扩大试点',
+    );
+    act(() => setUiLanguage('en'));
+    expect(slidesText(read)).toBe(
+      'Slide 1: 季度回顾\n收入增长 12%\n客户满意度 92%\n\nSlide 3\n下一步：扩大试点',
+    );
   });
 
   it('knows a text read that found no text selected', () => {

@@ -44,6 +44,24 @@ export function slidesLabel(snapshot: PresentationSnapshot): string {
       );
 }
 
+/**
+ * The text a question about slides sends: each slide's number and title, then its shapes'
+ * text without the title's repeat. Slides are separated by a blank line.
+ */
+export function slidesText(snapshot: PresentationSnapshot): string {
+  return snapshot.slides
+    .map((slide) => {
+      const title = slide.title.trim();
+      const number = t(`第 ${slide.index + 1} 页`, `Slide ${slide.index + 1}`);
+      const heading = title ? `${number}${t('：', ': ')}${title}` : number;
+      const texts = slide.shapes
+        .map((shape) => shape.text?.trim() ?? '')
+        .filter((text) => text && text !== title);
+      return [heading, ...texts].join('\n');
+    })
+    .join('\n\n');
+}
+
 /** A text read that found no text selected: nothing at all, or slides instead of text. */
 export function isTextReadError(error: unknown): boolean {
   return (

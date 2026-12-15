@@ -1,7 +1,7 @@
 import { t } from '../../i18n';
 import { outlineToText } from '../../core/output';
 import { parseReport, parseTable, reportToText, tableToText } from '../../core/structured-output';
-import { MAX_SOURCE_LENGTH } from '../../core/tasks';
+import { isAnswer, MAX_SOURCE_LENGTH } from '../../core/tasks';
 import type {
   FormulaTarget,
   HostBridge,
@@ -82,7 +82,7 @@ export function resultTitle(task: TaskSpec, host: HostKind): string {
   if (task.output === 'document') return t('报告', 'Report');
   if (task.output === 'table') return t('新工作表', 'New sheet');
   if (task.output === 'outline') return t('大纲', 'Outline');
-  if (host === 'excel' || task.id === 'ask') return t('回答', 'Answer');
+  if (host === 'excel' || isAnswer(task)) return t('回答', 'Answer');
   if (task.id === 'summarize') return t('摘要', 'Summary');
   if (task.id === 'translate') return t('译文', 'Translation');
   return t('草稿', 'Draft');
@@ -144,8 +144,8 @@ export function writeOptions(
   formulaTarget?: FormulaTarget,
 ): WriteOptions {
   const { capabilities } = bridge;
-  // An answer is about the selection, not a replacement for it.
-  const answer = bridge.host === 'word' && task.id === 'ask';
+  // An answer is about the selection, not a replacement for it, in every app.
+  const answer = isAnswer(task);
   const canReplace =
     capabilities.replace && Boolean(snapshot?.replace) && task.output === 'text' && !answer;
   const canInsert = capabilities.insert && task.output === 'text';
@@ -220,10 +220,16 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
     case 'ask':
       return host === 'word'
         ? t('例如：这段内容的重点是什么？', 'Example: What is the main point here?')
-        : t(
-            '例如：哪个区域的季度合计最高？',
-            'Example: Which region has the highest quarterly total?',
-          );
+        : host === 'powerpoint'
+          ? t('例如：这页讲清楚了吗？', 'Example: Is this slide clear?')
+          : t(
+              '例如：哪个区域的季度合计最高？',
+              'Example: Which region has the highest quarterly total?',
+            );
+    case 'chat':
+      return host === 'powerpoint'
+        ? t('例如：帮我梳理一份 PPT 的思路', 'Example: Help me plan a presentation')
+        : t('例如：这个插件怎么用？', 'Example: How do I use this add-in?');
     case 'generate':
       return t(
         '例如：写一封项目进度邮件，包含已完成事项和下周计划',

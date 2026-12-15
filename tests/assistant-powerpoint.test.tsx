@@ -77,13 +77,14 @@ describe('the PowerPoint box', () => {
       name: '选中幻灯片后从这里开始，或直接输入要求',
     });
     const buttons = within(starters).getAllByRole('button');
-    expect(buttons).toHaveLength(2);
+    expect(buttons).toHaveLength(3);
     expect(
       within(starters).getByRole('button', { name: '做一份 PPT…' }),
     ).toHaveAccessibleDescription('从想法和资料生成整套演示');
     expect(
       within(starters).getByRole('button', { name: '修改选中的页' }),
     ).toHaveAccessibleDescription('改文字、版式、背景或顺序');
+    expect(buttons[2]).toHaveAccessibleName('对话…');
     expect(screen.getByRole('heading', { level: 1, name: 'PowerPoint 工作台' })).toHaveClass(
       'sr-only',
     );
@@ -113,6 +114,8 @@ describe('the PowerPoint box', () => {
       '演示大纲',
       '改写文案',
       '整理要点',
+      '提问',
+      '对话',
       '数据图表',
     ]);
   });
@@ -347,6 +350,9 @@ describe('the PowerPoint box', () => {
     expect(
       within(starters).getByRole('button', { name: 'Change selected slides' }),
     ).toBeInTheDocument();
+    expect(within(starters).getByRole('button', { name: 'Chat…' })).toHaveAccessibleDescription(
+      'Answers without reading the document',
+    );
     expect(screen.getByRole('textbox', { name: 'Your request' })).toHaveAttribute(
       'placeholder',
       'Example: a quarterly business review, 10 slides, for management',
@@ -359,6 +365,8 @@ describe('the PowerPoint box', () => {
       'Presentation Outline',
       'Rewrite Slide Text',
       'Organize Key Points',
+      'Ask',
+      'Chat',
       'Chart',
     ]);
   });

@@ -25,11 +25,50 @@ describe('the guide', () => {
     for (const name of [
       '连接模型',
       '提供上下文',
+      '提问',
       '检查后写入',
       '从桌面 Office 打开',
       '本地模型与隐私',
     ])
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
+  });
+
+  it('explains asking, 对话 and follow-ups, after the source and before writing', () => {
+    render(<GuidePage />);
+    const steps = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(steps.slice(0, 4)).toEqual(['连接模型', '提供上下文', '提问', '检查后写入']);
+    const text = screen.getByRole('heading', { level: 2, name: '提问' }).closest('li')?.textContent;
+    expect(text).toContain('选中内容后提问，回答就根据选中的内容，消息上会显示读取了什么');
+    expect(text).toContain('没有选中内容时，直接回答，也能解答插件怎么用');
+    expect(text).toContain('PowerPoint 中没有选中文字时，会读取选中幻灯片上的文字');
+    expect(text).toContain('选「对话」时不读取文档');
+    expect(text).toContain('回答之后继续输入即为「追问」，会连同之前的问答一起发送');
+  });
+
+  it('explains asking, Chat and follow-ups in English', () => {
+    setUiLanguage('en');
+    render(<GuidePage />);
+    const steps = screen
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
+    expect(steps.slice(0, 4)).toEqual([
+      'Connect a model',
+      'Choose the source',
+      'Ask questions',
+      'Review and write',
+    ]);
+    const text = screen
+      .getByRole('heading', { level: 2, name: 'Ask questions' })
+      .closest('li')?.textContent;
+    expect(text).toContain('With something selected, the answer comes from it');
+    expect(text).toContain('your message shows what was read');
+    expect(text).toContain('the box answers directly, including how to use this add-in');
+    expect(text).toContain('a question reads the text on the selected slides');
+    expect(text).toContain('Chat never reads the document');
+    expect(text).toContain('Typing after an answer is a Follow up');
+    expect(text).toContain('sends the earlier questions and answers too');
   });
 
   it('says Word and Excel write from the result card, and when they ask first', () => {

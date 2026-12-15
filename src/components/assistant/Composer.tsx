@@ -1,4 +1,4 @@
-import { useId, useRef, type ReactNode, type Ref } from 'react';
+import { useId, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { t } from '../../i18n';
 import { MAX_INSTRUCTION_LENGTH } from '../../core/tasks';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
@@ -38,6 +38,12 @@ export interface ComposerProps {
   /** Pinned to the bottom of the view once there is a conversation. */
   pinned?: boolean;
 }
+
+/**
+ * A mouse click on Send or Stop leaves the caret in the box, as Chat did, so the next question
+ * can be typed at once. The keyboard still reaches both buttons.
+ */
+const keepCaret = (event: MouseEvent) => event.preventDefault();
 
 /** The request box: the words, what Send runs, and Send. */
 export function Composer({
@@ -154,6 +160,7 @@ export function Composer({
               className="assistant-send"
               size="compact"
               icon={<Square size={16} aria-hidden="true" />}
+              onMouseDown={keepCaret}
               onClick={onStop}
             >
               {t('停止', 'Stop')}
@@ -165,6 +172,7 @@ export function Composer({
               variant="primary"
               size="compact"
               icon={<Send size={16} aria-hidden="true" />}
+              onMouseDown={keepCaret}
               disabled={!sendable}
             >
               {t('发送', 'Send')}

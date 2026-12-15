@@ -35,6 +35,15 @@ export function GuidePage() {
           </p>
         </li>
         <li>
+          <h2>{t('提问', 'Ask questions')}</h2>
+          <p>
+            {t(
+              '在输入框里直接提问。选中内容后提问，回答就根据选中的内容，消息上会显示读取了什么；没有选中内容时，直接回答，也能解答插件怎么用。PowerPoint 中没有选中文字时，会读取选中幻灯片上的文字。选「对话」时不读取文档。回答之后继续输入即为「追问」，会连同之前的问答一起发送。',
+              'Ask right in the box. With something selected, the answer comes from it, and your message shows what was read. With nothing selected, the box answers directly, including how to use this add-in. In PowerPoint, with no text selected, a question reads the text on the selected slides. Chat never reads the document. Typing after an answer is a Follow up, which sends the earlier questions and answers too.',
+            )}
+          </p>
+        </li>
+        <li>
           <h2>{t('检查后写入', 'Review and write')}</h2>
           <p>
             {t(
