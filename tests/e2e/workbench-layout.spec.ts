@@ -1,7 +1,7 @@
 // The work page with a result. The assistant fits narrow panes in both languages, shows a
 // new result above its pinned box, and keeps one centred column on desktop. The footer and
 // markup work from the keyboard and across views.
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { chooseAction, send, startWith, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
@@ -154,6 +154,43 @@ test("the last change's menu shows in full, not cut off by the preview", async (
     }),
   ).toBe(true);
 });
+
+/**
+ * Opens a card's menu from just above the pinned box, where a new result's footer sits, and
+ * returns the items that something else covers where they are drawn.
+ */
+async function coveredMenuItems(page: Page, toggle: Locator) {
+  await toggle.evaluate((el) => {
+    const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
+    window.scrollBy(0, el.getBoundingClientRect().bottom - box.top + 8);
+  });
+  await toggle.click();
+  const menu = page.getByRole('menu');
+  await expect(menu).toBeVisible();
+  return menu.evaluate((list) => {
+    const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
+    // A menu that opens clear of the box would make this check pass without testing anything.
+    if (list.getBoundingClientRect().bottom <= box.top) return ['(the menu missed the box)'];
+    return [...list.querySelectorAll('[role^="menuitem"]')]
+      .filter((item) => {
+        const where = item.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          where.left + where.width / 2,
+          where.top + where.height / 2,
+        );
+        return !item.contains(hit);
+      })
+      .map((item) => item.textContent?.trim());
+  });
+}
+
+for (const host of ['word', 'excel', 'powerpoint'] as const)
+  test(`${host}: the write menu opens over the request box`, async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 700 });
+    const { result } = await sampleResult(page, host, 'zh-CN');
+    const toggle = result.getByRole('button', { name: '更多写入方式' });
+    expect(await coveredMenuItems(page, toggle)).toEqual([]);
+  });
 
 test('the result editor shows the draft in regular text', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
