@@ -1,6 +1,6 @@
 # One assistant box: a Copilot-style pane for Word, Excel and PowerPoint
 
-Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below and approved 2026-12-14 ("go": the defaults) · phase 4 outlined
+Status: approved 2026-12-13 ("go, 1, yes") · phase 1 detailed below and shipped in #46 · phase 2 detailed below, approved 2026-12-13 ("go": the defaults) and shipped in #49 · phase 3 detailed below, approved 2026-12-14 ("go": the defaults) and shipped in #50 · phase 4 detailed below and approved 2026-12-14 ("go": the defaults)
 
 ## Why
 
@@ -727,11 +727,120 @@ Each task leaves the whole suite green.
 6. **The Chat page goes:** AppHeader, App and `Conversation.tsx`, with their tests ported or retired.
 7. **Docs:** the in-app guide, PRODUCT.md and the changelog (Unreleased, both languages). The README, the illustrated guides and the Pages screenshots wait for phase 4.
 
-## Phase 4: Guides and release (outline)
+## Phase 4: Guides, README, Pages and release
 
-- Retake the English and Chinese illustrated guides (45 and 49 slides), the README and the Pages screenshots.
-- Update the CHANGELOG.
-- Release v0.17.0 when the user says.
+Phases 1–3 changed every screen that the guides, the README and the homepage show. Phase 4 retakes and rewrites them, then prepares v0.17.0. The release ships only on the user's word.
+
+### What's stale today
+
+- **The illustrated guides** (v0.16.0): English, 45 slides with 27 screenshots; Chinese, 49 slides with 29. They teach:
+  - task menus and the four PowerPoint modes (素材生成, 编辑现有, 数据图表, 文案与大纲);
+  - preview-then-confirm writing;
+  - the Chat page.
+- **The README**, in both languages. "Working with documents" and the guide line describe previews, confirmed writes and 编辑现有.
+- **The homepage** (`docs/index.html`, `docs/zh-CN.html`):
+  - `workbench.png`, which both homepages share, shows the old workbench. The three app previews (`office-word.webp`, `office-excel.webp`, `office-powerpoint.webp`) are drawings of a book, a sheet and a deck, with no interface in them;
+  - the features list 表格问答 and material folders;
+  - the four steps end with "Review the preview" and "Confirm the destination".
+- **`docs/POWERPOINT.md`**, the Chinese PowerPoint guide, is written for 素材生成 and 编辑现有.
+- **`docs/TESTING.md`** keeps dated records, which stay as written. Its 跨版本 Office 验收清单 predates the box.
+
+### Decisions made with the user (approved defaults in bold)
+
+The user answered "go" on 2026-12-14, accepting all five defaults. One correction followed the same day: the three app previews turned out to be drawings with no interface, so P4-2 retakes `workbench.png` only.
+
+1. **P4-1 The illustrated guides.** **Rebuild both around the box, in the current deck design, at about 30–34 slides per language.**
+   - Each slide covers one job, with a fresh screenshot and notes (steps and sample prompts).
+   - Kept, with updated text: the workshop sample data, the linked Contents slide, installation, model settings and troubleshooting.
+   - Removed: the slides for screens that are gone. These are the task and workflow choosers, the four modes, preview-then-confirm and the Chat page.
+   - The alternative: keep the 45- and 49-slide structure, retake each screenshot and rewrite slide by slide, turning each removed screen into a slide on its replacement.
+2. **P4-2 The homepage.** **Retake the workbench screenshot to show the box, and rewrite both homepages' text.** (Corrected after approval: the three app previews are drawings with no interface, and they stay.)
+   - The features are rewritten around what you ask for in each app, plus "Ask and follow up".
+   - The four steps become: Connect a model, Select and send, Check the card, Write. Undo reverses a write. A formula over a filled cell, Fill down and slide reorders ask first.
+   - The alternative: retake the images only and keep the text.
+3. **P4-3 The README and `docs/POWERPOINT.md`.** **Rewrite both READMEs' "Working with documents" around the box, and update the guide lines' slide counts. Rewrite `docs/POWERPOINT.md` for the box:**
+   - the two starters;
+   - the plan and deck cards;
+   - Change selected slides;
+   - Chart;
+   - More tools.
+
+   The alternative: the README only, with `POWERPOINT.md` left for later.
+4. **P4-4 `docs/TESTING.md`.** **Keep the dated records. Replace the 跨版本 Office 验收清单 with the box's checks from phases 1–3, for the pending real-Office runs on Mac and Windows.** The alternative: leave TESTING.md as it is.
+5. **P4-5 The release.** **v0.17.0 is a separate release PR after phase 4 merges, following the release convention:**
+   - versions in `package.json`, `package-lock.json` (two fields) and `offline/app/package.json`;
+   - the download links in both READMEs and on both homepages;
+   - the CHANGELOG heading, in both languages.
+
+   **Each of these waits for its own word from the user: merging the release PR, tagging, and publishing the four installers. Running the TESTING.md checklist on one Mac and one Windows machine first is recommended.** The alternative: release without the real-Office run, as for v0.16.x.
+
+### Proposed guide outline (P4-1)
+
+English numbering; the Chinese guide keeps its extra slides where they still apply.
+
+- **Getting started:**
+  - cover and contents;
+  - your first request (select a sentence in Word, 改写润色, 替换选区);
+  - opening the pane or window on Windows, and on Mac;
+  - what happens at each step: Send reads, the card shows the result, the write button writes, Undo reverses.
+- **Model settings:** connect a model; match the protocol; share settings across apps.
+- **The box:**
+  - starters and Auto;
+  - the action button and 换成…;
+  - + for pasted text and files;
+  - the thread and New conversation.
+- **Word:**
+  - a rewrite as tracked changes;
+  - summarize, translate or draft;
+  - a report from files, outline first;
+  - insert or replace.
+- **Excel:** a formula into its cell; Fill down; explain a formula; analyze; a new sheet.
+- **PowerPoint:**
+  - make a deck: the plan card, then build, then append or insert;
+  - template and style;
+  - change selected slides, and what asks first;
+  - a chart from data;
+  - outline, slide text and key points;
+  - More tools.
+- **Ask and follow up:**
+  - asking with or without a selection;
+  - 对话;
+  - 追问 and 含前 N 轮问答;
+  - PowerPoint questions.
+- **Troubleshooting:** a response cut short; a failed write; connection and installation; before sharing.
+
+### How it's built (my calls)
+
+- **Screenshots** come from the app with an office-mode harness, as for v0.16.0. It renders `App` with a bridge that holds the workshop data and routes the model to canned replies. It runs in both languages at the guides' pane width, and the harness is never committed.
+- **The decks** are rebuilt from the git copies of the v0.16.0 decks. They reuse those decks' masters, layouts, slide designs and fonts. The editing is done with python-pptx in a scratch environment.
+- **Checks:**
+  - every slide is rendered to PNG (LibreOffice, with the CJK fonts configured) and reviewed as a contact sheet;
+  - every quoted UI label in the slides and notes must exist in the app's current strings, in its language;
+  - English slides keep 文A out of their text.
+- **`workbench.png`** keeps its name and size (1440×877), and both homepages keep sharing it, in Chinese as today. `tests/pages.test.mjs` and `tests/pages-e2e` keep checking it.
+
+### Testing (phase 4)
+
+- `npm run test:pages`, and `tests/pages.test.mjs` with any homepage text it pins updated.
+- The label check and the contact sheets above.
+- Both decks opened in desktop PowerPoint for Mac, which is installed here, to check that no repair prompt appears. This has been unverified since v0.15.0.
+- A private before/after gallery: the old and new slides, homepages and README sections.
+
+### Task order (phase 4)
+
+1. The screenshot harness and the captures, in both languages.
+2. The English guide.
+3. The Chinese guide.
+4. The homepage, in both languages, with its previews.
+5. The READMEs, `docs/POWERPOINT.md`, TESTING.md's checklist and a changelog line.
+6. Gallery, gates and PR.
+
+The release PR follows on the user's word.
+
+### Risks (phase 4)
+
+- **Two decks of about 30 slides is a large rewrite.** Any UI change before the release makes their screenshots stale again.
+- **The guides describe flows checked only in tests and the browser demo** until the real-Office runs are done.
 
 ## Testing (phase 1)
 

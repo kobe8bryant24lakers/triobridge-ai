@@ -1,0 +1,305 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { posix } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
+
+// The illustrated user guides: what each must keep true whenever its slides change.
+const GUIDES = {
+  en: 'docs/assets/TrioBridge-AI-User-Guide-en.pptx',
+  'zh-CN': 'docs/assets/TrioBridge-AI-User-Guide-zh-CN.pptx',
+};
+const SECTIONS = {
+  en: [
+    'Getting started',
+    'Model settings',
+    'The request box',
+    'Word',
+    'Excel',
+    'PowerPoint',
+    'Ask and follow up',
+    'Troubleshooting',
+  ],
+  'zh-CN': [
+    '开始使用',
+    '模型设置',
+    '输入框',
+    'Word',
+    'Excel',
+    'PowerPoint',
+    '提问与追问',
+    '排查与维护',
+    '成稿优化',
+  ],
+};
+// Screens and buttons the request box replaced; a guide that names them teaches the old add-in.
+const RETIRED = {
+  en: [
+    'Read selection',
+    'Generate a preview',
+    'Chat page',
+    'Table Q&A',
+    'Create from files',
+    'Edit slides',
+  ],
+  'zh-CN': [
+    '对话模式',
+    '表格问答',
+    '编辑现有',
+    '文案与大纲',
+    '素材生成',
+    '「读取选区」',
+    '「生成预览」',
+  ],
+};
+// Where each guide's slide count is quoted, as a pattern whose first group is the count.
+const COUNTS = {
+  en: [
+    ['README.md', /\(PowerPoint, (\d+) slides\)/],
+    ['docs/index.html', /PowerPoint · (\d+) slides · English/],
+  ],
+  'zh-CN': [
+    ['README.zh-CN.md', /（PowerPoint，(\d+) 页）/],
+    ['docs/zh-CN.html', /PowerPoint · (\d+) 页 · 简体中文/],
+  ],
+};
+
+const ROOT = new URL('../', import.meta.url);
+const pad2 = (n) => String(n).padStart(2, '0');
+const decode = (text) =>
+  text
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, '&');
+
+/** Each paragraph's text, its runs joined. */
+function paragraphs(xml) {
+  return [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)]
+    .map(([, body]) =>
+      [...body.matchAll(/<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>/g)].map(([, t]) => decode(t)).join(''),
+    )
+    .filter((line) => line.trim());
+}
+
+/**
+ * Reads a deck in slide order: each slide's label (its first line of text), its text, its
+ * speaker notes (the notes body only) and the 1-based slides its internal links jump to.
+ */
+function readDeck(path) {
+  const zip = unzipSync(new Uint8Array(readFileSync(new URL(path, ROOT))));
+  const file = (name) => (zip[name] ? strFromU8(zip[name]) : '');
+  const rels = (part) => {
+    const xml = file(`${posix.dirname(part)}/_rels/${posix.basename(part)}.rels`);
+    const map = new Map();
+    for (const [tag] of xml.matchAll(/<Relationship\b[^>]*>/g)) {
+      const attr = (name) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? '';
+      map.set(attr('Id'), {
+        type: attr('Type'),
+        target: posix.normalize(posix.join(posix.dirname(part), attr('Target'))),
+      });
+    }
+    return map;
+  };
+  const deckRels = rels('ppt/presentation.xml');
+  const order = [...file('ppt/presentation.xml').matchAll(/<p:sldId\b[^>]*\br:id="([^"]+)"/g)].map(
+    ([, id]) => deckRels.get(id).target,
+  );
+  const position = new Map(order.map((part, i) => [part, i + 1]));
+  return {
+    slides: order.map((part) => {
+      const xml = file(part);
+      const slideRels = rels(part);
+      const lines = paragraphs(xml);
+      const notesPart = [...slideRels.values()].find((r) => r.type.endsWith('/notesSlide'));
+      const notesBody = notesPart
+        ? [...file(notesPart.target).matchAll(/<p:sp>[\s\S]*?<\/p:sp>/g)]
+            .map(([shape]) => shape)
+            .filter((shape) => /<p:ph\b[^>]*type="body"/.test(shape))
+        : [];
+      const links = [...xml.matchAll(/<a:hlinkClick\b[^>]*>/g)]
+        .filter(([tag]) => tag.includes('ppaction://hlinksldjump'))
+        .map(([tag]) => position.get(slideRels.get(/r:id="([^"]+)"/.exec(tag)[1])?.target));
+      return {
+        label: lines[0] ?? '',
+        text: lines.join('\n'),
+        notes: notesBody.flatMap(paragraphs).join('\n'),
+        links,
+      };
+    }),
+  };
+}
+
+/**
+ * The file properties Office keeps for a deck (docProps/app.xml): its slide and notes counts,
+ * and its slide titles, which follow the fonts and themes in TitlesOfParts.
+ */
+function appProps(path) {
+  const zip = unzipSync(new Uint8Array(readFileSync(new URL(path, ROOT))));
+  const xml = strFromU8(zip['docProps/app.xml']);
+  const count = (tag) => Number(new RegExp(`<${tag}>(\\d+)</${tag}>`).exec(xml)?.[1]);
+  const pairs = [
+    ...(/<HeadingPairs>([\s\S]*?)<\/HeadingPairs>/.exec(xml)?.[1] ?? '').matchAll(
+      /<vt:lpstr>([^<]*)<\/vt:lpstr>[\s\S]*?<vt:i4>(\d+)<\/vt:i4>/g,
+    ),
+  ].map(([, name, n]) => [decode(name), Number(n)]);
+  const at = pairs.findIndex(([name]) => name === 'Slide Titles');
+  const skip = pairs.slice(0, at).reduce((sum, [, n]) => sum + n, 0);
+  const parts = [
+    ...(/<TitlesOfParts>([\s\S]*?)<\/TitlesOfParts>/.exec(xml)?.[1] ?? '').matchAll(
+      /<vt:lpstr>([^<]*)<\/vt:lpstr>/g,
+    ),
+  ].map(([, title]) => decode(title));
+  return {
+    slides: count('Slides'),
+    notes: count('Notes'),
+    titleCount: pairs[at]?.[1],
+    titles: parts.slice(skip),
+  };
+}
+
+for (const [lang, path] of Object.entries(GUIDES)) {
+  const { slides } = readDeck(path);
+  const total = slides.length;
+
+  test(`${lang} guide numbers its pages out of its real slide count`, () => {
+    slides.slice(1).forEach((slide, i) => {
+      const page = `${pad2(i + 2)}  /  ${total}`;
+      assert.ok(slide.text.includes(page), `slide ${i + 2} should show "${page}"`);
+    });
+  });
+
+  test(`${lang} guide's Contents rows jump to the first slide of their ranges`, () => {
+    const ranges = [...slides[1].text.matchAll(/(\d{2})–(\d{2})/g)].map(([, a, b]) => [+a, +b]);
+    assert.ok(ranges.length > 0, 'Contents should list page ranges');
+    const sorted = [...ranges].sort((a, b) => a[0] - b[0]);
+    assert.equal(sorted[0][0], 3, 'the first range should start at slide 3');
+    sorted.slice(1).forEach(([start], i) => {
+      assert.equal(start, sorted[i][1] + 1, `range ${start} should follow ${sorted[i][1]}`);
+    });
+    assert.equal(sorted.at(-1)[1], total, 'the last range should end at the last slide');
+    assert.deepEqual(
+      [...new Set(slides[1].links)].sort((a, b) => a - b),
+      sorted.map(([start]) => start),
+    );
+  });
+
+  test(`${lang} guide runs its sections in order`, () => {
+    const labels = slides
+      .slice(2)
+      .map((slide) => slide.label)
+      .filter((label, i, all) => label !== all[i - 1]);
+    assert.deepEqual(labels, SECTIONS[lang]);
+  });
+
+  test(`${lang} guide has speaker notes on every slide after the cover`, () => {
+    slides.slice(1).forEach((slide, i) => {
+      assert.ok(slide.notes.trim(), `slide ${i + 2} should have speaker notes`);
+    });
+  });
+
+  test(`${lang} guide teaches the box, not the retired screens`, () => {
+    slides.forEach((slide, i) => {
+      for (const term of RETIRED[lang]) {
+        assert.ok(!slide.text.includes(term), `slide ${i + 1} text names "${term}"`);
+        assert.ok(!slide.notes.includes(term), `slide ${i + 1} notes name "${term}"`);
+      }
+    });
+  });
+
+  test(`${lang} guide's file properties describe its real slides`, () => {
+    const props = appProps(path);
+    assert.equal(props.slides, total, 'app.xml Slides');
+    assert.equal(props.notes, total, 'app.xml Notes');
+    assert.equal(props.titleCount, total, 'app.xml Slide Titles count');
+    assert.equal(props.titles.length, total, 'app.xml slide titles');
+    props.titles.forEach((title, i) => {
+      assert.ok(slides[i].text.includes(title), `app.xml titles slide ${i + 1} "${title}"`);
+    });
+  });
+
+  test(`${lang} READMEs and homepages quote the guide's real slide count`, () => {
+    for (const [doc, pattern] of COUNTS[lang]) {
+      const quoted = pattern.exec(readFileSync(new URL(doc, ROOT), 'utf8'));
+      assert.ok(quoted, `${doc} should quote the ${lang} guide's slide count`);
+      assert.equal(Number(quoted[1]), total, `${doc} quotes ${quoted[1]} slides`);
+    }
+  });
+}
+
+test('English slides keep 文A out of their text', () => {
+  readDeck(GUIDES.en).slides.forEach((slide, i) => {
+    assert.ok(!slide.text.includes('文A'), `slide ${i + 1} shows 文A`);
+  });
+});
+
+const read = (doc) => readFileSync(new URL(doc, ROOT), 'utf8');
+
+// A Markdown section's text: from its heading line to the next heading at its level or above.
+function section(markdown, heading) {
+  const start = markdown.indexOf(`\n${heading}\n`);
+  assert.ok(start >= 0, `missing "${heading}"`);
+  const level = heading.indexOf(' ');
+  const rest = markdown.slice(start + heading.length + 2);
+  const end = rest.search(new RegExp(`^#{1,${level}} `, 'm'));
+  return end < 0 ? rest : rest.slice(0, end);
+}
+
+test('the READMEs teach the request box, not the retired screens', () => {
+  const en = read('README.md');
+  for (const term of ['Read selection', 'Chat page']) {
+    assert.ok(!en.includes(term), `README.md names "${term}"`);
+  }
+  assert.doesNotMatch(section(en, '## Working with documents'), /preview/i);
+  const zh = read('README.zh-CN.md');
+  for (const term of ['生成预览', '编辑现有', '读取选区']) {
+    assert.ok(!zh.includes(term), `README.zh-CN.md names "${term}"`);
+  }
+});
+
+test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
+  const doc = read('docs/POWERPOINT.md');
+  for (const term of ['做一份 PPT…', '修改选中的页', '数据图表', '更多工具']) {
+    assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
+  }
+  for (const term of ['素材生成', '编辑现有']) {
+    assert.ok(!doc.includes(term), `POWERPOINT.md names "${term}"`);
+  }
+});
+
+// TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old
+// "## 跨版本 Office 验收清单" at da1c638. Only the checklist after them changes.
+const RECORDS_SHA256 = 'ea9d64184a525a8d47e143d8f4a37e330c0ce9e6aa83f851de435f38e831b75b';
+
+test('TESTING.md keeps its dated records and checks the request box in real Office', () => {
+  const doc = read('docs/TESTING.md');
+  assert.ok(!doc.includes('## 跨版本 Office 验收清单'), 'the old checklist is still there');
+  const at = doc.indexOf('\n## 输入框：真实 Office 验收清单\n');
+  assert.ok(at > 0, 'TESTING.md should have the request box checklist');
+  const records = doc.slice(0, at + 1);
+  assert.equal(createHash('sha256').update(records).digest('hex'), RECORDS_SHA256);
+});
+
+// The checklist's rows for no model and no selection quote what the app shows, so a tester can
+// tell a pass from a fail. Each message must still be in the app's source.
+const CHECKLIST_MESSAGES = [
+  ['src/components/assistant/Assistant.tsx', '连接你的模型后即可开始。'],
+  ['src/office/bridge.ts', '没有读取到内容。请先在文档中选中文字或单元格。'],
+];
+
+test('TESTING.md quotes the messages the app shows with no model and no selection', () => {
+  const doc = read('docs/TESTING.md');
+  const checklist = doc.slice(doc.indexOf('\n## 输入框：真实 Office 验收清单\n'));
+  for (const [source, message] of CHECKLIST_MESSAGES) {
+    assert.ok(read(source).includes(message), `${source} no longer shows "${message}"`);
+    assert.ok(checklist.includes(`“${message}”`), `the checklist should quote "${message}"`);
+  }
+});
+
+test("the changelog's Unreleased notes say the guides teach the box, in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## Unreleased').split('### 简体中文');
+  assert.match(en, /illustrated user guides/i);
+  assert.match(zh, /图解使用指南/);
+});

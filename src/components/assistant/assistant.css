@@ -209,6 +209,8 @@ textarea.assistant-input:disabled {
 }
 .assistant-run :is(.action-footer, .ppt-insert-bar) {
   position: static;
+  /* Unpinned, it needs no layer of its own: one under the box's would hide its menu's items. */
+  z-index: auto;
   padding-bottom: 0;
 }
 /* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
