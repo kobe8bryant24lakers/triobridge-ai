@@ -1,4 +1,5 @@
 import type { ReactNode, Ref, RefObject } from 'react';
+import { isAnswer } from '../../core/tasks';
 import { t } from '../../i18n';
 import type {
   FormulaTarget,
@@ -210,7 +211,8 @@ export function ResultCard({
                 </li>
               ))}
             </ol>
-          ) : host === 'word' && task.output === 'text' ? (
+          ) : // Word's text, and answers in every app, read as formatted text.
+          (host === 'word' || isAnswer(task)) && task.output === 'text' ? (
             <WordTextPreview text={text} className="result-text" />
           ) : (
             <pre className={`result-text${task.output === 'formula' ? ' formula-text' : ''}`}>

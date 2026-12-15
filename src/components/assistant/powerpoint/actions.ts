@@ -42,7 +42,7 @@ export function cardTask(kind: CardKind): TaskSpec {
   };
 }
 
-/** The pill's PowerPoint actions, in order: deck, slides, outline, rewrite, organize, chart. */
+/** The pill's PowerPoint actions, in order: deck, slides, outline, rewrite, organize, ask, chart. */
 export function pptActions(): TaskSpec[] {
   return [cardTask('deck'), cardTask('slides'), ...assistantTasks('powerpoint'), cardTask('chart')];
 }

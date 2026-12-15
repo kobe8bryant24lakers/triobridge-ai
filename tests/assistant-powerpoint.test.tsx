@@ -113,6 +113,7 @@ describe('the PowerPoint box', () => {
       '演示大纲',
       '改写文案',
       '整理要点',
+      '提问',
       '数据图表',
     ]);
   });
@@ -359,6 +360,7 @@ describe('the PowerPoint box', () => {
       'Presentation Outline',
       'Rewrite Slide Text',
       'Organize Key Points',
+      'Ask',
       'Chart',
     ]);
   });

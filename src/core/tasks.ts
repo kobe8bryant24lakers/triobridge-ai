@@ -117,13 +117,16 @@ export const TASKS: Record<HostKind, TaskSpec[]> = {
       },
       {
         id: 'ask',
-        label: t('表格问答', 'Table Q&A'),
-        description: t('围绕选中的数据提出问题。', 'Ask a question about selected data.'),
+        label: t('提问', 'Ask'),
+        description: t(
+          '针对选中的数据提问，或问任何问题。',
+          'Ask about the selected data, or ask anything.',
+        ),
         instruction: t(
           '只根据给定表格回答用户问题，引用相关行列，区分事实和推断。values 是原始值，displayValues 是格式化显示值；计算使用原始值，日期与百分比结合显示值理解。选区外引用未提供时明确指出，不得假设已读取其他工作表，不得编造计算结果。',
           'Answer using only the supplied table. Cite relevant rows and columns, and distinguish facts from inferences. Use values (raw data) for calculations and displayValues for formatted dates and percentages. If references outside the selection are missing, say so. Do not assume access to other sheets or invent results.',
         ),
-        needsSource: true,
+        needsSource: false,
         needsInstruction: true,
         output: 'text',
       },
@@ -201,8 +204,11 @@ export const TASKS: Record<HostKind, TaskSpec[]> = {
   },
 };
 
-/** The assistant's extra Word task: a question about the selection, or any question. */
-export function wordAskTask(): TaskSpec {
+/**
+ * The assistant's Ask for Word and PowerPoint: a question about what was read, or any
+ * question. Excel's Ask is its own, with the table prompt.
+ */
+export function askTask(): TaskSpec {
   return {
     id: 'ask',
     label: t('提问', 'Ask'),
@@ -221,11 +227,16 @@ export function wordAskTask(): TaskSpec {
 }
 
 /**
- * The text tasks the assistant offers: Word adds Ask; Excel's and PowerPoint's are their
- * workbench tasks. PowerPoint's pill adds its card actions around these.
+ * The text tasks the assistant offers: Word and PowerPoint add Ask; Excel's Ask is among its
+ * own. PowerPoint's pill adds its card actions around these.
  */
 export function assistantTasks(host: HostKind): TaskSpec[] {
-  return host === 'word' ? [...TASKS.word, wordAskTask()] : TASKS[host];
+  return host === 'excel' ? TASKS.excel : [...TASKS[host], askTask()];
+}
+
+/** An answer: Ask, or Chat, which answers without reading the document. */
+export function isAnswer(task: Pick<TaskSpec, 'id'>): boolean {
+  return task.id === 'ask' || task.id === 'chat';
 }
 
 export function buildMessages(

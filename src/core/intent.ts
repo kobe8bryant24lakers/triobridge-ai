@@ -150,6 +150,9 @@ function choosePowerPointTask(request: string, context: ReadContext): TaskChoice
   if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))
     return { taskId: 'rewrite', reason: 'rewrite' };
   if (context.files) return { taskId: 'deck', reason: 'files' };
+  // A question takes only what would otherwise change the selected slides: every job word
+  // above wins, so "能帮我做一份 PPT 吗？" still plans a deck.
+  if (isQuestion(request)) return { taskId: 'ask', reason: 'question' };
   return { taskId: 'slides', reason: 'default' };
 }
 

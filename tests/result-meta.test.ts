@@ -136,6 +136,18 @@ describe('writeOptions: the main way to use a result', () => {
     });
   });
 
+  it('answers offer Copy and never Replace selection, in every app', () => {
+    for (const host of ['word', 'excel', 'powerpoint'] as const) {
+      const ask = assistantTasks(host).find((candidate) => candidate.id === 'ask')!;
+      const canReplace = bridge(host);
+      canReplace.capabilities.replace = true;
+      const options = writeOptions(ask, canReplace, selection);
+      expect(options.primary, host).toBeUndefined();
+      expect(options.copyPrimary, host).toBe(true);
+      expect(options.insert, host).toBe(host === 'word');
+    }
+  });
+
   it('inserts a Word report', () => {
     expect(writeOptions(task('word', 'report'), bridge('word'), undefined).primary).toEqual({
       kind: 'document',
