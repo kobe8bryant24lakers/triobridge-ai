@@ -8,6 +8,7 @@ import {
   buildEditingFollowUp,
   type EditingTurn,
 } from '../../core/editing-conversation';
+import { checkAnswer, generalMessages } from '../../core/conversation';
 import { checkFigures } from '../../core/figures';
 import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
@@ -40,6 +41,7 @@ import {
   MAX_SOURCE_LENGTH,
   assistantTasks,
   buildMessages,
+  isAnswer,
 } from '../../core/tasks';
 import type {
   FormulaTarget,
@@ -105,6 +107,7 @@ import {
   isTextReadError,
   readSlides,
   slidesLabel,
+  slidesText,
   type ChartSource,
 } from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
@@ -728,6 +731,21 @@ export function Assistant({
           else readError = officeError(error);
         }
       }
+      // A PowerPoint question with no text selected reads the selected slides' text instead.
+      // With nothing to read there either, it is answered generally: no error to show.
+      if (host === 'powerpoint' && runTask?.id === 'ask' && !source && noText) {
+        readError = undefined;
+        if (bridge.presentation?.capabilities.read) {
+          try {
+            const slides = await readSlides(bridge.presentation, words);
+            if (disposed.current) return;
+            source = slidesText(slides);
+            context = { label: () => slidesLabel(slides), text: source };
+          } catch {
+            if (disposed.current) return;
+          }
+        }
+      }
       // Word's rules look at what was read, and at the files attached.
       if (!runTask) {
         const choice = chooseTask('word', words, {
@@ -903,12 +921,11 @@ export function Assistant({
     let succeeded = false;
     const refining = refine !== undefined;
     try {
-      const textMessages = buildMessages(
-        run.task,
-        run.source,
-        run.instruction,
-        languageName(run.language),
-      );
+      // An answer with nothing read goes on the general path: the guidance and the question.
+      const general = isAnswer(run.task) && !run.source.trim();
+      const textMessages = general
+        ? generalMessages(bridge.host, run.instruction)
+        : buildMessages(run.task, run.source, run.instruction, languageName(run.language));
       // A report with files or an outline goes to the model with its files; refinements
       // build on the files and the words, not the outline.
       const usesFiles =
@@ -954,6 +971,7 @@ export function Assistant({
       if (controller.signal.aborted || disposed.current) return;
       // A model's table keeps its rows when a total or dropdown it proposed doesn't fit them.
       const kept = run.task.output === 'table' ? dropInvalidTableExtras(reply) : reply;
+      if (isAnswer(run.task)) checkAnswer(kept);
       // An invalid refinement must not replace a usable draft or enter its history.
       if (refining) checkRefined(run.task.output, kept);
       // A report made with files follows its outline, if any, and cites checked files only;

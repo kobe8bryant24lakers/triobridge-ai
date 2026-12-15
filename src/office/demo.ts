@@ -1,5 +1,6 @@
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
 import { parseFormula, parseOutline } from '../core/output';
+import { isAnswer } from '../core/tasks';
 import type { HostBridge, HostKind, TaskSpec } from '../core/types';
 import {
   parseReport,
@@ -185,7 +186,7 @@ export async function demoComplete(
   instruction: string,
   signal: AbortSignal,
   scenario: DemoScenario = 'basic',
-  /** The app asking: Word's Ask answers about its text, Excel's about its table. */
+  /** The app asking: each app's Ask answers about its own sample. */
   host?: HostKind,
 ): Promise<string> {
   await new Promise<void>((resolve, reject) => {
@@ -204,6 +205,17 @@ export async function demoComplete(
     signal.addEventListener('abort', abort, { once: true });
   });
   const sample = getComplexSamples();
+  // A question with nothing read: the demo can't answer it, and says so.
+  if (isAnswer(task) && !source.trim())
+    return t(
+      '演示回答\n\n这是演示模型的固定回答，未调用 AI。连接你的模型后，这里会直接回答问题，也能解答插件怎么用。',
+      'Demo answer\n\nThis is a fixed answer from the demo model. No model was called. Connect your model for real answers, including how to use this add-in.',
+    );
+  if (host === 'powerpoint' && task.id === 'ask')
+    return t(
+      '演示回答\n\n• 这一页先讲季度回顾，再列出响应效率和入门指南两项进展，结构清楚。\n• 可以把标题改成一句结论，让听众一眼看到重点。\n\n这是固定演示回答，未调用 AI。',
+      'Demo answer\n\n• The slide opens with the quarterly review, then lists two results: faster responses and the onboarding guide. The structure is clear.\n• Consider a title that states the conclusion, so the audience sees the point at once.\n\nThis is a fixed demo answer. No model was called.',
+    );
   if (host === 'word' && task.id === 'ask')
     return t(
       '演示回答\n\n• 客户反馈的平均响应时间从 24 小时缩短到 8 小时。\n• 新版入门指南已上线，帮助新用户更快完成配置。\n\n这是固定演示回答，未调用 AI。',

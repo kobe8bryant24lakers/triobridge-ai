@@ -267,6 +267,23 @@ describe('the assistant task lists', () => {
     expect(ask.instruction).toContain('不要声称读取了文档');
   });
 
+  it('the demo answers PowerPoint questions about its slides, and general questions with a sample', async () => {
+    const signal = new AbortController().signal;
+    const slides = await demoComplete(
+      askTask(),
+      DEMO_SOURCES.powerpoint,
+      '这页讲清楚了吗？',
+      signal,
+      'basic',
+      'powerpoint',
+    );
+    expect(slides).not.toContain('华东');
+    expect(slides).toContain('未调用 AI');
+    const general = await demoComplete(askTask(), '', '这个插件怎么用？', signal, 'basic', 'word');
+    expect(general).toContain('这是演示模型的固定回答，未调用 AI');
+    expect(general).not.toContain('24 小时');
+  });
+
   it('the demo answers a Word question about its sample, not with Excel figures', async () => {
     const answer = await demoComplete(
       askTask(),
