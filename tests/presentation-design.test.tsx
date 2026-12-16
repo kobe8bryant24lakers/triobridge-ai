@@ -68,7 +68,7 @@ describe('post-generation editing', () => {
     expect(apply).not.toHaveBeenCalled();
     await user.click(screen.getByText('微调所选主题'));
     await user.selectOptions(screen.getByLabelText('标题字体'), 'Georgia');
-    await user.click(screen.getByRole('button', { name: '更新生成预览' }));
+    await user.click(screen.getByRole('button', { name: '更新整稿预览' }));
     expect(apply).toHaveBeenCalledWith({ ...themes[1], headingFont: 'Georgia' });
     expect(() =>
       parseThemes(JSON.stringify({ themes: [themes[0], themes[0], themes[0]] })),

@@ -50,7 +50,7 @@ const RETIRED = {
     '文案与大纲',
     '素材生成',
     '「读取选区」',
-    '「生成预览」',
+    '生成预览',
   ],
 };
 // Where each guide's slide count is quoted, as a pattern whose first group is the count.
@@ -264,9 +264,14 @@ test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   for (const term of ['做一份 PPT…', '修改选中的页', '数据图表', '更多工具']) {
     assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
   }
-  for (const term of ['素材生成', '编辑现有']) {
+  for (const term of ['素材生成', '编辑现有', '生成预览']) {
     assert.ok(!doc.includes(term), `POWERPOINT.md names "${term}"`);
   }
+});
+
+test('POWERPOINT.md quotes the quick-theme button as the app labels it', () => {
+  assert.ok(read('src/components/ThemeDesigner.tsx').includes("t('更新整稿预览', "));
+  assert.ok(read('docs/POWERPOINT.md').includes('「更新整稿预览」'));
 });
 
 // TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old
