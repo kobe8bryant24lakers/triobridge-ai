@@ -210,8 +210,8 @@ export function assertSnapshotUnchanged(before: PresentationSnapshot, now: Prese
   )
     throw new Error(
       t(
-        '页面、选区或内容已变化，尚未应用改动。请重新读取并生成方案。',
-        'The slides, selection or content changed. No changes were applied. Read the slides again and generate a new proposal.',
+        '页面或内容已变化，尚未应用改动。请重新读取并生成方案。',
+        'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
       ),
     );
 }

@@ -239,11 +239,11 @@ async function applyEdits(
   });
   if (proposal.slideOrder && !supports('1.8'))
     throw new Error('当前 PowerPoint 不支持页面重排，请更新 Office。');
-  // Re-read every scoped object before any writes, including style/geometry and page order.
-  assertSnapshotUnchanged(
-    snapshot,
-    (await readPresentation(snapshot.scope, undefined, snapshot)).snapshot,
-  );
+  // Before any writes, re-read the slides the proposal was made from, by ID: every object with
+  // its style, geometry and text, and the deck's page order and size. Reading them by ID under
+  // the 'all' scope leaves out what PowerPoint has selected now, which may have moved since Send.
+  const reviewed = snapshot.slides.map((s) => s.id);
+  assertSnapshotUnchanged(snapshot, (await readPresentation('all', reviewed, snapshot)).snapshot);
   let started = false;
   try {
     await PowerPoint.run(async (ctx) => {

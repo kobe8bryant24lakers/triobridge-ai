@@ -367,7 +367,11 @@ internal class Office
         catch (COMException) { ids.Clear(); }
         return ids;
     }
-    static Dictionary<string, object> Snapshot(dynamic app, string scope)
+    // What Apply says when the slides a proposal was made from changed or were deleted. Office.js
+    // says the same, and neither names the selection: Apply does not read it.
+    const string SlidesChanged = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
+    const string SlideDeleted = "目标页面已经删除，请重新读取。";
+    static Dictionary<string, object> Snapshot(dynamic app, string scope, List<string> reviewed = null)
     {
         dynamic doc = app.ActivePresentation, win = app.ActiveWindow;
         var ids = new List<string>();
@@ -375,7 +379,13 @@ internal class Office
             ids.Add(S(slide.SlideID));
         Check(ids.Count <= 500, "演示稿超过 500 页。");
         var chosen = new List<string>();
-        if (scope == "all")
+        if (reviewed != null)
+        {
+            // Apply reads the slides the proposal was made from, by ID, whatever is selected now.
+            Check(reviewed.All(id => ids.Contains(id)), SlideDeleted);
+            chosen.AddRange(reviewed);
+        }
+        else if (scope == "all")
             chosen.AddRange(ids);
         else
         {
@@ -384,7 +394,8 @@ internal class Office
         }
         Check(chosen.Count <= 60, "每次最多编辑 60 页。");
         var selected = new List<string>();
-        if (scope == "selected" && chosen.Count == 1 && (win.Selection.Type == 2 || win.Selection.Type == 3))
+        if (reviewed == null && scope == "selected" && chosen.Count == 1 &&
+            (win.Selection.Type == 2 || win.Selection.Type == 3))
         {
             try
             {
@@ -555,7 +566,12 @@ internal class Office
         }
         Check(op == "edit", "未知 PowerPoint 操作。");
         var snapshot = D(q["snapshot"]);
-        Same(snapshot, Snapshot(app, S(snapshot["scope"])));
+        // The guard above checked the presentation. The slides the proposal was made from, read by
+        // ID, with the deck's slide order and size, must be as they were; the selection does not matter.
+        var reviewedIds = A(snapshot["slides"]).Select(slide => S(D(slide)["id"])).ToList();
+        Dictionary<string, object> now = Snapshot(app, S(snapshot["scope"]), reviewedIds);
+        Same(new object[] { snapshot["slideIds"], snapshot["size"], snapshot["slides"] },
+             new object[] { now["slideIds"], now["size"], now["slides"] }, SlidesChanged);
         var proposal = D(q["proposal"]);
         var changes = A(proposal["changes"]);
         var undo = new Stack<Action>();
