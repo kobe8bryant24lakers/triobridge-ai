@@ -23,7 +23,7 @@ import {
   tableTotalLabel,
 } from '../core/structured-output';
 
-const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';
+const CHANGED = '目标内容或选区在读取后已经变化。请重新选中内容后再发送。';
 const MAX_CELLS = 2000;
 /** Reading found no selected text. */
 export const NO_SELECTION = '没有读取到内容。请先在文档中选中文字或单元格。';

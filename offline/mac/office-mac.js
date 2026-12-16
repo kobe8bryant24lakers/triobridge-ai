@@ -33,7 +33,7 @@ function wordDocument(a, key) {
   const keys = wordDocumentKeys(a);
   const matches = keys.filter((entry) => entry[1] === key[1]);
   if (!key[1] || matches.length !== 1)
-    fail('无法唯一定位目标 Word 文档，请关闭重复副本后重新读取。');
+    fail('无法唯一定位目标 Word 文档，请关闭重复副本后重试。');
   same(key, matches[0]);
   // A short byName() key can fail after Save As, and an index moves when Word
   // opens the import. Word accepts the complete HFS filename as its document key.
@@ -48,7 +48,7 @@ function wordDocument(a, key) {
     // serve as the alternate key. Never use an ambiguous same-name document.
     if (Number(error.errorNumber) !== -1728) throw error;
     if (keys.filter((entry) => entry[0] === key[0]).length !== 1)
-      fail('无法唯一定位目标 Word 文档，请关闭同名副本后重新读取。');
+      fail('无法唯一定位目标 Word 文档，请关闭同名副本后重试。');
     doc = a.documents.byName(key[0]);
   }
   same(key, documentKey(doc));
@@ -138,7 +138,7 @@ function word(a, q) {
           Number(error.errorNumber) === -1728 ||
           /(?:^|\D)-1728(?:$|\D)/.test(String(error.message))
         )
-          fail('Word 无法定位这份文档的文字范围。请保存并重新打开该文档，再重新读取选区。');
+          fail('Word 无法定位这份文档的文字范围。请保存并重新打开该文档，选中内容后再发送。');
         throw error;
       }
     };
@@ -149,7 +149,7 @@ function word(a, q) {
       String(selected.content() || '') !== target.text ||
       (story && !a.isEquivalent(selected, { textRange: sel.textObject }))
     )
-      fail('无法确认选区的文字范围，请重新读取并确认写入位置。');
+      fail('无法确认选区的文字范围。请重新选中内容后再发送。');
     const destinationStart = q.kind === 'insert' ? target.guard.end : target.guard.start;
     let destinationEnd = target.guard.end;
     let prefixMark;
@@ -185,7 +185,7 @@ function word(a, q) {
         JSON.stringify(openedKey) !== JSON.stringify(documentKey(source)) &&
         JSON.stringify(openedKey) !== JSON.stringify(target.guard.doc)
       )
-        fail('目标文档已改变，请重新读取并确认写入位置。');
+        fail('目标文档已改变。请重新选中内容后再发送。');
       // Word's range commands can move the active selection even when passed a
       // document-rooted range. Prepare paragraphs only while the source is active.
       a.activateObject(source);
@@ -221,7 +221,7 @@ function word(a, q) {
         String(destination.content() || '') !== expected ||
         (story && !a.inStory(destination, { textRange: sel.textObject }))
       )
-        fail('写入位置的段落边界已改变，请重新读取并确认写入位置。');
+        fail('写入位置的段落边界已改变。请重新选中内容后再发送。');
       wordDocument(a, target.guard.doc);
       destination.formattedText = content.formattedText;
     } finally {

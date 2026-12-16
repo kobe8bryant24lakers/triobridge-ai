@@ -154,7 +154,7 @@ internal class Office
             Check((int)content.End > (int)content.Start, "格式化内容为空，请重新生成。");
             string activeName = S(app.ActiveDocument.FullName);
             Check(activeName == S(doc.FullName) || activeName == S(source.FullName),
-                  "目标文档已改变，请重新读取并确认写入位置。");
+                  "目标文档已改变。请重新选中内容后再发送。");
             if (activeName != S(doc.FullName))
                 window.Activate();
             dynamic current = app.Selection.Range;
@@ -163,7 +163,7 @@ internal class Office
             if (kind == "replace")
                 Check(PlainWordRange(current, S(current.Text)), "请只选择普通文字。");
             Check(S(destination.Text) == expectedDestination,
-                  "写入位置的段落边界已改变，请重新读取并确认写入位置。");
+                  "写入位置的段落边界已改变。请重新选中内容后再发送。");
             // One formatted assignment replaces/inserts the range. Never clear the
             // original selection before opening or converting the generated file.
             destination.FormattedText = content.FormattedText;

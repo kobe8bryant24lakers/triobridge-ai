@@ -46,8 +46,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   'Office 初始化失败，请重新打开加载项。': 'Office could not initialize. Reopen the add-in.',
   '当前宿主不受支持，请在 Word、Excel 或 PowerPoint 中打开此加载项。':
     'This host is unsupported. Open the add-in in Word, Excel or PowerPoint.',
-  '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。':
-    'The target or selection changed. Read it again, then preview and confirm the write.',
+  '目标内容或选区在读取后已经变化。请重新选中内容后再发送。':
+    'The target or selection changed after it was read. Select the content again and send.',
   '没有读取到内容。请先在文档中选中文字或单元格。':
     'The selection is empty. Select text or cells in the document first.',
   '选区内容超过 30,000 字符，请缩小选区。':
@@ -158,12 +158,12 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '无法确认格式化内容的段落边界。':
     'The boundaries of the formatted paragraph could not be verified.',
   '格式化内容为空，请重新生成。': 'The formatted content is empty. Generate the result again.',
-  '目标文档已改变，请重新读取并确认写入位置。':
-    'The target document changed. Read and confirm the insertion point again.',
+  '目标文档已改变。请重新选中内容后再发送。':
+    'The target document changed. Select the content again and send.',
   '文档为只读，请打开可编辑副本。': 'The document is read-only. Open an editable copy.',
   '请只选择普通文字。': 'Select plain text only.',
-  '写入位置的段落边界已改变，请重新读取并确认写入位置。':
-    'The paragraph boundaries at the insertion point changed. Read and confirm the target again.',
+  '写入位置的段落边界已改变。请重新选中内容后再发送。':
+    'The paragraph boundaries at the insertion point changed. Select the content again and send.',
   '请在 Word 中先选中文字。': 'Select text in Word first.',
   'Word · 当前选区': 'Word · current selection',
   '选区包含文档对象，可保留原文并在选区后插入结果。':
@@ -228,20 +228,20 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'The document, selection or content changed. Read the target again and confirm the insertion point.',
   '选区文字过长，请缩小选区再读取。':
     'The selected text is too long. Select a shorter passage and read it again.',
-  '无法唯一定位目标 Word 文档，请关闭重复副本后重新读取。':
-    'Several open copies match the target document. Close the duplicates and read it again.',
-  '无法唯一定位目标 Word 文档，请关闭同名副本后重新读取。':
-    'Several open documents have the same name. Close the duplicates and read the intended document again.',
+  '无法唯一定位目标 Word 文档，请关闭重复副本后重试。':
+    'Several open copies match the target document. Close the duplicates and try again.',
+  '无法唯一定位目标 Word 文档，请关闭同名副本后重试。':
+    'Several open documents have the same name. Close the duplicates and try again.',
   '请在 Word 中先选中需要处理的文字。': 'Select the text to work on in Word first.',
   '选区包含表格、域或其他文档对象，可以读取并在选区后插入结果。':
     'The selection includes tables, fields or other objects. Read the content and insert after it to keep the original.',
   '这段选区包含特殊对象，请使用插入。': 'The selection contains special objects. Choose Insert.',
   '无法确认此处的文字范围，请在正文中插入格式化内容。':
     'The text range could not be verified. Insert the formatted content in the document body.',
-  'Word 无法定位这份文档的文字范围。请保存并重新打开该文档，再重新读取选区。':
-    'Word could not locate this document’s text range. Save and reopen the document, then read the selection again.',
-  '无法确认选区的文字范围，请重新读取并确认写入位置。':
-    'The text range could not be verified. Read and confirm the insertion point again.',
+  'Word 无法定位这份文档的文字范围。请保存并重新打开该文档，选中内容后再发送。':
+    'Word could not locate this document’s text range. Save and reopen the document, then select the content and send again.',
+  '无法确认选区的文字范围。请重新选中内容后再发送。':
+    'The text range could not be verified. Select the content again and send.',
   '格式化临时文档已打开，请重新生成。':
     'The temporary formatted document is already open. Generate the result again.',
   '无法唯一定位格式化临时文档，请重新生成。':

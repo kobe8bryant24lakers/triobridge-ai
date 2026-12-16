@@ -261,8 +261,8 @@ export function buildMessages(
   if (source.length > MAX_SOURCE_LENGTH)
     throw new Error(
       t(
-        '选区内容超过 30,000 字符，请缩小选区后重新读取。',
-        'The selection exceeds 30,000 characters. Select a smaller range and read it again.',
+        '选区内容超过 30,000 字符，请缩小选区后再发送。',
+        'The selection exceeds 30,000 characters. Select a smaller range and send again.',
       ),
     );
   if (instruction.length > MAX_INSTRUCTION_LENGTH)
