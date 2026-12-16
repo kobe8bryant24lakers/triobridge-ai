@@ -127,7 +127,13 @@ export function createOfficeSession(
         return { token: remember({ guard, target, kind: 'presentation-insert' }), target };
       }
       const entry = targets.get(data.token);
-      if (action !== 'create' && !entry) throw Error('写入位置已过期，请重新读取。');
+      // PowerPoint keeps its wording for now: More tools still reads slides before writing.
+      if (action !== 'create' && !entry)
+        throw Error(
+          host === 'powerpoint'
+            ? '写入位置已过期，请重新读取。'
+            : '写入位置已过期。请重新选中内容后再发送。',
+        );
       if (action === 'write' && entry.canWrite) {
         const wordText = host === 'word' && ['replace', 'insert'].includes(entry.kind);
         if (

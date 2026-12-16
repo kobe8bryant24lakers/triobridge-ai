@@ -7,7 +7,7 @@
   <ProviderName>TrioBridge AI</ProviderName>
   <DefaultLocale>zh-CN</DefaultLocale>
   <DisplayName DefaultValue="TrioBridge AI · 三桥 AI" />
-  <Description DefaultValue="在 Word、Excel、PowerPoint 中连接自己的模型，生成预览并确认写入。不要求 Microsoft 365 订阅。" />
+  <Description DefaultValue="在 Word、Excel、PowerPoint 中连接自己的模型：在输入框提出要求，先看结果，再写入文档。不要求 Microsoft 365 订阅。" />
   <IconUrl DefaultValue="https://localhost:3000/icon-32.png" />
   <HighResolutionIconUrl DefaultValue="https://localhost:3000/icon-80.png" />
   <SupportUrl DefaultValue="https://github.com/kobe8bryant24lakers/triobridge-ai" />

@@ -111,7 +111,7 @@ export function ThemeDesigner({
     ? t('当前 PowerPoint', 'Open PowerPoint presentation')
     : kind === 'copy'
       ? t('PPTX 工作副本', 'PPTX working copy')
-      : t('生成预览', 'Generated preview');
+      : t('整稿预览', 'Deck preview');
   const specificPages =
     target?.scope === 'selected'
       ? target.slides.map((slide) => slide.index + 1)
@@ -143,8 +143,8 @@ export function ThemeDesigner({
       if (kind === 'draft' && !liveFromDraft) {
         runtime.notify(
           t(
-            `已更新 ${count} 页生成预览的主题。`,
-            `Updated the theme for ${englishCount(count, 'slide')} in the generated preview.`,
+            `已更新整稿预览中 ${count} 页的主题。`,
+            `Updated the theme for ${englishCount(count, 'slide')} in the deck preview.`,
           ),
         );
       } else {
@@ -268,7 +268,7 @@ export function ThemeDesigner({
                 <option value="default">
                   {kind === 'copy'
                     ? t('整个 PPTX 工作副本', 'Entire PPTX working copy')
-                    : t('生成预览', 'Generated preview')}
+                    : t('整稿预览', 'Deck preview')}
                 </option>
                 {kind === 'copy' ? (
                   <option value="one">
@@ -536,8 +536,8 @@ export function ThemeDesigner({
               {kind === 'draft' && !canStyleHost && (
                 <p className="field-help">
                   {t(
-                    '此入口只能更新生成预览。要调整现有页面，请在「更多工具 › 工作副本」打开 PPTX。',
-                    'This entry updates the preview. To style existing slides, open a PPTX in More tools › Working copy.',
+                    '此入口只能更新整稿预览。要调整现有页面，请在「更多工具 › 工作副本」打开 PPTX。',
+                    'This entry updates the deck preview. To style existing slides, open a PPTX in More tools › Working copy.',
                   )}
                 </p>
               )}
@@ -562,7 +562,7 @@ export function ThemeDesigner({
                   onClick={() => void applyTheme(selectedTheme)}
                 >
                   {kind === 'draft' && !liveFromDraft
-                    ? t('更新生成预览', 'Update generated preview')
+                    ? t('更新整稿预览', 'Update deck preview')
                     : t('应用主题', 'Apply theme')}
                 </button>
                 {kind === 'draft' && canStyleHost && !liveFromDraft && (

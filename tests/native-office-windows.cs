@@ -343,7 +343,8 @@ internal class WindowsOfficeTests
         Check(app.Documents.OpenCalls == 1 && app.Documents.Imported.CloseCalls == 1,
               description + " must open and close one private import document.");
     }
-    static void RejectWordChange(Action<TestWordApplication> change, string description)
+    static void RejectWordChange(Action<TestWordApplication> change, string description,
+                                 string message = null)
     {
         var app = WordApp();
         var prepared = WordPrepare(app);
@@ -351,7 +352,12 @@ internal class WindowsOfficeTests
         string before = app.ActiveDocument.Body;
         bool rejected = false;
         try { WordWrite(app, prepared, "replace", "replacement"); }
-        catch (InvalidOperationException) { rejected = true; }
+        catch (InvalidOperationException e)
+        {
+            rejected = true;
+            Check(message == null || e.Message == message,
+                  description + " must say: " + message + " It said: " + e.Message);
+        }
         Check(rejected, description + " must reject Word replacement.");
         Check(app.ActiveDocument.Body == before && app.ActiveDocument.Writes == 0,
               description + " must not mutate Word content.");
@@ -377,10 +383,13 @@ internal class WindowsOfficeTests
         Check(plain.ActiveDocument.Body == "before new text after\r" &&
               plain.ActiveDocument.Writes == 1 && plain.ActiveDocument.PlainWrites == 1,
               "Plain selection replacement must preserve surrounding text in one write.");
-        RejectWordChange(a => a.ActiveDocument.FullName = "Other.docx", "Document change");
-        RejectWordChange(a => a.ActiveWindow.HWND = 456, "Window change");
-        RejectWordChange(a => a.Selection.Range.Start++, "Selection change");
-        RejectWordChange(a => a.ActiveDocument.Body = "before modified after\r", "Selected text change");
+        // The request box reads the selection on Send, so a change sends the person back there.
+        const string changed = "文档、选区或内容已变化。请重新选中内容后再发送。";
+        RejectWordChange(a => a.ActiveDocument.FullName = "Other.docx", "Document change", changed);
+        RejectWordChange(a => a.ActiveWindow.HWND = 456, "Window change", changed);
+        RejectWordChange(a => a.Selection.Range.Start++, "Selection change", changed);
+        RejectWordChange(a => a.ActiveDocument.Body = "before modified after\r", "Selected text change",
+                         changed);
         RejectWordChange(a => a.ActiveDocument.ReadOnly = true, "Read-only document");
         RejectWordChange(a => a.Selection.Range.Tables.Count = 1, "Protected table selection");
         RejectWordChange(a => a.Selection.Range.Fields.Count = 1, "Protected field selection");

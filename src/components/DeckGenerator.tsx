@@ -1088,7 +1088,7 @@ export function DeckGenerator({
         </label>
       </div>
       <fieldset disabled={busy} className="deck-style-choice">
-        <legend>{t('风格', 'Style')}</legend>
+        <legend>{t('风格', 'Look')}</legend>
         {DECK_STYLES.map((style) => (
           <label key={style}>
             <input

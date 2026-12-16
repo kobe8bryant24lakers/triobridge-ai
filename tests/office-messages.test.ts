@@ -1,0 +1,160 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TASKS, buildMessages } from '../src/core/tasks';
+import { setUiLanguage } from '../src/i18n';
+import { createDemoBridge } from '../src/office/demo';
+import { officeUiMessages } from '../src/office/ui-messages';
+
+const source = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
+
+// Messages only the request box's Word and Excel paths show. The box has no Read, Preview or
+// confirm-the-position step: Send reads the selection, so each one sends the person back there.
+const MESSAGES = [
+  {
+    files: ['src/office/bridge.ts'],
+    zh: '目标内容或选区在读取后已经变化。请重新选中内容后再发送。',
+    en: 'The target or selection changed after it was read. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: 'Word 无法定位这份文档的文字范围。请保存并重新打开该文档，选中内容后再发送。',
+    en: 'Word could not locate this document’s text range. Save and reopen the document, then select the content and send again.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '无法确认选区的文字范围。请重新选中内容后再发送。',
+    en: 'The text range could not be verified. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '目标文档已改变。请重新选中内容后再发送。',
+    en: 'The target document changed. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '写入位置的段落边界已改变。请重新选中内容后再发送。',
+    en: 'The paragraph boundaries at the insertion point changed. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '无法唯一定位目标 Word 文档，请关闭重复副本后重试。',
+    en: 'Several open copies match the target document. Close the duplicates and try again.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '无法唯一定位目标 Word 文档，请关闭同名副本后重试。',
+    en: 'Several open documents have the same name. Close the duplicates and try again.',
+  },
+  {
+    files: ['offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '文档、选区或内容已变化。请重新选中内容后再发送。',
+    en: 'The document, selection or content changed. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '选区文字过长。请缩小选区后再发送。',
+    en: 'The selected text is too long. Select a shorter passage and send again.',
+  },
+  {
+    files: ['offline/app/office-session.mjs'],
+    zh: '写入位置已过期。请重新选中内容后再发送。',
+    en: 'The insertion point expired. Select the content again and send.',
+  },
+];
+
+const RETIRED = [
+  '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。',
+  'Word 无法定位这份文档的文字范围。请保存并重新打开该文档，再重新读取选区。',
+  '无法确认选区的文字范围，请重新读取并确认写入位置。',
+  '目标文档已改变，请重新读取并确认写入位置。',
+  '写入位置的段落边界已改变，请重新读取并确认写入位置。',
+  '无法唯一定位目标 Word 文档，请关闭重复副本后重新读取。',
+  '无法唯一定位目标 Word 文档，请关闭同名副本后重新读取。',
+];
+
+// Each call to `name` in `text`, from the name to its closing parenthesis.
+function calls(text: string, name: string) {
+  return [...text.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map(({ index = 0 }) => {
+    let end = index + name.length;
+    for (let depth = 0; end < text.length; end++) {
+      if (text[end] === '(') depth++;
+      else if (text[end] === ')' && --depth === 0) break;
+    }
+    return text.slice(index, end + 1);
+  });
+}
+
+// A function's source, from its signature to the next declaration at the same indent.
+function body(text: string, signature: string, next: string) {
+  const start = text.indexOf(signature);
+  expect(start, signature).toBeGreaterThan(-1);
+  const end = text.indexOf(next, start + signature.length);
+  return text.slice(start, end < 0 ? undefined : end);
+}
+
+afterEach(() => setUiLanguage('zh-CN'));
+
+describe("the request box's Word and Excel messages", () => {
+  it.each(MESSAGES)('$zh is where it is thrown, with its English', ({ files, zh, en }) => {
+    for (const file of files) expect(source(file), file).toContain(zh);
+    expect(officeUiMessages[zh]).toBe(en);
+  });
+
+  it('are what every Word and Excel change and length check passes, on Mac and Windows', () => {
+    // PowerPoint's checks keep their wording for now: More tools still reads slides first.
+    const mac = source('offline/mac/office-mac.js');
+    const windows = source('offline/windows/Office.cs');
+    const checks = [
+      ...['function wordDocument(', 'function word(', 'function excel('].map((signature) => {
+        const text = body(mac, signature, '\nfunction ');
+        return [signature, [...calls(text, 'same'), ...calls(text, 'limited')]] as const;
+      }),
+      ...['static void WordRichText(', 'static object Word(', 'static object Excel('].map(
+        (signature) =>
+          [signature, calls(body(windows, signature, '\n    static '), 'Same')] as const,
+      ),
+    ];
+    for (const [signature, found] of checks) {
+      expect(found.length, signature).toBeGreaterThan(0);
+      for (const call of found)
+        expect(call).toMatch(/\b(BOX_CHANGED|BOX_TOO_LONG|BoxChanged),?\s*\)$/);
+    }
+  });
+
+  it('no longer send the person to a Read, Preview or confirm step', () => {
+    const producers = [
+      'src/office/bridge.ts',
+      'offline/mac/office-mac.js',
+      'offline/windows/Office.cs',
+      'offline/app/office-session.mjs',
+    ].map(source);
+    for (const old of RETIRED) {
+      for (const text of producers) expect(text).not.toContain(old);
+      expect(officeUiMessages).not.toHaveProperty([old]);
+    }
+  });
+
+  it('a sample that changed after it was read sends the person back to Send', async () => {
+    for (const [language, message] of [
+      ['zh-CN', '示例内容已经变化。请重新选中内容后再发送。'],
+      ['en', 'The sample content has changed. Select the content again and send.'],
+    ] as const) {
+      setUiLanguage(language);
+      const bridge = createDemoBridge('word', vi.fn());
+      const first = await bridge.readSelection();
+      await first.replace!('第一次写入');
+      await expect(first.replace!('第二次写入')).rejects.toThrow(message);
+    }
+  });
+
+  it('a selection over 30,000 characters asks for a smaller one and Send', () => {
+    for (const [language, message] of [
+      ['zh-CN', '选区内容超过 30,000 字符，请缩小选区后再发送。'],
+      ['en', 'The selection exceeds 30,000 characters. Select a smaller range and send again.'],
+    ] as const) {
+      setUiLanguage(language);
+      expect(() => buildMessages(TASKS.word[0], '字'.repeat(30_001), '', '英语')).toThrow(message);
+    }
+  });
+});

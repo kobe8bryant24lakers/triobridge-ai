@@ -50,7 +50,7 @@ async function chooseAuto() {
   await userEvent.click(screen.getByRole('button', { name: /^操作：(修改结果|追问)$/ }));
   await userEvent.click(screen.getByRole('menuitemradio', { name: '自动' }));
 }
-const CHANGED = '目标内容或选区已经变化。请重新读取选区，再预览并确认写入。';
+const CHANGED = '目标内容或选区在读取后已经变化。请重新选中内容后再发送。';
 
 // Word in Office: the selection can be replaced, and each write is a stub.
 function officeWord(commit: WritePlan['commit'], dispose = vi.fn(async () => {})) {
@@ -218,7 +218,9 @@ describe('applying a result', () => {
     say('更正式一些');
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
-    expect(await within(card).findByRole('alert')).toHaveTextContent('目标内容或选区已经变化');
+    expect(await within(card).findByRole('alert')).toHaveTextContent(
+      '目标内容或选区在读取后已经变化',
+    );
     expect(within(card).getByRole('button', { name: '替换选区' })).toBeEnabled();
     expect(within(card).queryByText('已写入')).not.toBeInTheDocument();
   });

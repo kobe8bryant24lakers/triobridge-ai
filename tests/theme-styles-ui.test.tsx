@@ -142,7 +142,7 @@ describe('choosing a deck style in 样式', () => {
     await generate();
     await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
     await userEvent.click(screen.getByRole('radio', { name: '夜间讲堂' }));
-    await userEvent.click(screen.getByRole('button', { name: '更新生成预览' }));
+    await userEvent.click(screen.getByRole('button', { name: '更新整稿预览' }));
     await open('样式');
     expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
   });
@@ -179,5 +179,55 @@ describe('choosing a deck style in 样式', () => {
         undefined,
       ),
     );
+  });
+});
+
+describe('the preview the quick themes update', () => {
+  it('is called the deck preview, as its region is, in Chinese and English', async () => {
+    const cases = [
+      {
+        language: 'zh-CN',
+        open: '快速换主题',
+        help: '此入口只能更新整稿预览。',
+        scope: '整稿预览 · 全部 2 页',
+        update: '更新整稿预览',
+        notice: '已更新整稿预览中 2 页的主题。',
+      },
+      {
+        language: 'en',
+        open: 'Quick themes',
+        help: 'This entry updates the deck preview.',
+        scope: 'Deck preview · All 2 slides',
+        update: 'Update deck preview',
+        notice: 'Updated the theme for 2 slides in the deck preview.',
+      },
+    ] as const;
+    for (const c of cases) {
+      setUiLanguage(c.language);
+      const notify = vi.fn();
+      const runtime: PresentationRuntime = {
+        busy: false,
+        demo: false,
+        notify,
+        run: async (_label, work) => work(new AbortController().signal),
+        request: vi.fn(),
+        context: { materials: [], includeImages: false },
+        modelStamp: 'x',
+      };
+      const { unmount } = render(
+        <ThemeDesigner
+          runtime={runtime}
+          samples={[{ title: '季度复盘' }, { title: '响应更快' }]}
+          onApply={vi.fn()}
+        />,
+      );
+      await userEvent.click(screen.getByRole('button', { name: c.open }));
+      expect(screen.getByText(c.help, { exact: false })).toBeInTheDocument();
+      expect(screen.getByText(c.scope)).toBeInTheDocument();
+      expect(screen.queryByText(/生成预览|[Gg]enerated preview/)).not.toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: c.update }));
+      expect(notify).toHaveBeenCalledWith(c.notice);
+      unmount();
+    }
   });
 });

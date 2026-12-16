@@ -107,6 +107,13 @@ describe('reports from reference files', () => {
     expect(added).not.toHaveTextContent('1840');
   });
 
+  it('says the reference files go to the model on Send', async () => {
+    renderAssistant(word().bridge, withModel);
+    await userEvent.click(screen.getByRole('button', { name: '添加内容' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: '参考文件…' }));
+    expect(screen.getByText(/点发送时才把勾选的文件交给当前模型/)).toBeInTheDocument();
+  });
+
   it('refuses files over the limit without asking the model', async () => {
     renderAssistant(word().bridge, withModel);
     await attach(

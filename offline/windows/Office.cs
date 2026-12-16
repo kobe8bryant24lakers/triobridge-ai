@@ -62,13 +62,16 @@ internal class Office
         return Convert.ToDouble(left, CultureInfo.InvariantCulture)
             .Equals(Convert.ToDouble(right, CultureInfo.InvariantCulture));
     }
-    static void Same(object a, object b)
+    // The request box's wording. Word and Excel write only from the box, where Send reads the
+    // selection again. PowerPoint keeps the default for now: More tools still reads slides first.
+    const string BoxChanged = "文档、选区或内容已变化。请重新选中内容后再发送。";
+    static void Same(object a, object b, string message = "文档、选区或内容已变化，请重新读取。")
     {
         // Normalize Office values before comparing. JSON key order and the numeric spelling may change in
         // IPC.
         Check(
             Equivalent(Json.DeserializeObject(Json.Serialize(a)), Json.DeserializeObject(Json.Serialize(b))),
-            "文档、选区或内容已变化，请重新读取。");
+            message);
     }
     static string Bound(string s)
     {
@@ -154,16 +157,16 @@ internal class Office
             Check((int)content.End > (int)content.Start, "格式化内容为空，请重新生成。");
             string activeName = S(app.ActiveDocument.FullName);
             Check(activeName == S(doc.FullName) || activeName == S(source.FullName),
-                  "目标文档已改变，请重新读取并确认写入位置。");
+                  "目标文档已改变。请重新选中内容后再发送。");
             if (activeName != S(doc.FullName))
                 window.Activate();
             dynamic current = app.Selection.Range;
-            Same(q["guard"], WordGuard(app.ActiveDocument, app.ActiveWindow, current));
+            Same(q["guard"], WordGuard(app.ActiveDocument, app.ActiveWindow, current), BoxChanged);
             Check(!doc.ReadOnly, "文档为只读，请打开可编辑副本。");
             if (kind == "replace")
                 Check(PlainWordRange(current, S(current.Text)), "请只选择普通文字。");
             Check(S(destination.Text) == expectedDestination,
-                  "写入位置的段落边界已改变，请重新读取并确认写入位置。");
+                  "写入位置的段落边界已改变。请重新选中内容后再发送。");
             // One formatted assignment replaces/inserts the range. Never clear the
             // original selection before opening or converting the generated file.
             destination.FormattedText = content.FormattedText;
@@ -188,7 +191,7 @@ internal class Office
         }
         if (op == "target")
             return new { guard, text, label = "Word · 在当前选区后插入", writable = true };
-        Same(q["guard"], guard);
+        Same(q["guard"], guard, BoxChanged);
         Check(!doc.ReadOnly, "文档为只读，请打开可编辑副本。");
         if (kind == "replace")
         {
@@ -241,7 +244,7 @@ internal class Office
             if (op == "target")
                 return new { guard, text = "新建工作表，保留已有数据", label = "Excel · 新建数据表",
                              writable = true };
-            Same(q["guard"], guard);
+            Same(q["guard"], guard, BoxChanged);
             Check(!book.ReadOnly, "工作簿为只读。");
             var t = D(q["value"]);
             var rows = A(t["matrix"]);
@@ -307,7 +310,7 @@ internal class Office
         if (op == "selection" || op == "target")
             return new { guard = anchor, text, label = "Excel · " + sheet.Name + "!" + address,
                          writable = kind == "formula" };
-        Same(q["guard"], anchor);
+        Same(q["guard"], anchor, BoxChanged);
         Check(kind == "formula" && range.Count == 1 && !book.ReadOnly && !range.MergeCells && !range.HasArray,
               "请选择可编辑的普通单元格。");
         range.Formula = S(q["value"]);

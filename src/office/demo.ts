@@ -123,7 +123,10 @@ export function createDemoBridge(
         replace: async (text) => {
           if (content !== original)
             throw new Error(
-              t('示例内容已经变化，请重新读取。', 'The sample content has changed. Read it again.'),
+              t(
+                '示例内容已经变化。请重新选中内容后再发送。',
+                'The sample content has changed. Select the content again and send.',
+              ),
             );
           content = text;
           onWrite(content);

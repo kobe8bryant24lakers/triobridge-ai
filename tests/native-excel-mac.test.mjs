@@ -132,10 +132,18 @@ for (const [field, changed] of [
     const f = fixture();
     const target = f.target();
     f.state[field] = changed;
-    assert.throws(() => f.write(target.guard), /已发生变化/);
+    assert.throws(() => f.write(target.guard), {
+      message: '文档、选区或内容已变化。请重新选中内容后再发送。',
+    });
     assert.deepEqual(f.state.writes, []);
   });
 }
+
+test('Mac Excel asks for a smaller selection, then Send, when its text is too long', () => {
+  const f = fixture();
+  f.state.value = 'x'.repeat(48001);
+  assert.throws(() => f.read(), { message: '选区文字过长。请缩小选区后再发送。' });
+});
 
 for (const protectedKind of ['merged', 'array']) {
   test('Mac Excel preserves ' + protectedKind + ' cell protection', () => {

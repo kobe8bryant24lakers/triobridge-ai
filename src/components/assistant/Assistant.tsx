@@ -1655,6 +1655,7 @@ export function Assistant({
     <div ref={filesPanel} id={filesPanelId} className="assistant-panel assistant-files">
       <MaterialsPicker
         purpose={host === 'word' ? 'report' : 'deck'}
+        sendButton="send"
         context={files}
         library={library}
         onLibraryChange={(next) => {
