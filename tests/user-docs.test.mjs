@@ -274,6 +274,13 @@ test('POWERPOINT.md quotes the quick-theme button as the app labels it', () => {
   assert.ok(read('docs/POWERPOINT.md').includes('「更新整稿预览」'));
 });
 
+test("the add-in's description in Office has no Generate preview or Confirm write", () => {
+  const description = /<Description DefaultValue="([^"]*)"/.exec(read('manifest.xml'))[1];
+  for (const term of ['生成预览', '确认写入']) {
+    assert.ok(!description.includes(term), `manifest.xml's description names "${term}"`);
+  }
+});
+
 // TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old
 // "## 跨版本 Office 验收清单" at da1c638. Only the checklist after them changes.
 const RECORDS_SHA256 = 'ea9d64184a525a8d47e143d8f4a37e330c0ce9e6aa83f851de435f38e831b75b';
