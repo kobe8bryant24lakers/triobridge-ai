@@ -16,6 +16,8 @@ interface Props {
   compact?: boolean;
   /** Who reads the files: a deck (the default) or a Word report, which words the title and notes. */
   purpose?: 'deck' | 'report';
+  /** The button that sends the checked files: the request box's Send, or a More tools Generate. */
+  sendButton?: 'send' | 'generate';
   context: MaterialContext;
   onChange: (value: MaterialContext) => void;
   /** Held by the owner when the picker appears in more than one place; otherwise kept here. */
@@ -37,6 +39,7 @@ export function MaterialsPicker({
   run,
   compact = false,
   purpose = 'deck',
+  sendButton = 'generate',
 }: Props) {
   const report = purpose === 'report';
   const [ownLibrary, setOwnLibrary] = useState<MaterialLibrary>(EMPTY_LIBRARY);
@@ -105,10 +108,15 @@ export function MaterialsPicker({
       {open && (
         <>
           <p className="field-help">
-            {t(
-              '选择本地目录，或挑选文件。先在本机解析，点击生成时才将勾选内容发送给当前模型。再次选择会替换本次素材。',
-              'Choose a folder or files. Files are read locally. Generate sends checked files to the model. Choosing again replaces this selection.',
-            )}
+            {sendButton === 'send'
+              ? t(
+                  '选择本地目录，或挑选文件。先在本机解析，点发送时才把勾选的文件交给当前模型。再次选择会替换本次素材。',
+                  'Choose a folder or files. Files are read locally, and checked files go to the model only when you send. Choosing again replaces this selection.',
+                )
+              : t(
+                  '选择本地目录，或挑选文件。先在本机解析，点击生成时才将勾选内容发送给当前模型。再次选择会替换本次素材。',
+                  'Choose a folder or files. Files are read locally. Generate sends checked files to the model. Choosing again replaces this selection.',
+                )}
           </p>
           <div className="button-row">
             <button
