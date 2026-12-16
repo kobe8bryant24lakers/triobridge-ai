@@ -340,3 +340,13 @@ test("the changelog's 0.17.0 notes say the guides teach the box, in both languag
   assert.match(en, /illustrated user guides/i);
   assert.match(zh, /图解使用指南/);
 });
+
+test("the changelog's 0.17.2 notes cover PowerPoint's Apply and the Word and Excel messages, in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.17.2 — 2026-12-16').split(
+    '### 简体中文',
+  );
+  assert.match(en, /PowerPoint's Apply no longer refuses/);
+  assert.match(en, /In Word and Excel, messages no longer point to/);
+  assert.match(zh, /PowerPoint 的“应用”不再因为发送后点了别处而拒绝/);
+  assert.match(zh, /Word 和 Excel 的提示不再指向/);
+});

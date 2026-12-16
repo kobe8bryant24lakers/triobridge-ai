@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.2 — 2026-12-16
+
 - **PowerPoint's Apply no longer refuses because you clicked elsewhere after sending.** Apply checks the slides the proposal was made from, by their IDs, and no longer reads what is selected at that moment. Before, clicking a shape, another slide or an empty part of the window while the model worked could stop Apply with a notice that the slides, selection or content changed. Edited text on those slides, a new slide order or size, and a deleted slide still stop Apply, and that notice no longer mentions the selection. This holds in the task pane, the Mac window and on Windows.
 - **In Word and Excel, messages no longer point to the retired Read selection, Preview and Confirm steps.** They now say to select the content again and send: when the selection, document or content changes between Send and writing, when the insertion point has expired, when Word can't pin down the selected text, and in the demo. A selection too long to send asks for a smaller one, then Send. On Mac, several matching open copies or same-named documents ask you to close the duplicates and try again. PowerPoint's messages are shared with More tools, which still has a Read step, so they still ask you to read the slides again.
 - The add-in's description in Office now says to ask in the request box, check the result, then write it, instead of generating a preview and confirming the write.
