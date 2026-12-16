@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { posix } from 'node:path';
+import { mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { strFromU8, unzipSync } from 'fflate';
 
 // The illustrated user guides: what each must keep true whenever its slides change.
@@ -66,6 +68,8 @@ const COUNTS = {
 };
 
 const ROOT = new URL('../', import.meta.url);
+// A repository file's text, or a file URL's, with CRLF line endings read as LF.
+const read = (doc) => readFileSync(new URL(doc, ROOT), 'utf8').replace(/\r\n/g, '\n');
 const pad2 = (n) => String(n).padStart(2, '0');
 const decode = (text) =>
   text
@@ -222,7 +226,7 @@ for (const [lang, path] of Object.entries(GUIDES)) {
 
   test(`${lang} READMEs and homepages quote the guide's real slide count`, () => {
     for (const [doc, pattern] of COUNTS[lang]) {
-      const quoted = pattern.exec(readFileSync(new URL(doc, ROOT), 'utf8'));
+      const quoted = pattern.exec(read(doc));
       assert.ok(quoted, `${doc} should quote the ${lang} guide's slide count`);
       assert.equal(Number(quoted[1]), total, `${doc} quotes ${quoted[1]} slides`);
     }
@@ -234,8 +238,6 @@ test('English slides keep 文A out of their text', () => {
     assert.ok(!slide.text.includes('文A'), `slide ${i + 1} shows 文A`);
   });
 });
-
-const read = (doc) => readFileSync(new URL(doc, ROOT), 'utf8');
 
 // A Markdown section's text: from its heading line to the next heading at its level or above.
 function section(markdown, heading) {
@@ -285,13 +287,34 @@ test("the add-in's description in Office has no Generate preview or Confirm writ
 // "## 跨版本 Office 验收清单" at da1c638. Only the checklist after them changes.
 const RECORDS_SHA256 = 'ea9d64184a525a8d47e143d8f4a37e330c0ce9e6aa83f851de435f38e831b75b';
 
+const CHECKLIST = '\n## 输入框：真实 Office 验收清单\n';
+
+/** The SHA-256 of TESTING.md's dated records: its text up to the request box checklist. */
+function recordsDigest(doc) {
+  const at = doc.indexOf(CHECKLIST);
+  assert.ok(at > 0, 'TESTING.md should have the request box checklist');
+  return createHash('sha256')
+    .update(doc.slice(0, at + 1))
+    .digest('hex');
+}
+
 test('TESTING.md keeps its dated records and checks the request box in real Office', () => {
   const doc = read('docs/TESTING.md');
   assert.ok(!doc.includes('## 跨版本 Office 验收清单'), 'the old checklist is still there');
-  const at = doc.indexOf('\n## 输入框：真实 Office 验收清单\n');
-  assert.ok(at > 0, 'TESTING.md should have the request box checklist');
-  const records = doc.slice(0, at + 1);
-  assert.equal(createHash('sha256').update(records).digest('hex'), RECORDS_SHA256);
+  assert.equal(recordsDigest(doc), RECORDS_SHA256);
+});
+
+// Git on Windows can check text out with CRLF line endings (core.autocrlf).
+test('a CRLF checkout of TESTING.md reads as the same dated records', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'triobridge-docs-'));
+  const copy = join(dir, 'TESTING.md');
+  try {
+    writeFileSync(copy, read('docs/TESTING.md').replace(/\n/g, '\r\n'));
+    assert.equal(recordsDigest(read(pathToFileURL(copy))), RECORDS_SHA256);
+  } finally {
+    rmSync(copy, { force: true });
+    rmdirSync(dir);
+  }
 });
 
 // The checklist's rows for no model and no selection quote what the app shows, so a tester can
@@ -303,7 +326,7 @@ const CHECKLIST_MESSAGES = [
 
 test('TESTING.md quotes the messages the app shows with no model and no selection', () => {
   const doc = read('docs/TESTING.md');
-  const checklist = doc.slice(doc.indexOf('\n## 输入框：真实 Office 验收清单\n'));
+  const checklist = doc.slice(doc.indexOf(CHECKLIST));
   for (const [source, message] of CHECKLIST_MESSAGES) {
     assert.ok(read(source).includes(message), `${source} no longer shows "${message}"`);
     assert.ok(checklist.includes(`“${message}”`), `the checklist should quote "${message}"`);
