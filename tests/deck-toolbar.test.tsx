@@ -5,6 +5,7 @@ import { DeckGenerator } from '../src/components/DeckGenerator';
 import type { PresentationRuntime } from '../src/components/presentation-runtime';
 import type { MaterialContext } from '../src/presentation/types';
 import { createDemoPresentation } from '../src/office/presentation-demo';
+import { setUiLanguage } from '../src/i18n';
 
 const slides = ['开场', '业务痛点', '工具成效'].map((title, i) => ({
   title,
@@ -47,6 +48,21 @@ describe('the deck toolbar', () => {
     expect(screen.getByRole('region', { name: '尺寸' })).toBeInTheDocument();
     expect(screen.getByLabelText('页面比例')).toBeInTheDocument();
     expect(tools().getByRole('button', { name: '样式' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('names the Style panel and its classic, bold or minimal choice apart in English', async () => {
+    setUiLanguage('en');
+    try {
+      setup();
+      const deckTools = within(screen.getByRole('group', { name: 'Deck tools' }));
+      await userEvent.click(deckTools.getByRole('button', { name: 'Style' }));
+      const look = screen.getByRole('group', { name: 'Look' });
+      for (const name of ['Classic', 'Bold', 'Minimal'])
+        expect(within(look).getByRole('radio', { name })).toBeInTheDocument();
+      expect(screen.queryByRole('group', { name: 'Style' })).not.toBeInTheDocument();
+    } finally {
+      setUiLanguage('zh-CN');
+    }
   });
 
   it('adds review, themes and layout once a draft exists', async () => {
