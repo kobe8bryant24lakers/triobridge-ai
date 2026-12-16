@@ -577,14 +577,24 @@ function pastePowerPointSlides(app, q) {
     }
   }
 }
-function pptSnapshot(a, scope) {
+// What Apply says when the slides a proposal was made from changed or were deleted. Office.js
+// says the same, and neither names the selection: Apply does not read it.
+const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
+const SLIDE_DELETED = '目标页面已经删除，请重新读取。';
+function pptSnapshot(a, scope, reviewed, guard) {
   const doc = a.activePresentation,
     window = a.activeWindow;
+  // Apply checks the presentation before it looks for the reviewed slides in it.
+  if (guard) same(guard, documentKey(doc));
   const slideIds = pptSlideIds(doc);
   if (slideIds.length > 500) fail('演示稿超过 500 页，请拆分后再编辑。');
   let ids = slideIds,
     selectedShapeIds = [];
-  if (scope === 'selected') {
+  if (reviewed) {
+    // Apply reads the slides the proposal was made from, by ID, whatever is selected now.
+    if (reviewed.some((id) => !slideIds.includes(id))) fail(SLIDE_DELETED);
+    ids = reviewed;
+  } else if (scope === 'selected') {
     ids = pptSelectedSlideIds(window);
     if (!ids.length) fail('无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。');
   }
@@ -599,7 +609,7 @@ function pptSnapshot(a, scope) {
     count += n;
     if (count > 350) fail('选区对象过多，请减少选中的页面。');
     const selectedNames =
-      scope === 'selected' && ids.length === 1
+      !reviewed && scope === 'selected' && ids.length === 1
         ? optional(() => window.selection.shapeRange.shapes.name(), [])
         : [];
     const shapes = [];
@@ -719,9 +729,15 @@ function powerpoint(a, q) {
     return;
   }
   if (q.op !== 'edit') fail('该操作不适用于此 PowerPoint 入口。');
-  const now = pptSnapshot(a, q.snapshot.scope);
+  // The presentation, then the slides the proposal was made from, read by ID with the deck's
+  // slide order and size, must be as they were. What is selected now does not matter.
+  const now = pptSnapshot(a, q.snapshot.scope, q.snapshot.slides.map((s) => s.id), q.guard);
   same(q.guard, now.guard);
-  same(q.snapshot, now.snapshot);
+  same(
+    [q.snapshot.slideIds, q.snapshot.size, q.snapshot.slides],
+    [now.snapshot.slideIds, now.snapshot.size, now.snapshot.slides],
+    SLIDES_CHANGED,
+  );
   if (q.proposal.slideOrder) fail('请在 PowerPoint 中调整页面顺序。');
   const namedDoc = a.presentations.byName(q.guard[0]);
   same(q.guard, documentKey(namedDoc));

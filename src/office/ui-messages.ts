@@ -12,6 +12,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '一次最多读取 60 页，演示稿最多 500 页。请缩小选区或拆分演示稿。':
     'Read up to 60 slides at a time from a deck of up to 500 slides. Select fewer slides or split the deck.',
   '目标页面已经删除，请重新读取。': 'The target slide was deleted. Read the slides again.',
+  '页面或内容已变化，尚未应用改动。请重新读取并生成方案。':
+    'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
   '所选页超过 1,500 个对象，请缩小范围。':
     'The selected slides contain more than 1,500 objects. Select fewer slides.',
   '所选页面内容过多，请缩小范围。':
