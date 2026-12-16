@@ -497,3 +497,36 @@ test('Mac Word rejects a changed adjacent paragraph mark before the single forma
   assert.equal(f.writes.length, 0);
   assert.equal(f.app.closed, true);
 });
+
+test('Mac Word sends the person back to the request box when the selection changed', () => {
+  for (const duringImport of [false, true]) {
+    const f = fixture();
+    const change = () => {
+      f.selection.start++;
+    };
+    if (duringImport) f.app.onOpen = change;
+    else change();
+    assert.throws(
+      () =>
+        word(f.app, {
+          op: 'write',
+          kind: 'replace',
+          guard: f.guard,
+          file: '/tmp/source.htm',
+          block: false,
+        }),
+      { message: '文档、选区或内容已变化。请重新选中内容后再发送。' },
+    );
+    assert.equal(f.writes.length, 0);
+  }
+});
+
+test('Mac Word asks for a shorter selection, then Send, when the selected text is too long', () => {
+  const f = fixture();
+  f.original.text = 'x'.repeat(48001) + '\r';
+  f.selection.start = 0;
+  f.selection.end = 48001;
+  assert.throws(() => word(f.app, { op: 'selection' }), {
+    message: '选区文字过长。请缩小选区后再发送。',
+  });
+});

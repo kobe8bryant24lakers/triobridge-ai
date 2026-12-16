@@ -46,6 +46,21 @@ const MESSAGES = [
     zh: '无法唯一定位目标 Word 文档，请关闭同名副本后重试。',
     en: 'Several open documents have the same name. Close the duplicates and try again.',
   },
+  {
+    files: ['offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '文档、选区或内容已变化。请重新选中内容后再发送。',
+    en: 'The document, selection or content changed. Select the content again and send.',
+  },
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '选区文字过长。请缩小选区后再发送。',
+    en: 'The selected text is too long. Select a shorter passage and send again.',
+  },
+  {
+    files: ['offline/app/office-session.mjs'],
+    zh: '写入位置已过期。请重新选中内容后再发送。',
+    en: 'The insertion point expired. Select the content again and send.',
+  },
 ];
 
 const RETIRED = [
@@ -58,6 +73,26 @@ const RETIRED = [
   '无法唯一定位目标 Word 文档，请关闭同名副本后重新读取。',
 ];
 
+// Each call to `name` in `text`, from the name to its closing parenthesis.
+function calls(text: string, name: string) {
+  return [...text.matchAll(new RegExp(`\\b${name}\\(`, 'g'))].map(({ index = 0 }) => {
+    let end = index + name.length;
+    for (let depth = 0; end < text.length; end++) {
+      if (text[end] === '(') depth++;
+      else if (text[end] === ')' && --depth === 0) break;
+    }
+    return text.slice(index, end + 1);
+  });
+}
+
+// A function's source, from its signature to the next declaration at the same indent.
+function body(text: string, signature: string, next: string) {
+  const start = text.indexOf(signature);
+  expect(start, signature).toBeGreaterThan(-1);
+  const end = text.indexOf(next, start + signature.length);
+  return text.slice(start, end < 0 ? undefined : end);
+}
+
 afterEach(() => setUiLanguage('zh-CN'));
 
 describe("the request box's Word and Excel messages", () => {
@@ -66,11 +101,33 @@ describe("the request box's Word and Excel messages", () => {
     expect(officeUiMessages[zh]).toBe(en);
   });
 
+  it('are what every Word and Excel change and length check passes, on Mac and Windows', () => {
+    // PowerPoint's checks keep their wording for now: More tools still reads slides first.
+    const mac = source('offline/mac/office-mac.js');
+    const windows = source('offline/windows/Office.cs');
+    const checks = [
+      ...['function wordDocument(', 'function word(', 'function excel('].map((signature) => {
+        const text = body(mac, signature, '\nfunction ');
+        return [signature, [...calls(text, 'same'), ...calls(text, 'limited')]] as const;
+      }),
+      ...['static void WordRichText(', 'static object Word(', 'static object Excel('].map(
+        (signature) =>
+          [signature, calls(body(windows, signature, '\n    static '), 'Same')] as const,
+      ),
+    ];
+    for (const [signature, found] of checks) {
+      expect(found.length, signature).toBeGreaterThan(0);
+      for (const call of found)
+        expect(call).toMatch(/\b(BOX_CHANGED|BOX_TOO_LONG|BoxChanged),?\s*\)$/);
+    }
+  });
+
   it('no longer send the person to a Read, Preview or confirm step', () => {
     const producers = [
       'src/office/bridge.ts',
       'offline/mac/office-mac.js',
       'offline/windows/Office.cs',
+      'offline/app/office-session.mjs',
     ].map(source);
     for (const old of RETIRED) {
       for (const text of producers) expect(text).not.toContain(old);

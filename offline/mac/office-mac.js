@@ -11,12 +11,15 @@ function optional(read, fallback) {
     return fallback;
   }
 }
-function same(before, now) {
-  if (JSON.stringify(before) !== JSON.stringify(now))
-    fail('文档、选区或内容已发生变化。请重新读取并确认写入位置。');
+// The request box's wording. Word and Excel write only from the box, where Send reads the
+// selection again. PowerPoint keeps the defaults for now: More tools still reads slides first.
+const BOX_CHANGED = '文档、选区或内容已变化。请重新选中内容后再发送。';
+const BOX_TOO_LONG = '选区文字过长。请缩小选区后再发送。';
+function same(before, now, message = '文档、选区或内容已发生变化。请重新读取并确认写入位置。') {
+  if (JSON.stringify(before) !== JSON.stringify(now)) fail(message);
 }
-function limited(text) {
-  if (text.length > 48000) fail('选区文字过长，请缩小选区再读取。');
+function limited(text, message = '选区文字过长，请缩小选区再读取。') {
+  if (text.length > 48000) fail(message);
   return text;
 }
 function documentKey(doc) {
@@ -34,7 +37,7 @@ function wordDocument(a, key) {
   const matches = keys.filter((entry) => entry[1] === key[1]);
   if (!key[1] || matches.length !== 1)
     fail('无法唯一定位目标 Word 文档，请关闭重复副本后重试。');
-  same(key, matches[0]);
+  same(key, matches[0], BOX_CHANGED);
   // A short byName() key can fail after Save As, and an index moves when Word
   // opens the import. Word accepts the complete HFS filename as its document key.
   // Unlike a whose() predicate, that key also works for activation/write commands.
@@ -51,7 +54,7 @@ function wordDocument(a, key) {
       fail('无法唯一定位目标 Word 文档，请关闭同名副本后重试。');
     doc = a.documents.byName(key[0]);
   }
-  same(key, documentKey(doc));
+  same(key, documentKey(doc), BOX_CHANGED);
   return doc;
 }
 function rangeValue(v) {
@@ -72,7 +75,7 @@ function word(a, q) {
     const start = sel.selectionStart(),
       end = sel.selectionEnd();
     // Some Word versions return the next character for a collapsed selection.
-    const text = start === end ? '' : limited(String(sel.content() || ''));
+    const text = start === end ? '' : limited(String(sel.content() || ''), BOX_TOO_LONG);
     const guard = {
       doc: documentKey(doc),
       start,
@@ -104,14 +107,14 @@ function word(a, q) {
   }
   if (q.op === 'target')
     return Object.assign(target, { label: 'Word · 在当前选区后插入', writable: true });
-  same(q.guard, target.guard);
+  same(q.guard, target.guard, BOX_CHANGED);
   if (optional(() => doc.readOnly(), false)) fail('文档为只读，请打开可编辑副本。');
   if (q.file && (q.kind === 'replace' || q.kind === 'insert')) {
     if (q.kind === 'replace' && !target.writable) fail('这段选区包含特殊对象，请使用插入。');
     // activeDocument and selection are deferred JXA specifiers. Bind the original
     // by full identity before opening the private HTML file.
     const original = wordDocument(a, target.guard.doc);
-    same(target.guard.doc, documentKey(original));
+    same(target.guard.doc, documentKey(original), BOX_CHANGED);
     // A range rooted in selection produces unusable specifiers in current Word.
     // Keep every main-story range rooted in its named document. Other stories
     // must be matched to the actual selected story, not just its story type.
@@ -170,7 +173,7 @@ function word(a, q) {
       )
         destinationEnd++;
     }
-    same(q.guard, current().guard);
+    same(q.guard, current().guard, BOX_CHANGED);
     const sourceName = String(q.file).split('/').pop();
     if (wordDocumentKeys(a).some((key) => key[0] === sourceName))
       fail('格式化临时文档已打开，请重新生成。');
@@ -189,7 +192,7 @@ function word(a, q) {
       // Word's range commands can move the active selection even when passed a
       // document-rooted range. Prepare paragraphs only while the source is active.
       a.activateObject(source);
-      same(documentKey(source), documentKey(a.activeDocument));
+      same(documentKey(source), documentKey(a.activeDocument), BOX_CHANGED);
       if (prefixMark) {
         const start = source.textObject.startOfContent();
         a.insertParagraph({ at: a.createRange(source, { start, end: start }) });
@@ -209,12 +212,12 @@ function word(a, q) {
       const activeKey = documentKey(a.activeDocument);
       if (JSON.stringify(activeKey) === JSON.stringify(documentKey(source)))
         a.activateObject(original);
-      else same(target.guard.doc, activeKey);
-      same(q.guard, current().guard);
+      else same(target.guard.doc, activeKey, BOX_CHANGED);
+      same(q.guard, current().guard, BOX_CHANGED);
       if (optional(() => original.readOnly(), false)) fail('文档为只读，请打开可编辑副本。');
       if (q.kind === 'replace' && !current().writable) fail('这段选区包含特殊对象，请使用插入。');
       const destination = originalRange(destinationStart, destinationEnd);
-      same(q.guard, current().guard);
+      same(q.guard, current().guard, BOX_CHANGED);
       const expected =
         (q.kind === 'insert' ? '' : target.text) + (destinationEnd > target.guard.end ? '\r' : '');
       if (
@@ -265,7 +268,7 @@ function excel(a, q) {
         label: 'Excel · 新建工作表',
         writable: true,
       };
-    same(q.guard, guard);
+    same(q.guard, guard, BOX_CHANGED);
     const data = q.value,
       m = data.matrix;
     if (!m.length || !m[0].length || m.length > 1001 || m[0].length > 40)
@@ -325,6 +328,7 @@ function excel(a, q) {
   const text = limited(
     rangeValue(values) +
       (JSON.stringify(formula) !== JSON.stringify(values) ? '\n公式\n' + rangeValue(formula) : ''),
+    BOX_TOO_LONG,
   );
   if (q.op === 'selection' || q.op === 'target')
     return {
@@ -333,7 +337,7 @@ function excel(a, q) {
       label: 'Excel · ' + sheet.name() + '!' + address,
       writable: q.kind === 'formula',
     };
-  same(q.guard, guard);
+  same(q.guard, guard, BOX_CHANGED);
   if (q.kind !== 'formula' || count !== 1) fail('请选择一个公式目标单元格。');
   if (optional(() => r.mergeCells(), false) || optional(() => r.hasArray(), false))
     fail('请选择普通单元格，不能覆盖合并区域或数组公式。');

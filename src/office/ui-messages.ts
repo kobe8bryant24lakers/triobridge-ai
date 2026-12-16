@@ -118,6 +118,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '上一项 Office 操作仍在进行。': 'The previous Office operation is still running.',
   '当前应用不支持这项写入。': 'This app does not support that write operation.',
   '写入位置已过期，请重新读取。': 'The insertion point is stale. Read the target again.',
+  '写入位置已过期。请重新选中内容后再发送。':
+    'The insertion point expired. Select the content again and send.',
   '写入内容无效或过大。': 'The content is invalid or too large to write.',
   '幻灯片改动无效。': 'The proposed slide changes are invalid.',
   '待插入页数无效。': 'The number of slides to insert is invalid.',
@@ -150,6 +152,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '窗口已关闭。': 'The window is closed.',
   '文档、选区或内容已变化，请重新读取。':
     'The document, selection or content changed. Read it again.',
+  '文档、选区或内容已变化。请重新选中内容后再发送。':
+    'The document, selection or content changed. Select the content again and send.',
   '选区过大，请缩小范围。': 'The selection is too large. Select less content.',
   '格式化内容文件已失效，请重新生成。':
     'The temporary formatted file is no longer available. Generate the result again.',
@@ -228,6 +232,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'The document, selection or content changed. Read the target again and confirm the insertion point.',
   '选区文字过长，请缩小选区再读取。':
     'The selected text is too long. Select a shorter passage and read it again.',
+  '选区文字过长。请缩小选区后再发送。':
+    'The selected text is too long. Select a shorter passage and send again.',
   '无法唯一定位目标 Word 文档，请关闭重复副本后重试。':
     'Several open copies match the target document. Close the duplicates and try again.',
   '无法唯一定位目标 Word 文档，请关闭同名副本后重试。':

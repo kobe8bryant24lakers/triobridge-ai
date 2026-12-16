@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Messages no longer point to the retired Read selection, Preview and Confirm steps.** They now say to select the content again and send: when the selection or document changes between Send and writing, when Word can't pin down the selected text, and in the demo. A selection over 30,000 characters asks for a smaller range, then Send. On Mac, several matching open copies or same-named documents ask you to close the duplicates and try again.
+- **In Word and Excel, messages no longer point to the retired Read selection, Preview and Confirm steps.** They now say to select the content again and send: when the selection, document or content changes between Send and writing, when the insertion point has expired, when Word can't pin down the selected text, and in the demo. A selection too long to send asks for a smaller one, then Send. On Mac, several matching open copies or same-named documents ask you to close the duplicates and try again. PowerPoint's messages are shared with More tools, which still has a Read step, so they are unchanged for now.
 - The add-in's description in Office now says to ask in the request box, check the result, then write it, instead of generating a preview and confirming the write.
 - PowerPoint's **Quick themes** calls the preview it updates the **Deck preview**, as the preview itself is named: in the scope menu, the note under the themes and the **Update deck preview** button.
 - In English, PowerPoint's Classic, Bold and Minimal choice is now **Look**, so it no longer shares its name with the **Style** panel it sits in. **Optimize layout** says **Apply the layout to 1 slide** when one slide is chosen.
@@ -12,7 +12,7 @@
 
 ### 简体中文
 
-- **提示不再指向已停用的“读取选区”、预览和确认写入步骤。** 发送后到写入前选区或文档发生变化、Word 无法确定所选文字的范围，以及演示模式中，提示改为请重新选中内容后再发送。选区超过 30,000 字符时，提示缩小选区后再发送。在 Mac 上有多个匹配的打开副本或同名文档时，提示关闭重复副本后重试。
+- **Word 和 Excel 的提示不再指向已停用的“读取选区”、预览和确认写入步骤。** 发送后到写入前选区、文档或内容发生变化，写入位置已过期，Word 无法确定所选文字的范围，以及演示模式中，提示改为请重新选中内容后再发送。选区过长无法发送时，提示缩小选区后再发送。在 Mac 上有多个匹配的打开副本或同名文档时，提示关闭重复副本后重试。PowerPoint 的提示与“更多工具”共用，那里仍有读取步骤，因此暂不更改。
 - Office 中的加载项简介改为“在输入框提出要求，先看结果，再写入文档”，不再说“生成预览并确认写入”。
 - PowerPoint 的“快速换主题”把它更新的预览称为“整稿预览”，与预览本身的名称一致：应用范围菜单、主题下方的说明和“更新整稿预览”按钮都已更改。
 - 英文界面中，PowerPoint 的经典、醒目和简约选项组改名为 **Look**，不再与所在的 **Style** 面板同名。“优化布局”只选一页时，英文按钮显示 **Apply the layout to 1 slide**。

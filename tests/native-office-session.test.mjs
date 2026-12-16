@@ -165,6 +165,24 @@ test('native writes are host-bound, single-use, and use the original target guar
   session.close();
   assert.equal((await session.invoke('selection')).ok, false);
 });
+
+test('an expired write target sends Word and Excel back to the request box', async () => {
+  // PowerPoint keeps its wording for now: More tools still reads slides before writing.
+  for (const [host, action, message] of [
+    ['word', 'write', '写入位置已过期。请重新选中内容后再发送。'],
+    ['excel', 'write', '写入位置已过期。请重新选中内容后再发送。'],
+    ['powerpoint', 'edit', '写入位置已过期，请重新读取。'],
+  ]) {
+    const session = createOfficeSession(host, '.', {
+      run: async () => assert.fail('an expired target must not reach Office'),
+    });
+    assert.deepEqual(await session.invoke(action, { token: 'expired', value: 'x' }), {
+      ok: false,
+      message,
+    });
+    session.close();
+  }
+});
 test('reading a structured range grants no replacement capability', async () => {
   const session = createOfficeSession('word', '.', {
     run: async () => ({ guard: {}, text: 'table', writable: false }),
