@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Messages no longer point to the retired Read selection, Preview and Confirm steps.** They now say to select the content again and send: when the selection or document changes between Send and writing, when Word can't pin down the selected text, and in the demo. A selection over 30,000 characters asks for a smaller range, then Send. On Mac, several matching open copies or same-named documents ask you to close the duplicates and try again.
+- The add-in's description in Office now says to ask in the request box, check the result, then write it, instead of generating a preview and confirming the write.
+- PowerPoint's **Quick themes** calls the preview it updates the **Deck preview**, as the preview itself is named: in the scope menu, the note under the themes and the **Update deck preview** button.
+- In English, PowerPoint's Classic, Bold and Minimal choice is now **Look**, so it no longer shares its name with the **Style** panel it sits in. **Optimize layout** says **Apply the layout to 1 slide** when one slide is chosen.
+- In the request box, the file picker's note says checked files go to the model when you send. In More tools, it still names the tool's Generate button.
+- The Chinese guide's quick-theme slide, the English guide's Design slide and docs/POWERPOINT.md show the new labels.
+- For contributors: the docs tests pass on a Windows checkout with CRLF line endings, and the CI check job now times out after 30 minutes instead of 20, which a slow package mirror once exceeded.
+
+### 简体中文
+
+- **提示不再指向已停用的“读取选区”、预览和确认写入步骤。** 发送后到写入前选区或文档发生变化、Word 无法确定所选文字的范围，以及演示模式中，提示改为请重新选中内容后再发送。选区超过 30,000 字符时，提示缩小选区后再发送。在 Mac 上有多个匹配的打开副本或同名文档时，提示关闭重复副本后重试。
+- Office 中的加载项简介改为“在输入框提出要求，先看结果，再写入文档”，不再说“生成预览并确认写入”。
+- PowerPoint 的“快速换主题”把它更新的预览称为“整稿预览”，与预览本身的名称一致：应用范围菜单、主题下方的说明和“更新整稿预览”按钮都已更改。
+- 英文界面中，PowerPoint 的经典、醒目和简约选项组改名为 **Look**，不再与所在的 **Style** 面板同名。“优化布局”只选一页时，英文按钮显示 **Apply the layout to 1 slide**。
+- 输入框的参考文件选择器说明改为：点发送时才把勾选的文件交给当前模型。在“更多工具”中，说明仍指该工具的“生成”按钮。
+- 中文指南的快速换主题页、英文指南的 Design 页和 docs/POWERPOINT.md 已换上新标签。
+- 面向贡献者：文档测试在使用 CRLF 换行的 Windows 检出中也能通过；CI 的 check 作业超时从 20 分钟放宽到 30 分钟，此前曾有一次因软件包镜像缓慢超过 20 分钟。
+
 ## 0.17.1 — 2026-12-15
 
 - Word's embedded pane preserves a selection's East Asian font when replacing plain text on supported desktop versions. It leaves mixed fonts and formatted Markdown alone.
