@@ -271,6 +271,34 @@ test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   }
 });
 
+test('DESIGN.md describes the request box, not the screens it replaced', () => {
+  const doc = read('DESIGN.md');
+  for (const term of [
+    // Word and Excel's task switcher, its form and its stale-preview label
+    'task switcher',
+    'task tabs',
+    'pivot tabs',
+    'Ctrl+Enter',
+    '旧预览',
+    // PowerPoint's four modes
+    '素材生成',
+    '编辑现有',
+    '文案与大纲',
+    // The Chat page
+    'Chat page',
+    '清空对话',
+    // A confirmation before every write: only a formula over a filled cell or Fill down asks
+    '替换选区？',
+    '插入报告？',
+  ]) {
+    assert.ok(!doc.includes(term), `DESIGN.md names "${term}"`);
+  }
+  assert.doesNotMatch(doc, /\bGenerate\b/, 'DESIGN.md names the old Generate button');
+  for (const term of ['发送', '自动', '修改结果', '追问', '换成…', '新对话', '更多工具']) {
+    assert.ok(doc.includes(term), `DESIGN.md should name "${term}"`);
+  }
+});
+
 test('POWERPOINT.md quotes the quick-theme button as the app labels it', () => {
   assert.ok(read('src/components/ThemeDesigner.tsx').includes("t('更新整稿预览', "));
   assert.ok(read('docs/POWERPOINT.md').includes('「更新整稿预览」'));
