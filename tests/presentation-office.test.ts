@@ -229,6 +229,43 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(next).toBeUndefined();
     expect((await f.access.read('all')).slides[1].shapes[0].text).toBe('已应用标题');
   });
+  it.each(['another slide', 'nothing'] as const)(
+    'applies to the slide the proposal was made from when %s is selected by then',
+    async (selection) => {
+      const f = office();
+      const snap = await f.access.read('selected');
+      // While the model works, the person clicks elsewhere in PowerPoint.
+      f.presentation.getSelectedSlides.mockReturnValue({
+        items: selection === 'nothing' ? [] : [f.slides[0]],
+        load: () => {},
+      });
+      f.presentation.getSelectedShapes.mockReturnValue({ items: [], load: () => {} });
+      // The next request reads the slides again, so nothing binds to what is selected now.
+      await expect(
+        f.access.apply(snap, {
+          summary: '修改已确认的标题',
+          changes: [{ slideId: 'b', shapeId: 'title', text: '已应用标题' }],
+        }),
+      ).resolves.toBeUndefined();
+      const after = await f.access.read('all');
+      expect(after.slides[1].shapes[0].text).toBe('已应用标题');
+      expect(after.slides[0].shapes[0].text).toBe('页 a');
+    },
+  );
+  it('refuses when the slide the proposal was made from was deleted', async () => {
+    const f = office();
+    const snap = await f.access.read('selected');
+    // PowerPoint selects a neighbouring slide when the selected one is deleted.
+    f.slides.splice(1, 1);
+    f.presentation.getSelectedSlides.mockReturnValue({ items: [f.slides[0]], load: () => {} });
+    await expect(
+      f.access.apply(snap, {
+        summary: '修改已确认的标题',
+        changes: [{ slideId: 'b', shapeId: 'title', text: '已应用标题' }],
+      }),
+    ).rejects.toThrow(new Error('目标页面已经删除，请重新读取。'));
+    expect(f.writes).toEqual([]);
+  });
 
   it('reports possible partial application when Office fails after mutations begin', async () => {
     const f = office(),

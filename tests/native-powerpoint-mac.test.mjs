@@ -1,0 +1,190 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { runInNewContext } from 'node:vm';
+
+const script = readFileSync(new URL('../offline/mac/office-mac.js', import.meta.url), 'utf8');
+const powerpoint = runInNewContext(script + '\npowerpoint', { ObjC: { import() {} } });
+
+// What Apply says when the slides a proposal was made from changed. It names no selection.
+const CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
+const DELETED = '目标页面已经删除，请重新读取。';
+
+// A Mac PowerPoint deck whose slides each have a title and a body. `state` is what PowerPoint
+// reports as selected: slides in the thumbnail pane, or shapes on the slide in view.
+function deck({ name = 'deck.pptx', ids = [256, 257] } = {}) {
+  const texts = Object.fromEntries(
+    ids.map((id) => [id, { 'Title 1': `第 ${id} 页标题`, 'Content 2': `第 ${id} 页正文` }]),
+  );
+  const shape = (id, label, k) => {
+    const range = {
+      font: {
+        fontColor: () => [0, 0, 0],
+        fontName: () => 'Aptos',
+        fontSize: () => (k === 0 ? 40 : 20),
+        bold: () => k === 0,
+      },
+      paragraphFormat: { alignment: () => 'paragraph align left' },
+    };
+    Object.defineProperty(range, 'content', {
+      get: () => () => texts[id][label],
+      set: (value) => {
+        texts[id][label] = value;
+      },
+    });
+    return {
+      name: () => label,
+      shapeType: () => 'shape type placeholder',
+      leftPosition: () => 36,
+      top: () => (k === 0 ? 30 : 120),
+      width: () => 648,
+      height: () => (k === 0 ? 60 : 300),
+      textFrame: { textRange: range },
+    };
+  };
+  const slides = ids.map((id) => ({
+    slideID: () => id,
+    followMasterBackground: () => true,
+    shapes: [shape(id, 'Title 1', 0), shape(id, 'Content 2', 1)],
+  }));
+  slides.slideID = () => slides.map((slide) => slide.slideID());
+  const doc = {
+    name: () => name,
+    fullName: () => '/qa/' + name,
+    slides,
+    slideMaster: { width: () => 720, height: () => 405 },
+  };
+  const state = { kind: 'selection type slides', slides: [slides[0]], shapes: [], view: slides[0] };
+  const window = {
+    get selection() {
+      if (state.kind === 'unavailable') throw Error('PowerPoint reports no selection.');
+      return {
+        selectionType: () => state.kind,
+        slideRange: { slides: state.slides },
+        shapeRange: {
+          shapes: {
+            name: () => {
+              if (!state.shapes.length) throw Error('No shapes are selected.');
+              return state.shapes;
+            },
+          },
+        },
+      };
+    },
+    get view() {
+      return { slide: state.view };
+    },
+  };
+  const app = {
+    activePresentation: doc,
+    activeWindow: window,
+    presentations: { byName: () => doc },
+  };
+  return { app, doc, slides, state, texts };
+}
+
+const slide = (n) => (f) => {
+  const target = f.slides.find((s) => s.slideID() === n);
+  Object.assign(f.state, {
+    kind: 'selection type slides',
+    slides: [target],
+    shapes: [],
+    view: target,
+  });
+};
+const shapeOn = (n, label) => (f) => {
+  const target = f.slides.find((s) => s.slideID() === n);
+  Object.assign(f.state, {
+    kind: 'selection type shapes',
+    slides: [],
+    shapes: [label],
+    view: target,
+  });
+};
+const nothing = (f) =>
+  Object.assign(f.state, { kind: 'selection type none', slides: [], shapes: [] });
+
+// Send reads the selected slide, as the box does. The returned Apply writes a new title for
+// slide 256, with the guard and snapshot passed through JSON as the session passes them.
+function send(f) {
+  const read = JSON.parse(
+    JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'selected' })),
+  );
+  return () =>
+    powerpoint(f.app, {
+      op: 'edit',
+      guard: read.guard,
+      snapshot: read.snapshot,
+      proposal: { summary: '', changes: [{ slideId: '256', shapeId: '1', text: '精简后的标题' }] },
+    });
+}
+
+test('Mac Apply writes the slide the proposal was made from, whatever is selected by then', async (t) => {
+  for (const [moment, before, after] of [
+    ['a shape on it was clicked', slide(256), shapeOn(256, 'Title 1')],
+    ['its thumbnail was clicked after a shape', shapeOn(256, 'Content 2'), slide(256)],
+    ['another slide was selected', slide(256), slide(257)],
+    ['a shape on another slide was clicked', slide(256), shapeOn(257, 'Title 1')],
+    ['nothing is selected', slide(256), nothing],
+    [
+      'PowerPoint reports no selection',
+      slide(256),
+      (f) => {
+        f.state.kind = 'unavailable';
+      },
+    ],
+  ])
+    await t.test(moment, () => {
+      const f = deck();
+      before(f);
+      const apply = send(f);
+      after(f);
+      apply();
+      assert.equal(f.texts[256]['Title 1'], '精简后的标题');
+      assert.deepEqual(f.texts[257], { 'Title 1': '第 257 页标题', 'Content 2': '第 257 页正文' });
+    });
+});
+
+test('Mac Apply still refuses a changed, deleted or moved slide, and writes nothing', async (t) => {
+  for (const [change, message, edit] of [
+    [
+      'its text was edited',
+      CHANGED,
+      (f) => {
+        f.texts[256]['Content 2'] = '手动改过的正文';
+      },
+    ],
+    ['the slides were reordered', CHANGED, (f) => f.slides.reverse()],
+    [
+      'the slide size changed',
+      CHANGED,
+      (f) => {
+        f.doc.slideMaster.width = () => 960;
+      },
+    ],
+    [
+      'it was deleted',
+      DELETED,
+      (f) => {
+        f.slides.splice(0, 1);
+        slide(257)(f);
+      },
+    ],
+  ])
+    await t.test(change, () => {
+      const f = deck();
+      const apply = send(f);
+      edit(f);
+      assert.throws(apply, { message });
+      assert.equal(f.texts[256]['Title 1'], '第 256 页标题');
+    });
+});
+
+test('Mac Apply checks the presentation before its slides', () => {
+  const f = deck();
+  const apply = send(f);
+  // Another presentation, without slide 256, is now in front.
+  f.app.activePresentation = deck({ name: 'other.pptx', ids: [300] }).doc;
+  assert.throws(apply, { message: '文档、选区或内容已发生变化。请重新读取并确认写入位置。' });
+  assert.equal(f.texts[256]['Title 1'], '第 256 页标题');
+});

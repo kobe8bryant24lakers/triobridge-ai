@@ -5,6 +5,8 @@ import { TASKS, buildMessages } from '../src/core/tasks';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { officeUiMessages } from '../src/office/ui-messages';
+import { assertSnapshotUnchanged } from '../src/presentation/editing';
+import type { PresentationSnapshot } from '../src/presentation/types';
 
 const source = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
 
@@ -156,5 +158,53 @@ describe("the request box's Word and Excel messages", () => {
       setUiLanguage(language);
       expect(() => buildMessages(TASKS.word[0], '字'.repeat(30_001), '', '英语')).toThrow(message);
     }
+  });
+});
+
+// What PowerPoint's Apply says when the slides a proposal was made from changed or were deleted.
+// Apply checks those slides by ID, so neither message names the selection.
+const SLIDES = [
+  {
+    files: ['offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '页面或内容已变化，尚未应用改动。请重新读取并生成方案。',
+    en: 'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
+  },
+  {
+    files: ['src/office/presentation.ts', 'offline/mac/office-mac.js', 'offline/windows/Office.cs'],
+    zh: '目标页面已经删除，请重新读取。',
+    en: 'The target slide was deleted. Read the slides again.',
+  },
+];
+
+describe("PowerPoint's Apply refusals", () => {
+  it.each(SLIDES)('$zh is thrown on every platform, with its English', ({ files, zh, en }) => {
+    for (const file of files) expect(source(file), file).toContain(zh);
+    expect(officeUiMessages[zh]).toBe(en);
+    expect(zh + en).not.toMatch(/选区|selection/i);
+  });
+
+  it('a changed slide gives the same refusal in the task pane, in both languages', () => {
+    const before: PresentationSnapshot = {
+      scope: 'selected',
+      size: { width: 720, height: 405 },
+      slideIds: ['256', '257'],
+      selectedShapeIds: [],
+      skipped: 0,
+      slides: [],
+    };
+    for (const [language, { zh, en }] of [
+      ['zh-CN', SLIDES[0]],
+      ['en', SLIDES[0]],
+    ] as const) {
+      setUiLanguage(language);
+      expect(() =>
+        assertSnapshotUnchanged(before, { ...before, slideIds: ['257', '256'] }),
+      ).toThrow(new Error(language === 'en' ? en : zh));
+    }
+  });
+
+  it('no longer name the selection anywhere they are made', () => {
+    for (const file of ['src/presentation/editing.ts', 'src/office/ui-messages.ts'])
+      expect(source(file), file).not.toMatch(/页面、选区或内容已变化|slides, selection or content/);
   });
 });

@@ -96,6 +96,7 @@ public class TestSlideSelection
 {
     public int Type = 1;
     public TestSlide[] SlideRange;
+    public TestThemeShape[] ShapeRange = new TestThemeShape[0];
 }
 public class TestApplication
 {
@@ -654,6 +655,65 @@ internal class WindowsOfficeTests
               chart.ChartValues.SequenceEqual(new[] {5,9}), "Notes and native chart must survive.");
         Console.WriteLine("Windows PowerPoint existing-slide theme passed.");
     }
+    // Apply re-reads the slides the proposal was made from, by ID. What PowerPoint has selected
+    // by then does not matter; a changed, moved or deleted slide still refuses, and nothing is written.
+    static void ReviewedSlideScenarios()
+    {
+        const string changed = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
+        const string deleted = "目标页面已经删除，请重新读取。";
+        TestThemeShape title = null, other = null;
+        Func<Action<TestApplication>, Action<TestApplication>, string> edit = (onSend, meanwhile) =>
+        {
+            var app = App();
+            var slides = app.ActivePresentation.Slides;
+            other = new TestThemeShape { Id = 1, Type = 17, Name = "Title 1", HasTextFrame = -1, TextFrame = new TestFrame() };
+            title = new TestThemeShape { Id = 1, Type = 17, Name = "Title 1", HasTextFrame = -1, TextFrame = new TestFrame() };
+            slides[1].ThemeShapes = new[] { other };
+            slides[2].ThemeShapes = new[] { title };
+            // Send reads slide two: its thumbnail is selected, or a shape on it.
+            app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = new[] { slides[2] } };
+            onSend(app);
+            var captured = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(app, "presentation",
+                new Dictionary<string, object> {{"scope","selected"}})));
+            captured["proposal"] = Json.DeserializeObject(Json.Serialize(new {
+                changes = new[] { new { slideId = "257", shapeId = "1", text = "Shorter heading" } } }));
+            meanwhile(app);
+            try { Call(app, "edit", captured); return null; }
+            catch (InvalidOperationException e) { return e.Message; }
+        };
+        Action<TestApplication> thumbnail = a => { };
+        Action<TestApplication> heading = a => { a.ActiveWindow.Selected.Type = 2; a.ActiveWindow.Selected.ShapeRange = new[] { title }; };
+        var applied = new Dictionary<string, Action<TestApplication>[]> {
+            { "The thumbnail clicked after a shape", new Action<TestApplication>[] { heading, a => { a.ActiveWindow.Selected.Type = 1; a.ActiveWindow.Selected.ShapeRange = new TestThemeShape[0]; } } },
+            { "Another slide selected", new Action<TestApplication>[] { thumbnail, a => { a.ActiveWindow.Selected.SlideRange = new[] { a.ActivePresentation.Slides[1] }; } } },
+            { "Nothing selected", new Action<TestApplication>[] { thumbnail, a => { a.ActiveWindow.Selected.Type = 0; } } }
+        };
+        foreach (var moment in applied)
+        {
+            string error = edit(moment.Value[0], moment.Value[1]);
+            Check(error == null, moment.Key + " must not block Apply: " + error);
+            Check(title.TextFrame.TextRange.Text == "Shorter heading" && other.TextFrame.TextRange.Text == "Original heading",
+                  moment.Key + ": Apply must write the reviewed slide only.");
+        }
+        var refused = new Dictionary<string, Action<TestApplication>> {
+            { "An edited title", a => { title.TextFrame.TextRange.Text = "Edited by hand"; } },
+            { "Reordered slides", a => { a.ActivePresentation.Slides.Items.Reverse(); } },
+            { "A new slide size", a => { a.ActivePresentation.PageSetup.SlideWidth = 720; } }
+        };
+        foreach (var change in refused)
+        {
+            string error = edit(thumbnail, change.Value);
+            Check(error == changed, change.Key + " must refuse with the slides message, not: " + error);
+            Check(title.TextFrame.TextRange.Text != "Shorter heading", change.Key + " must write nothing.");
+        }
+        string gone = edit(thumbnail, a => {
+            a.ActivePresentation.Slides[2].Delete();
+            a.ActiveWindow.Selected.SlideRange = new[] { a.ActivePresentation.Slides[1] };
+        });
+        Check(gone == deleted, "A deleted slide must refuse with the deleted message, not: " + gone);
+        Check(other.TextFrame.TextRange.Text == "Original heading", "A deleted slide must write nothing.");
+        Console.WriteLine("Windows PowerPoint edits on the reviewed slides: 7 scenarios passed.");
+    }
     public static void Main()
     {
         var app = App();
@@ -686,6 +746,7 @@ internal class WindowsOfficeTests
         BackgroundScenarios();
         SelectedSlideScenarios();
         ExistingThemeScenario();
+        ReviewedSlideScenarios();
         WordScenarios();
         PaneDispatchScenarios();
     }
