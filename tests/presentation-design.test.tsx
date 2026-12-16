@@ -13,6 +13,7 @@ import { PptxWorkingCopy } from '../src/presentation/pptx-editor';
 import { bytes64, unpack } from '../src/presentation/package-xml';
 import type { DeckContent, PresentationSnapshot } from '../src/presentation/types';
 import type { PresentationRuntime } from '../src/components/presentation-runtime';
+import { setUiLanguage } from '../src/i18n';
 
 const material = { materials: [], includeImages: false };
 const deck: DeckContent = {
@@ -155,6 +156,41 @@ describe('post-generation editing', () => {
       ...deck,
       slides: [{ ...deck.slides[0], arrangement: 'bulletsInColumns' }],
     });
+  });
+  it('counts the slides in English: one layout, or layouts for several', async () => {
+    setUiLanguage('en');
+    try {
+      const u = userEvent.setup();
+      const two = { ...deck, slides: [deck.slides[0], { ...deck.slides[0], title: 'Second' }] };
+      const { unmount } = render(
+        <DraftLayout
+          busy={false}
+          deck={deck}
+          theme={builtInThemes()[0]}
+          context={material}
+          onApply={vi.fn()}
+        />,
+      );
+      await u.click(screen.getByRole('button', { name: 'Optimize layout' }));
+      expect(
+        screen.getByRole('button', { name: 'Apply the layout to 1 slide' }),
+      ).toBeInTheDocument();
+      unmount();
+      render(
+        <DraftLayout
+          busy={false}
+          deck={two}
+          theme={builtInThemes()[0]}
+          context={material}
+          onApply={vi.fn()}
+        />,
+      );
+      await u.click(screen.getByRole('button', { name: 'Optimize layout' }));
+      await u.click(screen.getByRole('button', { name: 'Select all eligible slides' }));
+      expect(screen.getByRole('button', { name: 'Apply layouts to 2 slides' })).toBeInTheDocument();
+    } finally {
+      setUiLanguage('zh-CN');
+    }
   });
   it('restyles working copies transactionally and preserves native chart data, notes and original bytes', async () => {
     const p = new Pptx();

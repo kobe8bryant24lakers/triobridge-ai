@@ -159,7 +159,9 @@ export function DraftLayout({
             >
               {t(
                 '应用所选 ' + chosen.length + ' 页布局',
-                'Apply layouts to ' + chosen.length + ' slides',
+                chosen.length === 1
+                  ? 'Apply the layout to 1 slide'
+                  : 'Apply layouts to ' + chosen.length + ' slides',
               )}
             </button>
           )}
