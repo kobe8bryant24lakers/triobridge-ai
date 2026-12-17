@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.4 — 2026-12-17
+
 - PowerPoint’s task pane can now apply a two-color gradient to selected slides, including on a second request after a layout edit. The preview explains that the gradient is saved as a background picture. For editable gradient stops, use the desktop window or a PPTX working copy.
 - If the task pane rejects an unsupported edit before writing, you can deselect it and apply the other changes. A changed slide or a possible partial write still requires a fresh read.
 - PowerPoint’s task pane now verifies the edited slides even if the selection becomes unavailable after Apply. Clearing a text box also passes verification when PowerPoint reports an empty frame.

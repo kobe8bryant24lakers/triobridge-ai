@@ -360,3 +360,13 @@ test("the changelog's 0.17.3 notes cover PowerPoint request box messages in both
   assert.match(zh, /输入框中的 PowerPoint 提示不再指向输入框没有的读取步骤/);
   assert.match(zh, /请检查页面后再试/);
 });
+
+test("the changelog's 0.17.4 notes explain PowerPoint task pane edits in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.17.4 — 2026-12-17').split(
+    '### 简体中文',
+  );
+  assert.match(en, /gradient is saved as a background picture/);
+  assert.match(en, /selection becomes unavailable after Apply/);
+  assert.match(zh, /渐变将作为背景图片写入/);
+  assert.match(zh, /即使无法读取选区，已核对成功的改动也不会误报失败/);
+});
