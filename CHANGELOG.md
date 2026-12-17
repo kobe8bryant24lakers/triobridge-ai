@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- PowerPoint’s task pane can now apply a two-color gradient to selected slides, including on a second request after a layout edit. The preview explains that the gradient is saved as a background picture. For editable gradient stops, use the desktop window or a PPTX working copy.
+- If the task pane rejects an unsupported edit before writing, you can deselect it and apply the other changes. A changed slide or a possible partial write still requires a fresh read.
+
+### 简体中文
+
+- PowerPoint 任务窗格现在可以给选中页应用双色渐变，包括先调整布局、再发送第二条请求修改背景的情况。预览会说明渐变将作为背景图片写入。如需编辑渐变色标，请使用桌面独立窗口或 PPTX 工作副本。
+- 如果任务窗格在写入前发现不支持的改动，可以取消勾选该项，再应用其余改动。页面已变化或可能发生部分写入时，仍需重新读取页面。
+
 ## 0.17.3 — 2026-12-17
 
 - **In the request box, PowerPoint's messages no longer point to a Read step the box doesn't have.** When reading the slides on Send, Apply or **Create slides** after a **Presentation Outline** is refused because the slides or their content changed, a slide was deleted, the presentation changed or the insertion point expired, the message now says to select the slides or content again and send. So do the slide-change card's notes when the active presentation is switched, after Apply is refused and when a cross-slide background needs the whole deck, and the notice after an Apply that may have written only part of its changes. On Mac, slide text too long to send asks for a smaller selection, then Send. When the presentation or insertion point changes before a deck or chart card inserts its slides, the message says nothing was inserted, and to check the slides and try again. More tools still has a Read step, so it keeps its wording. This holds in the task pane, the Mac window and on Windows.

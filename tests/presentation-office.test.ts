@@ -110,6 +110,116 @@ function office() {
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+function backgroundFixture() {
+  const f = office();
+  const load = () => {};
+  const picture = { isNullObject: true, transparency: 0, load };
+  const setPictureOrTextureFill = vi.fn(({ transparency }: { transparency: number }) => {
+    picture.isNullObject = false;
+    picture.transparency = transparency;
+  });
+  const background = {
+    isMasterBackgroundFollowed: true,
+    load,
+    fill: {
+      load,
+      getSolidFillOrNullObject: () => ({ isNullObject: true, load }),
+      getPictureOrTextureFillOrNullObject: () => picture,
+      setPictureOrTextureFill,
+    },
+  };
+  Object.assign(f.slides[1], { background });
+  return { ...f, background, setPictureOrTextureFill };
+}
+
+const gradient = {
+  summary: '更换页面背景',
+  changes: [],
+  actions: [
+    {
+      kind: 'background' as const,
+      slideId: 'b',
+      fill: { kind: 'gradient' as const, from: '#FAF8F2', to: '#DEEAE3' },
+    },
+  ],
+};
+
+describe('PowerPoint task pane backgrounds', () => {
+  it('applies a layout edit, reads again, then writes both gradient colors on the same slide', async () => {
+    const f = backgroundFixture();
+    await f.access.apply(await f.access.read('selected'), {
+      summary: '调整标题位置',
+      changes: [{ slideId: 'b', shapeId: 'title', top: 55 }],
+    });
+    const next = await f.access.read('selected');
+    expect(next.slides[0].shapes[0].top).toBe(55);
+    const data = new Uint8ClampedArray(256 * 4);
+    const putImageData = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      createImageData: () => ({ data }),
+      putImageData,
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,cG5n',
+    );
+    const after = await f.access.apply(next, gradient);
+    expect(putImageData).toHaveBeenCalledWith({ data }, 0, 0);
+    expect([...data.slice(0, 4)]).toEqual([250, 248, 242, 255]);
+    expect([...data.slice(512, 516)]).toEqual([236, 241, 234, 255]);
+    expect([...data.slice(-4)]).toEqual([222, 234, 227, 255]);
+    expect(f.setPictureOrTextureFill).toHaveBeenCalledWith({
+      imageBase64: 'cG5n',
+      transparency: 0,
+    });
+    expect(after?.slides[0].background).toEqual({
+      kind: 'image',
+      imageId: 'office:b',
+      transparency: 0,
+    });
+    expect(after?.slides[0].shapes).toEqual(next.slides[0].shapes);
+  });
+
+  it('does not write any part of the proposal when a gradient cannot be rendered', async () => {
+    const f = backgroundFixture();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await expect(
+      f.access.apply(await f.access.read('selected'), {
+        ...gradient,
+        changes: [{ slideId: 'b', shapeId: 'title', text: '勿写入' }],
+      }),
+    ).rejects.toThrow('无法生成渐变背景');
+    expect(f.writes).toEqual([]);
+    expect(f.background.isMasterBackgroundFollowed).toBe(true);
+    expect(f.setPictureOrTextureFill).not.toHaveBeenCalled();
+  });
+
+  it('preserves a supplied picture and verifies its transparency after writing', async () => {
+    const f = backgroundFixture();
+    const action = {
+      kind: 'background' as const,
+      slideId: 'b',
+      fill: { kind: 'image' as const, imageId: 'picture', transparency: 35 },
+    };
+    const snap = await f.access.read('selected');
+    const plan = { summary: '设为图片背景', changes: [], actions: [action] };
+    const images = { picture: 'data:image/png;base64,dGVzdA==' };
+    await expect(f.access.apply(snap, plan)).rejects.toThrow('工作副本');
+    expect(f.setPictureOrTextureFill).not.toHaveBeenCalled();
+    const result = await f.access.apply(snap, plan, images);
+    expect(f.setPictureOrTextureFill).toHaveBeenCalledWith({
+      imageBase64: 'dGVzdA==',
+      transparency: 0.35,
+    });
+    expect(result?.slides[0].background).toMatchObject({ kind: 'image', transparency: 35 });
+    f.setPictureOrTextureFill.mockImplementationOnce(() => {});
+    action.fill.transparency = 50;
+    await expect(f.access.apply(await f.access.read('selected'), plan, images)).rejects.toThrow(
+      '背景回读与预览不一致',
+    );
+  });
+});
+
 describe('native PowerPoint bridge transaction boundaries', () => {
   it('inserts the whole group after the selected second slide and preserves every following slide', async () => {
     const f = office();

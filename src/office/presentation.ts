@@ -12,6 +12,7 @@ import {
   assertSnapshotUnchanged,
   originalValue,
   reorderedIds,
+  UnsupportedEditError,
   validateEdit,
   PATCH_LABELS,
 } from '../presentation/editing';
@@ -208,6 +209,37 @@ async function readPresentation(
   });
 }
 
+// Office.js can set a gradient type but has no color stops. Stretch a single row of
+// pixels across the slide to match the left-to-right preview without adding a shape.
+function gradientPicture(from: string, to: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 1;
+  const context = canvas.getContext('2d');
+  if (context) {
+    // Canvas gradients can dither the end pixels. Use the exact reviewed RGB values.
+    const row = context.createImageData(canvas.width, 1);
+    for (let channel = 0; channel < 3; channel++) {
+      const offset = 1 + channel * 2;
+      const start = parseInt(from.slice(offset, offset + 2), 16);
+      const end = parseInt(to.slice(offset, offset + 2), 16);
+      for (let x = 0; x < canvas.width; x++) {
+        row.data[4 * x + channel] = start + ((end - start) * x) / (canvas.width - 1);
+      }
+    }
+    for (let i = 3; i < row.data.length; i += 4) row.data[i] = 255;
+    context.putImageData(row, 0, 0);
+    const png = canvas.toDataURL('image/png').split(',')[1];
+    if (png) return png;
+  }
+  throw new UnsupportedEditError(
+    t(
+      '无法生成渐变背景。请改用纯色或打开 PPTX 工作副本。',
+      'Could not render the gradient. Use a solid color or open a PPTX working copy.',
+    ),
+  );
+}
+
 async function applyEdits(
   snapshot: PresentationSnapshot,
   input: EditProposal,
@@ -216,7 +248,7 @@ async function applyEdits(
   const proposal = validateEdit(input, snapshot);
   const fills = (proposal.actions || []).map((a) => {
     if (a.kind !== 'background' || !supports('1.10'))
-      throw Error(
+      throw new UnsupportedEditError(
         t('请在 PPTX 工作副本中应用这项编辑。', 'Open a PPTX working copy for this edit.'),
       );
     const fill =
@@ -224,21 +256,28 @@ async function applyEdits(
         ? snapshot.slides.find((s) => s.id === (a.fill as { sourceId: string }).sourceId)
             ?.background
         : a.fill;
-    if (
-      !fill ||
-      !['master', 'solid', 'image'].includes(fill.kind) ||
-      (fill.kind === 'image' && !images[fill.imageId])
-    )
-      throw Error(
-        t(
-          '请在 PPTX 工作副本中复制该背景或指定双色渐变。',
-          'Open a PPTX working copy to copy this background or set both gradient colors.',
-        ),
-      );
-    return { id: a.slideId, fill };
+    if (fill?.kind === 'master' || fill?.kind === 'solid') return { id: a.slideId, fill };
+    if (fill?.kind === 'gradient' || fill?.kind === 'image') {
+      const imageBase64 =
+        fill.kind === 'gradient'
+          ? gradientPicture(fill.from, fill.to)
+          : images[fill.imageId]?.split(',').pop();
+      if (imageBase64)
+        return {
+          id: a.slideId,
+          fill: {
+            kind: 'image' as const,
+            imageBase64,
+            transparency: fill.kind === 'gradient' ? 0 : fill.transparency,
+          },
+        };
+    }
+    throw new UnsupportedEditError(
+      t('请在 PPTX 工作副本中复制此背景。', 'Open a PPTX working copy to copy this background.'),
+    );
   });
   if (proposal.slideOrder && !supports('1.8'))
-    throw new Error('当前 PowerPoint 不支持页面重排，请更新 Office。');
+    throw new UnsupportedEditError('当前 PowerPoint 不支持页面重排，请更新 Office。');
   // Before any writes, re-read the slides the proposal was made from, by ID: every object with
   // its style, geometry and text, and the deck's page order and size. Reading them by ID under
   // the 'all' scope leaves out what PowerPoint has selected now, which may have moved since Send.
@@ -286,7 +325,7 @@ async function applyEdits(
         if (fill.kind === 'solid') bg.fill.setSolidFill({ color: fill.color, transparency: 0 });
         if (fill.kind === 'image')
           bg.fill.setPictureOrTextureFill({
-            imageBase64: images[fill.imageId].split(',').pop(),
+            imageBase64: fill.imageBase64,
             transparency: fill.transparency / 100,
           });
       }
@@ -395,6 +434,7 @@ export function createPresentationAccess(): PresentationAccess {
   return {
     capabilities: {
       backgrounds: supports('1.10'),
+      gradient: supports('1.10') && 'picture',
       pictureBackground: supports('1.10'),
       read: supports('1.4'),
       selected: supports('1.5'),

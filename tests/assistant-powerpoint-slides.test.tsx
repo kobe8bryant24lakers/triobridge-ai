@@ -7,6 +7,7 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { UnsupportedEditError } from '../src/presentation/editing';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -37,7 +38,7 @@ function renderPpt() {
       onBusyChange={vi.fn()}
     />,
   );
-  return { onWrite, read, apply, readSelection };
+  return { onWrite, read, apply, readSelection, access: bridge.presentation! };
 }
 
 const box = () => screen.getByRole('textbox', { name: '输入要求' });
@@ -88,6 +89,65 @@ describe('slide changes from the PowerPoint box', () => {
     say('统一字体');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
+  });
+
+  it('applies a second request for a gradient after a successful first write', async () => {
+    const user = userEvent.setup();
+    const { access, apply, read } = renderPpt();
+    access.capabilities.gradient = 'picture';
+    reply.mockResolvedValueOnce(shorterTitle).mockResolvedValueOnce(
+      JSON.stringify({
+        summary: '柔和渐变',
+        changes: [],
+        actions: [
+          {
+            kind: 'background',
+            slideId: 'demo-1',
+            fill: { kind: 'gradient', from: '#FAF8F2', to: '#DEEAE3' },
+          },
+        ],
+      }),
+    );
+    say('更简洁');
+    await user.click(await screen.findByRole('button', { name: '应用所选 1 项改动' }));
+    await screen.findByText('已写入');
+    await pin(user, '修改选中的页');
+    say('优化背景色，改得更漂亮些');
+    const second = await changesCard();
+    expect(await within(second).findByText(/双色渐变将作为背景图片写入/)).toBeInTheDocument();
+    await user.click(within(second).getByRole('button', { name: '应用所选 1 项改动' }));
+    expect(await within(second).findByText('已写入')).toBeInTheDocument();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledTimes(2);
+    expect(apply.mock.calls[1][0].slides[0].shapes[0].text).toBe('回顾');
+    expect(screen.queryByText(/方案已过期/)).toBeNull();
+  });
+
+  it('lets the user omit an unsupported background when no write has started', async () => {
+    const user = userEvent.setup();
+    const { apply } = renderPpt();
+    reply.mockResolvedValueOnce(
+      JSON.stringify({
+        ...JSON.parse(shorterTitle),
+        actions: [
+          {
+            kind: 'background',
+            slideId: 'demo-1',
+            fill: { kind: 'image', imageId: 'missing', transparency: 0 },
+          },
+        ],
+      }),
+    );
+    apply.mockRejectedValueOnce(new UnsupportedEditError('请在 PPTX 工作副本中复制此背景。'));
+    say('优化标题和背景');
+    const card = await changesCard();
+    await user.click(await within(card).findByRole('button', { name: '应用所选 2 项改动' }));
+    await within(card).findByText('请在 PPTX 工作副本中复制此背景。');
+    expect(card).not.toHaveTextContent('方案已过期');
+    await user.click(within(card).getByRole('checkbox', { name: '第 1 页 · 页面背景' }));
+    await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
+    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(apply.mock.calls[1][1].actions).toEqual([]);
   });
 
   it('reads the whole deck when the words ask', async () => {
