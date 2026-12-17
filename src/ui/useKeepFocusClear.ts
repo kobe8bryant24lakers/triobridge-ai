@@ -27,6 +27,9 @@ export function useKeepFocusClear(bar: RefObject<HTMLElement | null>) {
     function keepClear(event: FocusEvent) {
       const field = event.target;
       if (!(field instanceof Element) || bar.current?.contains(field)) return;
+      // Menus already sit above the bar. Scrolling on focus can move a menu item
+      // out from under the pointer between mouse down and mouse up.
+      if (field.closest('[role="menu"]')) return;
       requestAnimationFrame(() => {
         if (!bar.current || document.activeElement !== field) return;
         const box = field.getBoundingClientRect();
