@@ -232,3 +232,29 @@ describe('decks from the PowerPoint box', () => {
     ).toBeInTheDocument();
   });
 });
+
+describe("the PowerPoint box's insert refusals", () => {
+  it('asks to check the slides and try again, never to read or send again', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(planJson(3)).mockResolvedValueOnce(deckJson(3));
+    const bridge = createDemoBridge('powerpoint', vi.fn());
+    vi.spyOn(bridge.presentation!, 'insert').mockRejectedValueOnce(
+      new Error('文档、选区或内容已发生变化。请重新读取并确认写入位置。'),
+    );
+    render(
+      <Assistant
+        bridge={bridge}
+        profiles={withModel}
+        onChooseModel={vi.fn()}
+        onSettings={vi.fn()}
+        onBusyChange={vi.fn()}
+      />,
+    );
+    const deck = await buildDeck(user, '做一份 3 页的季度汇报');
+    await user.click(await within(deck).findByRole('button', { name: '插入当前演示稿末尾' }));
+    expect(
+      await within(deck).findByText('演示稿或插入位置已变化，尚未插入。请检查页面后再试。'),
+    ).toBeInTheDocument();
+    expect(deck).not.toHaveTextContent(/重新读取|再发送/);
+  });
+});

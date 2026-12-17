@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **In the request box, PowerPoint's messages no longer point to a Read step the box doesn't have.** When reading the slides on Send, Apply or **Create slides** after a **Presentation Outline** is refused because the slides or their content changed, a slide was deleted, the presentation changed or the insertion point expired, the message now says to select the slides or content again and send. So do the slide-change card's notes when the active presentation is switched, after Apply is refused and when a cross-slide background needs the whole deck, and the notice after an Apply that may have written only part of its changes. On Mac, slide text too long to send asks for a smaller selection, then Send. When the presentation or insertion point changes before a deck or chart card inserts its slides, the message says nothing was inserted, and to check the slides and try again. More tools still has a Read step, so it keeps its wording. This holds in the task pane, the Mac window and on Windows.
+- In English, the message for selected slides that Mac or Windows can't identify no longer asks you to read them again, which the Chinese never said.
+- docs/POWERPOINT.md says what happens when the slides change after you send.
+
+### 简体中文
+
+- **输入框中的 PowerPoint 提示不再指向输入框没有的读取步骤。** 发送时读取页面、“应用”或“演示大纲”的“创建幻灯片”因页面或内容已变化、页面已删除、演示稿已变化或写入位置已过期而无法进行时，提示改为请重新选中页面或内容后再发送。修改卡片在当前演示稿已切换、“应用”被拒绝后以及跨页背景需要整稿时的说明，和“应用”可能只写入部分改动时的提示，也都改为这一说法。在 Mac 上，页面文字过长无法发送时，提示缩小选区后再发送。演示稿卡片或图表卡片插入页面之前，演示稿或插入位置发生变化时，提示尚未插入，请检查页面后再试。“更多工具”仍有读取步骤，因此保留原提示。任务窗格、Mac 窗口和 Windows 均已更改。
+- 英文界面中，Mac 或 Windows 无法识别选中页时，提示不再要求重新读取；中文提示本来就没有这一要求。
+- docs/POWERPOINT.md 已说明发送后页面改变时会怎样。
+
 ## 0.17.2 — 2026-12-16
 
 - **PowerPoint's Apply no longer refuses because you clicked elsewhere after sending.** Apply checks the slides the proposal was made from, by their IDs, and no longer reads what is selected at that moment. Before, clicking a shape, another slide or an empty part of the window while the model worked could stop Apply with a notice that the slides, selection or content changed. Edited text on those slides, a new slide order or size, and a deleted slide still stop Apply, and that notice no longer mentions the selection. This holds in the task pane, the Mac window and on Windows.

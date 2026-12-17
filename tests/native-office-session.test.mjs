@@ -166,12 +166,15 @@ test('native writes are host-bound, single-use, and use the original target guar
   assert.equal((await session.invoke('selection')).ok, false);
 });
 
-test('an expired write target sends Word and Excel back to the request box', async () => {
-  // PowerPoint keeps its wording for now: More tools still reads slides before writing.
+test('an expired write target sends the request box back to Send', async () => {
+  // PowerPoint's Apply and insert are shared with More tools, which reads slides before writing:
+  // they keep its wording, and the box rewords them. Outline slides come from the box alone.
   for (const [host, action, message] of [
     ['word', 'write', '写入位置已过期。请重新选中内容后再发送。'],
     ['excel', 'write', '写入位置已过期。请重新选中内容后再发送。'],
+    ['powerpoint', 'write', '写入位置已过期。请重新选中内容后再发送。'],
     ['powerpoint', 'edit', '写入位置已过期，请重新读取。'],
+    ['powerpoint', 'append', '写入位置已过期，请重新读取。'],
   ]) {
     const session = createOfficeSession(host, '.', {
       run: async () => assert.fail('an expired target must not reach Office'),

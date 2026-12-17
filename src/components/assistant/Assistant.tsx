@@ -111,6 +111,7 @@ import {
   type ChartSource,
 } from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
+import { boxPresentation } from './powerpoint/wording';
 import { ResultCard } from './ResultCard';
 import {
   copyText,
@@ -349,9 +350,15 @@ export function Assistant({
     () => (pastedWith ? { ...files, materials: [...files.materials, pastedWith] } : files),
     [files, pastedWith],
   );
+  // PowerPoint's refusals worded for the box, which has no Read step. More tools, which has one,
+  // gets the bridge as it is.
+  const presentation = useMemo(
+    () => bridge.presentation && boxPresentation(bridge.presentation),
+    [bridge.presentation],
+  );
   const ppt = usePresentationRuntime({
     context: cardContext,
-    access: bridge.presentation,
+    access: presentation,
     busy: active,
     demo: isDemoModel,
     modelStamp,
@@ -765,9 +772,9 @@ export function Assistant({
       // With nothing to read there either, it is answered generally: no error to show.
       if (host === 'powerpoint' && runTask?.id === 'ask' && !source && noText) {
         readError = undefined;
-        if (bridge.presentation?.capabilities.read) {
+        if (presentation?.capabilities.read) {
           try {
-            const slides = await readSlides(bridge.presentation, words);
+            const slides = await readSlides(presentation, words);
             if (disposed.current) return;
             source = slidesText(slides);
             context = { label: () => slidesLabel(slides), text: source };
@@ -798,7 +805,7 @@ export function Assistant({
         noText &&
         Boolean(error) &&
         (runTask.id === 'rewrite' || runTask.id === 'organize') &&
-        Boolean(bridge.presentation?.capabilities.read);
+        Boolean(presentation?.capabilities.read);
       const id = ++ids.current;
       const runLanguage =
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
@@ -1383,7 +1390,7 @@ export function Assistant({
     let read: PresentationSnapshot | undefined;
     let error: string | undefined;
     try {
-      read = await readSlides(bridge.presentation, words);
+      read = await readSlides(presentation, words);
     } catch (failure) {
       error = officeError(failure);
     } finally {

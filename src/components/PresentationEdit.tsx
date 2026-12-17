@@ -387,11 +387,17 @@ export function PresentationEdit({
           if (access?.sameDocument?.(snapshot, target) === false) {
             setNeedsRead(true);
             setConfirmed(false);
+            // A card has no Read button: Send reads the slides.
             throw Error(
-              t(
-                '当前演示稿已切换，请重新读取要编辑的页面。',
-                'The active presentation changed. Read the slides you want to edit.',
-              ),
+              card
+                ? t(
+                    '当前演示稿已切换。请重新选中页面后再发送。',
+                    'The active presentation changed. Select the slides again and send.',
+                  )
+                : t(
+                    '当前演示稿已切换，请重新读取要编辑的页面。',
+                    'The active presentation changed. Read the slides you want to edit.',
+                  ),
             );
           }
         }
@@ -459,10 +465,15 @@ export function PresentationEdit({
         const direct = localBackgroundRequest(instruction, draftView || snapshot);
         if (!direct && explicitlyRead.current?.scope === 'selected' && snapshot.scope === 'all')
           throw Error(
-            t(
-              '跨页背景已在本机预览。要让模型继续编辑整稿，请点击「重新读取页面」，然后再次发送修改要求。',
-              'The cross-slide background preview was prepared locally. Choose Read slides again to share the entire deck with the model, then resend your request.',
-            ),
+            card
+              ? t(
+                  '跨页背景已在本机预览。要让模型继续编辑整稿，请在缩略图中选中全部页面后重新发送。',
+                  'The cross-slide background preview was prepared locally. To let the model edit the whole deck, select every slide in the thumbnail pane and send again.',
+                )
+              : t(
+                  '跨页背景已在本机预览。要让模型继续编辑整稿，请点击「重新读取页面」，然后再次发送修改要求。',
+                  'The cross-slide background preview was prepared locally. Choose Read slides again to share the entire deck with the model, then resend your request.',
+                ),
           );
         const raw = direct
           ? JSON.stringify(mergeProposals(selectedPlan(), direct))
@@ -1160,10 +1171,16 @@ export function PresentationEdit({
           {outdated && (
             <MessageBar intent="warning">
               {card
-                ? t(
-                    '方案已过期：文件或模型已变化。请重新发送修改要求。',
-                    'This proposal is out of date: the files or the model changed. Send your request again.',
-                  )
+                ? // A refused or failed Apply leaves the proposal; the next Send reads the slides.
+                  needsRead
+                  ? t(
+                      '方案已过期。请重新选中页面后再发送。',
+                      'This proposal is out of date. Select the slides again and send.',
+                    )
+                  : t(
+                      '方案已过期：文件或模型已变化。请重新发送修改要求。',
+                      'This proposal is out of date: the files or the model changed. Send your request again.',
+                    )
                 : t(
                     '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
                     'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
