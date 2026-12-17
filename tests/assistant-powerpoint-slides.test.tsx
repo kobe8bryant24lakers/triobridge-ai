@@ -123,6 +123,30 @@ describe('slide changes from the PowerPoint box', () => {
     expect(screen.queryByText(/方案已过期/)).toBeNull();
   });
 
+  it('reads the last applied text on every new request in the same conversation', async () => {
+    const { read, apply, onWrite } = renderPpt();
+    let previous = '季度业务回顾';
+    for (let round = 1; round <= 6; round++) {
+      const title = `修订稿 ${round}`;
+      reply.mockResolvedValueOnce(
+        JSON.stringify({
+          summary: '更新标题',
+          changes: [{ slideId: 'demo-1', shapeId: 'title', text: title }],
+        }),
+      );
+      say('更新这页标题');
+      const card = await changesCard();
+      const button = await within(card).findByRole('button', { name: '应用所选 1 项改动' });
+      expect(lastUserText(reply.mock.calls[round - 1][1])).toContain(previous);
+      fireEvent.click(button);
+      await within(card).findByText('已写入');
+      expect(apply.mock.calls[round - 1][0].slides[0].shapes[0].text).toBe(previous);
+      expect(onWrite).toHaveBeenCalledTimes(round);
+      expect(read).toHaveBeenCalledTimes(round);
+      previous = title;
+    }
+  });
+
   it('lets the user omit an unsupported background when no write has started', async () => {
     const user = userEvent.setup();
     const { apply } = renderPpt();
@@ -272,6 +296,10 @@ describe("the PowerPoint box's refusals", () => {
     expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
     say('更简洁');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    const retry = await changesCard();
+    await user.click(await within(retry).findByRole('button', { name: '应用所选 1 项改动' }));
+    expect(await within(retry).findByText('已写入')).toBeInTheDocument();
+    expect(apply).toHaveBeenCalledTimes(2);
   });
 
   it('asks for the slides and Send again when they could not be read, and More tools to read again', async () => {

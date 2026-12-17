@@ -37,7 +37,13 @@ function office() {
       top,
       width: 600,
       height: 55,
-      textFrame: { hasText: true, load, textRange: range },
+      textFrame: {
+        get hasText() {
+          return range.text.length > 0;
+        },
+        load,
+        textRange: range,
+      },
     };
   }
   const heading = shape('title', '经营概览'),
@@ -338,6 +344,62 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     });
     expect(next).toBeUndefined();
     expect((await f.access.read('all')).slides[1].shapes[0].text).toBe('已应用标题');
+  });
+  it.each(['getSelectedSlides', 'getSelectedShapes'] as const)(
+    'verifies a write even when %s fails after sending, then reads the new selection',
+    async (method) => {
+      const f = office();
+      const snap = await f.access.read('selected');
+      f.presentation[method].mockImplementationOnce(() => {
+        throw new Error('Selection temporarily unavailable');
+      });
+      await expect(
+        f.access.apply(snap, {
+          summary: '更新标题',
+          changes: [{ slideId: 'b', shapeId: 'title', text: '第一轮' }],
+        }),
+      ).resolves.toBeUndefined();
+      f.presentation.getSelectedSlides.mockReturnValue({ items: [f.slides[2]], load: () => {} });
+      f.presentation.getSelectedShapes.mockReturnValue({ items: [], load: () => {} });
+      const next = await f.access.read('selected');
+      expect(next.slides.map((s) => s.id)).toEqual(['c']);
+      await f.access.apply(next, {
+        summary: '更换目标页',
+        changes: [{ slideId: 'c', shapeId: 'c-text', text: '第二轮' }],
+      });
+      expect(f.heading.textFrame.textRange.text).toBe('第一轮');
+      expect(f.slides[2].shapes.items[0].textFrame.textRange.text).toBe('第二轮');
+      expect(f.writes).toEqual(['text', 'text']);
+    },
+  );
+  it('verifies an empty text frame and allows another change on that slide', async () => {
+    const f = office();
+    const result = await f.access.apply(await f.access.read('selected'), {
+      summary: '清空页脚',
+      changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
+    });
+    expect(f.footer.textFrame.hasText).toBe(false);
+    expect(result?.slides[0].shapes[1].text).toBeUndefined();
+    await f.access.apply(await f.access.read('selected'), {
+      summary: '调整标题',
+      changes: [{ slideId: 'b', shapeId: 'title', bold: true }],
+    });
+    expect(f.writes).toEqual(['text', 'font:bold']);
+  });
+  it('does not accept a missing write as success when the selection also fails', async () => {
+    const f = office();
+    const snap = await f.access.read('selected');
+    f.presentation.getSelectedSlides.mockImplementation(() => {
+      throw new Error('Selection temporarily unavailable');
+    });
+    vi.spyOn(f.footer.textFrame.textRange, 'getSubstring').mockReturnValue({ text: '' });
+    await expect(
+      f.access.apply(snap, {
+        summary: '清空页脚',
+        changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
+      }),
+    ).rejects.toThrow('回读结果与方案不一致');
+    expect(f.footer.textFrame.hasText).toBe(true);
   });
   it.each(['another slide', 'nothing'] as const)(
     'applies to the slide the proposal was made from when %s is selected by then',

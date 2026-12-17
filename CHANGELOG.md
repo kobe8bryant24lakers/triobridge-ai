@@ -4,11 +4,13 @@
 
 - PowerPoint’s task pane can now apply a two-color gradient to selected slides, including on a second request after a layout edit. The preview explains that the gradient is saved as a background picture. For editable gradient stops, use the desktop window or a PPTX working copy.
 - If the task pane rejects an unsupported edit before writing, you can deselect it and apply the other changes. A changed slide or a possible partial write still requires a fresh read.
+- PowerPoint’s task pane now verifies the edited slides even if the selection becomes unavailable after Apply. Clearing a text box also passes verification when PowerPoint reports an empty frame.
 
 ### 简体中文
 
 - PowerPoint 任务窗格现在可以给选中页应用双色渐变，包括先调整布局、再发送第二条请求修改背景的情况。预览会说明渐变将作为背景图片写入。如需编辑渐变色标，请使用桌面独立窗口或 PPTX 工作副本。
 - 如果任务窗格在写入前发现不支持的改动，可以取消勾选该项，再应用其余改动。页面已变化或可能发生部分写入时，仍需重新读取页面。
+- PowerPoint 任务窗格在应用后会独立核对目标页面。此时即使无法读取选区，已核对成功的改动也不会误报失败。清空文本框后，PowerPoint 返回的空文本框也能通过核对。
 
 ## 0.17.3 — 2026-12-17
 
