@@ -250,8 +250,8 @@ export function SlideTools({
           {!full && !demo && (
             <p className="field-help">
               {t(
-                '打开 PPTX 工作副本可使用双色渐变、图片背景、拆页和原图表数据。',
-                'Open a PPTX working copy for two-color gradients, picture backgrounds, slide splitting and original chart data.',
+                '打开 PPTX 工作副本可编辑渐变色标、拆分页面和修改原图表数据。',
+                'Open a PPTX working copy to edit gradient stops, split slides and update chart data.',
               )}
             </p>
           )}

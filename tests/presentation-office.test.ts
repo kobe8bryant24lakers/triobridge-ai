@@ -37,7 +37,13 @@ function office() {
       top,
       width: 600,
       height: 55,
-      textFrame: { hasText: true, load, textRange: range },
+      textFrame: {
+        get hasText() {
+          return range.text.length > 0;
+        },
+        load,
+        textRange: range,
+      },
     };
   }
   const heading = shape('title', '经营概览'),
@@ -110,6 +116,116 @@ function office() {
   };
 }
 afterEach(() => vi.unstubAllGlobals());
+
+function backgroundFixture() {
+  const f = office();
+  const load = () => {};
+  const picture = { isNullObject: true, transparency: 0, load };
+  const setPictureOrTextureFill = vi.fn(({ transparency }: { transparency: number }) => {
+    picture.isNullObject = false;
+    picture.transparency = transparency;
+  });
+  const background = {
+    isMasterBackgroundFollowed: true,
+    load,
+    fill: {
+      load,
+      getSolidFillOrNullObject: () => ({ isNullObject: true, load }),
+      getPictureOrTextureFillOrNullObject: () => picture,
+      setPictureOrTextureFill,
+    },
+  };
+  Object.assign(f.slides[1], { background });
+  return { ...f, background, setPictureOrTextureFill };
+}
+
+const gradient = {
+  summary: '更换页面背景',
+  changes: [],
+  actions: [
+    {
+      kind: 'background' as const,
+      slideId: 'b',
+      fill: { kind: 'gradient' as const, from: '#FAF8F2', to: '#DEEAE3' },
+    },
+  ],
+};
+
+describe('PowerPoint task pane backgrounds', () => {
+  it('applies a layout edit, reads again, then writes both gradient colors on the same slide', async () => {
+    const f = backgroundFixture();
+    await f.access.apply(await f.access.read('selected'), {
+      summary: '调整标题位置',
+      changes: [{ slideId: 'b', shapeId: 'title', top: 55 }],
+    });
+    const next = await f.access.read('selected');
+    expect(next.slides[0].shapes[0].top).toBe(55);
+    const data = new Uint8ClampedArray(256 * 4);
+    const putImageData = vi.fn();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+      createImageData: () => ({ data }),
+      putImageData,
+    } as unknown as CanvasRenderingContext2D);
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,cG5n',
+    );
+    const after = await f.access.apply(next, gradient);
+    expect(putImageData).toHaveBeenCalledWith({ data }, 0, 0);
+    expect([...data.slice(0, 4)]).toEqual([250, 248, 242, 255]);
+    expect([...data.slice(512, 516)]).toEqual([236, 241, 234, 255]);
+    expect([...data.slice(-4)]).toEqual([222, 234, 227, 255]);
+    expect(f.setPictureOrTextureFill).toHaveBeenCalledWith({
+      imageBase64: 'cG5n',
+      transparency: 0,
+    });
+    expect(after?.slides[0].background).toEqual({
+      kind: 'image',
+      imageId: 'office:b',
+      transparency: 0,
+    });
+    expect(after?.slides[0].shapes).toEqual(next.slides[0].shapes);
+  });
+
+  it('does not write any part of the proposal when a gradient cannot be rendered', async () => {
+    const f = backgroundFixture();
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    await expect(
+      f.access.apply(await f.access.read('selected'), {
+        ...gradient,
+        changes: [{ slideId: 'b', shapeId: 'title', text: '勿写入' }],
+      }),
+    ).rejects.toThrow('无法生成渐变背景');
+    expect(f.writes).toEqual([]);
+    expect(f.background.isMasterBackgroundFollowed).toBe(true);
+    expect(f.setPictureOrTextureFill).not.toHaveBeenCalled();
+  });
+
+  it('preserves a supplied picture and verifies its transparency after writing', async () => {
+    const f = backgroundFixture();
+    const action = {
+      kind: 'background' as const,
+      slideId: 'b',
+      fill: { kind: 'image' as const, imageId: 'picture', transparency: 35 },
+    };
+    const snap = await f.access.read('selected');
+    const plan = { summary: '设为图片背景', changes: [], actions: [action] };
+    const images = { picture: 'data:image/png;base64,dGVzdA==' };
+    await expect(f.access.apply(snap, plan)).rejects.toThrow('工作副本');
+    expect(f.setPictureOrTextureFill).not.toHaveBeenCalled();
+    const result = await f.access.apply(snap, plan, images);
+    expect(f.setPictureOrTextureFill).toHaveBeenCalledWith({
+      imageBase64: 'dGVzdA==',
+      transparency: 0.35,
+    });
+    expect(result?.slides[0].background).toMatchObject({ kind: 'image', transparency: 35 });
+    f.setPictureOrTextureFill.mockImplementationOnce(() => {});
+    action.fill.transparency = 50;
+    await expect(f.access.apply(await f.access.read('selected'), plan, images)).rejects.toThrow(
+      '背景回读与预览不一致',
+    );
+  });
+});
+
 describe('native PowerPoint bridge transaction boundaries', () => {
   it('inserts the whole group after the selected second slide and preserves every following slide', async () => {
     const f = office();
@@ -228,6 +344,62 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     });
     expect(next).toBeUndefined();
     expect((await f.access.read('all')).slides[1].shapes[0].text).toBe('已应用标题');
+  });
+  it.each(['getSelectedSlides', 'getSelectedShapes'] as const)(
+    'verifies a write even when %s fails after sending, then reads the new selection',
+    async (method) => {
+      const f = office();
+      const snap = await f.access.read('selected');
+      f.presentation[method].mockImplementationOnce(() => {
+        throw new Error('Selection temporarily unavailable');
+      });
+      await expect(
+        f.access.apply(snap, {
+          summary: '更新标题',
+          changes: [{ slideId: 'b', shapeId: 'title', text: '第一轮' }],
+        }),
+      ).resolves.toBeUndefined();
+      f.presentation.getSelectedSlides.mockReturnValue({ items: [f.slides[2]], load: () => {} });
+      f.presentation.getSelectedShapes.mockReturnValue({ items: [], load: () => {} });
+      const next = await f.access.read('selected');
+      expect(next.slides.map((s) => s.id)).toEqual(['c']);
+      await f.access.apply(next, {
+        summary: '更换目标页',
+        changes: [{ slideId: 'c', shapeId: 'c-text', text: '第二轮' }],
+      });
+      expect(f.heading.textFrame.textRange.text).toBe('第一轮');
+      expect(f.slides[2].shapes.items[0].textFrame.textRange.text).toBe('第二轮');
+      expect(f.writes).toEqual(['text', 'text']);
+    },
+  );
+  it('verifies an empty text frame and allows another change on that slide', async () => {
+    const f = office();
+    const result = await f.access.apply(await f.access.read('selected'), {
+      summary: '清空页脚',
+      changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
+    });
+    expect(f.footer.textFrame.hasText).toBe(false);
+    expect(result?.slides[0].shapes[1].text).toBeUndefined();
+    await f.access.apply(await f.access.read('selected'), {
+      summary: '调整标题',
+      changes: [{ slideId: 'b', shapeId: 'title', bold: true }],
+    });
+    expect(f.writes).toEqual(['text', 'font:bold']);
+  });
+  it('does not accept a missing write as success when the selection also fails', async () => {
+    const f = office();
+    const snap = await f.access.read('selected');
+    f.presentation.getSelectedSlides.mockImplementation(() => {
+      throw new Error('Selection temporarily unavailable');
+    });
+    vi.spyOn(f.footer.textFrame.textRange, 'getSubstring').mockReturnValue({ text: '' });
+    await expect(
+      f.access.apply(snap, {
+        summary: '清空页脚',
+        changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
+      }),
+    ).rejects.toThrow('回读结果与方案不一致');
+    expect(f.footer.textFrame.hasText).toBe(true);
   });
   it.each(['another slide', 'nothing'] as const)(
     'applies to the slide the proposal was made from when %s is selected by then',

@@ -10,6 +10,9 @@ import { fields, json, list, object, text } from './validation';
 import { parseActions } from './page-edits';
 import { materialMessages } from './materials';
 
+/** The host rejected the requested operation before starting a write. The draft is still usable. */
+export class UnsupportedEditError extends Error {}
+
 export const PATCH_LABELS: Record<string, string> = {
   get text() {
     return t('文字', 'Text');

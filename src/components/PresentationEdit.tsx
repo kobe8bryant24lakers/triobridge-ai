@@ -25,6 +25,7 @@ import {
   PATCH_LABELS,
   replaceProposal,
   styleProposal,
+  UnsupportedEditError,
   validateEdit,
 } from '../presentation/editing';
 import { mergeProposals } from '../presentation/page-edits';
@@ -531,12 +532,20 @@ export function PresentationEdit({
     const count = selectedCount;
     await run(t('应用并核对页面改动', 'Applying and verifying slide edits'), async () => {
       const selected = validateEdit(selectedPlan(), snapshot);
-      setNeedsRead(true);
       setConfirmed(false);
       const images = Object.fromEntries(
         visualContext.materials.filter((m) => m.image).map((m) => [m.id, m.image!.data]),
       );
-      const ready = finishWrite(await access.apply(snapshot, selected, images));
+      let fresh: PresentationSnapshot | void;
+      try {
+        fresh = await access.apply(snapshot, selected, images);
+      } catch (error) {
+        // Keep unsupported edits selectable so they can be omitted or refined. A stale
+        // snapshot or a possibly partial write still requires a fresh read.
+        if (!(error instanceof UnsupportedEditError)) setNeedsRead(true);
+        throw error;
+      }
+      const ready = finishWrite(fresh);
       if (card) {
         // The card is done; the next request in the box reads the slides again.
         setApplied({ count, summary });
@@ -1168,6 +1177,18 @@ export function PresentationEdit({
           ) : (
             <p>{t('请选择要应用的改动。', 'Select changes to apply.')}</p>
           )}
+          {!outdated &&
+            access?.capabilities.gradient === 'picture' &&
+            selected.actions?.some(
+              (a) => a.kind === 'background' && a.fill.kind === 'gradient',
+            ) && (
+              <p className="field-help">
+                {t(
+                  '双色渐变将作为背景图片写入。要在 PowerPoint 中编辑渐变色标，请使用 PPTX 工作副本。',
+                  'The two-color gradient will be saved as a background picture. Use a PPTX working copy for editable gradient stops.',
+                )}
+              </p>
+            )}
           {outdated && (
             <MessageBar intent="warning">
               {card

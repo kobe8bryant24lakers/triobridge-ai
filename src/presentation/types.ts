@@ -203,7 +203,8 @@ export interface PresentationAccess {
     thumbnail: boolean;
     backup: boolean;
     backgrounds?: boolean;
-    gradient?: boolean;
+    /** 'picture' preserves both colors in hosts without editable gradient stops. */
+    gradient?: boolean | 'picture';
     pictureBackground?: boolean;
     structure?: boolean;
     charts?: boolean;

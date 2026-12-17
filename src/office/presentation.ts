@@ -12,6 +12,7 @@ import {
   assertSnapshotUnchanged,
   originalValue,
   reorderedIds,
+  UnsupportedEditError,
   validateEdit,
   PATCH_LABELS,
 } from '../presentation/editing';
@@ -68,6 +69,14 @@ async function loadInsertTarget(
   };
 }
 
+function loadSelection(ctx: PowerPoint.RequestContext) {
+  const slides = ctx.presentation.getSelectedSlides();
+  slides.load('items/id');
+  const shapes = ctx.presentation.getSelectedShapes();
+  shapes.load('items/id');
+  return { slides, shapes };
+}
+
 async function readPresentation(
   scope: 'selected' | 'all',
   fixedIds?: string[],
@@ -82,15 +91,12 @@ async function readPresentation(
   return PowerPoint.run(async (ctx) => {
     const all = ctx.presentation.slides;
     all.load('items/id');
-    const selected = scope === 'selected' ? ctx.presentation.getSelectedSlides() : null;
-    selected?.load('items/id');
-    const selection = scope === 'selected' ? ctx.presentation.getSelectedShapes() : null;
-    selection?.load('items/id');
+    const selection = scope === 'selected' ? loadSelection(ctx) : null;
     const pageSize = supports('1.10') ? ctx.presentation.pageSetup : null;
     pageSize?.load('slideWidth,slideHeight');
     await ctx.sync();
     const slideIds = all.items.map((s) => s.id),
-      ids = fixedIds || (selected ? selected.items.map((s) => s.id) : slideIds);
+      ids = fixedIds || (selection ? selection.slides.items.map((s) => s.id) : slideIds);
     if (!ids.length) throw new Error('请在左侧缩略图中选中至少一页。');
     if (ids.length > 60 || slideIds.length > 500)
       throw new Error('一次最多读取 60 页，演示稿最多 500 页。请缩小选区或拆分演示稿。');
@@ -128,16 +134,12 @@ async function readPresentation(
       s.textFrame.textRange.paragraphFormat.load('horizontalAlignment');
     });
     await ctx.sync();
-    const sameSelection =
-      !selected ||
-      (selected.items.length === ids.length &&
-        selected.items.every((slide) => ids.includes(slide.id)));
     let skipped = 0;
     const result: PresentationSnapshot = {
       scope,
       slideIds,
       size: pageSize ? { width: pageSize.slideWidth, height: pageSize.slideHeight } : null,
-      selectedShapeIds: sameSelection ? selection?.items.map((s) => s.id) || [] : [],
+      selectedShapeIds: selection?.shapes.items.map((s) => s.id) || [],
       skipped: 0,
       slides: slides.map((slide) => {
         const shapes: ShapeState[] = slide.shapes.items.map((s) => {
@@ -204,8 +206,62 @@ async function readPresentation(
     };
     result.skipped = skipped;
     if (JSON.stringify(result).length > 150_000) throw new Error('所选页面内容过多，请缩小范围。');
-    return { snapshot: result, sameSelection };
+    return result;
   });
+}
+
+// Only More tools needs a reusable selection after Apply. A changed or unavailable
+// selection means the next edit needs a new read, even when the write was verified.
+async function refreshSelection(
+  verified: PresentationSnapshot,
+): Promise<PresentationSnapshot | void> {
+  try {
+    return await PowerPoint.run(async (ctx) => {
+      const { slides, shapes } = loadSelection(ctx);
+      await ctx.sync();
+      const ids = new Set(verified.slides.map((slide) => slide.id));
+      if (slides.items.length !== ids.size || slides.items.some((slide) => !ids.has(slide.id)))
+        return;
+      return {
+        ...verified,
+        scope: 'selected' as const,
+        selectedShapeIds: shapes.items.map((s) => s.id),
+      };
+    });
+  } catch {
+    return;
+  }
+}
+
+// Office.js can set a gradient type but has no color stops. Stretch a single row of
+// pixels across the slide to match the left-to-right preview without adding a shape.
+function gradientPicture(from: string, to: string) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 1;
+  const context = canvas.getContext('2d');
+  if (context) {
+    // Canvas gradients can dither the end pixels. Use the exact reviewed RGB values.
+    const row = context.createImageData(canvas.width, 1);
+    for (let channel = 0; channel < 3; channel++) {
+      const offset = 1 + channel * 2;
+      const start = parseInt(from.slice(offset, offset + 2), 16);
+      const end = parseInt(to.slice(offset, offset + 2), 16);
+      for (let x = 0; x < canvas.width; x++) {
+        row.data[4 * x + channel] = start + ((end - start) * x) / (canvas.width - 1);
+      }
+    }
+    for (let i = 3; i < row.data.length; i += 4) row.data[i] = 255;
+    context.putImageData(row, 0, 0);
+    const png = canvas.toDataURL('image/png').split(',')[1];
+    if (png) return png;
+  }
+  throw new UnsupportedEditError(
+    t(
+      '无法生成渐变背景。请改用纯色或打开 PPTX 工作副本。',
+      'Could not render the gradient. Use a solid color or open a PPTX working copy.',
+    ),
+  );
 }
 
 async function applyEdits(
@@ -216,7 +272,7 @@ async function applyEdits(
   const proposal = validateEdit(input, snapshot);
   const fills = (proposal.actions || []).map((a) => {
     if (a.kind !== 'background' || !supports('1.10'))
-      throw Error(
+      throw new UnsupportedEditError(
         t('请在 PPTX 工作副本中应用这项编辑。', 'Open a PPTX working copy for this edit.'),
       );
     const fill =
@@ -224,26 +280,33 @@ async function applyEdits(
         ? snapshot.slides.find((s) => s.id === (a.fill as { sourceId: string }).sourceId)
             ?.background
         : a.fill;
-    if (
-      !fill ||
-      !['master', 'solid', 'image'].includes(fill.kind) ||
-      (fill.kind === 'image' && !images[fill.imageId])
-    )
-      throw Error(
-        t(
-          '请在 PPTX 工作副本中复制该背景或指定双色渐变。',
-          'Open a PPTX working copy to copy this background or set both gradient colors.',
-        ),
-      );
-    return { id: a.slideId, fill };
+    if (fill?.kind === 'master' || fill?.kind === 'solid') return { id: a.slideId, fill };
+    if (fill?.kind === 'gradient' || fill?.kind === 'image') {
+      const imageBase64 =
+        fill.kind === 'gradient'
+          ? gradientPicture(fill.from, fill.to)
+          : images[fill.imageId]?.split(',').pop();
+      if (imageBase64)
+        return {
+          id: a.slideId,
+          fill: {
+            kind: 'image' as const,
+            imageBase64,
+            transparency: fill.kind === 'gradient' ? 0 : fill.transparency,
+          },
+        };
+    }
+    throw new UnsupportedEditError(
+      t('请在 PPTX 工作副本中复制此背景。', 'Open a PPTX working copy to copy this background.'),
+    );
   });
   if (proposal.slideOrder && !supports('1.8'))
-    throw new Error('当前 PowerPoint 不支持页面重排，请更新 Office。');
+    throw new UnsupportedEditError('当前 PowerPoint 不支持页面重排，请更新 Office。');
   // Before any writes, re-read the slides the proposal was made from, by ID: every object with
   // its style, geometry and text, and the deck's page order and size. Reading them by ID under
   // the 'all' scope leaves out what PowerPoint has selected now, which may have moved since Send.
   const reviewed = snapshot.slides.map((s) => s.id);
-  assertSnapshotUnchanged(snapshot, (await readPresentation('all', reviewed, snapshot)).snapshot);
+  assertSnapshotUnchanged(snapshot, await readPresentation('all', reviewed, snapshot));
   let started = false;
   try {
     await PowerPoint.run(async (ctx) => {
@@ -286,7 +349,7 @@ async function applyEdits(
         if (fill.kind === 'solid') bg.fill.setSolidFill({ color: fill.color, transparency: 0 });
         if (fill.kind === 'image')
           bg.fill.setPictureOrTextureFill({
-            imageBase64: images[fill.imageId].split(',').pop(),
+            imageBase64: fill.imageBase64,
             transparency: fill.transparency / 100,
           });
       }
@@ -297,10 +360,7 @@ async function applyEdits(
       started = true;
       await ctx.sync();
     });
-    const { snapshot: now, sameSelection } = await readPresentation(
-      snapshot.scope,
-      snapshot.slides.map((s) => s.id),
-    );
+    const now = await readPresentation('all', reviewed);
     if (
       JSON.stringify(now.slideIds) !== JSON.stringify(reorderedIds(snapshot, proposal.slideOrder))
     )
@@ -324,7 +384,11 @@ async function applyEdits(
         ?.shapes.find((s) => s.id === patch.shapeId);
       if (!shape) throw new Error('修改后的对象未找到。');
       for (const key of Object.keys(patch).filter((k) => !['slideId', 'shapeId'].includes(k))) {
-        const actual = originalValue(shape, key),
+        // An empty frame reports hasText=false, so the read omits its text field.
+        const actual =
+            key === 'text' && textTypes.has(shape.type)
+              ? (shape.text ?? '')
+              : originalValue(shape, key),
           expected = (patch as unknown as Record<string, unknown>)[key];
         if (
           typeof expected === 'number' && typeof actual === 'number'
@@ -339,7 +403,7 @@ async function applyEdits(
           );
       }
     }
-    return sameSelection ? now : undefined;
+    return snapshot.scope === 'selected' ? refreshSelection(now) : now;
   } catch (error) {
     if (started)
       throw new Error(
@@ -395,6 +459,7 @@ export function createPresentationAccess(): PresentationAccess {
   return {
     capabilities: {
       backgrounds: supports('1.10'),
+      gradient: supports('1.10') && 'picture',
       pictureBackground: supports('1.10'),
       read: supports('1.4'),
       selected: supports('1.5'),
@@ -404,7 +469,7 @@ export function createPresentationAccess(): PresentationAccess {
       thumbnail: supports('1.8'),
       backup: Office.context.requirements.isSetSupported('CompressedFile', '1.1'),
     },
-    read: async (scope) => (await readPresentation(scope)).snapshot,
+    read: (scope) => readPresentation(scope),
     focus: async (id, shape) => {
       if (supports('1.5'))
         await PowerPoint.run(async (ctx) => {

@@ -142,6 +142,38 @@ test('the pinned box does not cover a focused field in the deck card', async ({ 
   );
 });
 
+test('the deck download menu stays under the pointer over the pinned box', async ({ page }) => {
+  const afterFocusScroll = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?demo-host=powerpoint');
+  const deck = await buildDeck(page, '做一份 2 页的季度经营复盘');
+  await deck.getByRole('button', { name: '更多使用方式' }).click();
+  const item = page.getByRole('menuitem', { name: '下载完整 PPT' });
+  await afterFocusScroll();
+  // Put the second item just over the top edge of the request box.
+  await item.evaluate((el) => {
+    const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
+    window.scrollBy(0, el.getBoundingClientRect().top - (innerHeight - box.height) + 8);
+  });
+  const rect = (await item.boundingBox())!;
+  const x = rect.x + rect.width / 2;
+  const y = rect.y + rect.height / 2;
+  expect(y).toBeGreaterThan((await page.locator('.assistant-composer').boundingBox())!.y);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await afterFocusScroll();
+  const hit = await item.evaluate(
+    (el, point) => el.contains(document.elementFromPoint(point.x, point.y)),
+    { x, y },
+  );
+  await page.mouse.up();
+  expect(hit).toBe(true);
+  await expect(item).toBeHidden();
+});
+
 test('a new deck card comes into view from its title, under the header', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/?demo-host=powerpoint');
