@@ -279,6 +279,23 @@ describe('the slide-change card', () => {
     expect(screen.queryByRole('button', { name: '确认应用改动' })).toBeNull();
   });
 
+  // The card has no Read button: Send reads the slides, so its refusals send you back there.
+  it('asks for the slides and Send again when the presentation changed under it', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const snapshot = await access.read('selected');
+    const { props, errors, request } = runtime([], { ...access, sameDocument: () => false });
+    render(
+      <PresentationEdit
+        {...props}
+        variant="card"
+        entry={{ words: '把整稿背景改为米白色', snapshot }}
+      />,
+    );
+    await waitFor(() => expect(errors).toHaveBeenCalled());
+    expect(errors.mock.calls[0][0].message).toBe('当前演示稿已切换。请重新选中页面后再发送。');
+    expect(request).not.toHaveBeenCalled();
+  });
+
   it('asks before an Apply that changes the slide order', async () => {
     const access = createDemoPresentation(vi.fn());
     const snapshot = await access.read('all');

@@ -714,6 +714,35 @@ internal class WindowsOfficeTests
         Check(other.TextFrame.TextRange.Text == "Original heading", "A deleted slide must write nothing.");
         Console.WriteLine("Windows PowerPoint edits on the reviewed slides: 7 scenarios passed.");
     }
+    // Only the request box adds outline slides, so a deck that changed since the box read it asks
+    // for Send again. Insert is shared with More tools, which reads first, and keeps its wording.
+    static void OutlineScenarios()
+    {
+        var app = App();
+        var prepared = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(
+            Call(app, "target", new Dictionary<string, object> { { "kind", "slides" } })));
+        app.ActivePresentation.Slides.Add(258);
+        string error = null;
+        try
+        {
+            Call(app, "write", new Dictionary<string, object> {
+                { "guard", prepared["guard"] },
+                { "value", Json.DeserializeObject("[{\"title\":\"New\",\"bullets\":[\"Point\"]}]") } });
+        }
+        catch (InvalidOperationException e) { error = e.Message; }
+        Check(error == "文档、选区或内容已变化。请重新选中内容后再发送。",
+              "Outline slides on a changed deck must ask for Send again, not: " + error);
+        Check(app.ActivePresentation.Slides.Count == 3, "Refused outline slides must add nothing.");
+        var shared = App();
+        var target = Prepare(shared);
+        shared.ActivePresentation.Slides.Add(258);
+        error = null;
+        try { Append(shared, target); }
+        catch (InvalidOperationException e) { error = e.Message; }
+        Check(error == "文档、选区或内容已变化，请重新读取。",
+              "Insert must keep More tools' wording, not: " + error);
+        Console.WriteLine("Windows PowerPoint outline and insert wording: 2 scenarios passed.");
+    }
     public static void Main()
     {
         var app = App();
@@ -747,6 +776,7 @@ internal class WindowsOfficeTests
         SelectedSlideScenarios();
         ExistingThemeScenario();
         ReviewedSlideScenarios();
+        OutlineScenarios();
         WordScenarios();
         PaneDispatchScenarios();
     }

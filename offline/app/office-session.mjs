@@ -127,10 +127,11 @@ export function createOfficeSession(
         return { token: remember({ guard, target, kind: 'presentation-insert' }), target };
       }
       const entry = targets.get(data.token);
-      // PowerPoint keeps its wording for now: More tools still reads slides before writing.
+      // PowerPoint's Apply and insert keep More tools' wording: it reads slides before writing,
+      // and the box rewords them. Every other write comes from the box alone.
       if (action !== 'create' && !entry)
         throw Error(
-          host === 'powerpoint'
+          host === 'powerpoint' && action !== 'write'
             ? '写入位置已过期，请重新读取。'
             : '写入位置已过期。请重新选中内容后再发送。',
         );

@@ -14,6 +14,13 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '目标页面已经删除，请重新读取。': 'The target slide was deleted. Read the slides again.',
   '页面或内容已变化，尚未应用改动。请重新读取并生成方案。':
     'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
+  // The request box's wording for the two above, and for an insert it refuses.
+  '目标页面已经删除。请重新选中页面后再发送。':
+    'The target slide was deleted. Select the slides again and send.',
+  '页面或内容已变化，尚未应用改动。请重新选中页面后再发送。':
+    'The slides or their content changed. No changes were applied. Select the slides again and send.',
+  '演示稿或插入位置已变化，尚未插入。请检查页面后再试。':
+    'The presentation or the insertion point changed. Nothing was inserted. Check the slides and try again.',
   '所选页超过 1,500 个对象，请缩小范围。':
     'The selected slides contain more than 1,500 objects. Select fewer slides.',
   '所选页面内容过多，请缩小范围。':
@@ -130,7 +137,7 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '请在 PowerPoint 的缩略图中只选中一页，再插入。':
     'Select exactly one slide in the PowerPoint thumbnail pane and try again.',
   '无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。':
-    'Select the target slides in the PowerPoint thumbnail pane and read them again.',
+    'The selected slides could not be identified. Select the target slides in the PowerPoint thumbnail pane.',
   '选中页已变化，请重新选择插入位置。':
     'The selected slide changed. Choose the insertion point again.',
   '可能已插入部分页面，请检查插入位置后再试。':

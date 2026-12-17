@@ -11,8 +11,10 @@ function optional(read, fallback) {
     return fallback;
   }
 }
-// The request box's wording. Word and Excel write only from the box, where Send reads the
-// selection again. PowerPoint keeps the defaults for now: More tools still reads slides first.
+// The request box's wording, where Send reads the selection again. Word and Excel are read and
+// written only from the box, and so are PowerPoint's selected text and outline slides. The
+// defaults are More tools' wording: it reads slides before Apply and insert, which it shares with
+// the box, and the box rewords them.
 const BOX_CHANGED = '文档、选区或内容已变化。请重新选中内容后再发送。';
 const BOX_TOO_LONG = '选区文字过长。请缩小选区后再发送。';
 function same(before, now, message = '文档、选区或内容已发生变化。请重新读取并确认写入位置。') {
@@ -581,7 +583,7 @@ function pastePowerPointSlides(app, q) {
 // says the same, and neither names the selection: Apply does not read it.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 const SLIDE_DELETED = '目标页面已经删除，请重新读取。';
-function pptSnapshot(a, scope, reviewed, guard) {
+function pptSnapshot(a, scope, reviewed, guard, tooLong) {
   const doc = a.activePresentation,
     window = a.activeWindow;
   // Apply checks the presentation before it looks for the reviewed slides in it.
@@ -630,7 +632,7 @@ function pptSnapshot(a, scope, reviewed, guard) {
       if (typeof value === 'string') {
         const r = s.textFrame.textRange,
           colors = optional(() => r.font.fontColor(), null);
-        shape.text = limited(value);
+        shape.text = limited(value, tooLong);
         shape.role = /footer|页脚/i.test(name)
           ? 'footer'
           : /title|标题/i.test(name)
@@ -687,7 +689,7 @@ function powerpoint(a, q) {
   }
   const doc = a.activePresentation;
   if (q.op === 'selection') {
-    const data = pptSnapshot(a, 'selected');
+    const data = pptSnapshot(a, 'selected', undefined, undefined, BOX_TOO_LONG);
     const text = data.snapshot.slides
       .map((s) =>
         s.shapes
@@ -700,7 +702,7 @@ function powerpoint(a, q) {
     return {
       guard: data.guard,
       label: 'PowerPoint · 选中页面',
-      text: limited(text),
+      text: limited(text, BOX_TOO_LONG),
       writable: false,
     };
   }
@@ -708,7 +710,7 @@ function powerpoint(a, q) {
     const guard = { doc: documentKey(doc), ids: doc.slides.slideID().map(String) };
     if (q.op === 'target')
       return { guard, text: '保留现有页面', label: 'PowerPoint · 末尾添加页面', writable: true };
-    same(q.guard, guard);
+    same(q.guard, guard, BOX_CHANGED);
     const added = [];
     try {
       for (const spec of q.value) {

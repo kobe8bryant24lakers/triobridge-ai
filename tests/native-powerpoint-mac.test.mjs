@@ -188,3 +188,46 @@ test('Mac Apply checks the presentation before its slides', () => {
   assert.throws(apply, { message: '文档、选区或内容已发生变化。请重新读取并确认写入位置。' });
   assert.equal(f.texts[256]['Title 1'], '第 256 页标题');
 });
+
+// Only the request box reads selected slides' text and adds outline slides, so those say to
+// select again and send. More tools reads slides with `presentation`, and keeps its wording.
+const BOX_CHANGED = '文档、选区或内容已变化。请重新选中内容后再发送。';
+const BOX_TOO_LONG = '选区文字过长。请缩小选区后再发送。';
+
+test('Mac PowerPoint text too long to send asks for a smaller selection and Send', async (t) => {
+  for (const [what, edit] of [
+    [
+      'one text box',
+      (f) => {
+        f.texts[256]['Content 2'] = '字'.repeat(48_001);
+      },
+    ],
+    [
+      'the slide as a whole',
+      (f) => {
+        f.texts[256]['Title 1'] = '字'.repeat(30_000);
+        f.texts[256]['Content 2'] = '字'.repeat(30_000);
+      },
+    ],
+  ])
+    await t.test(what, () => {
+      const f = deck();
+      edit(f);
+      assert.throws(() => powerpoint(f.app, { op: 'selection' }), { message: BOX_TOO_LONG });
+    });
+  const f = deck();
+  f.texts[256]['Content 2'] = '字'.repeat(48_001);
+  assert.throws(() => powerpoint(f.app, { op: 'presentation', scope: 'selected' }), {
+    message: '选区文字过长，请缩小选区再读取。',
+  });
+});
+
+test('Mac PowerPoint outline slides refuse a changed deck and ask for Send again', () => {
+  const f = deck();
+  const { guard } = JSON.parse(JSON.stringify(powerpoint(f.app, { op: 'target', kind: 'slides' })));
+  f.slides.splice(1, 1);
+  assert.throws(
+    () => powerpoint(f.app, { op: 'write', guard, value: [{ title: '新页', bullets: ['要点'] }] }),
+    { message: BOX_CHANGED },
+  );
+});

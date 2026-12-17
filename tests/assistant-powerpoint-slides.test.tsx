@@ -166,3 +166,68 @@ describe('slide changes from the PowerPoint box', () => {
     expect(reply).not.toHaveBeenCalled();
   });
 });
+
+// Reading slides and Apply are shared with More tools, whose refusals send you to its Read step.
+// The box has none: it asks for the slides and Send again. More tools keeps its wording.
+describe("the PowerPoint box's refusals", () => {
+  it('explains how to start a fresh slide read after a local cross-slide preview', async () => {
+    const user = userEvent.setup();
+    const { read } = renderPpt();
+    say('把整稿背景改为米白色');
+    const card = await changesCard();
+    await within(card).findByRole('button', { name: /^应用所选 \d+ 项改动$/ });
+    expect(read.mock.calls).toEqual([['selected'], ['all']]);
+    say('精简每页的标题');
+    expect(
+      await within(card).findByText(
+        '跨页背景已在本机预览。要让模型编辑整稿，请在缩略图中选中全部页面，将「修改结果」切换为「修改选中的页」后再发送。',
+      ),
+    ).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+    // Refine would reuse the local preview. Follow the message to read on Send instead.
+    await user.click(screen.getByRole('button', { name: '操作：修改结果' }));
+    await user.click(screen.getByRole('menuitemradio', { name: '修改选中的页' }));
+    reply.mockResolvedValueOnce(shorterTitle);
+    say('精简每页的标题');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls).toEqual([['selected'], ['all'], ['all']]);
+  });
+
+  it('asks for the slides and Send again when Apply is refused, and Send reads them again', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(shorterTitle).mockResolvedValueOnce(shorterTitle);
+    const { read, apply } = renderPpt();
+    apply.mockRejectedValueOnce(
+      new Error('页面或内容已变化，尚未应用改动。请重新读取并生成方案。'),
+    );
+    say('更简洁');
+    const card = await changesCard();
+    await user.click(await within(card).findByRole('button', { name: '应用所选 1 项改动' }));
+    expect(
+      await within(card).findByText('页面或内容已变化，尚未应用改动。请重新选中页面后再发送。'),
+    ).toBeInTheDocument();
+    expect(within(card).getByText('方案已过期。请重新选中页面后再发送。')).toBeInTheDocument();
+    expect(card).not.toHaveTextContent(/重新读取|文件或模型已变化/);
+    // The refused proposal takes no reply: Send is a new request, and reads the slides again.
+    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    say('更简洁');
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  });
+
+  it('asks for the slides and Send again when they could not be read, and More tools to read again', async () => {
+    const user = userEvent.setup();
+    const { read } = renderPpt();
+    read.mockRejectedValue(new Error('目标页面已经删除，请重新读取。'));
+    say('更简洁');
+    const [message] = await sentMessages();
+    expect(
+      await within(message).findByText('目标页面已经删除。请重新选中页面后再发送。'),
+    ).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: '添加内容' }));
+    await user.click(screen.getByRole('menuitem', { name: '更多工具…' }));
+    const tools = screen.getByRole('region', { name: '更多工具' });
+    await user.click(within(tools).getByRole('button', { name: '读取页面与对象' }));
+    expect(await within(tools).findByText('目标页面已经删除，请重新读取。')).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+  });
+});

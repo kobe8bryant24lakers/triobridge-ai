@@ -62,8 +62,10 @@ internal class Office
         return Convert.ToDouble(left, CultureInfo.InvariantCulture)
             .Equals(Convert.ToDouble(right, CultureInfo.InvariantCulture));
     }
-    // The request box's wording. Word and Excel write only from the box, where Send reads the
-    // selection again. PowerPoint keeps the default for now: More tools still reads slides first.
+    // The request box's wording, where Send reads the selection again. Word and Excel are written
+    // only from the box, and so are PowerPoint's outline slides. The default is More tools'
+    // wording: it reads slides before Apply and insert, which it shares with the box, and the box
+    // rewords them.
     const string BoxChanged = "文档、选区或内容已变化。请重新选中内容后再发送。";
     static void Same(object a, object b, string message = "文档、选区或内容已变化，请重新读取。")
     {
@@ -513,7 +515,7 @@ internal class Office
             if (op == "target")
                 return new { guard = anchor, text = "保留现有页面", label = "PowerPoint · 在末尾添加页面",
                              writable = true };
-            Same(q["guard"], anchor);
+            Same(q["guard"], anchor, BoxChanged);
             int before = doc.Slides.Count;
             try
             {

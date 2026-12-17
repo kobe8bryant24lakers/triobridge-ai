@@ -104,7 +104,7 @@ describe("the request box's Word and Excel messages", () => {
   });
 
   it('are what every Word and Excel change and length check passes, on Mac and Windows', () => {
-    // PowerPoint's checks keep their wording for now: More tools still reads slides first.
+    // PowerPoint's own checks follow below.
     const mac = source('offline/mac/office-mac.js');
     const windows = source('offline/windows/Office.cs');
     const checks = [
@@ -158,6 +158,32 @@ describe("the request box's Word and Excel messages", () => {
       setUiLanguage(language);
       expect(() => buildMessages(TASKS.word[0], '字'.repeat(30_001), '', '英语')).toThrow(message);
     }
+  });
+});
+
+describe("the request box's PowerPoint text messages", () => {
+  it('are what reading selected slides and adding outline slides pass, on Mac and Windows', () => {
+    // Only the box reads PowerPoint's selected text and adds outline slides at the end. Reading
+    // slides, Apply and insert are shared with More tools: they keep its wording, and the box
+    // rewords them (tests/ppt-box-wording.test.ts).
+    const mac = body(
+      body(source('offline/mac/office-mac.js'), 'function powerpoint(', '\nfunction '),
+      "if (q.op === 'selection')",
+      "if (q.op !== 'edit')",
+    );
+    const windows = body(
+      body(source('offline/windows/Office.cs'), 'static object PowerPoint(', '\n    static '),
+      'if (op == "selection")',
+      'Same(q["guard"], guard);',
+    );
+    const found = [
+      ...calls(mac, 'pptSnapshot'),
+      ...calls(mac, 'limited'),
+      ...calls(mac, 'same'),
+      ...calls(windows, 'Same'),
+    ];
+    expect(found).toHaveLength(4);
+    for (const call of found) expect(call).toMatch(/\b(BOX_CHANGED|BOX_TOO_LONG|BoxChanged)\)$/);
   });
 });
 
