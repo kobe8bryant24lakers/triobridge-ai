@@ -296,27 +296,6 @@ describe('the slide-change card', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('asks for every slide and Send again before a model edits a deck previewed locally', async () => {
-    const access = createDemoPresentation(vi.fn());
-    const snapshot = await access.read('selected');
-    const { props, errors, request } = runtime([], access);
-    const handle = createRef<CardHandle>();
-    render(
-      <PresentationEdit
-        {...props}
-        variant="card"
-        entry={{ words: '把整稿背景改为米白色', snapshot }}
-        handle={handle}
-      />,
-    );
-    await screen.findByRole('button', { name: /^应用所选 \d+ 项改动$/ });
-    await act(() => handle.current!.reply('精简每页的标题'));
-    expect(request).not.toHaveBeenCalled();
-    expect(errors.mock.calls[0][0].message).toBe(
-      '跨页背景已在本机预览。要让模型继续编辑整稿，请在缩略图中选中全部页面后重新发送。',
-    );
-  });
-
   it('asks before an Apply that changes the slide order', async () => {
     const access = createDemoPresentation(vi.fn());
     const snapshot = await access.read('all');

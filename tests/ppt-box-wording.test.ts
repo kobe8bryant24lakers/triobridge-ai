@@ -92,6 +92,13 @@ describe("the box's wording for PowerPoint's shared refusals", () => {
       expect(to).not.toMatch(READ_AGAIN);
       expect(source('src/office/presentation.ts')).toContain(from);
     }
+    // A slide can disappear during verification, after Office started writing.
+    expect(boxWording(`${PARTIAL.zh[0]} 目标页面已经删除，请重新读取。`, 'send')).toBe(
+      `${PARTIAL.zh[1]} 目标页面已经删除。`,
+    );
+    expect(
+      boxWording(`${PARTIAL.en[0]} The target slide was deleted. Read the slides again.`, 'send'),
+    ).toBe(`${PARTIAL.en[1]} The target slide was deleted.`);
   });
 
   it('leaves every other message as it is', () => {

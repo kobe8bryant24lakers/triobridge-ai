@@ -170,6 +170,29 @@ describe('slide changes from the PowerPoint box', () => {
 // Reading slides and Apply are shared with More tools, whose refusals send you to its Read step.
 // The box has none: it asks for the slides and Send again. More tools keeps its wording.
 describe("the PowerPoint box's refusals", () => {
+  it('explains how to start a fresh slide read after a local cross-slide preview', async () => {
+    const user = userEvent.setup();
+    const { read } = renderPpt();
+    say('把整稿背景改为米白色');
+    const card = await changesCard();
+    await within(card).findByRole('button', { name: /^应用所选 \d+ 项改动$/ });
+    expect(read.mock.calls).toEqual([['selected'], ['all']]);
+    say('精简每页的标题');
+    expect(
+      await within(card).findByText(
+        '跨页背景已在本机预览。要让模型编辑整稿，请在缩略图中选中全部页面，将「修改结果」切换为「修改选中的页」后再发送。',
+      ),
+    ).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+    // Refine would reuse the local preview. Follow the message to read on Send instead.
+    await user.click(screen.getByRole('button', { name: '操作：修改结果' }));
+    await user.click(screen.getByRole('menuitemradio', { name: '修改选中的页' }));
+    reply.mockResolvedValueOnce(shorterTitle);
+    say('精简每页的标题');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+    expect(read.mock.calls).toEqual([['selected'], ['all'], ['all']]);
+  });
+
   it('asks for the slides and Send again when Apply is refused, and Send reads them again', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(shorterTitle).mockResolvedValueOnce(shorterTitle);

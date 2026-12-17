@@ -9,6 +9,7 @@ import type { PresentationAccess } from '../../../presentation/types';
 type Step = 'send' | 'insert';
 
 const CHANGED = '文档、选区或内容已变化。请重新选中内容后再发送。';
+const DELETED = '目标页面已经删除，请重新读取。';
 const NOT_INSERTED = '演示稿或插入位置已变化，尚未插入。请检查页面后再试。';
 
 /** Read and Apply happen on Send, so these ask for the slides and Send again. */
@@ -16,7 +17,7 @@ const SEND: Readonly<Record<string, string>> = {
   // The slides a proposal was made from, in the task pane, on Mac and on Windows.
   '页面或内容已变化，尚未应用改动。请重新读取并生成方案。':
     '页面或内容已变化，尚未应用改动。请重新选中页面后再发送。',
-  '目标页面已经删除，请重新读取。': '目标页面已经删除。请重新选中页面后再发送。',
+  [DELETED]: '目标页面已经删除。请重新选中页面后再发送。',
   // The presentation, on Mac and on Windows.
   '文档、选区或内容已发生变化。请重新读取并确认写入位置。': CHANGED,
   '文档、选区或内容已变化，请重新读取。': CHANGED,
@@ -61,9 +62,16 @@ export function boxWording(message: string, step: Step): string {
   const table = step === 'send' ? SEND : INSERT;
   for (const [from, to] of Object.entries(table))
     if (message === from || message === officeUiMessages[from]) return to;
-  if (step === 'send')
-    for (const [from, to] of PARTIAL)
-      if (message.startsWith(from)) return to + message.slice(from.length);
+  if (step === 'send') {
+    for (const [from, to] of PARTIAL) {
+      if (!message.startsWith(from)) continue;
+      const detail = message.slice(from.length);
+      // Verification can find a deleted slide. Keep the reason without a second instruction.
+      if (detail === ` ${DELETED}`) return `${to} 目标页面已经删除。`;
+      if (detail === ` ${officeUiMessages[DELETED]}`) return `${to} The target slide was deleted.`;
+      return to + detail;
+    }
+  }
   return message;
 }
 
