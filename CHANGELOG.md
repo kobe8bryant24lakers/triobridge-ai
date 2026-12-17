@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.17.3 — 2026-12-17
+
 - **In the request box, PowerPoint's messages no longer point to a Read step the box doesn't have.** When reading the slides on Send, Apply or **Create slides** after a **Presentation Outline** is refused because the slides or their content changed, a slide was deleted, the presentation changed or the insertion point expired, the message now says to select the slides or content again and send. So do the slide-change card's notes when the active presentation is switched, after Apply is refused and when a cross-slide background needs the whole deck, and the notice after an Apply that may have written only part of its changes. On Mac, slide text too long to send asks for a smaller selection, then Send. When the presentation or insertion point changes before a deck or chart card inserts its slides, the message says nothing was inserted, and to check the slides and try again. More tools still has a Read step, so it keeps its wording. This holds in the task pane, the Mac window and on Windows.
 - In English, the message for selected slides that Mac or Windows can't identify no longer asks you to read them again, which the Chinese never said.
 - docs/POWERPOINT.md says what happens when the slides change after you send.

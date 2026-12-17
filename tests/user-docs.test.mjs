@@ -350,3 +350,13 @@ test("the changelog's 0.17.2 notes cover PowerPoint's Apply and the Word and Exc
   assert.match(zh, /PowerPoint 的“应用”不再因为发送后点了别处而拒绝/);
   assert.match(zh, /Word 和 Excel 的提示不再指向/);
 });
+
+test("the changelog's 0.17.3 notes cover PowerPoint request box messages in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.17.3 — 2026-12-17').split(
+    '### 简体中文',
+  );
+  assert.match(en, /PowerPoint's messages no longer point to a Read step/);
+  assert.match(en, /check the slides and try again/);
+  assert.match(zh, /输入框中的 PowerPoint 提示不再指向输入框没有的读取步骤/);
+  assert.match(zh, /请检查页面后再试/);
+});
