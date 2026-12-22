@@ -130,7 +130,7 @@ export function AppHeader({
       data-apps={wide && hosts ? '' : undefined}
     >
       <span className="app-header__mark">
-        <Mark />
+        <Mark size={20} />
       </span>
       {wide && hosts && (
         <div

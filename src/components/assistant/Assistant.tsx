@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { getUiLanguage, t, useUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import { wordMarkdownFormat } from '../../../offline/app/word-markdown.mjs';
@@ -146,6 +146,8 @@ export interface AssistantProps {
   onDemoScenarioChange?: (scenario: DemoScenario) => void;
   /** The app header's slots; undefined renders the controls inline, null hides them. */
   header?: HeaderSlots | null;
+  /** Shown at the end of the conversation, above the box: the browser demo's document. */
+  after?: ReactNode;
 }
 
 const DEMO_MODEL = '__demo__';
@@ -224,6 +226,7 @@ export function Assistant({
   demoScenario = 'basic',
   onDemoScenarioChange,
   header,
+  after,
 }: AssistantProps) {
   const host = bridge.host;
   const uiLanguage = useUiLanguage();
@@ -401,9 +404,9 @@ export function Assistant({
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
     action.id === 'refine'
-      ? t('要怎么改？例如：再短一点', 'How should it change? For example: shorter')
+      ? t('要怎么改？例如：再短一点', 'e.g. make it shorter')
       : action.id === 'followup'
-        ? t('继续提问，例如：举个例子', 'Ask a follow-up, e.g. give an example')
+        ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
         : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
@@ -1930,44 +1933,41 @@ export function Assistant({
           </MessageBar>
         )}
         {bridge.mode === 'demo' && (
-          <p className="demo-note">
-            <ShieldCheck size={16} />
-            {isDemoModel
-              ? t(
-                  '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
-                  'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
-                )
-              : t(
-                  '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
-                  'This document is simulated. Generating will call the selected model service.',
-                )}
-          </p>
-        )}
-        {bridge.mode === 'demo' && onDemoScenarioChange && (
-          <div className="demo-scenario">
-            <label>
-              {t('示例文档', 'Sample document')}
-              <select
-                disabled={active}
-                value={demoScenario}
-                onChange={(event) => onDemoScenarioChange(event.target.value as DemoScenario)}
-              >
-                <option value="basic">{t('基础示例', 'Basic example')}</option>
-                <option value="complex">{t('复杂文档示例', 'Complex example')}</option>
-              </select>
-            </label>
-            <p className="field-help">
-              {demoScenario === 'complex'
-                ? getComplexSamples().descriptions[bridge.host]
+          <div className="demo-strip">
+            <p className="demo-note">
+              <ShieldCheck size={16} />
+              {isDemoModel
+                ? t(
+                    '演示模式：使用示例内容和固定结果，不调用模型，也不修改 Office 文件。',
+                    'Demo mode: sample content and fixed results. No model is called and no Office file changes.',
+                  )
                 : t(
-                    '使用简短内容熟悉读取、预览和写入。',
-                    'Practice reading, previewing, and writing with a short example.',
-                  )}{' '}
-              {t(
-                '切换示例会重置当前演示工作稿。',
-                'Switching examples resets the current demo draft.',
-              )}
+                    '当前文档为模拟文档；生成时会实际调用选中的模型服务。',
+                    'This document is simulated. Generating will call the selected model service.',
+                  )}
             </p>
+            {onDemoScenarioChange && (
+              <label className="demo-scenario">
+                {t('示例文档', 'Sample document')}
+                <select
+                  disabled={active}
+                  value={demoScenario}
+                  title={t(
+                    '切换示例会重置当前演示工作稿。',
+                    'Switching examples resets the current demo draft.',
+                  )}
+                  onChange={(event) => onDemoScenarioChange(event.target.value as DemoScenario)}
+                >
+                  <option value="basic">{t('基础示例', 'Basic example')}</option>
+                  <option value="complex">{t('复杂文档示例', 'Complex example')}</option>
+                </select>
+              </label>
+            )}
+            {demoScenario === 'complex' && (
+              <p className="demo-note demo-note--sample">
+                {getComplexSamples().descriptions[bridge.host]}
+              </p>
+            )}
           </div>
         )}
         {conversation ? (
@@ -2238,6 +2238,7 @@ export function Assistant({
             </Button>
           </div>
         )}
+        {!moreOpen && after}
         <Composer
           value={text}
           onChange={setText}
@@ -2269,7 +2270,7 @@ export function Assistant({
           }
           extra={outlineToggle}
           inputRef={input}
-          pinned={conversation}
+          started={conversation}
         />
       </section>
       {moreMounted && (
@@ -2293,6 +2294,7 @@ export function Assistant({
           generated={generatedCopy}
         />
       )}
+      {moreOpen && after}
       {plan && live && (
         <ConfirmWrite
           plan={plan}

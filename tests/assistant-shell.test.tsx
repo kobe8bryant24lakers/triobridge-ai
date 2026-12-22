@@ -64,7 +64,7 @@ describe('the assistant shell', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Word 工作台' })).toHaveClass('sr-only');
     expect(screen.getByRole('textbox', { name: '输入要求' })).toHaveAttribute(
       'placeholder',
-      '选中内容后输入要求，例如：更正式一些',
+      '例如：更正式一些',
     );
   });
 

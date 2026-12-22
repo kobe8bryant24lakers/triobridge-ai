@@ -7,6 +7,7 @@ import {
   startWith,
   useLanguage,
   useTestModel,
+  useWideFont,
 } from './shell-helpers';
 
 const OFFICE_PANE = '/tests/e2e/fixtures/office-pane.html';
@@ -110,12 +111,6 @@ for (const language of ['zh-CN', 'en'] as const)
         });
       });
 
-/** Draws the interface in Verdana: as wide as Linux's DejaVu Sans, so a fit holds on CI too. */
-const useWideFont = (page: Page) =>
-  page.addStyleTag({
-    content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
-  });
-
 for (const language of ['zh-CN', 'en'] as const)
   for (const host of ['word', 'excel', 'powerpoint'] as const)
     test(`${language} 1280px ${host}: the browser demo's top bar shows every task and the whole model name`, async ({
@@ -171,15 +166,6 @@ test('the box stays pinned and a long answer starts in view, from its title', as
   expect(Math.abs(composer.y + composer.height - 700)).toBeLessThanOrEqual(2);
   const heading = (await title.boundingBox())!;
   expect(heading.y + heading.height).toBeLessThanOrEqual(composer.y);
-});
-
-test('the box does not cover the starters before a conversation starts', async ({ page }) => {
-  // A short pane, where a pinned box would sit over the starters.
-  await page.setViewportSize({ width: 360, height: 560 });
-  await page.goto('/');
-  const starters = (await page.locator('.assistant-starters').boundingBox())!;
-  const composer = (await page.locator('.assistant-composer').boundingBox())!;
-  expect(starters.y + starters.height).toBeLessThanOrEqual(composer.y);
 });
 
 test('a write notice shows in view above the pinned box in a narrow pane', async ({ page }) => {

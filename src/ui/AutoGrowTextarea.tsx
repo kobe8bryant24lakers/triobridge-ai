@@ -19,6 +19,7 @@ export function AutoGrowTextarea({
   minRows = 1,
   maxRows = 4,
   value,
+  placeholder,
   ref,
   ...rest
 }: AutoGrowTextareaProps) {
@@ -26,7 +27,8 @@ export function AutoGrowTextarea({
   const [wrapped, setWrapped] = useState(0);
   const breaks = String(value ?? '').split('\n').length;
 
-  // Measure wrapped lines at the smallest size; jsdom has no layout and measures 0.
+  // Measure wrapped lines at the smallest size: the text's, or the placeholder's while there is
+  // none. jsdom has no layout and measures 0.
   useLayoutEffect(() => {
     const box = element.current;
     if (!box) return;
@@ -38,7 +40,7 @@ export function AutoGrowTextarea({
     box.rows = minRows;
     setWrapped(Math.round((box.scrollHeight - padding) / line));
     box.rows = rows;
-  }, [value, minRows]);
+  }, [value, placeholder, minRows]);
 
   const rows = Math.max(minRows, Math.min(maxRows, Math.max(breaks, wrapped)));
   return (
@@ -50,6 +52,7 @@ export function AutoGrowTextarea({
       }}
       rows={rows}
       value={value}
+      placeholder={placeholder}
     />
   );
 }

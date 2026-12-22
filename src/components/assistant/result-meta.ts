@@ -182,19 +182,10 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
   switch (taskId) {
     case 'auto':
       return host === 'excel'
-        ? t(
-            '选中数据后提问，例如：哪个区域增长最快？',
-            'Select data and ask, e.g. which region grew fastest?',
-          )
+        ? t('例如：哪个区域增长最快？', 'e.g. which region leads?')
         : host === 'powerpoint'
-          ? t(
-              '例如：季度经营汇报，10 页，面向管理层',
-              'Example: a quarterly business review, 10 slides, for management',
-            )
-          : t(
-              '选中内容后输入要求，例如：更正式一些',
-              'Select something, then say what you want, e.g. make it more formal',
-            );
+          ? t('例如：季度经营汇报，10 页', 'e.g. a 10-slide review')
+          : t('例如：更正式一些', 'e.g. make it more formal');
     case 'deck':
       return t(
         '例如：季度经营汇报，10 页，面向管理层',

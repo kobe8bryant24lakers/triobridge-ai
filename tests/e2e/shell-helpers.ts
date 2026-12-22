@@ -28,6 +28,18 @@ export async function chooseApp(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitemradio', { name, exact: true }).click();
 }
 
+/** Opens the box's "+" menu and chooses one of its items, such as 粘贴文字. */
+export async function openPlus(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: /^(添加内容|Add content)$/ }).click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** Draws the interface in Verdana: as wide as Linux's DejaVu Sans, so a fit holds on CI too. */
+export const useWideFont = (page: Page) =>
+  page.addStyleTag({
+    content: '* { font-family: Verdana, "DejaVu Sans", sans-serif !important; }',
+  });
+
 /**
  * PowerPoint: opens More tools from the box's "+" menu, unless it is open already, and shows
  * one of its pages: 页面工具, 工作副本 or 图表工具.

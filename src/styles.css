@@ -627,14 +627,6 @@ label:is(.primary, .secondary, .danger) {
   outline: 2px solid var(--brand);
   outline-offset: 3px;
 }
-.demo-note {
-  display: flex;
-  gap: 7px;
-  align-items: flex-start;
-  font-size: 12px;
-  color: var(--muted);
-  margin: 11px 0 25px;
-}
 .section-heading {
   display: flex;
   align-items: center;
@@ -908,15 +900,6 @@ label:is(.primary, .secondary, .danger) {
 }
 .slide-outline > li > div {
   min-width: 0;
-}
-.demo-scenario {
-  margin: 16px 0 24px;
-}
-.demo-scenario label {
-  font-size: 13px;
-}
-.demo-scenario p {
-  margin-bottom: 0;
 }
 .formula-text {
   font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
@@ -1374,9 +1357,8 @@ label:is(.primary, .secondary, .danger) {
   gap: 6px;
 }
 .demo-document {
+  padding-top: 8px;
   border-top: 1px solid var(--line);
-  margin-top: 25px;
-  padding-top: 15px;
   font-size: 13px;
 }
 summary {
@@ -1449,10 +1431,6 @@ summary {
   }
   h1 {
     font-size: 24px;
-  }
-  .demo-note {
-    font-size: 12px;
-    margin-bottom: 22px;
   }
   .write-comparison {
     grid-template-columns: minmax(0, 1fr);

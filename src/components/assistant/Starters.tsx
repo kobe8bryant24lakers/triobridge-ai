@@ -2,6 +2,21 @@ import { useId } from 'react';
 import { t, type UiLanguage } from '../../i18n';
 import { assistantTasks } from '../../core/tasks';
 import type { HostKind, TaskSpec } from '../../core/types';
+import {
+  BulletList,
+  FilePenLine,
+  FileTable,
+  Formula,
+  MessageCircle,
+  Pencil,
+  Search,
+  SlideEdit,
+  Slides,
+  TableAdd,
+  Translate,
+  Trending,
+  type Icon,
+} from '../../ui/icons';
 import { pptActions } from './powerpoint/actions';
 
 export interface Start {
@@ -60,7 +75,35 @@ export function starterLabel(task: TaskSpec, waits: boolean): string {
   return waits && task.id !== 'slides' ? `${task.label}…` : task.label;
 }
 
-/** The ways to begin, shown while the conversation is empty. */
+const ICONS: Record<string, Icon> = {
+  rewrite: Pencil,
+  summarize: BulletList,
+  translate: Translate,
+  generate: FilePenLine,
+  report: FileTable,
+  formula: Formula,
+  explain: Search,
+  analyze: Trending,
+  table: TableAdd,
+  deck: Slides,
+  slides: SlideEdit,
+  chat: MessageCircle,
+};
+
+/** How to begin, over the starters. */
+function heading(host: HostKind): string {
+  if (host === 'excel')
+    return t('选中数据，然后提问或输入要求', 'Select data, then say what you want');
+  if (host === 'powerpoint')
+    return t('选中幻灯片，或直接说要做什么', 'Select slides, or say what to make');
+  return t('选中文字，然后输入要求', 'Select text, then say what you want');
+}
+
+/**
+ * The ways to begin, shown while the conversation is empty: one row each, with a few words on
+ * what it does where they fit. A note that doesn't fit leaves its row whole (assistant.css);
+ * it still describes the button.
+ */
 export function Starters({
   host,
   language,
@@ -76,22 +119,13 @@ export function Starters({
   const tasks = host === 'powerpoint' ? pptActions() : assistantTasks(host);
   return (
     <section className="assistant-starters" aria-labelledby={`${id}-title`}>
-      <p id={`${id}-title`} className="assistant-starters-title">
-        {host === 'excel'
-          ? t('选中数据后从这里开始，或直接提问', 'Select data and start here, or ask a question')
-          : host === 'powerpoint'
-            ? t(
-                '选中幻灯片后从这里开始，或直接输入要求',
-                'Select slides and start here, or just type a request',
-              )
-            : t(
-                '选中文字后从这里开始，或直接输入要求',
-                'Select text and start here, or type a request',
-              )}
-      </p>
+      <h2 id={`${id}-title`} className="assistant-starters-title">
+        {heading(host)}
+      </h2>
       <ul>
         {startersFor(host, language).map(({ label, ...start }) => {
           const task = tasks.find((item) => item.id === start.taskId)!;
+          const TaskIcon = ICONS[task.id];
           return (
             <li key={start.taskId}>
               <button
@@ -102,6 +136,9 @@ export function Starters({
                 disabled={disabled}
                 onClick={() => onStart(start)}
               >
+                <span className="assistant-starter-icon">
+                  <TaskIcon size={16} />
+                </span>
                 <span id={`${id}-${start.taskId}-label`} className="assistant-starter-label">
                   {label ?? starterLabel(task, !start.send)}
                 </span>

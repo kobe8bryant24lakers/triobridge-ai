@@ -43,9 +43,9 @@ for (const width of [360, 1280])
   test(`${width}px: the assistant draws in the dark tokens`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/?demo-host=word');
-    const starter = page.locator('.assistant-starter').first();
-    await expect(starter).toBeVisible();
-    expect(await style(starter, 'background-color')).toBe(DARK_SURFACE);
+    const starters = page.locator('.assistant-starters ul');
+    await expect(starters).toBeVisible();
+    expect(await style(starters, 'background-color')).toBe(DARK_BG);
     await startWith(page, '改写润色');
     const card = page.locator('.assistant-run .result-area');
     await expect(card.getByRole('group', { name: '写入' })).toBeVisible();

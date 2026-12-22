@@ -200,6 +200,23 @@
   margin: 0 auto;
   padding: 16px;
 }
+/* The work page fills the window: what there is to read above, the request box at its bottom. */
+.main-content[data-page='work'] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+.work-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+@media (max-width: 479px) {
+  .main-content[data-page='work'] {
+    padding-inline: 12px;
+  }
+}
 @media (min-width: 960px) {
   .app-messages {
     padding: 8px 16px 0;
@@ -224,10 +241,4 @@
   margin: 0;
   color: var(--muted);
   font-size: 13px;
-}
-
-/* The model menu in the header. */
-.workbench-model-menu .ui-menu-button__trigger {
-  font-size: 13px;
-  font-weight: 400;
 }
