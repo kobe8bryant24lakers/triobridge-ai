@@ -157,6 +157,11 @@
     position: static;
   }
 }
+/* A long step before the main action, such as after a failed insert, takes the lines it needs. */
+.action-footer > button.secondary {
+  height: auto;
+  padding-block: 7px;
+}
 .action-footer .ppt-confirm {
   margin: 0;
   padding: 12px;

@@ -479,6 +479,8 @@ export function DeckGenerator({
   function acceptDeck(result: DeckContent) {
     // A card leaves focus in the box; the deck shows in the thread.
     focusGeneratedPreview.current = !card;
+    // A card's tools move under the slide; one left open on the plan would push it away.
+    if (card) setDesignPanel(undefined);
     setPlanOpen(false);
     setDraft(result);
     setUsedContext(context);

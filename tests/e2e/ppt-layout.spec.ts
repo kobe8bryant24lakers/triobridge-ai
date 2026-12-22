@@ -5,14 +5,15 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   BUILD,
+  buildDeck,
+  chooseApp,
+  lowContrast,
+  openMoreTools,
   openPlanSlide,
   planDeck,
   thumbnail,
-  useOfficeWidths,
-  buildDeck,
-  chooseApp,
-  openMoreTools,
   useLanguage,
+  useOfficeWidths,
 } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
@@ -150,6 +151,37 @@ for (const language of ['zh-CN', 'en'] as const)
         .map((part) => part.textContent),
     );
     expect(cut).toEqual([]);
+  });
+
+for (const colorScheme of ['light', 'dark'] as const)
+  test(`${colorScheme}: a plan and a deck stay readable, and an unbroken title stays inside`, async ({
+    page,
+  }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto('/?demo-host=powerpoint');
+    const inside = () =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth,
+      );
+    const plan = await planDeck(page, '做一份季度经营汇报');
+    await openPlanSlide(plan, 2);
+    const takeaway = plan.getByRole('textbox', { name: '第 2 页结论' });
+    await takeaway.fill('');
+    expect(await lowContrast(page)).toEqual([]);
+    await takeaway.fill('x'.repeat(64));
+    expect(await inside()).toBe(true);
+    await plan.getByRole('button', { name: BUILD }).click();
+    const deck = page.getByRole('region', { name: '演示稿', exact: true });
+    await expect(thumbnail(deck, 1)).toBeVisible();
+    await deck.getByRole('heading', { name: '修改第 1 页' }).click();
+    for (const name of ['设计', '换主题', '布局', '检查']) {
+      const tool = deck.getByRole('button', { name, exact: true });
+      await tool.click();
+      expect(await lowContrast(page), name).toEqual([]);
+      expect(await inside(), name).toBe(true);
+      await tool.click();
+    }
   });
 
 test('an opened part comes into view, and the slide it changes stays there', async ({ page }) => {

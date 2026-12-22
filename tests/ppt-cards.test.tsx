@@ -283,6 +283,17 @@ describe('the deck card', () => {
     expect(deck.getByRole('heading', { name: '修改第 2 页' })).toBeInTheDocument();
   });
 
+  it('starts a new deck with its slide, not with the panel left open on the plan', async () => {
+    const { props } = runtime([planJson(titlesOf(3)), deckJson(3)]);
+    render(<DeckGenerator {...props} variant="card" entry={{ brief: '季度复盘', count: 3 }} />);
+    const build = await screen.findByRole('button', { name: BUILD });
+    await userEvent.click(screen.getByRole('button', { name: '设计' }));
+    expect(screen.getByRole('region', { name: '设计' })).toBeInTheDocument();
+    await userEvent.click(build);
+    await screen.findByRole('region', { name: '整稿预览' });
+    expect(screen.queryByRole('region', { name: '设计' })).toBeNull();
+  });
+
   it("names a deck's card by its title, which can be changed", async () => {
     await buildCard();
     expect(screen.getByRole('heading', { name: '季度复盘' })).toBeInTheDocument();

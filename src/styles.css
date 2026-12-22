@@ -1777,6 +1777,7 @@ summary {
 /* A deck's findings, each under its slide's number and title. */
 .deck-findings {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
@@ -1787,6 +1788,7 @@ summary {
   padding: 0;
   text-align: start;
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .ppt-edit-session {
