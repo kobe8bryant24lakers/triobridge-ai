@@ -10,7 +10,7 @@ const DARK_GROUND = 'rgb(19, 24, 37)';
 const DARK_BG = 'rgb(27, 34, 51)';
 const LIGHT_BG = 'rgb(255, 255, 255)';
 const LIGHT_LINE = 'rgb(225, 230, 240)';
-const DARK_SURFACE = 'rgb(37, 46, 69)';
+const DARK_TINT = 'rgb(41, 52, 90)';
 const DARK_LINE = 'rgb(43, 53, 80)';
 const style = (locator: Locator, property: string) =>
   locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
@@ -49,8 +49,8 @@ for (const width of [360, 1280])
     await startWith(page, '改写润色');
     const card = page.locator('.assistant-run .result-area');
     await expect(card.getByRole('group', { name: '写入' })).toBeVisible();
-    expect(await style(page.locator('.assistant-message').first(), 'background-color')).toBe(
-      DARK_SURFACE,
+    expect(await style(page.locator('.assistant-message-text').first(), 'background-color')).toBe(
+      DARK_TINT,
     );
     expect(await style(card, 'background-color')).toBe(DARK_BG);
     expect(await style(card, 'border-top-color')).toBe(DARK_LINE);

@@ -219,41 +219,64 @@ textarea.assistant-input:disabled {
 .assistant-thread {
   gap: 16px;
 }
+/* A sent message: its words in a tinted bubble, and one quiet line on what went with them. */
 .assistant-message {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
+  align-items: flex-end;
   align-self: flex-end;
-  max-width: 85%;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-radius: var(--radius);
-}
-.assistant-message-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  align-self: stretch;
-}
-.assistant-message-tag {
-  margin: 0 auto 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--brand);
-}
-/* 换成…: a small ⋯ in the message's corner that doesn't make the bubble taller. */
-.assistant-redo {
-  margin: -6px -8px -6px 0;
+  gap: 2px;
+  max-width: 88%;
 }
 .assistant-message-text {
   margin: 0;
+  padding: 8px 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  background: var(--brand-tint);
+  border-radius: var(--radius-card);
+}
+.assistant-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.assistant-message-meta > .assistant-message-tag {
+  padding-inline: 4px;
+}
+/* What was read, files and settings, as words on that line rather than boxes. */
+.assistant-message-meta .assistant-chip {
+  min-height: 24px;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+.assistant-message-meta button.assistant-chip:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+.assistant-message-meta .assistant-chip svg {
+  transition: transform var(--motion);
+}
+.assistant-message-meta .assistant-chip[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+/* 换成…: a small ⋯ at the end of the line. */
+.assistant-redo .ui-menu-button__trigger {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--muted);
 }
 .assistant-chip {
   justify-content: flex-start;
-  gap: 4px;
+  gap: 2px;
   max-width: 100%;
   min-height: 28px;
   padding: 2px 8px;

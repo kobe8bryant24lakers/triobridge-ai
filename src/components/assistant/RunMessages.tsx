@@ -3,29 +3,73 @@ import { t } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import { officeError } from '../../office/bridge';
 import { Button } from '../../ui/Button';
+import { cx } from '../../ui/cx';
 import { AlertCircle, ChevronDown, ChevronRight, Copy, MoreHorizontal } from '../../ui/icons';
 import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
 import { WordTextPreview } from '../WordTextPreview';
 import { copyText } from './result-meta';
-import type { FrozenRun, RunMessage, SentContext } from './run';
+import type { FrozenRun, RunMessage } from './run';
 
-/** What a request read, as a chip that opens a read-only view of exactly that text. */
-function ContextChip({ context }: { context: SentContext }) {
+interface MessageActions {
+  /** The live run's request offers 换成…: the same words again as another task. */
+  redo?: { entries: MenuEntry[]; disabled: boolean };
+  /** A request that read nothing and never ran offers 重试: the same request, read again. */
+  retry?: { onRetry: () => void; disabled: boolean };
+  /** …and, in PowerPoint, another way to run its words, such as 改为修改选中的页. */
+  instead?: { label: string; onSelect: () => void; disabled: boolean };
+}
+
+/**
+ * One sent message: its words, or its task when it was sent without any, then a line on what
+ * went with them. What was read opens under that line, exactly as the model received it.
+ */
+function Message({ message, redo, retry, instead }: { message: RunMessage } & MessageActions) {
   const [open, setOpen] = useState(false);
   const id = useId();
+  const { text, context, files, detail, error } = message;
+  const redoable = redo && message.kind === 'request';
   return (
-    <>
-      <button
-        type="button"
-        className="assistant-chip"
-        aria-expanded={open}
-        aria-controls={open ? id : undefined}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-        {context.label()}
-      </button>
-      {open && (
+    <article className="assistant-message">
+      <p className={cx('assistant-message-text', !text && 'assistant-message-tag')}>
+        {text || message.tag()}
+      </p>
+      {(text || context || files || detail || redoable) && (
+        <div className="assistant-message-meta">
+          {text && <span className="assistant-message-tag">{message.tag()}</span>}
+          {context && (
+            <button
+              type="button"
+              className="assistant-chip"
+              aria-expanded={open}
+              aria-controls={open ? id : undefined}
+              onClick={() => setOpen(!open)}
+            >
+              {context.label()}
+              <ChevronDown size={16} />
+            </button>
+          )}
+          {Boolean(files) && (
+            <span className="assistant-chip assistant-chip--static">
+              {t(`参考文件 · ${files}`, `Reference files · ${files}`)}
+            </span>
+          )}
+          {detail && <span className="assistant-chip assistant-chip--static">{detail()}</span>}
+          {redoable && (
+            <MenuButton
+              label={null}
+              icon={<MoreHorizontal size={16} />}
+              accessibleLabel={t('换成…', 'Redo as…')}
+              title={t('换成…', 'Redo as…')}
+              size="compact"
+              align="end"
+              className="assistant-redo"
+              entries={redo.entries}
+              disabled={redo.disabled}
+            />
+          )}
+        </div>
+      )}
+      {context && open && (
         <pre
           id={id}
           className="assistant-context-text"
@@ -36,89 +80,46 @@ function ContextChip({ context }: { context: SentContext }) {
           {context.text}
         </pre>
       )}
-      {context.warning && (
+      {context?.warning && (
         <p className="field-help assistant-message-note">{uiMessage(context.warning)}</p>
       )}
-    </>
+      {error && (
+        <p className="assistant-message-error">
+          <AlertCircle size={16} aria-hidden="true" />
+          {uiMessage(error)}
+        </p>
+      )}
+      {error && (retry || instead) && message.kind === 'request' && (
+        <div className="assistant-message-actions">
+          {retry && (
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={retry.onRetry}
+              disabled={retry.disabled}
+            >
+              {t('重试', 'Try again')}
+            </Button>
+          )}
+          {instead && (
+            <Button
+              variant="secondary"
+              size="compact"
+              onClick={instead.onSelect}
+              disabled={instead.disabled}
+            >
+              {instead.label}
+            </Button>
+          )}
+        </div>
+      )}
+    </article>
   );
 }
 
-interface RunMessagesProps {
-  messages: RunMessage[];
-  /** The live run's request offers 换成…: the same words again as another task. */
-  redo?: { entries: MenuEntry[]; disabled: boolean };
-  /** A request that read nothing and never ran offers 重试: the same request, read again. */
-  retry?: { onRetry: () => void; disabled: boolean };
-  /** …and, in PowerPoint, another way to run its words, such as 改为修改选中的页. */
-  instead?: { label: string; onSelect: () => void; disabled: boolean };
-}
-
-/** A run's sent messages: the task that ran, the words, what was read, and any read error. */
-export function RunMessages({ messages, redo, retry, instead }: RunMessagesProps) {
-  return (
-    <>
-      {messages.map((message) => (
-        <article key={message.id} className="assistant-message">
-          <div className="assistant-message-head">
-            <p className="assistant-message-tag">{message.tag()}</p>
-            {redo && message.kind === 'request' && (
-              <MenuButton
-                label={null}
-                icon={<MoreHorizontal size={16} />}
-                accessibleLabel={t('换成…', 'Redo as…')}
-                title={t('换成…', 'Redo as…')}
-                size="compact"
-                align="end"
-                className="assistant-redo"
-                entries={redo.entries}
-                disabled={redo.disabled}
-              />
-            )}
-          </div>
-          {message.text && <p className="assistant-message-text">{message.text}</p>}
-          {message.context && <ContextChip context={message.context} />}
-          {Boolean(message.files) && (
-            <span className="assistant-chip assistant-chip--static">
-              {t(`参考文件 · ${message.files}`, `Reference files · ${message.files}`)}
-            </span>
-          )}
-          {message.detail && (
-            <span className="assistant-chip assistant-chip--static">{message.detail()}</span>
-          )}
-          {message.error && (
-            <p className="assistant-message-error">
-              <AlertCircle size={16} aria-hidden="true" />
-              {uiMessage(message.error)}
-            </p>
-          )}
-          {message.error && (retry || instead) && message.kind === 'request' && (
-            <div className="assistant-message-actions">
-              {retry && (
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={retry.onRetry}
-                  disabled={retry.disabled}
-                >
-                  {t('重试', 'Try again')}
-                </Button>
-              )}
-              {instead && (
-                <Button
-                  variant="secondary"
-                  size="compact"
-                  onClick={instead.onSelect}
-                  disabled={instead.disabled}
-                >
-                  {instead.label}
-                </Button>
-              )}
-            </div>
-          )}
-        </article>
-      ))}
-    </>
-  );
+/** A run's sent messages: the request, then each refinement of its result. */
+export function RunMessages({ messages, ...actions }: { messages: RunMessage[] } & MessageActions) {
+  return messages.map((message) => <Message key={message.id} message={message} {...actions} />);
 }
 
 const OUTCOMES: Record<FrozenRun['outcome'], () => string> = {
