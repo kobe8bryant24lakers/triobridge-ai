@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 detailed here and built on `feat/porcelain-look` · phases 2–4 get their detail in this file before they are built
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 detailed here · phases 3 and 4 get their detail in this file before they are built
 
 ## Why
 
@@ -156,9 +156,48 @@ Text, answers, formulas, reports and tables follow the theme. Slides, charts, sl
 
 ## Phase 2: PowerPoint
 
-- **The plan is an outline.** One 44px row per slide: its number, a small drawing of its layout, its takeaway, and the layout with its size. A row opens to its fields and its move, add and remove buttons. A slide with a problem says so on its row.
-- **The deck shows its slide first**, then the filmstrip and the tools. 修改第 N 页 is closed in the pane and beside the slide on desktop, where the card uses the window's width.
-- **Every card keeps its main action in reach**: its footer sticks above the request box while the card scrolls.
+### One footer for every card, always in reach
+
+- A PowerPoint card ends in the same footer as a text result, on one row: the main action with its other ways behind the arrow, at most one more button, and 放弃. Today these take up to three rows.
+- The footer sticks just above the request box while its card scrolls, for every card in all three apps. The box's height is measured, so the footer moves up with a growing box or an open panel. In a window under 440px tall it scrolls with its card.
+- Behind the arrow: 下载原稿备份 for slide changes, 下载图表 PPT for a chart.
+- The last action's message shows in the footer. In cards, 已规划 N 页 and 已生成 N 页 go, since the header says so.
+
+### The plan is an outline
+
+- Under the header, the deck's title with a pencil that renames it, then one 44px row per slide: its number, a drawing of its layout, its takeaway, and the layout with its size, such as 要点 · 2 条, or its data, such as 数据图表 · 经营数据.xlsx · 收入.
+- A row opens in place to its fields and 上移, 下移, 加一页 and 删除. One is open at a time. A moved slide stays open and keeps the focus; a new one opens with the caret in its takeaway; removing one moves the focus to the row that takes its place.
+- A slide that can't be built says why on its row, in place of its layout. The footer repeats the first reason as a link that opens that row.
+- The footer: 按规划生成 8 页 / *Build 8 slides* (was 按规划生成整套 PPT / *Build deck from plan*, too long for one row in English), 重新规划, 放弃. The in-app guide and the guidance behind questions about the add-in follow the new name.
+
+### The deck shows its slide first
+
+In the pane, from the top:
+
+1. The deck's title, renamed the same way, its page count, and download.
+2. The slide, then the thumbnails: four to a row in a 360px pane, numbered underneath.
+3. One row of tools: 设计, 换主题, 布局, 检查 / *Design, Themes, Layout, Review* (were 快速换主题, 优化布局 and 检查成稿).
+4. 修改第 N 页, closed. Choosing a finding in 检查 opens it.
+5. 页面规划, closed, as now.
+
+- The page picker and its two arrows go. The thumbnails select a slide by click or arrow key, and are one Tab stop instead of one per slide.
+- The note on how exact the preview is moves into 修改第 N 页. The note beside 插入 shows only where slides can't be inserted.
+
+### On the desktop window
+
+- From 960px a deck gets up to 1080px. The tools sit in the card's header, 修改第 N 页 is open beside the slide, and the slide stays in view while the fields scroll.
+- Download shows its name, in the footer.
+
+### Acceptance
+
+1. An 8-slide plan in a 360px pane is at most 580px tall (2,750px in v0.17.4). At 340×600 and 360×720, in both languages, the build button is whole in the window as soon as the plan shows and stays there while the card scrolls.
+2. At 360×720 the slide, the thumbnails, the tools and the insert button are in the window at once.
+3. A rewrite, report or table taller than the window keeps its write button in the window.
+4. The menu of a pinned footer is whole in the window, and every item takes a click.
+5. A focused field is never left under the footer or the box.
+6. Every field, tool and way to use a deck is still there. What the model is asked and what is written don't change.
+7. At 320px, in both languages, no label is cut and nothing scrolls sideways.
+8. At 1280px the slide is at least 640px wide, with its fields beside it.
 
 ## Phase 3: states and setup
 
