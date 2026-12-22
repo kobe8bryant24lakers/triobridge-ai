@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { setUiLanguage } from '../src/i18n';
 import { ModelSettings } from '../src/components/ModelSettings';
 import type { SharedModelActions, SharedProfileState } from '../src/core/profile-store';
+import { openAdvanced } from './helpers/shell';
 
 const sharedState = (overrides: Partial<SharedProfileState> = {}): SharedProfileState => ({
   mode: 'shared',
@@ -65,6 +66,7 @@ describe('shared model settings', () => {
     setUiLanguage('en');
     try {
       const { user, props, rerender } = setup(sharedState({ legacyAvailable: true }));
+      await openAdvanced(user);
       expect(screen.getByLabelText('Service name')).toHaveValue('团队 OpenAI');
       expect(
         (screen.getByLabelText('Shared models') as HTMLSelectElement).selectedOptions[0]
@@ -98,6 +100,7 @@ describe('shared model settings', () => {
       screen.getByLabelText('本机共享模型'),
       screen.getByRole('option', { name: /^本机模型 · Claude 格式$/ }),
     );
+    await openAdvanced(user);
     expect(screen.getByRole('combobox', { name: '接口格式' })).toHaveValue('anthropic');
   });
   it('shows saved-key status without reading secrets and preserves the key on save', async () => {
@@ -135,6 +138,7 @@ describe('shared model settings', () => {
         profiles: [{ ...sharedState().profiles[0], baseUrl: 'http://127.0.0.1:8001/v1' }],
       }),
     );
+    await openAdvanced(user);
     const format = screen.getByRole('combobox', { name: '接口格式' });
     expect(format).toHaveValue('openai');
     expect(format).toHaveAccessibleDescription(/8001\/v1\/chat\/completions/);
@@ -174,6 +178,7 @@ describe('shared model settings', () => {
     expect(input).toHaveValue('');
     expect(input).toHaveAttribute('type', 'password');
     await user.type(input, 'replacement-synthetic-key');
+    await openAdvanced(user);
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     await screen.findByRole('status');
     expect(actions.upsert).toHaveBeenLastCalledWith(
@@ -186,6 +191,7 @@ describe('shared model settings', () => {
     expect(screen.queryByLabelText('新 API Key')).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText('密钥操作'), 'remove');
     expect(screen.getByText(/三个应用都会受到影响/)).toBeInTheDocument();
+    await openAdvanced(user);
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     await waitFor(() => expect(actions.upsert).toHaveBeenCalledTimes(2));
     expect(actions.upsert).toHaveBeenLastCalledWith(
@@ -196,10 +202,16 @@ describe('shared model settings', () => {
 
   it('cannot carry an existing credential to a changed service URL', async () => {
     const { user, actions } = setup();
+    // A known service's address is edited as 其他兼容服务, which starts from it, key and all.
+    await user.click(screen.getByRole('button', { name: '换一家' }));
+    await user.click(screen.getByRole('radio', { name: '其他兼容服务' }));
+    expect(screen.getByLabelText('API Base URL')).toHaveValue('https://api.openai.com/v1');
+    expect(screen.getByLabelText('密钥操作')).toHaveValue('keep');
     await user.clear(screen.getByLabelText('API Base URL'));
     await user.type(screen.getByLabelText('API Base URL'), 'https://different.example/v1');
     expect(screen.queryByRole('option', { name: '保留已保存的密钥' })).not.toBeInTheDocument();
     expect(screen.getByLabelText('密钥操作')).toHaveValue('replace');
+    await openAdvanced(user);
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     expect(actions.upsert).not.toHaveBeenCalled();
     expect(await screen.findByRole('alert')).toHaveTextContent('请填写新密钥');
@@ -214,6 +226,7 @@ describe('shared model settings', () => {
       upsert: vi.fn().mockRejectedValue(Object.assign(new Error('Conflict'), { status: 409 })),
       refresh: vi.fn().mockResolvedValue(latest),
     });
+    await openAdvanced(user);
     await user.clear(screen.getByLabelText('服务名称'));
     await user.type(screen.getByLabelText('服务名称'), '未保存草稿');
     rerender(<ModelSettings {...props} state={latest} />);
@@ -229,11 +242,14 @@ describe('shared model settings', () => {
     );
     expect(screen.getByLabelText('服务名称')).toHaveValue('未保存草稿');
     await user.click(screen.getByRole('button', { name: '放弃修改并载入最新配置' }));
-    await waitFor(() => expect(screen.getByLabelText('服务名称')).toHaveValue('远端名称'));
+    expect(await screen.findByText('已载入最新共享配置。')).toBeInTheDocument();
+    await openAdvanced(user);
+    expect(screen.getByLabelText('服务名称')).toHaveValue('远端名称');
   });
 
   it('disables writes during an outage and reconnects without discarding a dirty draft', async () => {
     const { user, actions, rerender, props } = setup();
+    await openAdvanced(user);
     await user.clear(screen.getByLabelText('服务名称'));
     await user.type(screen.getByLabelText('服务名称'), '离线前的草稿');
     rerender(<ModelSettings {...props} state={sharedState({ connection: 'offline' })} />);
@@ -286,6 +302,7 @@ describe('shared model settings', () => {
     await user.selectOptions(screen.getByLabelText('本机共享模型'), 'second');
     expect(screen.getByLabelText('保存后在三个应用中使用此模型')).not.toBeChecked();
     expect(actions.upsert).not.toHaveBeenCalled();
+    await openAdvanced(user);
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     await waitFor(() => expect(actions.upsert).toHaveBeenCalledOnce());
     expect(actions.upsert).toHaveBeenCalledWith(

@@ -4,6 +4,7 @@
 @import './components/workbench/workbench.css';
 @import './components/assistant/assistant.css';
 @import './components/presentation/presentation.css';
+@import './components/settings/settings.css';
 .sr-only {
   position: absolute;
   width: 1px;
@@ -1099,7 +1100,7 @@ label:is(.primary, .secondary, .danger) {
 .settings-section,
 .help-section,
 .help-steps {
-  margin: 0 0 12px;
+  margin-block: 0 12px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -1111,6 +1112,9 @@ label:is(.primary, .secondary, .danger) {
 .settings-section > h2 {
   margin: 0 0 14px;
   font-size: 14px;
+}
+.settings-section > :last-child {
+  margin-bottom: 0;
 }
 .settings-toolbar {
   display: flex;
@@ -1155,103 +1159,35 @@ label:is(.primary, .secondary, .danger) {
   font-size: 12px;
   font-weight: 400;
 }
-.shared-key-status {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  margin-bottom: 10px;
-  color: var(--muted);
-  font-size: 13px;
-}
 .shared-conflict {
   display: block;
 }
 .shared-conflict p {
   margin-bottom: 8px;
 }
-.settings-page fieldset > label,
-.advanced-settings > label {
-  margin-bottom: 14px;
-}
-/* A help line sits close under its field; it pulls itself up rather than relying on :has(). */
-.settings-page fieldset > label + .field-help,
-.advanced-settings > label + .field-help {
-  margin-top: -8px;
-}
-.settings-page fieldset .field-help {
-  margin-bottom: 14px;
-}
-/* From 960px labels sit in a column beside their fields; help lines and actions line up
-   under the fields. In the pane they stack. */
-@media (min-width: 960px) {
-  .settings-section {
-    --settings-label: 180px;
-  }
-  .settings-section :is(fieldset, .advanced-settings) > label:not(.checkbox-label),
-  .settings-section .settings-toolbar > label,
-  .settings-section .api-key-field {
-    display: grid;
-    grid-template-columns: var(--settings-label) minmax(0, 1fr);
-    align-items: center;
-    column-gap: 16px;
-  }
-  .settings-section :is(fieldset, .advanced-settings) > label > :is(input, select),
-  .settings-section .settings-toolbar > label > select,
-  .settings-section .api-key-controls {
-    margin-top: 0;
-  }
-  .settings-section
-    :is(fieldset, .advanced-settings)
-    > :is(.field-help, .checkbox-label, .advanced-toggle, .text-button),
-  .settings-section form > :is(.notice, .button-row, .field-help) {
-    margin-left: calc(var(--settings-label) + 16px);
-  }
-}
 .settings-page label {
   font-size: 13px;
-}
-.connection-summary {
-  overflow-wrap: anywhere;
-}
-.api-key-field {
-  margin-bottom: 14px;
-}
-.api-key-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  margin-top: 7px;
-}
-.api-key-controls input {
-  min-width: 0;
-}
-.api-key-controls .text-button {
-  min-height: 36px;
-  padding-inline: 8px;
-  white-space: nowrap;
-}
-.advanced-toggle {
-  margin-bottom: 8px;
-}
-.advanced-settings {
-  padding: 14px 0 0;
-  margin-bottom: 14px;
-  border-block: 1px solid var(--line);
-}
-.inline-label {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.inline-label .muted {
-  flex: 1 1 auto;
 }
 .checkbox-label {
   display: flex;
   gap: 9px;
   align-items: center;
+}
+/* From 960px labels sit in a column beside their fields; in the pane they stack. The parts of
+   a connection follow in settings.css. */
+@media (min-width: 960px) {
+  .settings-section {
+    --settings-label: 180px;
+  }
+  .settings-section .settings-toolbar > label {
+    display: grid;
+    grid-template-columns: var(--settings-label) minmax(0, 1fr);
+    align-items: center;
+    column-gap: 16px;
+  }
+  .settings-section .settings-toolbar > label > select {
+    margin-top: 0;
+  }
 }
 .delete-area {
   margin-top: 14px;

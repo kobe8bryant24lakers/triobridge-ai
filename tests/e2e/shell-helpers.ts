@@ -79,6 +79,17 @@ export async function useLanguage(page: Page, language: 'zh-CN' | 'en'): Promise
   );
 }
 
+/** Settings: chooses a model service from the list, such as DeepSeek or 其他兼容服务. */
+export async function chooseService(page: Page, name: string | RegExp): Promise<void> {
+  await page.getByRole('radio', { name, exact: true }).click();
+}
+
+/** Settings: opens 高级设置, unless it is open already. */
+export async function openAdvanced(page: Page): Promise<void> {
+  const toggle = page.getByRole('button', { name: /^(高级设置|Advanced settings)$/ });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+}
+
 /** Saves one local model profile whose chat completions always return `answer`. */
 export async function useTestModel(
   page: Page,

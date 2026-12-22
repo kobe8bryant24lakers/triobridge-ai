@@ -1,5 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-import { chooseAction, openPage, send, startWith } from './shell-helpers';
+import {
+  chooseAction,
+  chooseService,
+  openAdvanced,
+  openPage,
+  send,
+  startWith,
+} from './shell-helpers';
 
 // The box: a starter or a typed request, the result card, and a write that happens on the
 // click unless it would overwrite a filled cell or fills a column.
@@ -102,12 +109,14 @@ test('a stopped request and a model HTTP error both stay recoverable', async ({ 
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
   await openPage(page, '模型设置');
-  await page.getByLabel('模型服务').selectOption('custom');
-  await page.getByLabel('服务名称').fill('Test model');
+  await chooseService(page, '其他兼容服务');
   await page.getByLabel('API Base URL').fill('https://example.test/v1');
   await page.getByLabel('模型 ID').fill('example-model');
-  await page.getByLabel(/API Key 本地/).fill('test-only-key');
+  await page.getByLabel('API Key', { exact: true }).fill('test-only-key');
+  await openAdvanced(page);
+  await page.getByLabel('服务名称').fill('Test model');
   await page.getByRole('button', { name: '仅保存配置' }).click();
+  await expect(page.getByText('模型配置已保存，可返回工作台开始使用。')).toBeVisible();
   await page.route('https://example.test/v1/chat/completions', (route) =>
     route.fulfill({
       status: 401,
@@ -135,7 +144,9 @@ test('360px Office pane has no horizontal overflow on the work page or in settin
   expect(await noSideways(page)).toBe(true);
   await openPage(page, '模型设置');
   expect(await noSideways(page)).toBe(true);
-  await expect(page.getByRole('button', { name: '连接并保存' })).toBeAttached();
+  await chooseService(page, 'DeepSeek');
+  await expect(page.getByRole('button', { name: '连接并开始' })).toBeInViewport({ ratio: 1 });
+  expect(await noSideways(page)).toBe(true);
 });
 
 test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {

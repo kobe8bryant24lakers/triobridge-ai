@@ -30,6 +30,8 @@ export class ModelError extends Error {
     message: string,
     public readonly code:
       'config' | 'auth' | 'rate' | 'network' | 'timeout' | 'cancelled' | 'response',
+    /** The model service's own answer, when it is what refused the request. */
+    public readonly status?: number,
   ) {
     super(message);
     this.name = 'ModelError';
@@ -148,6 +150,7 @@ async function requestModel(
                   : response.status === 409 || error.code === 'config'
                     ? 'config'
                     : 'response',
+        error.code === 'upstream' ? response.status : undefined,
       );
     }
     if (!response.ok)
@@ -158,6 +161,7 @@ async function requestModel(
           : response.status === 429
             ? 'rate'
             : 'response',
+        response.status,
       );
     const raw = await response.json();
     const data = (

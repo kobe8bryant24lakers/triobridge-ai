@@ -66,6 +66,7 @@ import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
+import { focusIsLost } from '../../ui/focus';
 import {
   ChatAdd,
   Check,
@@ -95,6 +96,7 @@ import {
 import { englishCount, type CardHandle, type CardStatus } from '../presentation-runtime';
 import { ReportEditor } from '../ReportEditor';
 import { ReportPlan } from '../ReportPlan';
+import type { SettingsFix } from '../settings/ConnectionForm';
 import { TableEditor } from '../TableEditor';
 import { chipsFor } from '../workbench/chips';
 import { figureNotes } from '../workbench/figure-notes';
@@ -143,7 +145,9 @@ export interface AssistantProps {
   bridge: HostBridge;
   profiles: ProfileState;
   onChooseModel: (id: string) => void | Promise<void>;
-  onSettings: () => void;
+  onSettings: (fix?: SettingsFix) => void;
+  /** Counts returns from Settings after a connection made for this page. */
+  returned?: number;
   onBusyChange: (busy: boolean) => void;
   demoScenario?: DemoScenario;
   onDemoScenarioChange?: (scenario: DemoScenario) => void;
@@ -209,12 +213,6 @@ function languageName(id: string) {
   );
 }
 
-// Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
-function focusIsLost() {
-  const current = document.activeElement as (HTMLElement & { disabled?: boolean }) | null;
-  return !current || current === document.body || !current.isConnected || Boolean(current.disabled);
-}
-
 /**
  * The pane for Word, Excel and PowerPoint: one request box with starters, the conversation
  * above it, and the model in the header. Nothing is read before Send, and nothing is written
@@ -225,6 +223,7 @@ export function Assistant({
   profiles,
   onChooseModel,
   onSettings,
+  returned = 0,
   onBusyChange,
   demoScenario = 'basic',
   onDemoScenarioChange,
@@ -530,6 +529,13 @@ export function Assistant({
       activePlan.current = undefined;
     };
   }, []);
+  // Back from connecting a model: the box takes the focus once that model has made it usable.
+  const resumed = useRef(returned);
+  useEffect(() => {
+    if (resumed.current === returned || !ready) return;
+    resumed.current = returned;
+    input.current?.focus();
+  }, [returned, ready]);
   // A new result shows whole between the header and the pinned box, with its write buttons
   // and the refine chips under it; one too tall for that shows from its title, as Chat does.
   // Focus moves to it only if it was lost.
@@ -1554,7 +1560,7 @@ export function Assistant({
         models={models}
         modelId={modelId}
         onChooseModel={(id) => void chooseModel(id)}
-        onSettings={onSettings}
+        onSettings={() => onSettings()}
         disabled={paneBusy}
       />
     </>
@@ -2242,7 +2248,7 @@ export function Assistant({
                     )
                   : t('连接你的模型后即可开始。', 'Connect your model to get started.')}
             </p>
-            <Button variant="primary" onClick={onSettings}>
+            <Button variant="primary" onClick={() => onSettings()}>
               {sharedUnavailable || profiles.profiles.length
                 ? t('模型设置', 'Model settings')
                 : t('添加模型', 'Add a model')}

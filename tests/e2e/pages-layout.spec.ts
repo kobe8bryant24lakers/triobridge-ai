@@ -4,7 +4,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   buildDeck,
   chooseAction,
+  chooseService,
   lowContrast,
+  openAdvanced,
   openMoreTools,
   openPage,
   send,
@@ -82,7 +84,8 @@ for (const width of [360, 1280])
     await deck.getByRole('button', { name: '设计', exact: true }).click();
     expect(await fieldSizes(deck)).toEqual({ count: true, heights: [36], type: ['14px'] });
     await openPage(page, '模型设置');
-    await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+    await chooseService(page, '其他兼容服务');
+    await openAdvanced(page);
     expect(await fieldSizes(page.locator('.settings-page'))).toEqual({
       count: true,
       heights: [36],
@@ -123,7 +126,7 @@ test('labelled fields read in regular weight', async ({ page }) => {
   // A field wrapped in its (bold) label on the work page.
   expect(await weight(page.getByLabel('示例文档'))).toBe('400');
   await page.getByRole('button', { name: '模型设置', exact: true }).click();
-  await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+  await chooseService(page, '其他兼容服务');
   expect(await weight(page.getByRole('textbox', { name: 'API Base URL' }))).toBe('400');
 });
 
@@ -171,12 +174,27 @@ for (const [width, layout] of [
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/');
     await openPage(page, '模型设置');
-    await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+    await chooseService(page, '其他兼容服务');
     const { text, field } = await labelAndField(
       page.getByRole('textbox', { name: 'API Base URL' }),
     );
     if (width >= 960) expect(text.right).toBeLessThanOrEqual(field.left);
     else expect(text.bottom).toBeLessThanOrEqual(field.top);
+  });
+
+for (const width of [1280, 360])
+  test(`${width}px: every card in Settings has the same edges`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 800 });
+    await page.goto('/');
+    await openPage(page, '模型设置');
+    const edges = await page.locator('.settings-section').evaluateAll((cards) =>
+      cards.map((card) => {
+        const { left, right } = card.getBoundingClientRect();
+        return [left, right].map(Math.round).join('–');
+      }),
+    );
+    expect(edges.length).toBeGreaterThan(2);
+    expect(new Set(edges).size).toBe(1);
   });
 
 const PAGES = {
@@ -202,10 +220,10 @@ for (const language of ['zh-CN', 'en'] as const)
           const earlier = page.locator('.assistant-answer-text');
           expect(await earlier.evaluate((text) => text.scrollWidth <= text.clientWidth)).toBe(true);
         } else await openPage(page, PAGES[language][screen]);
-        if (screen === 'settings')
-          await page
-            .getByRole('combobox', { name: /模型服务|Model service/ })
-            .selectOption('custom');
+        if (screen === 'settings') {
+          await chooseService(page, /^(其他兼容服务|Another service)$/);
+          await openAdvanced(page);
+        }
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
           width,
         );
@@ -247,7 +265,8 @@ for (const colorScheme of ['light', 'dark'] as const)
       await expect(page.locator('.result-content')).toBeVisible();
       const failures: Record<string, string[]> = { work: await lowContrast(page) };
       await openPage(page, '模型设置');
-      await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+      await page.getByRole('button', { name: '换一家' }).click();
+      await openAdvanced(page);
       failures.settings = await lowContrast(page);
       await page.getByRole('button', { name: '返回工作台', exact: true }).click();
       // An earlier answer, open, and the live one.

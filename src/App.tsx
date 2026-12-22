@@ -6,6 +6,7 @@ import { MessageBar } from './ui/MessageBar';
 import { AppHeader, type Page } from './shell/AppHeader';
 import { useWideLayout } from './shell/useWideLayout';
 import { ModelSettings } from './components/ModelSettings';
+import type { SettingsFix } from './components/settings/ConnectionForm';
 import { Assistant } from './components/assistant/Assistant';
 import { WordTextPreview } from './components/WordTextPreview';
 import { HOST_NAMES } from './core/tasks';
@@ -76,10 +77,24 @@ export default function App({ officeBridge }: Props) {
   // After navigating (never on first load), focus moves to the new page's h1, so a screen
   // reader announces the page and the keyboard continues from its top.
   const focusHeading = useRef(false);
-  function navigate(next: Page) {
+  // What Settings was opened to fix, from a card that couldn't run, and how many connections
+  // made there have led back: each one puts the focus where the work goes on.
+  const [fix, setFix] = useState<SettingsFix>();
+  const [returned, setReturned] = useState(0);
+  function navigate(next: Page, focus = true) {
     scrollMemory.current[page] = scrollRoot().scrollTop;
-    focusHeading.current = true;
+    focusHeading.current = focus;
+    setFix(undefined);
     setPage(next);
+  }
+  function openSettings(toFix?: SettingsFix) {
+    // Settings puts the focus in the key itself when that is what needs fixing.
+    navigate('settings', toFix !== 'key');
+    setFix(toFix);
+  }
+  function backConnected() {
+    navigate('work', false);
+    setReturned((count) => count + 1);
   }
   useLayoutEffect(() => {
     scrollRoot().scrollTop = scrollMemory.current[page] ?? 0;
@@ -118,7 +133,8 @@ export default function App({ officeBridge }: Props) {
     bridge,
     profiles,
     onChooseModel: (id: string) => profileController.activate(id),
-    onSettings: () => navigate('settings'),
+    onSettings: openSettings,
+    returned,
     onBusyChange: setBusy,
     header: page === 'work' ? { wide, start: startSlot, end: endSlot } : null,
     demoScenario,
@@ -166,6 +182,8 @@ export default function App({ officeBridge }: Props) {
               state={profiles}
               onSave={save}
               sharedActions={profileController.actions}
+              fix={fix}
+              onConnected={backConnected}
             />
             <section className="settings-section settings-about" aria-labelledby="about-title">
               <h2 id="about-title">{t('关于', 'About')}</h2>

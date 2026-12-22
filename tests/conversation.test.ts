@@ -14,6 +14,7 @@ import { complete } from '../src/core/model-client';
 import { emptyProfile } from '../src/core/profile-store';
 import * as capability from '../src/core/local-capability';
 import { setUiLanguage } from '../src/i18n';
+import { MODEL_PRESETS } from '../src/core/model-presets';
 import type { ChatMessage, ModelProfile, SharedModelProfile } from '../src/core/types';
 
 describe("the general path's guidance", () => {
@@ -108,6 +109,20 @@ describe("the general path's guidance", () => {
       );
     },
   );
+
+  it.each([
+    ['zh-CN', ['本机模型', '其他兼容服务', '高级设置', '连接并开始', '连接并保存']],
+    ['en', ['Local model', 'Another service', 'Advanced', 'Connect and start', 'Connect and save']],
+  ] as const)('names the services and buttons of the settings page in %s', (language, names) => {
+    setUiLanguage(language);
+    try {
+      const text = generalInstruction('word', language);
+      for (const name of [...MODEL_PRESETS.map((preset) => preset.name), ...names])
+        expect(text).toContain(name);
+    } finally {
+      setUiLanguage('zh-CN');
+    }
+  });
 
   it("ends with the current app's name", () => {
     expect(generalInstruction('powerpoint', 'zh-CN').endsWith('当前 Office 应用: PowerPoint')).toBe(

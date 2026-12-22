@@ -24,3 +24,14 @@ export async function chooseModel(user: Clicker, name: string | RegExp): Promise
   await user.click(screen.getByRole('button', { name: /^(当前模型：|Current model: )/ }));
   await user.click(screen.getByRole('menuitemradio', { name }));
 }
+
+/** Settings: chooses a model service from the list, such as DeepSeek or 其他兼容服务. */
+export async function chooseService(user: Clicker, name: string): Promise<void> {
+  await user.click(screen.getByRole('radio', { name }));
+}
+
+/** Settings: opens 高级设置, where the name, the timeout and 仅保存配置 are. */
+export async function openAdvanced(user: Clicker): Promise<void> {
+  const toggle = screen.getByRole('button', { name: /^(高级设置|Advanced settings)$/ });
+  if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
+}
