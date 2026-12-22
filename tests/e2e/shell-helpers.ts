@@ -100,7 +100,7 @@ export async function send(page: Page, text: string): Promise<void> {
   await requestBox(page).press('Enter');
 }
 
-/** Clicks one of Word or Excel's starters, such as 改写润色 or 写一份报告…. */
+/** Clicks one of Word or Excel's starters, such as 改写润色 or 写报告…. */
 export async function startWith(page: Page, label: string): Promise<void> {
   await page.getByRole('button', { name: label, exact: true }).click();
 }
@@ -115,7 +115,7 @@ const buildFromPlan = /^(按规划生成整套 PPT|Build deck from plan)$/;
 
 /** PowerPoint: sends a deck request from the box and waits for its plan card. */
 export async function planDeck(page: Page, words: string) {
-  await chooseAction(page, /^(做一份 PPT|Make a Deck)$/);
+  await chooseAction(page, /^(做一份 PPT|Make a deck)$/);
   await send(page, words);
   const plan = page.getByRole('region', { name: /^(页面规划|Slide plan)$/ });
   await expect(plan.getByRole('button', { name: buildFromPlan })).toBeEnabled();

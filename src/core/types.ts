@@ -33,7 +33,11 @@ export type RuntimeModelProfile = ModelProfile | SharedModelProfile;
 
 export interface TaskSpec {
   id: string;
+  /** Its one name: in the starters, the action menu, the message and 换成…. */
   label: string;
+  /** The name the model is sent, where it differs: part of the tuned prompt, so it stays. */
+  promptName?: string;
+  /** A few words on what it does, beside its starter. */
   description: string;
   instruction: string;
   needsSource: boolean;

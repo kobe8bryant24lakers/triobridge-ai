@@ -43,11 +43,11 @@ const officeBridge = (host: 'word' | 'excel'): HostBridge => ({
 describe('the assistant shell', () => {
   it('renders starters per host', () => {
     renderAssistant(createDemoBridge('word', vi.fn()));
-    for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写一份报告…', '对话…'])
+    for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写报告…', '对话…'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     // Each starter is described by its task's description.
     expect(screen.getByRole('button', { name: '改写润色' })).toHaveAccessibleDescription(
-      '让表达更清晰，保留你的原意。',
+      '更清晰，保留原意',
     );
   });
 
@@ -90,9 +90,9 @@ describe('the assistant shell', () => {
       '自动',
       '改写润色',
       '提炼摘要',
-      '翻译文本',
+      '翻译',
       '起草内容',
-      '结构化报告',
+      '写报告',
       '提问',
       '对话',
     ]);

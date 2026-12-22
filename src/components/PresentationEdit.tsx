@@ -469,7 +469,7 @@ export function PresentationEdit({
             card
               ? t(
                   '跨页背景已在本机预览。要让模型编辑整稿，请在缩略图中选中全部页面，将「修改结果」切换为「修改选中的页」后再发送。',
-                  'The cross-slide background preview was prepared locally. To let the model edit the whole deck, select every slide in the thumbnail pane, switch from Refine to Change Selected Slides, and send again.',
+                  'The cross-slide background preview was prepared locally. To let the model edit the whole deck, select every slide in the thumbnail pane, switch from Refine to Change selected slides, and send again.',
                 )
               : t(
                   '跨页背景已在本机预览。要让模型继续编辑整稿，请点击「重新读取页面」，然后再次发送修改要求。',

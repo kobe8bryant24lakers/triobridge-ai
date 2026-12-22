@@ -82,7 +82,7 @@ async function attach(...files: File[]) {
 }
 async function pinReport() {
   await userEvent.click(screen.getByRole('button', { name: /^操作：/ }));
-  await userEvent.click(screen.getByRole('menuitemradio', { name: '结构化报告' }));
+  await userEvent.click(screen.getByRole('menuitemradio', { name: '写报告' }));
 }
 
 describe('reports from reference files', () => {
@@ -99,7 +99,7 @@ describe('reports from reference files', () => {
     expect(userJson(0).materials.map((m: { name: string }) => m.name)).toEqual(['notes.md']);
     await waitFor(() => expect(content(card)).toHaveTextContent('来源：notes.md'));
     const message = within(thread()).getAllByRole('article')[0];
-    expect(within(message).getByText('结构化报告')).toBeInTheDocument();
+    expect(within(message).getByText('写报告')).toBeInTheDocument();
     expect(within(message).getByText('参考文件 · 1')).toBeInTheDocument();
     // The figure check counts the files as a source: 1840 is in notes.md, 12% is not.
     const added = within(card).getByText(/^原文中没有：/);
@@ -269,7 +269,7 @@ describe('Outline first', () => {
     const user = userEvent.setup();
     renderAssistant(createDemoBridge('word', vi.fn()));
     await attach(notes());
-    await user.click(screen.getByRole('button', { name: '写一份报告…' }));
+    await user.click(screen.getByRole('button', { name: '写报告…' }));
     await user.click(screen.getByRole('button', { name: '先列提纲' }));
     say('写三季度经营报告');
     expect(await screen.findByLabelText('第 1 节标题')).toHaveValue('核心结论');

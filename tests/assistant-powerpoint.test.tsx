@@ -80,7 +80,7 @@ describe('the PowerPoint box', () => {
     expect(buttons).toHaveLength(3);
     expect(
       within(starters).getByRole('button', { name: '做一份 PPT…' }),
-    ).toHaveAccessibleDescription('从想法和资料生成整套演示');
+    ).toHaveAccessibleDescription('先看规划，再生成整套');
     expect(
       within(starters).getByRole('button', { name: '修改选中的页' }),
     ).toHaveAccessibleDescription('改文字、版式、背景或顺序');
@@ -351,7 +351,7 @@ describe('the PowerPoint box', () => {
       within(starters).getByRole('button', { name: 'Change selected slides' }),
     ).toBeInTheDocument();
     expect(within(starters).getByRole('button', { name: 'Chat…' })).toHaveAccessibleDescription(
-      'Answers without reading the document',
+      "Doesn't read the document",
     );
     expect(screen.getByRole('textbox', { name: 'Your request' })).toHaveAttribute(
       'placeholder',
@@ -360,11 +360,11 @@ describe('the PowerPoint box', () => {
     await user.click(screen.getByRole('button', { name: 'Action: Auto' }));
     expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
       'Auto',
-      'Make a Deck',
-      'Change Selected Slides',
-      'Presentation Outline',
-      'Rewrite Slide Text',
-      'Organize Key Points',
+      'Make a deck',
+      'Change selected slides',
+      'Presentation outline',
+      'Rewrite slide text',
+      'Organize key points',
       'Ask',
       'Chat',
       'Chart',

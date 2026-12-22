@@ -12,7 +12,7 @@ afterEach(() => setUiLanguage('zh-CN'));
 it('localizes Excel tasks and keeps explicit user instructions and workbook values intact', () => {
   setUiLanguage('en');
   const task = TASKS.excel.find((t) => t.id === 'table')!;
-  expect(task.label).toBe('Create a Table');
+  expect(task.label).toBe('Create a table');
   const messages = buildMessages(task, '费用\t16', '用日语生成表格。', '');
   expect(messages[0].content).toContain('Follow any language explicitly requested');
   expect(JSON.parse(messages[1].content)).toMatchObject({
@@ -21,7 +21,7 @@ it('localizes Excel tasks and keeps explicit user instructions and workbook valu
   });
   expect(messages[0].content).toContain('2,000 cells');
   setUiLanguage('zh-CN');
-  expect(TASKS.excel.find((t) => t.id === 'table')?.label).toBe('创建数据表');
+  expect(TASKS.excel.find((t) => t.id === 'table')?.label).toBe('新建表格');
 });
 
 it('creates complete English teaching documents while preserving existing samples when switching', async () => {

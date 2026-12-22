@@ -22,7 +22,7 @@ const COPY = {
     rewrite: 'Rewrite',
     formula: 'Sum B2:B4',
     card: { word: 'Draft', excel: 'Formula', powerpoint: 'Draft' },
-    slideRewrite: 'Rewrite Slide Text',
+    slideRewrite: 'Rewrite slide text',
     shorter: 'Shorter',
     footer: 'Write',
     toggle: 'More ways to write',

@@ -116,7 +116,7 @@ The starter, the action menu, the message and 换成… all use the task's label
 
 English labels take sentence case throughout: *Explain a formula*, *Make a deck*, *Change selected slides*, *Presentation outline*, *Rewrite slide text*, *Organize key points*.
 
-**The model still gets the old names.** `buildMessages` sends the label as `task`, and refining quotes it for a request sent without words. Each task keeps that name in `promptName`, so no task's prompt changes; a test pins every one of them in both languages.
+**The model still gets the old names.** `buildMessages` sends the label as `task`. Each task keeps that name in `promptName`, so no task's prompt changes; a test pins every one of them in both languages.
 
 One prompt does follow the screen: the guidance behind questions about the add-in (`generalInstruction`) quotes button names, so its English says *Make a deck* and *Change selected slides*.
 

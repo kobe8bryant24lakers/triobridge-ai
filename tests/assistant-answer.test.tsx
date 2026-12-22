@@ -327,7 +327,7 @@ describe('对话, the action that never reads', () => {
     const user = userEvent.setup();
     renderAssistant(createDemoBridge(host, vi.fn()));
     const starter = screen.getByRole('button', { name: '对话…' });
-    expect(starter).toHaveAccessibleDescription('不读取文档，直接回答问题');
+    expect(starter).toHaveAccessibleDescription('不读取文档，直接回答');
     // The last starter in each app.
     const list = within(starter.closest('ul')!).getAllByRole('button');
     expect(list[list.length - 1]).toBe(starter);

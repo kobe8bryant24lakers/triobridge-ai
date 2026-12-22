@@ -45,7 +45,7 @@ for (const host of ['word', 'excel'] as const)
     // The sent message's labels follow the language; its words stay as typed.
     const first = page.getByRole('log', { name: '对话记录' }).getByRole('article').first();
     await expect(first.locator('.assistant-message-tag')).toHaveText(
-      host === 'word' ? '改写润色' : '生成公式',
+      host === 'word' ? '改写润色' : '写公式',
     );
     if (host === 'word')
       await expect(first.getByRole('button', { name: /^选区 · .+ 字$/ })).toBeVisible();
@@ -60,7 +60,7 @@ test('powerpoint runs its English demo and keeps the outline when switching back
   await page.goto('/?demo-host=powerpoint');
   const language = page.getByRole('button', { name: /Switch interface language/ });
   await language.click();
-  await chooseAction(page, 'Presentation Outline');
+  await chooseAction(page, 'Presentation outline');
   await send(page, 'Create a quarterly review outline');
   const card = page.getByRole('region', { name: 'Outline', exact: true });
   const content = card.getByRole('region', { name: 'Result content' });

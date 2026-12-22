@@ -89,7 +89,7 @@ describe("the general path's guidance", () => {
       expect(zh).toContain(name);
     expect(zh).not.toMatch(/PPT 工作模式|素材生成|「编辑对话」/);
     const en = generalInstruction('powerpoint', 'en');
-    for (const name of ['Make a Deck', 'Change Selected Slides', 'More tools…'])
+    for (const name of ['Make a deck', 'Change selected slides', 'More tools…'])
       expect(en).toContain(name);
     expect(en).not.toMatch(/Create from Files|PPT work mode|Editing conversation/);
   });

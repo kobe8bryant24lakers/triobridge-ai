@@ -263,7 +263,7 @@ describe('the assistant task lists', () => {
       ...askTask(),
       id: 'chat',
       label: '对话',
-      description: '不读取文档，直接回答问题',
+      description: '不读取文档，直接回答',
     });
     for (const host of ['word', 'excel', 'powerpoint'] as const)
       expect(assistantTasks(host).slice(-1)).toEqual([chatTask()]);

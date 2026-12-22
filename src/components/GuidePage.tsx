@@ -30,7 +30,7 @@ export function GuidePage() {
           <p>
             {t(
               'Word / Excel 中先选中内容，点「发送」时才读取选区；也可以从「+」菜单粘贴文字，Word 还可以添加参考文件。PowerPoint 可从「+」菜单添加参考文件或粘贴文字，「修改选中的页」在发送时读取选中的页。文件先在本机解析，发送时才把勾选的内容交给模型；图片理解需另外开启。',
-              'In Word or Excel, select the content first: Send reads the selection. You can also paste text from the + menu, and Word can add reference files. In PowerPoint, add reference files or paste text from the + menu; Change Selected Slides reads the selected slides when you send. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content.',
+              'In Word or Excel, select the content first: Send reads the selection. You can also paste text from the + menu, and Word can add reference files. In PowerPoint, add reference files or paste text from the + menu; Change selected slides reads the selected slides when you send. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content.',
             )}
           </p>
         </li>
@@ -48,7 +48,7 @@ export function GuidePage() {
           <p>
             {t(
               'Word / Excel 点一个建议或输入要求后发送，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。公式要覆盖有内容的单元格或向下填充时，会先确认。PowerPoint 选「做一份 PPT」先看页面规划，点「按规划生成整套 PPT」后，再点「插入当前演示稿末尾」写入；「修改选中的页」检查改动后应用，调整页序、增删或拆分页面会先确认；「+」菜单的「更多工具…」里有页面工具、工作副本和图表工具。Word 报告支持章节和表格；Excel 可写入单个公式，或创建独立的数据工作表。PPT 支持生成带图表的可编辑整稿，也能调整已有页面的文字、样式和位置。',
-              "In Word or Excel, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. A formula that would overwrite a filled cell, or fill down, asks first. In PowerPoint, Make a Deck shows a slide plan first; Build deck from plan makes the deck, and Append to current deck writes it. Change Selected Slides lists the changes to review and apply; reordering, adding, splitting or deleting slides asks first. More tools… on the + menu holds Slide tools, Working copy and the Chart builder. Word reports can contain sections and tables. Excel can write a formula or create a worksheet. PowerPoint can generate editable decks with charts or change slide text, style and position.",
+              "In Word or Excel, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. A formula that would overwrite a filled cell, or fill down, asks first. In PowerPoint, Make a deck shows a slide plan first; Build deck from plan makes the deck, and Append to current deck writes it. Change selected slides lists the changes to review and apply; reordering, adding, splitting or deleting slides asks first. More tools… on the + menu holds Slide tools, Working copy and the Chart builder. Word reports can contain sections and tables. Excel can write a formula or create a worksheet. PowerPoint can generate editable decks with charts or change slide text, style and position.",
             )}
           </p>
         </li>
