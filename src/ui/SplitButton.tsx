@@ -53,7 +53,8 @@ export function SplitButton({
       {split && (
         <MenuButton
           className="ui-split-button__menu"
-          variant={variant}
+          // With nothing to write, the arrow steps back with the main action it sits beside.
+          variant={disabled ? 'secondary' : variant}
           label={<ChevronDown size={16} />}
           accessibleLabel={menuLabel}
           title={menuLabel}

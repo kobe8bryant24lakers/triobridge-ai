@@ -47,11 +47,7 @@
   overflow-wrap: anywhere;
 }
 .material-choice input {
-  width: 18px;
-  height: 18px;
-  min-height: 18px;
-  margin: 3px 0 0;
-  flex: 0 0 18px;
+  margin-top: 2px;
 }
 .material-choice small {
   display: block;
@@ -98,7 +94,7 @@
   align-items: flex-start;
 }
 .presentation-workspace .checkbox-label input {
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .ppt-flow {
   display: grid;
@@ -175,10 +171,6 @@
   flex-wrap: nowrap;
   gap: 0;
   margin: 0;
-}
-.page-picker .icon-button {
-  flex-basis: 34px;
-  width: 34px;
 }
 /* The chart is drawn for a light slide, so it keeps a light page in dark mode. */
 .chart-preview {
@@ -401,18 +393,33 @@ summary:focus-visible,
   background: var(--brand-tint);
   color: var(--ink);
 }
+/* Fields are as tall as the buttons beside them, in one type size at every width. */
 input,
 select,
 textarea {
   width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
   color: var(--ink);
   background: var(--bg);
   border: 1px solid var(--line);
   border-bottom-color: var(--control-stroke);
   border-radius: var(--radius);
-  padding: 10px 12px;
+  font-size: 14px;
   caret-color: var(--brand);
-  min-height: 44px;
+}
+input:not([type='file']),
+select {
+  height: 36px;
+  padding-block: 0;
+}
+input:is([type='checkbox'], [type='radio']) {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  min-height: 16px;
+  margin: 0;
+  padding: 0;
 }
 input:disabled,
 select:disabled,
@@ -423,16 +430,15 @@ textarea:disabled {
 select {
   appearance: none;
   -webkit-appearance: none;
-  min-height: 44px;
   padding-right: 32px;
   background-image: var(--select-chevron);
   background-repeat: no-repeat;
-  background-position: right 10px center;
+  background-position: right 9px center;
 }
 textarea {
   resize: vertical;
   display: block;
-  line-height: 1.85;
+  line-height: 1.6;
 }
 input::placeholder,
 textarea::placeholder {
@@ -498,8 +504,11 @@ pre {
   padding: 0 12px;
   border-radius: var(--radius);
   font-size: 14px;
-  font-weight: 600;
   line-height: 1.2;
+}
+.primary,
+.danger {
+  font-weight: 600;
 }
 /* A file picker is a label styled as a button: it centres its text like a button. */
 label:is(.primary, .secondary, .danger) {
@@ -514,13 +523,18 @@ label:is(.primary, .secondary, .danger) {
 .primary:hover:not(:disabled) {
   background: var(--brand-hover);
 }
+.primary:disabled {
+  color: var(--muted);
+  background: var(--surface-strong);
+  opacity: 1;
+}
 .secondary {
   background: var(--bg);
   color: var(--ink);
   border: 1px solid var(--line);
 }
 .secondary:hover:not(:disabled) {
-  background: var(--brand-tint);
+  background: var(--surface);
 }
 .danger {
   background: var(--danger);
@@ -543,16 +557,16 @@ label:is(.primary, .secondary, .danger) {
   text-underline-offset: 4px;
 }
 .icon-button {
-  width: 40px;
-  height: 40px;
-  flex: 0 0 40px;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   border-radius: var(--radius);
   background: transparent;
   color: var(--muted);
 }
-.icon-button:hover {
-  background: var(--brand-tint);
-  color: var(--brand);
+.icon-button:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
 }
 .muted,
 .field-help {
@@ -843,11 +857,6 @@ label:is(.primary, .secondary, .danger) {
   display: flex;
   gap: 2px;
 }
-.report-plan-actions .icon-button {
-  width: 34px;
-  height: 34px;
-  flex-basis: 34px;
-}
 .report-plan-files {
   display: flex;
   flex-wrap: wrap;
@@ -864,13 +873,6 @@ label:is(.primary, .secondary, .danger) {
   gap: 7px;
   font-weight: 400;
   overflow-wrap: anywhere;
-}
-.report-plan-files input {
-  width: 17px;
-  height: 17px;
-  min-height: 17px;
-  margin: 0;
-  flex-shrink: 0;
 }
 .report-plan-problems {
   margin: 0 0 10px;
@@ -915,10 +917,9 @@ label:is(.primary, .secondary, .danger) {
 }
 /* The draft reads as body text, not as its bold label. */
 .result-editor {
-  margin-top: 7px;
-  min-height: 320px;
+  margin-top: 6px;
+  min-height: 280px;
   flex: 1;
-  font-size: 13px;
   font-weight: 400;
 }
 .slide-outline {
@@ -1057,8 +1058,8 @@ label:is(.primary, .secondary, .danger) {
 .cell-button {
   background: transparent;
   color: var(--ink);
-  min-height: 44px;
-  padding: 8px;
+  min-height: 36px;
+  padding: 7px 8px;
   width: 100%;
   text-align: start;
   justify-content: flex-start;
@@ -1086,7 +1087,7 @@ label:is(.primary, .secondary, .danger) {
   height: 28px;
   flex-basis: 28px;
 }
-/* Settings: sections under headings, each set off by a 1px line; About is the last. */
+/* Settings: a card per section under its heading; About is the last. */
 .settings-page,
 .settings-about {
   max-width: 760px;
@@ -1095,24 +1096,31 @@ label:is(.primary, .secondary, .danger) {
 .settings-page > .text-button {
   margin-bottom: 18px;
 }
-.settings-section {
-  padding: 20px 0;
-  border-top: 1px solid var(--line);
+.settings-section,
+.help-section,
+.help-steps {
+  margin: 0 0 12px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.settings-section,
+.help-section {
+  padding: 16px;
 }
 .settings-section > h2 {
-  margin: 0 0 16px;
-  font-size: 16px;
+  margin: 0 0 14px;
+  font-size: 14px;
 }
 .settings-toolbar {
   display: flex;
   align-items: flex-end;
-  gap: 10px;
+  gap: 8px;
 }
 .model-scope-note {
+  margin: 0 4px 12px;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 1.65;
-  margin-bottom: 22px;
+  font-size: 12px;
 }
 .shared-migration {
   padding-block: 18px;
@@ -1134,7 +1142,7 @@ label:is(.primary, .secondary, .danger) {
   align-items: flex-start;
 }
 .legacy-model-option input {
-  margin-top: 3px;
+  margin-top: 2px;
 }
 .legacy-model-option > span {
   min-width: 0;
@@ -1163,15 +1171,15 @@ label:is(.primary, .secondary, .danger) {
 }
 .settings-page fieldset > label,
 .advanced-settings > label {
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 /* A help line sits close under its field; it pulls itself up rather than relying on :has(). */
 .settings-page fieldset > label + .field-help,
 .advanced-settings > label + .field-help {
-  margin-top: -12px;
+  margin-top: -8px;
 }
 .settings-page fieldset .field-help {
-  margin-bottom: 20px;
+  margin-bottom: 14px;
 }
 /* From 960px labels sit in a column beside their fields; help lines and actions line up
    under the fields. In the pane they stack. */
@@ -1206,7 +1214,7 @@ label:is(.primary, .secondary, .danger) {
   overflow-wrap: anywhere;
 }
 .api-key-field {
-  margin-bottom: 18px;
+  margin-bottom: 14px;
 }
 .api-key-controls {
   display: grid;
@@ -1219,16 +1227,16 @@ label:is(.primary, .secondary, .danger) {
   min-width: 0;
 }
 .api-key-controls .text-button {
-  min-height: 44px;
+  min-height: 36px;
   padding-inline: 8px;
   white-space: nowrap;
 }
 .advanced-toggle {
-  margin-bottom: 18px;
+  margin-bottom: 8px;
 }
 .advanced-settings {
-  padding: 18px 0;
-  margin-bottom: 18px;
+  padding: 14px 0 0;
+  margin-bottom: 14px;
   border-block: 1px solid var(--line);
 }
 .inline-label {
@@ -1238,22 +1246,15 @@ label:is(.primary, .secondary, .danger) {
   gap: 6px;
 }
 .inline-label .muted {
-  margin-left: auto;
+  flex: 1 1 auto;
 }
 .checkbox-label {
   display: flex;
   gap: 9px;
   align-items: center;
 }
-.checkbox-label input {
-  margin: 0;
-  width: 17px;
-  height: 17px;
-  min-height: 17px;
-  flex-shrink: 0;
-}
 .delete-area {
-  margin-top: 24px;
+  margin-top: 14px;
 }
 .danger-text {
   color: var(--danger);
@@ -1289,8 +1290,7 @@ label:is(.primary, .secondary, .danger) {
   border-radius: var(--radius);
   font-size: 13px;
 }
-/* 写入方式: one cell or the whole column, each with what it does beneath its label. Rows keep
-   the 44px input height as their touch target. */
+/* 写入方式: one cell or the whole column, each with what it does beneath its label. */
 .write-choices {
   margin-bottom: 12px;
 }
@@ -1299,9 +1299,6 @@ label:is(.primary, .secondary, .danger) {
   margin-bottom: 8px;
   font-weight: 600;
 }
-.write-choice > input {
-  margin: 0;
-}
 .write-choice {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -1309,36 +1306,43 @@ label:is(.primary, .secondary, .danger) {
   align-items: center;
 }
 .write-choice > label {
+  padding-block: 6px;
   overflow-wrap: anywhere;
 }
 .write-choice > p {
   grid-column: 2;
   margin: 2px 0 0;
 }
-/* The guide: the three steps, then short sections, each under a 1px line. */
+/* The guide: the steps on one card, then a card for each short section. */
 .help-page {
-  max-width: 650px;
+  max-width: 760px;
+  margin-inline: auto;
 }
 .help-page p {
   color: var(--muted);
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 1.7;
 }
 .help-page h2 {
-  margin: 0 0 6px;
-  font-size: 15px;
+  margin: 0 0 4px;
+  font-size: 14px;
 }
 .help-steps {
-  margin: 0 0 4px;
-  padding-left: 24px;
+  padding: 2px 16px 2px 36px;
 }
 .help-steps li {
-  padding-left: 6px;
-  margin-bottom: 20px;
+  padding: 12px 0;
 }
-.help-section {
-  padding: 20px 0;
+.help-steps li::marker {
+  color: var(--brand);
+  font-weight: 600;
+}
+.help-steps li + li {
   border-top: 1px solid var(--line);
+}
+.help-steps p,
+.help-section p:last-child {
+  margin: 0;
 }
 .help-section p {
   margin: 0 0 8px;
@@ -1442,20 +1446,6 @@ summary {
   .write-comparison [role='region'] {
     max-height: 170px;
   }
-  .editing-conversation textarea,
-  .result-editor,
-  .slide-editor input,
-  .slide-editor textarea,
-  .table-editor input,
-  .table-editor textarea {
-    font-size: 16px;
-  }
-  select {
-    font-size: 16px;
-  }
-  .inline-label .muted {
-    margin-left: 0;
-  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -1518,13 +1508,6 @@ summary {
   align-items: center;
   gap: 6px;
   white-space: nowrap;
-}
-/* The base rule makes inputs full width, which squeezed each label to one character. */
-.deck-style-choice input {
-  flex: none;
-  width: auto;
-  min-height: 0;
-  margin: 0;
 }
 .deck-style-choice .field-help {
   flex-basis: 100%;

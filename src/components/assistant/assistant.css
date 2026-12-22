@@ -198,9 +198,7 @@ textarea.assistant-input:disabled {
   margin-inline-start: auto;
 }
 .assistant-send:disabled {
-  color: var(--muted);
   background: var(--surface);
-  opacity: 1;
 }
 .assistant-stop {
   margin-inline-start: auto;
@@ -226,9 +224,10 @@ textarea.assistant-input:disabled {
   align-items: flex-end;
   align-self: flex-end;
   gap: 2px;
-  max-width: 88%;
+  max-width: 100%;
 }
 .assistant-message-text {
+  max-width: 88%;
   margin: 0;
   padding: 8px 12px;
   white-space: pre-wrap;
@@ -529,5 +528,13 @@ textarea.assistant-paste {
   font-weight: 600;
 }
 .more-tools > .ui-segmented {
-  margin-bottom: 16px;
+  max-width: 480px;
+  margin-bottom: 12px;
+}
+/* The open tool sits on a card, as a result does. */
+.more-tools > .presentation-workspace {
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }

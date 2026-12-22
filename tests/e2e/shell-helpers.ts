@@ -152,8 +152,18 @@ export async function buildDeck(page: Page, words: string) {
   return deck;
 }
 
-/** Visible text whose contrast against its nearest opaque background is below AA. */
-export function lowContrast(page: Page) {
+/**
+ * Visible text whose contrast against its nearest opaque background is below AA, once colours
+ * have stopped changing: a button that has just become usable fades in over 120ms. One inside
+ * closed details never runs its fade, so the wait has an end.
+ */
+export async function lowContrast(page: Page) {
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => undefined))),
+      new Promise((done) => setTimeout(done, 400)),
+    ]),
+  );
   return page.evaluate(() => {
     const parse = (value: string) => {
       const match = /rgba?\(([^)]+)\)/.exec(value);
@@ -179,7 +189,7 @@ export function lowContrast(page: Page) {
       return { r: 255, g: 255, b: 255, a: 1 };
     };
     const skipped =
-      '[aria-hidden="true"], .sr-only, .visually-hidden, .slide-canvas, .ppt-slide-map, svg, :disabled, [aria-disabled="true"], fieldset:disabled';
+      'details:not([open]) > :not(summary), [aria-hidden="true"], .sr-only, .visually-hidden, .slide-canvas, .ppt-slide-map, svg, :disabled, [aria-disabled="true"], fieldset:disabled';
     const failures: string[] = [];
     for (const element of document.querySelectorAll('body *')) {
       const text = [...element.childNodes]

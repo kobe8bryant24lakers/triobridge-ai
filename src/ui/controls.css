@@ -29,6 +29,12 @@
 .ui-button--primary:hover:not(:disabled) {
   background: var(--brand-hover);
 }
+/* A main action that can't be used yet is a quiet fill, not a faded brand. */
+.ui-button--primary:disabled {
+  color: var(--muted);
+  background: var(--surface-strong);
+  opacity: 1;
+}
 .ui-button--secondary {
   background: var(--bg);
   border-color: var(--line);

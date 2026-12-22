@@ -226,16 +226,8 @@
   }
 }
 
-.settings-about {
-  max-width: 620px;
-  margin: 32px auto 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
 .settings-about h2 {
   margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
 }
 .settings-about p {
   margin: 0;

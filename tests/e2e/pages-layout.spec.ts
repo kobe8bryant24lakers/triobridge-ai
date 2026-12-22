@@ -5,7 +5,9 @@ import {
   buildDeck,
   chooseAction,
   lowContrast,
+  openMoreTools,
   openPage,
+  planDeck,
   send,
   startWith,
   useLanguage,
@@ -46,6 +48,71 @@ test('buttons on every page are Office-sized', async ({ page }) => {
   await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   // The box's buttons are compact, as in Office's own panes.
   expect(await height(page.getByRole('button', { name: '发送', exact: true }))).toBe(32);
+});
+
+/** The heights and type sizes of the visible text fields and selects in `root`. */
+const fieldSizes = (root: Locator) =>
+  root.locator('input, select, textarea').evaluateAll((fields) => {
+    const boxless = ['checkbox', 'radio', 'color', 'file'];
+    const shown = fields.filter(
+      (field) =>
+        (field as HTMLElement).offsetParent !== null &&
+        !boxless.includes((field as HTMLInputElement).type),
+    );
+    const of = (values: (string | number)[]) => [...new Set(values)].sort();
+    return {
+      count: shown.length > 3,
+      heights: of(
+        shown
+          .filter((field) => field.tagName !== 'TEXTAREA')
+          .map((field) => (field as HTMLElement).offsetHeight),
+      ),
+      type: of(shown.map((field) => getComputedStyle(field).fontSize)),
+    };
+  });
+
+for (const width of [360, 1280])
+  test(`${width}px: fields are as tall as the buttons beside them, in one type size`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto('/?demo-host=powerpoint');
+    const plan = await planDeck(page, '做一份季度经营汇报');
+    expect(await fieldSizes(plan)).toEqual({ count: true, heights: [36], type: ['14px'] });
+    await openPage(page, '模型设置');
+    await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+    expect(await fieldSizes(page.locator('.settings-page'))).toEqual({
+      count: true,
+      heights: [36],
+      type: ['14px'],
+    });
+  });
+
+test('a primary button that cannot be used yet is quiet, not a faded indigo', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto('/?demo-host=powerpoint');
+  const look = (button: Locator) =>
+    button.evaluate((element) => {
+      const { opacity, backgroundColor } = getComputedStyle(element);
+      return { opacity, backgroundColor };
+    });
+  const quiet = { opacity: '1', backgroundColor: 'rgb(225, 230, 241)' };
+  await openMoreTools(page, '页面工具');
+  await page.getByRole('button', { name: '读取页面与对象' }).click();
+  const propose = page.getByRole('button', { name: '生成局部修改方案' });
+  await expect(propose).toBeDisabled();
+  // The fill changes over 120ms.
+  await expect.poll(() => look(propose)).toEqual(quiet);
+  // A write that has been made: its button and its arrow both step back.
+  await page.goto('/?demo-host=word');
+  await startWith(page, '改写润色');
+  const write = page.getByRole('button', { name: '替换选区' });
+  await write.click();
+  await expect(write).toBeDisabled();
+  await expect.poll(() => look(write)).toEqual(quiet);
+  await expect(page.getByRole('button', { name: '更多写入方式' })).toHaveClass(
+    /ui-button--secondary/,
+  );
 });
 
 test('labelled fields read in regular weight', async ({ page }) => {
