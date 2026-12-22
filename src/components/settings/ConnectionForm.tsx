@@ -210,10 +210,11 @@ export function ConnectionForm({
   // A mouse or a finger goes from a row to its first empty field; the arrow keys stay on rows.
   const [pointed, setPointed] = useState<{ service: string }>();
   useEffect(() => {
-    if (pointed)
-      fields[
-        keyless(service) ? (service === 'local' ? 'model' : 'address') : 'key'
-      ].current?.focus();
+    if (!pointed) return;
+    const first = keyless(service) ? (service === 'local' ? 'model' : 'address') : 'key';
+    // Once the click is over: some browsers end one on a row's words by focusing its button.
+    const frame = requestAnimationFrame(() => fields[first].current?.focus());
+    return () => cancelAnimationFrame(frame);
   }, [pointed]);
   useEffect(() => {
     if (!attention) return;

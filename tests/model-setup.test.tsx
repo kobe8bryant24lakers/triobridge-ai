@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import App from '../src/App';
@@ -110,6 +110,16 @@ describe('setting up the first model', () => {
     await chooseService(user, 'Claude');
     expect(key()).toHaveAttribute('placeholder', '粘贴 Claude 的 API Key');
     expect(screen.queryByRole('link', { name: 'platform.deepseek.com' })).not.toBeInTheDocument();
+  });
+
+  it('goes on to the key even where the browser focuses the radio button last', async () => {
+    renderLocal();
+    const radio = screen.getByRole('radio', { name: 'DeepSeek' });
+    fireEvent.mouseDown(radio);
+    fireEvent.click(radio);
+    // WebKit on Linux does this for a click on the row's words, once the click is handled.
+    act(() => radio.focus());
+    await waitFor(() => expect(key()).toHaveFocus());
   });
 
   it('moves between services with the arrow keys, keeping the focus on them', async () => {
