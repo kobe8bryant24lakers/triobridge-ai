@@ -24,6 +24,22 @@ const rewritten = async (page: Page, language: 'zh-CN' | 'en') => {
 const content = (card: Locator) =>
   card.getByRole('region', { name: /^(结果内容|Result content)$/ });
 
+test('a request that fits on one line stays on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto('/?demo-host=word');
+  await send(page, '把这段话改得更正式一些');
+  const words = page.locator('.assistant-message-text').first();
+  await expect(words).toHaveText('把这段话改得更正式一些');
+  const { height, line } = await words.evaluate((bubble) => {
+    const style = getComputedStyle(bubble);
+    return {
+      height: bubble.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
+      line: parseFloat(style.lineHeight),
+    };
+  });
+  expect(height).toBeLessThan(line * 1.5);
+});
+
 test('a rewrite gets at least 84% of a 360px pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/?demo-host=word');

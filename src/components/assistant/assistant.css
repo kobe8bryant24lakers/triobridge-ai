@@ -217,14 +217,14 @@ textarea.assistant-input:disabled {
 .assistant-thread {
   gap: 16px;
 }
-/* A sent message: its words in a tinted bubble, and one quiet line on what went with them. */
+/* A sent message: its words in a tinted bubble, and one quiet line on what went with them. It
+   takes the thread's width, so the bubble's share is of that and not of its own words. */
 .assistant-message {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  align-self: flex-end;
   gap: 2px;
-  max-width: 100%;
+  min-width: 0;
 }
 .assistant-message-text {
   max-width: 88%;
