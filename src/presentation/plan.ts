@@ -4,7 +4,7 @@ import { allTables, deckSystem, fieldLimits, LAYOUT_LABELS, tableSlideFits } fro
 import { chartData } from './charts';
 import { materialMessages } from './materials';
 import { joinTextTables, textTablesRuleFor, withTextTables } from './text-data';
-import { clipToWidth } from './text-width';
+import { clipToWidth, onePoint } from './text-width';
 import { fields, json, list, object, text } from './validation';
 import type {
   DeckContent,
@@ -130,6 +130,7 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
         title: text(s.title, PLAN_LIMITS.title, t(`${name}结论`, `${name} takeaway`)),
         layout,
         points: list(s.points ?? [], PLAN_LIMITS.points, pointLabel)
+          .map((point) => (typeof point === 'string' ? onePoint(point) : point))
           .map((point) => text(point, PLAN_LIMITS.point, pointLabel, true))
           .filter((point) => point.trim()),
         sources: fromText.sourceIds(

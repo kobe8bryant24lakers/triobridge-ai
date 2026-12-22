@@ -12,7 +12,7 @@ import { chartData, tableSlideFits } from './charts';
 import { parseFill } from './page-edits';
 import { materialMessages } from './materials';
 import { joinTextTables, TEXT_DATA, textTablesRuleFor } from './text-data';
-import { textUnits } from './text-width';
+import { onePoint, textUnits } from './text-width';
 
 export { tableSlideFits };
 
@@ -95,6 +95,9 @@ export function allTables(context: MaterialContext): MaterialTable[] {
 }
 const texts = (value: unknown, max: number, length: number, label: string) =>
   list(value, max, label).map((v) => text(v, length, label));
+/** The points of a list, each on one line. */
+const points = (value: unknown, max: number, length: number, label: string) =>
+  list(value, max, label).map((v) => text(typeof v === 'string' ? onePoint(v) : v, length, label));
 /** A deck, and any tables it took from text: its sources need them from here on. */
 export type ParsedDeck = DeckContent & { tables?: MaterialTable[] };
 
@@ -219,7 +222,7 @@ export function parseDeck(
       if (s.subtitle !== undefined)
         result.subtitle = text(s.subtitle, 180, t('副标题', 'Subtitle'), true);
       if (s.bullets !== undefined)
-        result.bullets = texts(s.bullets, limits.bullets, limits.bullet, t('要点', 'Bullets')).map(
+        result.bullets = points(s.bullets, limits.bullets, limits.bullet, t('要点', 'Bullets')).map(
           (v) =>
             checkWidth(
               v,
@@ -237,7 +240,7 @@ export function parseDeck(
               limits.width.heading,
               t('方案名', 'An option heading'),
             ),
-            bullets: texts(
+            bullets: points(
               c.bullets,
               limits.columnBullets,
               limits.columnBullet,

@@ -1,7 +1,10 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { strFromU8, unzipSync } from 'fflate';
 import { DEFAULT_THEME, WIDE, renderDeck } from '../src/presentation/render';
+import { parseDeck } from '../src/presentation/content';
+import { parsePlan } from '../src/presentation/plan';
 import { layoutSlide } from '../src/presentation/slide-scene';
+import { onePoint } from '../src/presentation/text-width';
 import { PptxWorkingCopy } from '../src/presentation/pptx-editor';
 import { A, P, bytes64 } from '../src/presentation/package-xml';
 import { setUiLanguage } from '../src/i18n';
@@ -60,12 +63,9 @@ describe('exported lists', () => {
     for (const p of items) expect(p.getElementsByTagNameNS(A, 'buChar')).toHaveLength(1);
   });
 
-  it('draws and exports a point with a line break as the same bullets', async () => {
+  it('keeps a point that spans two lines as one bullet, on screen and in the file', async () => {
     const deck = structuredClone(renderDeckFixture);
-    deck.slides[1].bullets = ['响应时间缩短到 8 小时\n满意度 88%', '新版入门指南上线'];
-    const exported = paragraphs(listShape(bytes64(await renderDeck(deck, renderContext)))).map(
-      words,
-    );
+    deck.slides[1].bullets = ['线上订单增长 35%\n主要来自会员复购', '新版入门指南上线'];
     const drawn = layoutSlide(
       deck.slides[1],
       1,
@@ -74,6 +74,72 @@ describe('exported lists', () => {
       DEFAULT_THEME,
       WIDE,
     ).elements.flatMap((e) => (e.kind === 'text' && e.list ? e.list.items : []));
-    expect(drawn).toEqual(exported);
+    expect(drawn).toEqual(['线上订单增长 35%，主要来自会员复购', '新版入门指南上线']);
+    const exported = paragraphs(listShape(bytes64(await renderDeck(deck, renderContext)))).map(
+      words,
+    );
+    expect(exported).toEqual(drawn);
+  });
+});
+
+describe('a point as one line', () => {
+  it.each([
+    // What a model puts under a point is more of that point.
+    ['线上订单增长 35%\n主要来自会员复购', '线上订单增长 35%，主要来自会员复购'],
+    ['两个原因：\n- 价格\n- 客流', '两个原因：价格；客流'],
+    ['门店扩张放缓，\n单店营收提高。', '门店扩张放缓，单店营收提高。'],
+    ['Revenue rose 20%\ndriven by online orders', 'Revenue rose 20% driven by online orders'],
+    ['Revenue rose 20%.\nMost came from members', 'Revenue rose 20%. Most came from members'],
+    [
+      'Response time fell to 8 hours\nSatisfaction 88%',
+      'Response time fell to 8 hours; Satisfaction 88%',
+    ],
+    ['Two causes:\r\n• price\r\n• volume', 'Two causes: price; volume'],
+    // A mark of its own would stand beside the slide's.
+    ['• 线上订单增长', '线上订单增长'],
+    ['- Online orders grew', 'Online orders grew'],
+    // Left alone: a sign, a number that counts, and what is one line already.
+    ['-5% 的门店亏损', '-5% 的门店亏损'],
+    ['1. 梳理问题', '1. 梳理问题'],
+    ['响应时间缩短到 8 小时', '响应时间缩短到 8 小时'],
+    ['', ''],
+  ])('%j reads %j', (given, one) => {
+    expect(onePoint(given)).toBe(one);
+  });
+
+  it('is what a deck, a column and a plan keep', () => {
+    const none = { materials: [], includeImages: false };
+    const point = '线上订单增长 35%\n主要来自会员复购';
+    const one = '线上订单增长 35%，主要来自会员复购';
+    const slides = [
+      { title: 'a', layout: 'bullets', bullets: [point], notes: '', sources: [] },
+      {
+        title: 'b',
+        layout: 'twoColumn',
+        columns: [
+          { heading: 'x', bullets: [point] },
+          { heading: 'y', bullets: ['z'] },
+        ],
+        notes: '',
+        sources: [],
+      },
+    ];
+    const deck = parseDeck(JSON.stringify({ title: 't', slides }), none, 2);
+    expect(deck.slides[0].bullets).toEqual([one]);
+    expect(deck.slides[1].columns![0].bullets).toEqual([one]);
+    const plan = parsePlan(
+      JSON.stringify({
+        title: 't',
+        slides: slides.map(({ title }) => ({
+          title,
+          layout: 'bullets',
+          points: [point],
+          sources: [],
+        })),
+      }),
+      none,
+      2,
+    );
+    expect(plan.slides[0].points).toEqual([one]);
   });
 });
