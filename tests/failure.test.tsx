@@ -20,7 +20,9 @@ const real = await vi.importActual<typeof import('../src/core/model-client')>(
   '../src/core/model-client',
 );
 
-beforeEach(() => reply.mockReset());
+beforeEach(() => {
+  reply.mockReset();
+});
 afterEach(() => {
   act(() => setUiLanguage('zh-CN'));
   vi.unstubAllGlobals();

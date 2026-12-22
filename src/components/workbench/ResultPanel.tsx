@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 import { t } from '../../i18n';
 import { cx } from '../../ui/cx';
 import { FailureNote, type FailureNoteProps } from './FailureNote';
+import { Waiting, type WaitingInfo } from './Waiting';
 
 export interface ResultPanelProps {
   panelRef: Ref<HTMLElement>;
@@ -14,10 +15,10 @@ export interface ResultPanelProps {
   count?: string;
   status?: { text: string; tone: 'done' | 'warning' };
   provenance?: string;
-  /** Shown while generating: 正在生成… and the model. */
-  generating?: string;
-  /** Why there is no result yet: the card is that and nothing else. With a result, or an
-      outline, the footer says it. */
+  /** A request under way. Before there is a result, the card is the wait and nothing else;
+      with one, or an outline, the footer waits. */
+  waiting?: WaitingInfo;
+  /** Why there is no result, in the same way. */
   failure?: FailureNoteProps;
   /** Edit, Done and friends, in the header. */
   editControls?: ReactNode;
@@ -43,7 +44,7 @@ export function ResultPanel({
   count,
   status,
   provenance,
-  generating,
+  waiting,
   failure,
   editControls,
   headerExtra,
@@ -59,7 +60,7 @@ export function ResultPanel({
       tabIndex={-1}
       className={cx('result-area', hasResult && 'has-result')}
       aria-label={label ?? t('结果预览', 'Result preview')}
-      aria-busy={Boolean(generating)}
+      aria-busy={Boolean(waiting)}
     >
       {hasResult && (
         <div className="result-header">
@@ -77,12 +78,9 @@ export function ResultPanel({
         </div>
       )}
       {hasResult && note}
-      {generating && (
-        <p className="result-generating" role="status">
-          {generating}
-        </p>
-      )}
-      {!hasResult && (placeholder ?? (failure && <FailureNote {...failure} />))}
+      {!hasResult &&
+        (placeholder ??
+          (waiting ? <Waiting {...waiting} lines /> : failure && <FailureNote {...failure} />))}
       {hasResult && children}
       {hasResult && checks.length > 0 && <div className="result-checks">{checks}</div>}
       {hasResult && provenance && <p className="result-model">{provenance}</p>}

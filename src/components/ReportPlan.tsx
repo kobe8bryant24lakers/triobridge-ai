@@ -26,7 +26,7 @@ interface Props {
   headingRef?: Ref<HTMLHeadingElement>;
   /** On a card of its own: the rest of that card's footer. Folded under a report, the outline
       ends in a plain row of buttons. */
-  footer?: Pick<ActionFooterProps, 'failure' | 'onDiscard' | 'discardDisabled'>;
+  footer?: Pick<ActionFooterProps, 'waiting' | 'failure' | 'onDiscard' | 'discardDisabled'>;
 }
 
 /** Edits a report outline: one card per section with its heading, points, files and table. */

@@ -127,6 +127,7 @@ import {
   resultTitle,
   refineExample,
   taskPlaceholder,
+  waitingLabel,
   writeOptions,
 } from './result-meta';
 import {
@@ -254,6 +255,8 @@ export function Assistant({
   const [busy, setBusy] = useState<
     '' | 'files' | 'reading' | 'generating' | 'preparing' | 'writing'
   >('');
+  // What the text request under way will bring, for the card to say while it waits.
+  const [stage, setStage] = useState<'result' | 'refine' | 'outline'>('result');
   // Word's reference files: checked ones go with each report until cleared. The library keeps
   // every file read, checked or not, while the panel is closed.
   const [files, setFiles] = useState<MaterialContext>(NO_FILES);
@@ -407,11 +410,13 @@ export function Assistant({
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
-    action.id === 'refine'
-      ? refineExample(live?.card?.kind)
-      : action.id === 'followup'
-        ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-        : taskPlaceholder(action.id, host);
+    busy === 'generating'
+      ? t('可以先输入下一条要求', 'You can type your next request')
+      : action.id === 'refine'
+        ? refineExample(live?.card?.kind)
+        : action.id === 'followup'
+          ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
+          : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -563,14 +568,18 @@ export function Assistant({
   useEffect(() => {
     if (cardShown) setRevealed((count) => count + 1);
   }, [cardShown]);
-  // A notice in the card's footer, such as 已写入 or a failed write, comes up above the box.
+  // What the live card has just said comes up above the box: a notice in its footer, such as a
+  // failed write, or a request that has started or is stuck, even one sent from further up.
+  const waits = busy === 'generating';
+  const isStuck = Boolean(generationError || ppt.state.error);
   useEffect(() => {
-    const footer = cardNotice && card.current?.querySelector('.action-footer');
-    if (!footer) return;
-    const bottom = footer.getBoundingClientRect().bottom;
+    if (!cardNotice && !waits && !isStuck) return;
+    const end = card.current?.querySelector('.action-footer') ?? card.current;
+    if (!end) return;
+    const bottom = end.getBoundingClientRect().bottom;
     const limit = input.current?.closest('form')?.getBoundingClientRect().top ?? innerHeight;
     if (bottom > limit) window.scrollBy({ top: bottom - limit });
-  }, [cardNotice]);
+  }, [cardNotice, waits, isStuck]);
 
   async function chooseModel(id: string) {
     if (switchingModel) return;
@@ -943,6 +952,7 @@ export function Assistant({
         documentContent: run.source,
       });
       checkModel();
+      setStage('outline');
       setBusy('generating');
       requestAnimationFrame(() => {
         if (request.current === controller && focusIsLost()) input.current?.focus();
@@ -1008,6 +1018,7 @@ export function Assistant({
         ? buildEditingFollowUp(base, editingTurns, finalText, refine)
         : base;
       checkModel();
+      setStage(refining ? 'refine' : 'result');
       setBusy('generating');
       // Send turned into Stop; keep keyboard focus in the box.
       requestAnimationFrame(() => {
@@ -1759,6 +1770,11 @@ export function Assistant({
     retryRef: retryButton,
   });
   const textFailure = generationError && stuck(generationError.failure, () => void retry());
+  const modelName = isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '');
+  const textWaiting =
+    busy === 'generating' && task
+      ? { label: waitingLabel(task, stage), model: modelName }
+      : undefined;
   const outlinePanel = outline && live && (
     <ReportPlan
       plan={outline}
@@ -1779,6 +1795,7 @@ export function Assistant({
         hasResult
           ? undefined
           : {
+              waiting: textWaiting,
               failure: textFailure && <FailureNote {...textFailure} inFooter />,
               onDiscard: discard,
               discardDisabled: active,
@@ -1951,9 +1968,14 @@ export function Assistant({
         title={cardStatus?.title ?? startTitle(live.card.kind)}
         count={cardStatus?.count}
         status={cardStatus?.written ? { text: t('已写入', 'Written'), tone: 'done' } : undefined}
-        generating={
-          ppt.state.label &&
-          `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
+        waiting={
+          ppt.state.label
+            ? {
+                // A step's name is a verb phrase in Chinese and already "-ing" in English.
+                label: t(`正在${ppt.state.label}`, ppt.state.label),
+                model: ppt.state.cancellable ? modelName : undefined,
+              }
+            : undefined
         }
         failure={ppt.state.error && stuck(ppt.state.error.failure, ppt.state.error.retry)}
         notice={ppt.state.notice}
@@ -2169,11 +2191,7 @@ export function Assistant({
                         ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
                         : resultModel?.label
                     }
-                    generating={
-                      busy === 'generating'
-                        ? `${t('正在生成…', 'Generating…')} · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}`
-                        : undefined
-                    }
+                    waiting={textWaiting}
                     failure={textFailure}
                     checks={resultChecks}
                     placeholder={!hasResult && outlinePanel ? outlinePanel : undefined}

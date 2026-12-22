@@ -9,6 +9,7 @@ import { t } from '../i18n';
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -770,9 +771,10 @@ export function DeckGenerator({
       },
     );
   }
-  // A card plans from the request it was sent with, once (P2-1: the plan comes first).
+  // A card plans from the request it was sent with, once (P2-1: the plan comes first). It starts
+  // before the card is first painted, so the card opens as its wait.
   const started = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!card || !entry || started.current) return;
     started.current = true;
     void makePlan();

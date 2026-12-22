@@ -96,6 +96,7 @@ export async function useTestModel(
   answer: string,
   name = '合成测试模型',
   model = 'test',
+  timeoutSeconds = 5,
 ): Promise<void> {
   await page.addInitScript(
     (profiles) => localStorage.setItem('triobridge.profiles.v1', profiles),
@@ -110,7 +111,7 @@ export async function useTestModel(
           model,
           apiKey: '',
           rememberKey: false,
-          timeoutSeconds: 5,
+          timeoutSeconds,
         },
       ],
     }),

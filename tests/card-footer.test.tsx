@@ -46,7 +46,7 @@ describe("a PowerPoint card's footer", () => {
   });
 
   it('offers 放弃 alone while there is nothing to use', () => {
-    renderCard({ generating: '规划页面… · 演示模型' });
+    renderCard();
     const card = within(screen.getByRole('region', { name: '演示稿' }));
     expect(card.getAllByRole('button').map((button) => button.textContent)).toEqual(['放弃']);
   });

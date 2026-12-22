@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -601,9 +602,9 @@ export function PresentationEdit({
   );
   // A card asks only before changing the deck's structure (decision P2-2).
   const confirmApply = changesStructure || (!card && !working && affected.size > 1);
-  // A card proposes from the request it was sent with, once.
+  // A card proposes from the request it was sent with, once, and opens as its wait.
   const started = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!card || !entry || started.current) return;
     started.current = true;
     void generate();

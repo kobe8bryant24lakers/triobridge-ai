@@ -2,6 +2,7 @@
 // keeps its buttons in reach, and stays readable in both themes.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  chooseAction,
   lowContrast,
   openPlus,
   send,
@@ -173,4 +174,111 @@ test.describe('stuck', () => {
     expect(await inReach(outlined.getByRole('button', { name: '更新密钥' }))).toBe(true);
     expect(await cutOff(outlined)).toEqual([]);
   });
+});
+
+/** Answers with `reply` at once, except that the request after it never comes back. */
+async function thenSilence(page: Page, reply?: string) {
+  let next = 0;
+  await page.unroute(MODEL_URL);
+  await page.route(MODEL_URL, async (route) => {
+    if (reply !== undefined && next++ === 0)
+      await route.fulfill({ json: { choices: [{ message: { content: reply } }] } });
+  });
+}
+const wait = (root: Locator) => root.locator('.waiting');
+
+test.describe('waiting', () => {
+  test('a wait is in view, even for a request sent from further up', async ({ page }) => {
+    await useTestModel(page, 'unused');
+    await thenSilence(page, '一段较长的回答。\n\n'.repeat(40));
+    await page.setViewportSize({ width: 360, height: 640 });
+    await page.goto('/');
+    await chooseAction(page, '对话');
+    await send(page, '第一个问题');
+    await expect(card(page, /^回答$/)).toBeVisible();
+    await page.evaluate(() => scrollTo(0, 0));
+    await send(page, '第二个问题');
+    const waiting = card(page, RESULT);
+    await expect(wait(waiting)).toBeVisible();
+    await expect.poll(() => inReach(wait(waiting))).toBe(true);
+    await expect(page.getByText('第二个问题')).toBeInViewport({ ratio: 1 });
+  });
+
+  test('it moves, and is still with reduced motion', async ({ page }) => {
+    await useTestModel(page, 'unused');
+    await thenSilence(page);
+    await page.setViewportSize({ width: 360, height: 640 });
+    const moving = () =>
+      page.evaluate(
+        () => document.getAnimations().filter(({ playState }) => playState === 'running').length,
+      );
+    await page.goto('/?demo-host=word');
+    await startWith(page, '改写润色');
+    await expect(wait(card(page, RESULT))).toBeVisible();
+    // Four lines of the mark and four of the text to come.
+    await expect.poll(moving).toBe(8);
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/?demo-host=word');
+    await startWith(page, '改写润色');
+    await expect(wait(card(page, RESULT))).toBeVisible();
+    await expect.poll(moving).toBe(0);
+    // The whole mark, not one caught half drawn.
+    const drawn = await page
+      .locator('.ui-mark--drawing .ui-mark__lines path')
+      .evaluateAll((lines) => lines.map((line) => getComputedStyle(line).strokeDashoffset));
+    expect(drawn.map(parseFloat)).toEqual([0, 0, 0, 0]);
+  });
+
+  for (const language of LANGUAGES)
+    test(`${language} 320px: a long model name gives way, not the seconds`, async ({ page }) => {
+      await useLanguage(page, language);
+      const name = 'A model with a very long name '.repeat(3).trim();
+      await useTestModel(page, 'unused', name);
+      await thenSilence(page, 'A clearer version of the text.');
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto('/?demo-host=word');
+      await useOfficeWidths(page);
+      const fits = async (root: Locator) => {
+        await expect(wait(root).locator('.waiting__time')).toBeVisible();
+        const row = (await wait(root).locator('.waiting__row').boundingBox())!;
+        expect(row.height).toBeLessThanOrEqual(36);
+        for (const part of ['.waiting__label', '.waiting__time'])
+          expect(
+            await wait(root)
+              .locator(part)
+              .evaluate((element) => element.scrollWidth <= element.clientWidth + 1),
+          ).toBe(true);
+        const time = (await wait(root).locator('.waiting__time').boundingBox())!;
+        expect(time.x + time.width).toBeLessThanOrEqual(row.x + row.width + 1);
+        expect(await noSideways(page)).toBe(true);
+      };
+      await startWith(page, say(language, '改写润色', 'Rewrite'));
+      const draft = card(page, DRAFT);
+      await expect(draft.locator('.action-footer')).toBeVisible();
+      // In the footer, where the buttons were, then as a card of its own.
+      await send(page, say(language, '再短一点', 'Shorter'));
+      await fits(draft);
+      await page.getByRole('button', { name: /^(停止|Stop)$/ }).click();
+      await chooseAction(page, /^(自动|Auto)$/);
+      await send(page, say(language, '更正式一些', 'More formal'));
+      await fits(card(page, RESULT));
+    });
+
+  for (const colorScheme of ['light', 'dark'] as const)
+    test.describe(`${colorScheme} theme`, () => {
+      test.use({ colorScheme });
+      test('passes AA contrast', async ({ page }) => {
+        await useTestModel(page, 'unused', 'DeepSeek', 'test', 60);
+        await thenSilence(page);
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.goto('/?demo-host=word');
+        await page.clock.install();
+        await startWith(page, '改写润色');
+        await expect(wait(card(page, RESULT))).toBeVisible();
+        await page.clock.fastForward(21_000);
+        await expect(page.getByText(/^还在等模型/)).toBeVisible();
+        await page.clock.resume();
+        expect(await lowContrast(page)).toEqual([]);
+      });
+    });
 });

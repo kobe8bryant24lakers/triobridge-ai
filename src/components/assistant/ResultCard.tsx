@@ -17,6 +17,7 @@ import { WordTextPreview } from '../WordTextPreview';
 import { ActionFooter } from '../workbench/ActionFooter';
 import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
+import type { WaitingInfo } from '../workbench/Waiting';
 import { targetCell, type WriteOptions } from './result-meta';
 
 /** The ways to use a result: the main write, the others behind its chevron, and Discard. */
@@ -60,7 +61,7 @@ export interface ResultCardProps extends Omit<ResultPanelProps, 'children' | 'la
   actions?: CardActions;
 }
 
-function footer(actions: CardActions, failure?: FailureNoteProps) {
+function footer(actions: CardActions, failure?: FailureNoteProps, waiting?: WaitingInfo) {
   const { options, writeDisabled, toggleRef, onWrite } = actions;
   const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
     if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
@@ -130,6 +131,7 @@ function footer(actions: CardActions, failure?: FailureNoteProps) {
       onDiscard={actions.onDiscard}
       discardDisabled={actions.discardDisabled}
       notes={actions.notes ?? []}
+      waiting={waiting}
       failure={failure && <FailureNote {...failure} inFooter />}
       notice={actions.notice}
     />
@@ -169,6 +171,7 @@ export function ResultCard({
   title,
   actions,
   after,
+  waiting,
   failure,
   ...panel
 }: ResultCardProps) {
@@ -178,12 +181,13 @@ export function ResultCard({
       hasResult={hasResult}
       title={title}
       label={hasResult ? title : t('结果', 'Result')}
+      waiting={waiting}
       failure={failure}
       checks={checks}
       after={
         <>
           {after}
-          {hasResult && actions && footer(actions, failure)}
+          {hasResult && actions && footer(actions, failure, waiting)}
         </>
       }
     >

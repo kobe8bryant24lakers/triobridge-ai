@@ -19,8 +19,10 @@ test('Word structured report: inspect, edit paragraphs and tables, and write it 
   await card.getByRole('button', { name: '完成编辑' }).click();
   await card.getByRole('button', { name: '插入报告' }).click();
   await expect(card.getByText('已写入', { exact: true })).toBeVisible();
-  // The pressed button is now disabled; focus stays on the card.
-  await expect(card).toBeFocused();
+  // The pressed button is now disabled; focus stays in the card.
+  await expect
+    .poll(() => card.evaluate((element) => element.contains(document.activeElement)))
+    .toBe(true);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   const written = page.locator('.demo-document');
   await expect(written).toContainText('验收报告修订版');

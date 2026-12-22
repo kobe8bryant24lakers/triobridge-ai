@@ -100,6 +100,38 @@ export function characters(count: number): string {
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+/** What a text request is doing while it waits: its first result, a change to it, or a report's
+    outline. */
+export function waitingLabel(task: TaskSpec, stage: 'result' | 'refine' | 'outline'): string {
+  if (stage === 'outline') return t('正在列提纲', 'Outlining the report');
+  if (stage === 'refine') return t('正在修改', 'Revising');
+  if (isAnswer(task)) return t('正在回答', 'Answering');
+  switch (task.id) {
+    case 'rewrite':
+      return t('正在改写', 'Rewriting');
+    case 'summarize':
+      return t('正在提炼摘要', 'Summarizing');
+    case 'translate':
+      return t('正在翻译', 'Translating');
+    case 'report':
+      return t('正在写报告', 'Writing the report');
+    case 'formula':
+      return t('正在写公式', 'Writing the formula');
+    case 'explain':
+      return t('正在解释公式', 'Explaining the formula');
+    case 'analyze':
+      return t('正在分析数据', 'Analyzing the data');
+    case 'table':
+      return t('正在制作表格', 'Making the table');
+    case 'outline':
+      return t('正在写大纲', 'Writing the outline');
+    case 'organize':
+      return t('正在整理要点', 'Organizing the points');
+    default:
+      return t('正在起草', 'Drafting');
+  }
+}
+
 /** What a result holds, beside its title: slides, sections, rows, or characters. */
 export function resultCount(
   task: TaskSpec,

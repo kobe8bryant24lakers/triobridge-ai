@@ -42,10 +42,74 @@
   gap: 2px;
   margin-inline-end: -8px;
 }
-.result-generating {
-  margin: 0;
+/* A wait: the mark drawing itself, what is under way, then the model and the seconds. A long
+   model name gives way, never the seconds; what doesn't fit beside a long step goes under it. */
+.waiting__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 32px;
+}
+.waiting__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.waiting__meta {
+  display: flex;
+  flex: 1 1 100px;
+  justify-content: flex-end;
+  min-width: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.waiting__model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.waiting__time {
+  flex: none;
+  white-space: pre;
+}
+.waiting__hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.waiting__lines {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 6px;
+}
+.waiting__lines > span {
+  height: 12px;
+  background: var(--surface);
+  border-radius: var(--radius-small);
+  animation: waiting-line 1.8s ease-in-out infinite;
+}
+.waiting__lines > :nth-child(2) {
+  width: 94%;
+  animation-delay: 150ms;
+}
+.waiting__lines > :nth-child(3) {
+  width: 98%;
+  animation-delay: 300ms;
+}
+.waiting__lines > :nth-child(4) {
+  width: 61%;
+  animation-delay: 450ms;
+}
+@keyframes waiting-line {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .waiting__lines > span {
+    animation: none;
+  }
 }
 /* What was checked, then where the result came from: quiet lines under it, evenly spaced. */
 .result-checks {
@@ -207,6 +271,13 @@
 }
 .action-footer:focus-within {
   z-index: 4;
+}
+/* It takes the focus itself while a wait has its buttons' place, as tall as they were. */
+.action-footer:focus-visible {
+  outline-offset: -3px;
+}
+.action-footer .waiting__row {
+  min-height: 36px;
 }
 .action-footer::before {
   position: absolute;
