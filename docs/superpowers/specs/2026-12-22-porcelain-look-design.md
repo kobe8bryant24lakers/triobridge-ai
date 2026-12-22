@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 detailed here · phases 3 and 4 get their detail in this file before they are built
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 detailed here · phase 4 gets its detail in this file before it is built
 
 ## Why
 
@@ -201,10 +201,93 @@ In the pane, from the top:
 
 ## Phase 3: states and setup
 
-- **Waiting**: what is happening, how long it has taken, and the three-arch mark drawing itself; still under `prefers-reduced-motion`.
-- **Written**: the footer says what happened and how to undo it, in place of a disabled button and 放弃.
-- **Failed**: what went wrong, what to do, and a button that does it. A rejected key goes to that model's key.
-- **Setup starts from a provider list**: today's three, Claude, OpenRouter, a local model, and any compatible service. Each preset is checked against the provider's own documentation when built.
+A card is doing one of four things: waiting, showing a result, written, or stuck. Each state has one form, the same for a text result, Word's report outline and a PowerPoint card.
+
+### Waiting
+
+- With nothing to show yet, the card is the wait itself: the three-arch mark drawing itself, what is happening (正在改写, 正在翻译, 正在规划页面), the model and the seconds so far, over four grey lines where the text will be. No heading, no buttons: 停止 is in the box, as now.
+- With a result, plan or deck already on the card, that stays, and the same line takes the place of the footer's buttons, where the click was. It waits 250ms first, so a quick local step doesn't flash.
+- After 20 seconds one more line says that a model that thinks first can take a minute or two.
+- Seconds are drawn, not announced. Under `prefers-reduced-motion` the mark and the lines are still.
+- The box says 可以先输入下一条要求 while it waits.
+
+### Written
+
+- The footer says what happened and how to undo it: ✓ 已替换选区 · 可用 Office 撤销. Copy stays beside it, and ⋯ holds what still works, such as 下载文本. The write button and 放弃 go: one was disabled, and the other sounded like an undo.
+- The words follow the write:
+
+| Write | Says | Undo |
+|---|---|---|
+| Replace, insert, report | 已替换选区 · 已插入到光标处 · 已插入报告 | 可用 Office 撤销 |
+| New sheet | 已新建工作表「项目跟踪」 | 删除该工作表即可撤销 |
+| Formula | 已在 E2:E5 写入公式 (the range it filled) | 可用 Office 撤销 |
+| Outline, deck, chart | 已在末尾添加 5 页 · 已在第 3 页后插入 8 页 · 已插入图表 | 可用 Office 撤销 |
+| Slide changes | 已应用 3 项改动 | 可用 Office 撤销 |
+| Any, in the browser demo | the same words | 演示文档，真实文件没有改动 |
+
+- A warning about the write stays above that line. The header keeps the result's size; the 已写入 chip goes.
+- Changing a written result, or refining it, brings the write button back, as now.
+- The box says 选中下一段，继续输入要求, for the app it is in.
+
+### Stuck
+
+- What went wrong in a few words, what to do, and the button that does it:
+
+| What happened | Title | Buttons, the first one solid |
+|---|---|---|
+| The service refused the key (401) | API Key 无效或已过期 | 更新密钥, 重试 |
+| The key can't use the model (403) | 这个密钥不能使用该模型 | 模型设置, 重试 |
+| No model, wrong address or model ID (400, 404) | 模型设置需要检查 | 模型设置, 重试 |
+| Too many requests or no credit (429) | 请求太频繁，或额度已用完 | 重试 |
+| No reply in time | 模型没有及时回复 | 重试, 模型设置 |
+| Can't connect | 连不上模型服务 | 重试, 模型设置 |
+| A reply that can't be used | 模型的回复不能用 | 重试 |
+| Anything else | the message alone | 重试 |
+
+- Today's messages stay as the second line, except for 401 and 429, whose title already says it: those lines say what to do next.
+- With nothing else on the card, that is the card. With a result on it, it sits above the footer's buttons, which still work on the earlier result, and its buttons are outlined: one solid button per card.
+- 更新密钥 opens Settings on that model with the caret in its key; 模型设置 opens it with the advanced settings open. The button there is 连接并返回, and a connection that works returns to the card, with the focus on 重试.
+- Once that model's settings have changed, or another model is chosen, the card says 模型设置已更新 and 重试 leads.
+- A stopped request stays one quiet line with 重试.
+- Word's report outline ends in the same footer as every other card, so its build button is always in reach.
+
+### Setting up a model
+
+- The page asks 你用哪家的模型？ over one row per service: a radio button, the name, and the address at the far end. Nothing is chosen for you. The chosen row opens under itself: the key, where to create one, 连接并开始, 高级设置, and one line on what connecting sends.
+
+| Service | Address | Format | Model to start with |
+|---|---|---|---|
+| DeepSeek | `api.deepseek.com` | OpenAI | DeepSeek Flash, as before |
+| 通义千问（北京） | `dashscope.aliyuncs.com` | OpenAI | Qwen3.7 Plus; Alibaba Cloud retires Qwen Plus, today's, on 2027-03-01 |
+| OpenAI | `api.openai.com` | OpenAI | GPT-6 Luna, which OpenAI names as the replacement for GPT-4.1 mini, today's, shut down on 2027-01-14 |
+| Claude | `api.anthropic.com` | Anthropic | the one Anthropic's documentation says to start with |
+| OpenRouter | `openrouter.ai` | OpenAI | its Auto Router |
+| 本机模型 | Ollama or LM Studio at one click, or any local address | either | typed |
+| 其他兼容服务 | typed | either | typed |
+
+  Checked against each provider's own documentation on 2026-12-22, and each address with a request that carried no real key.
+
+- **A saved model shows its own service only**, with 换一家 for the others. A service is recognised by its address, whatever its model, so changing the model no longer turns DeepSeek into 自定义.
+- 本机模型 and 其他兼容服务 open to the address, the model ID and a key that may stay empty. The page shows where requests will go. The API format is in 高级设置.
+- 高级设置 holds the model ID with the recommended one a click away, the name, the timeout and 仅保存配置. A service's address isn't editable there: another address is 其他兼容服务, which starts from what the row had.
+- The first model's button is 连接并开始 and goes straight to the workspace; from a stuck card it is 连接并返回; otherwise 连接并保存, and the page stays. A warning from the connection test keeps the page open in every case.
+- A key the service refuses puts the caret back in the key field.
+- New models wait up to 180 seconds instead of 60, since the models above now think before they answer. Saved ones keep their setting.
+- Claude is called straight from the page in the browser edition, which Anthropic allows only with its `anthropic-dangerous-direct-browser-access` header. The header goes only to `https://api.anthropic.com`, and only from a page: the desktop app and the local service call it from their own process.
+- The security rules stay: a key never follows a change of address or format, is never shown once saved in the shared edition, and is never exported.
+
+### Acceptance
+
+1. While a request runs, the card names what is happening, the model and the seconds, in all three apps and both languages. Under reduced motion nothing moves.
+2. After every kind of write, the footer says what was written and how to undo it, and no button is disabled.
+3. From a 401 it takes three steps to be back on the same request: 更新密钥, paste and connect, 重试. The words and the selection's text are sent as they were.
+4. Every failure offers 重试, and a settings button wherever the settings are the cure.
+5. A new user reaches the workspace with a service, a key and one button.
+6. Every service in the list sends its first request to the address, format and model shown.
+7. Saved models of v0.17.4, custom and local ones included, open on the right service with nothing changed, and saving one untouched sends the same request.
+8. A key never reaches another address; the tests that prove it still pass.
+9. At 320px, in both languages and themes, nothing is cut, nothing scrolls sideways, and AA holds in every new state.
+10. The packaged window's own check passes with the new page.
 
 ## Phase 4: one brand
 
