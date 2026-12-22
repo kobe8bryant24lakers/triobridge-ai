@@ -33,6 +33,8 @@ export interface ActionFooterProps {
   discardDisabled: boolean;
   /** Short lines on what a write does and what gets sent, one per line. */
   notes?: ReactNode[];
+  /** Why the last request on the card failed, or that it was stopped: a FailureNote. */
+  failure?: ReactNode;
   /** A message about the last action, such as 结果已复制。 */
   notice?: ReactNode;
   /** Above the buttons: a confirmation, or what keeps the main action from running. */
@@ -55,6 +57,7 @@ export function ActionFooter({
   onDiscard,
   discardDisabled,
   notes = [],
+  failure,
   notice,
   children,
 }: ActionFooterProps) {
@@ -67,6 +70,7 @@ export function ActionFooter({
       role="group"
       aria-label={label ?? t('写入', 'Write')}
     >
+      {failure}
       {notice}
       {children}
       <div className="action-footer__row">

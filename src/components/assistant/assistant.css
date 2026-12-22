@@ -511,6 +511,27 @@ textarea.assistant-input:disabled {
 .assistant-run .report-plan-details {
   margin-top: 12px;
 }
+/* Word's outline on a card of its own starts at the card's edge, as a result does. */
+.assistant-run .result-area > .report-plan {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.assistant-run .result-area > .report-plan > .section-heading {
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  margin-bottom: 0;
+}
+.assistant-run .result-area > .report-plan > .section-heading > * {
+  margin: 0;
+  font-size: 14px;
+}
+.assistant-run .result-area > .report-plan > .section-heading > span {
+  color: var(--muted);
+  font-size: 12px;
+}
 textarea.assistant-paste {
   min-height: 0;
   line-height: 1.6;

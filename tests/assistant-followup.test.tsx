@@ -191,7 +191,7 @@ describe('follow-ups', () => {
     await answered('先连接模型');
     say('怎么连接？');
     await user.click(await screen.findByRole('button', { name: '停止' }));
-    expect(await screen.findByText('已取消生成。')).toBeInTheDocument();
+    expect(await screen.findByText('已停止。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));
     await answered('在「设置」里添加');
     expect(sent(2)).toEqual(sent(1));

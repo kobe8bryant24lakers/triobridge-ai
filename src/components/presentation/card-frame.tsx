@@ -9,6 +9,8 @@ export interface CardParts {
   tools?: ReactNode;
   /** The main action and what goes with it, for the footer. */
   bar?: InsertBarProps;
+  /** There is nothing to show yet: a first run that waits or fails is the whole card. */
+  empty?: boolean;
   children?: ReactNode;
 }
 

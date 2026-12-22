@@ -32,6 +32,8 @@ export class ModelError extends Error {
       'config' | 'auth' | 'rate' | 'network' | 'timeout' | 'cancelled' | 'response',
     /** The model service's own answer, when it is what refused the request. */
     public readonly status?: number,
+    /** This computer's shared service turned it down before any model was asked. */
+    public readonly local = false,
   ) {
     super(message);
     this.name = 'ModelError';
@@ -73,6 +75,9 @@ const HTTP_ERRORS: Record<number, string> = {
   404: '找不到接口或模型，请检查 Base URL、接口格式和模型 ID。',
   429: '请求过于频繁或额度不足，请稍后重试并检查服务额度。',
 };
+
+/** The shared service's codes for what a direct call can meet too: the model or its settings. */
+const NOT_ITS_OWN = ['upstream', 'response', 'network', 'timeout', 'cancelled', 'config'];
 
 async function requestModel(
   profile: RuntimeModelProfile,
@@ -151,6 +156,7 @@ async function requestModel(
                     ? 'config'
                     : 'response',
         error.code === 'upstream' ? response.status : undefined,
+        !NOT_ITS_OWN.includes(error.code),
       );
     }
     if (!response.ok)

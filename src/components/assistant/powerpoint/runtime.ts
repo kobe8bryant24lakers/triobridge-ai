@@ -1,10 +1,9 @@
-import { useState, type MutableRefObject } from 'react';
-import { t } from '../../../i18n';
+import { useRef, useState, type MutableRefObject } from 'react';
 import { complete } from '../../../core/model-client';
 import type { RuntimeModelProfile } from '../../../core/types';
-import { officeError } from '../../../office/bridge';
 import type { MaterialContext, PresentationAccess } from '../../../presentation/types';
 import type { PresentationRuntime } from '../../presentation-runtime';
+import type { RunFailure } from '../../workbench/failure';
 
 /** What a card's runs look like from the thread: what runs, what failed and the last notice. */
 export interface CardRunState {
@@ -12,7 +11,7 @@ export interface CardRunState {
   label?: string;
   cancellable: boolean;
   /** A failed or stopped run. 重试 runs model work again, never a write. */
-  error?: { text: string; stopped: boolean; retry?: () => void };
+  error?: { failure: RunFailure; retry?: () => void };
   /** What the last run did, such as 已规划 10 页。 */
   notice?: string;
 }
@@ -38,12 +37,6 @@ export interface RuntimeOptions {
   checkModel: () => void;
 }
 
-const stopped = () =>
-  t(
-    '已停止，之前的资料与预览仍保留。',
-    'Stopped. Your earlier sources and preview have been kept.',
-  );
-
 /**
  * The runtime a PowerPoint card runs on, inside the box: its runs hold the pane's one
  * operation, show as the box's busy state, and stop with its Stop.
@@ -57,6 +50,9 @@ export function usePresentationRuntime(options: RuntimeOptions): {
   stop(): void;
 } {
   const { operation, controller, disposed, onBusy } = options;
+  // 重试 runs work kept from an earlier render, which must still ask the model in use now.
+  const latest = useRef(options);
+  latest.current = options;
   const [state, setState] = useState<CardRunState>({ cancellable: false });
   async function run(label: string, work: Work, cancellable = false) {
     if (operation.current) return;
@@ -68,13 +64,20 @@ export function usePresentationRuntime(options: RuntimeOptions): {
     onBusy(cancellable ? 'generating' : 'writing');
     setState({ label, cancellable });
     let error: CardRunState['error'];
+    const { demo, model } = latest.current;
+    const failed = (thrown?: unknown): CardRunState['error'] => ({
+      failure: {
+        error: thrown,
+        stopped: current.signal.aborted,
+        model: demo ? undefined : model,
+      },
+      retry,
+    });
     try {
       await work(current.signal);
-      if (current.signal.aborted) error = { text: stopped(), stopped: true, retry };
-    } catch (failure) {
-      error = current.signal.aborted
-        ? { text: stopped(), stopped: true, retry }
-        : { text: officeError(failure), stopped: false, retry };
+      if (current.signal.aborted) error = failed();
+    } catch (thrown) {
+      error = failed(thrown);
     } finally {
       if (controller.current === current) controller.current = null;
       operation.current = false;
@@ -92,15 +95,10 @@ export function usePresentationRuntime(options: RuntimeOptions): {
     modelStamp: options.modelStamp,
     run,
     request: async (messages, signal, demoResult, purpose) => {
-      options.checkModel();
-      if (options.demo) return demoResult;
-      return complete(
-        options.model!,
-        messages,
-        signal,
-        undefined,
-        options.pro ? 'presentation-pro' : purpose,
-      );
+      const { checkModel, demo, model, pro } = latest.current;
+      checkModel();
+      if (demo) return demoResult;
+      return complete(model!, messages, signal, undefined, pro ? 'presentation-pro' : purpose);
     },
     notify: (text) => {
       if (!disposed.current) setState((previous) => ({ ...previous, notice: text }));

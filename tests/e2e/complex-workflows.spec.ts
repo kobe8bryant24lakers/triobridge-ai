@@ -111,7 +111,7 @@ test('the conversation survives Settings and the Guide, and a stopped request ke
   await chooseAction(page, '自动');
   await send(page, '更正式一些');
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止。', { exact: true })).toBeVisible();
   const summary = page.getByRole('group', { name: '草稿 · 未使用' });
   await summary.getByRole('button', { name: '展开' }).click();
   await expect(summary.getByRole('region', { name: '草稿 · 未使用' })).toContainText(

@@ -1,9 +1,9 @@
 import type { Ref } from 'react';
 import { t } from '../../../i18n';
-import { Button } from '../../../ui/Button';
 import { cx } from '../../../ui/cx';
 import { MessageBar } from '../../../ui/MessageBar';
 import { ActionFooter } from '../../workbench/ActionFooter';
+import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
 import type { CardParts } from '../../presentation/card-frame';
 import type { CardKind } from './actions';
 
@@ -37,8 +37,8 @@ export interface PptCardProps extends CardParts {
   status?: { text: string; tone: 'done' | 'warning' };
   /** Shown while a run is going: 正在规划页面… and the model. */
   generating?: string;
-  /** A failed or stopped run; 重试 when it can run again. */
-  error?: { text: string; stopped: boolean; onRetry?: () => void; retryDisabled: boolean };
+  /** A failed or stopped run; with 重试 when it can run again. */
+  failure?: FailureNoteProps;
   /** What the last run did. */
   notice?: string;
   onDismissNotice: () => void;
@@ -56,7 +56,7 @@ export function PptCard({
   count,
   status,
   generating,
-  error,
+  failure,
   notice,
   onDismissNotice,
   onDiscard,
@@ -64,8 +64,15 @@ export function PptCard({
   heading,
   tools,
   bar,
+  empty,
   children,
 }: PptCardProps) {
+  if (empty && failure)
+    return (
+      <section ref={panelRef} tabIndex={-1} className="result-area ppt-card" aria-label={title}>
+        <FailureNote {...failure} />
+      </section>
+    );
   return (
     <section
       ref={panelRef}
@@ -91,21 +98,6 @@ export function PptCard({
           {generating}
         </p>
       )}
-      {error && (
-        <MessageBar intent={error.stopped ? 'info' : 'error'} className="result-error">
-          <span>{error.text}</span>{' '}
-          {error.onRetry && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={error.onRetry}
-              disabled={error.retryDisabled}
-            >
-              {t('重试', 'Try again')}
-            </Button>
-          )}
-        </MessageBar>
-      )}
       {children}
       <ActionFooter
         label={bar?.label ?? title}
@@ -115,6 +107,7 @@ export function PptCard({
         menuLabel={bar?.menuLabel}
         toggleRef={bar?.toggleRef}
         notes={bar?.note ? [bar.note] : undefined}
+        failure={failure && <FailureNote {...failure} inFooter />}
         notice={
           notice && (
             <MessageBar intent="success" onDismiss={onDismissNotice}>

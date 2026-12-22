@@ -1510,5 +1510,5 @@ export function PresentationEdit({
       )}
     </div>
   );
-  return card ? frame({ bar, children: flow }) : flow;
+  return card ? frame({ empty: !proposal && !applied, bar, children: flow }) : flow;
 }

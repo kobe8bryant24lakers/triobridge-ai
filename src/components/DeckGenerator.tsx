@@ -1732,7 +1732,8 @@ export function DeckGenerator({
   );
   if (card) {
     // The plan until there is a deck, then the deck: its slide first.
-    if (!draft || !slide) return frame({ tools: toolbar, bar: planActions, children: slidePlan });
+    if (!draft || !slide)
+      return frame({ empty: !plan, tools: toolbar, bar: planActions, children: slidePlan });
     const stage = (
       <div className="deck-stage">
         <div className="deck-preview">{slide}</div>

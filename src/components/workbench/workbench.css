@@ -42,14 +42,10 @@
   gap: 2px;
   margin-inline-end: -8px;
 }
-.result-generating,
-.result-empty {
+.result-generating {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
-}
-.result-error .ui-button {
-  margin-top: 6px;
 }
 /* What was checked, then where the result came from: quiet lines under it, evenly spaced. */
 .result-checks {
@@ -78,6 +74,80 @@
 }
 .result-content + .result-model {
   margin-top: 10px;
+}
+
+/* A stuck card: what went wrong, what to do, and the button that does it. */
+.failure {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+.failure__icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger);
+}
+.failure__body {
+  flex: 1;
+  min-width: 0;
+}
+.failure__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.failure__detail {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.failure__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.failure--plain .failure__detail {
+  margin-top: 0;
+  color: var(--ink);
+}
+.failure--settled .failure__icon {
+  color: var(--brand);
+}
+/* Stopped on purpose: nothing went wrong, so it is one quiet line. */
+.failure--stopped {
+  align-items: center;
+}
+.failure--stopped .failure__icon {
+  margin-top: 0;
+  color: var(--muted);
+}
+.failure--stopped .failure__detail {
+  flex: 1;
+  margin: 0;
+}
+/* In a card's footer it is a tinted note over the buttons, which still work. */
+.failure--footer {
+  padding: 10px 12px;
+  background: var(--danger-tint);
+  border-radius: var(--radius);
+}
+.failure--footer.failure--settled {
+  background: var(--brand-tint);
+}
+.failure--footer.failure--stopped {
+  padding-block: 4px;
+  background: var(--surface);
+}
+.failure--footer .failure__title {
+  font-size: 13px;
+}
+.failure--footer .failure__detail {
+  margin-top: 2px;
+}
+.failure--footer .failure__actions {
+  margin-top: 8px;
 }
 
 /* A formula, as Excel's formula bar shows it: its cell, fx, then the formula, which wraps. */
@@ -197,6 +267,10 @@
 @media (max-width: 345px) {
   .action-footer__row .ui-split-button__main {
     padding-inline: 10px;
+    font-size: 13px;
+  }
+  .action-footer__row .action-footer__secondary {
+    padding-inline: 8px;
     font-size: 13px;
   }
   .action-footer__row :is(.ui-split-button__main, .action-footer__secondary) svg {

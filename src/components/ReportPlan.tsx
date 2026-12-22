@@ -1,6 +1,7 @@
 import type { Ref } from 'react';
 import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Sparkles, Trash2 } from '../ui/icons';
 import { t } from '../i18n';
+import { ActionFooter, type ActionFooterProps } from './workbench/ActionFooter';
 import {
   cleanReportPlan,
   REPORT_PLAN_LIMITS,
@@ -23,6 +24,9 @@ interface Props {
   onReplan: () => void;
   onRestore: () => void;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** On a card of its own: the rest of that card's footer. Folded under a report, the outline
+      ends in a plain row of buttons. */
+  footer?: Pick<ActionFooterProps, 'failure' | 'onDiscard' | 'discardDisabled'>;
 }
 
 /** Edits a report outline: one card per section with its heading, points, files and table. */
@@ -37,6 +41,7 @@ export function ReportPlan({
   onReplan,
   onRestore,
   headingRef,
+  footer,
 }: Props) {
   const problems = reportPlanProblems(cleanReportPlan(plan, context), context);
   const tables = reportTables(context);
@@ -67,7 +72,27 @@ export function ReportPlan({
     setSections(sections);
     focusLater(`report-plan-heading-${index + 1}`);
   }
-  return (
+  const build = {
+    label: t('按提纲生成报告', 'Build report'),
+    disabled: busy || problems.length > 0,
+    describedBy: problems.length ? 'report-plan-problems' : undefined,
+    onClick: onBuild,
+  };
+  const again = { label: t('重新列提纲', 'Outline again'), disabled: busy, onClick: onReplan };
+  const restore = canRestore && (
+    <button type="button" className="text-button" disabled={busy} onClick={onRestore}>
+      <RotateCcw size={15} aria-hidden="true" />
+      {t('恢复上一版提纲', 'Restore previous outline')}
+    </button>
+  );
+  const blocked = problems.length > 0 && (
+    <ul id="report-plan-problems" className="report-plan-problems">
+      {problems.map((problem, i) => (
+        <li key={i}>{problem.text}</li>
+      ))}
+    </ul>
+  );
+  const outline = (
     <section className="report-plan" aria-labelledby="report-plan-heading">
       <div className="section-heading">
         <h2 id="report-plan-heading" ref={headingRef} tabIndex={-1}>
@@ -219,35 +244,49 @@ export function ReportPlan({
           );
         })}
       </ol>
-      {problems.length > 0 && (
-        <ul id="report-plan-problems" className="report-plan-problems">
-          {problems.map((problem, i) => (
-            <li key={i}>{problem.text}</li>
-          ))}
-        </ul>
+      {footer ? (
+        restore
+      ) : (
+        <>
+          {blocked}
+          <div className="button-row">
+            <button
+              type="button"
+              className="primary"
+              disabled={build.disabled}
+              aria-describedby={build.describedBy}
+              onClick={build.onClick}
+            >
+              <Sparkles size={17} aria-hidden="true" />
+              {build.label}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={again.disabled}
+              onClick={again.onClick}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {again.label}
+            </button>
+            {restore}
+          </div>
+        </>
       )}
-      <div className="button-row">
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || problems.length > 0}
-          aria-describedby={problems.length ? 'report-plan-problems' : undefined}
-          onClick={onBuild}
-        >
-          <Sparkles size={17} aria-hidden="true" />
-          {t('按提纲生成报告', 'Build report from outline')}
-        </button>
-        <button type="button" className="secondary" disabled={busy} onClick={onReplan}>
-          <RefreshCw size={16} aria-hidden="true" />
-          {t('重新列提纲', 'Outline again')}
-        </button>
-        {canRestore && (
-          <button type="button" className="text-button" disabled={busy} onClick={onRestore}>
-            <RotateCcw size={15} aria-hidden="true" />
-            {t('恢复上一版提纲', 'Restore previous outline')}
-          </button>
-        )}
-      </div>
     </section>
+  );
+  if (!footer) return outline;
+  return (
+    <>
+      {outline}
+      <ActionFooter
+        label={t('报告提纲', 'Report outline')}
+        primary={build}
+        secondary={{ ...again, icon: <RefreshCw size={16} /> }}
+        {...footer}
+      >
+        {blocked}
+      </ActionFooter>
+    </>
   );
 }

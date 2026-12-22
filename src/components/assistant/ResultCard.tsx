@@ -15,6 +15,7 @@ import type { MenuEntry } from '../../ui/MenuButton';
 import { ReportPreview, TablePreview } from '../StructuredPreview';
 import { WordTextPreview } from '../WordTextPreview';
 import { ActionFooter } from '../workbench/ActionFooter';
+import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
 import { targetCell, type WriteOptions } from './result-meta';
 
@@ -39,10 +40,7 @@ export interface CardActions {
   notes?: string[];
 }
 
-export interface ResultCardProps extends Omit<
-  ResultPanelProps,
-  'children' | 'emptyText' | 'label' | 'checks'
-> {
+export interface ResultCardProps extends Omit<ResultPanelProps, 'children' | 'label' | 'checks'> {
   task: TaskSpec;
   host: HostKind;
   /** The result as reviewed: what the body shows. */
@@ -62,7 +60,7 @@ export interface ResultCardProps extends Omit<
   actions?: CardActions;
 }
 
-function footer(actions: CardActions) {
+function footer(actions: CardActions, failure?: FailureNoteProps) {
   const { options, writeDisabled, toggleRef, onWrite } = actions;
   const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
     if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
@@ -132,6 +130,7 @@ function footer(actions: CardActions) {
       onDiscard={actions.onDiscard}
       discardDisabled={actions.discardDisabled}
       notes={actions.notes ?? []}
+      failure={failure && <FailureNote {...failure} inFooter />}
       notice={actions.notice}
     />
   );
@@ -170,6 +169,7 @@ export function ResultCard({
   title,
   actions,
   after,
+  failure,
   ...panel
 }: ResultCardProps) {
   return (
@@ -178,12 +178,12 @@ export function ResultCard({
       hasResult={hasResult}
       title={title}
       label={hasResult ? title : t('结果', 'Result')}
-      emptyText=""
+      failure={failure}
       checks={checks}
       after={
         <>
           {after}
-          {hasResult && actions && footer(actions)}
+          {hasResult && actions && footer(actions, failure)}
         </>
       }
     >

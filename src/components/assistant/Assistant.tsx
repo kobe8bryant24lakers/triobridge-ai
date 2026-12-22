@@ -12,7 +12,7 @@ import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../co
 import { checkFigures } from '../../core/figures';
 import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
-import { complete } from '../../core/model-client';
+import { complete, ModelError } from '../../core/model-client';
 import { customFormatSuffix } from '../../core/model-presets';
 import { parseFormula, parseOutline } from '../../core/output';
 import type { ProfileState } from '../../core/profile-store';
@@ -99,6 +99,8 @@ import { ReportPlan } from '../ReportPlan';
 import type { SettingsFix } from '../settings/ConnectionForm';
 import { TableEditor } from '../TableEditor';
 import { chipsFor } from '../workbench/chips';
+import type { RunFailure } from '../workbench/failure';
+import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
@@ -273,8 +275,7 @@ export function Assistant({
   // A failed or stopped request, and what 重试 runs again: the words of a failed refinement,
   // an outline, or a report built from an outline.
   const [generationError, setGenerationError] = useState<{
-    text: string;
-    stopped: boolean;
+    failure: RunFailure;
     refine?: string;
     outline?: boolean;
     plan?: ReportOutline;
@@ -314,6 +315,7 @@ export function Assistant({
   const writeTrigger = useRef<HTMLElement | null>(null);
   const writeMenu = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const pasteInput = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLElement>(null);
   const chipRow = useRef<HTMLDivElement>(null);
@@ -529,12 +531,13 @@ export function Assistant({
       activePlan.current = undefined;
     };
   }, []);
-  // Back from connecting a model: the box takes the focus once that model has made it usable.
+  // Back from connecting a model: on to 重试 on the card that was stuck, else to the box, once
+  // that model has made it usable.
   const resumed = useRef(returned);
   useEffect(() => {
     if (resumed.current === returned || !ready) return;
     resumed.current = returned;
-    input.current?.focus();
+    (retryButton.current ?? input.current)?.focus();
   }, [returned, ready]);
   // A new result shows whole between the header and the pinned box, with its write buttons
   // and the refine chips under it; one too tall for that shows from its title, as Chat does.
@@ -587,15 +590,25 @@ export function Assistant({
 
   function checkModel() {
     if (!model && !isDemoModel)
-      throw new Error(t('请先添加并选择一个模型配置。', 'Add and select a model first.'));
+      throw new ModelError(
+        t('请先添加并选择一个模型配置。', 'Add and select a model first.'),
+        'config',
+      );
     if (!isDemoModel && sharedUnavailable)
-      throw new Error(
+      throw new ModelError(
         t(
           '请在模型设置中重新读取共享配置后再生成。',
           'Reload the shared configuration in Model Settings before generating.',
         ),
+        'config',
       );
   }
+  /** A run as it failed or was stopped, with the model it asked. */
+  const failed = (error: unknown, stopped: boolean): RunFailure => ({
+    error,
+    stopped,
+    model: isDemoModel ? undefined : model,
+  });
 
   function releaseSnapshot() {
     void snapshot.current?.dispose?.().catch(() => {});
@@ -946,11 +959,7 @@ export function Assistant({
       requestAnimationFrame(() => outlineHeading.current?.focus());
     } catch (error) {
       if (!disposed.current)
-        setGenerationError({
-          text: officeError(error),
-          stopped: controller.signal.aborted,
-          outline: true,
-        });
+        setGenerationError({ failure: failed(error, controller.signal.aborted), outline: true });
     } finally {
       if (request.current === controller) request.current = null;
       if (!disposed.current) {
@@ -1069,8 +1078,7 @@ export function Assistant({
     } catch (error) {
       if (!disposed.current)
         setGenerationError({
-          text: officeError(error),
-          stopped: controller.signal.aborted,
+          failure: failed(error, controller.signal.aborted),
           refine,
           plan: fromPlan,
         });
@@ -1741,6 +1749,16 @@ export function Assistant({
       {t('先列提纲', 'Outline first')}
     </Button>
   );
+  /** Why the live card is stuck, and the way out: its model's key or settings, or another try. */
+  const stuck = (failure: RunFailure, onRetry?: () => void): FailureNoteProps => ({
+    failure,
+    model: isDemoModel ? undefined : model,
+    onRetry,
+    retryDisabled: active || !ready,
+    onSettings,
+    retryRef: retryButton,
+  });
+  const textFailure = generationError && stuck(generationError.failure, () => void retry());
   const outlinePanel = outline && live && (
     <ReportPlan
       plan={outline}
@@ -1756,6 +1774,16 @@ export function Assistant({
         setPreviousOutline(undefined);
       }}
       headingRef={outlineHeading}
+      // Until there is a report, the outline is the card, and ends as every card does.
+      footer={
+        hasResult
+          ? undefined
+          : {
+              failure: textFailure && <FailureNote {...textFailure} inFooter />,
+              onDiscard: discard,
+              discardDisabled: active,
+            }
+      }
     />
   );
   const showCard =
@@ -1927,14 +1955,7 @@ export function Assistant({
           ppt.state.label &&
           `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
         }
-        error={
-          ppt.state.error && {
-            text: uiMessage(ppt.state.error.text),
-            stopped: ppt.state.error.stopped,
-            onRetry: ppt.state.error.retry,
-            retryDisabled: active || !ready,
-          }
-        }
+        failure={ppt.state.error && stuck(ppt.state.error.failure, ppt.state.error.retry)}
         notice={ppt.state.notice}
         onDismissNotice={ppt.dismissNotice}
         onDiscard={discard}
@@ -2153,14 +2174,7 @@ export function Assistant({
                         ? `${t('正在生成…', 'Generating…')} · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}`
                         : undefined
                     }
-                    error={
-                      generationError && {
-                        text: uiMessage(generationError.text),
-                        stopped: generationError.stopped,
-                        retryDisabled: active || !ready,
-                        onRetry: () => void retry(),
-                      }
-                    }
+                    failure={textFailure}
                     checks={resultChecks}
                     placeholder={!hasResult && outlinePanel ? outlinePanel : undefined}
                     after={

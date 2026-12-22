@@ -107,7 +107,7 @@ test('a stopped request and a model HTTP error both stay recoverable', async ({ 
   await page.goto('/');
   await startWith(page, '改写润色');
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止。', { exact: true })).toBeVisible();
   await openPage(page, '模型设置');
   await chooseService(page, '其他兼容服务');
   await page.getByLabel('API Base URL').fill('https://example.test/v1');
@@ -131,6 +131,20 @@ test('a stopped request and a model HTTP error both stay recoverable', async ({ 
   await card.getByRole('button', { name: '重试' }).click();
   await expect(card.getByRole('alert')).toContainText('API Key 无效');
   await expect(card.getByRole('button', { name: '重试' })).toBeEnabled();
+  // The key's own field is one click away, and a key that works leads back to 重试.
+  await card.getByRole('button', { name: '更新密钥' }).click();
+  await expect(page.getByLabel('API Key', { exact: true })).toBeFocused();
+  await page.unroute('https://example.test/v1/chat/completions');
+  await page.route('https://example.test/v1/chat/completions', (route) =>
+    route.fulfill({ json: { choices: [{ message: { content: '更清楚的正文。' } }] } }),
+  );
+  await page.keyboard.type('working-key');
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('button', { name: '重试' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(draft(page).getByRole('region', { name: '结果内容' })).toContainText(
+    '更清楚的正文。',
+  );
 });
 
 test('360px Office pane has no horizontal overflow on the work page or in settings', async ({
