@@ -79,7 +79,7 @@
 /* The request box follows the starters until there is a conversation, then stays pinned. */
 .assistant-composer {
   padding: 4px 0 12px;
-  background: var(--bg);
+  background: var(--ground);
 }
 .assistant-composer.pinned {
   position: sticky;
@@ -92,8 +92,8 @@
   padding: 6px 8px 8px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-bottom-color: var(--control-stroke);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
 }
 .assistant-composer-box:focus-within {
   border-color: var(--brand);
@@ -205,7 +205,7 @@ textarea.assistant-input:disabled {
   padding: 12px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-run :is(.action-footer, .ppt-insert-bar) {
   position: static;

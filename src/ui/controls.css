@@ -1,4 +1,5 @@
-/* Base controls (src/ui). Tokens only; corners are var(--radius). */
+/* Base controls (src/ui). Tokens only. A control's corners are var(--radius), what sits inside
+   it var(--radius-small), and what floats over the page var(--radius-card). */
 
 .ui-button {
   min-height: 36px;
@@ -8,7 +9,7 @@
   border: 1px solid transparent;
   border-radius: var(--radius);
   font-size: 14px;
-  font-weight: 600;
+  font-weight: 400;
   line-height: 1.2;
   color: var(--ink);
   background: transparent;
@@ -18,10 +19,12 @@
   min-height: 32px;
   height: 32px;
   padding: 0 8px;
+  font-size: 13px;
 }
 .ui-button--primary {
   background: var(--brand);
   color: var(--on-brand);
+  font-weight: 600;
 }
 .ui-button--primary:hover:not(:disabled) {
   background: var(--brand-hover);
@@ -33,9 +36,6 @@
 .ui-button--secondary:hover:not(:disabled),
 .ui-button--subtle:hover:not(:disabled) {
   background: var(--surface);
-}
-.ui-button--subtle {
-  font-weight: 400;
 }
 .ui-button--secondary:active:not(:disabled),
 .ui-button--subtle:active:not(:disabled) {
@@ -84,7 +84,7 @@
   padding: 4px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow-menu);
 }
 .ui-menu--end {
@@ -195,13 +195,13 @@
 .ui-segmented__option {
   flex: 1 1 0;
   min-width: 0;
-  min-height: 32px;
+  min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid transparent;
-  border-radius: var(--radius);
+  border: 0;
+  border-radius: var(--radius-small);
   background: transparent;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 400;
   line-height: 1.25;
   text-align: center;
@@ -212,7 +212,6 @@
 }
 .ui-segmented__option[aria-checked='true'] {
   background: var(--bg);
-  border-color: var(--line);
   color: var(--ink);
   font-weight: 600;
 }
@@ -321,7 +320,7 @@
   max-height: calc(100vh - 32px);
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
   background: var(--bg);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);

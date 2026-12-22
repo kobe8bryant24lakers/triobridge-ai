@@ -5,11 +5,13 @@ import { buildDeck, openMoreTools, startWith } from './shell-helpers';
 
 test.use({ colorScheme: 'dark' });
 
-const DARK_BG = 'rgb(15, 21, 36)';
+// The ground lies behind everything; cards, the request box and menus sit on it.
+const DARK_GROUND = 'rgb(19, 24, 37)';
+const DARK_BG = 'rgb(27, 34, 51)';
 const LIGHT_BG = 'rgb(255, 255, 255)';
-const LIGHT_LINE = 'rgb(221, 227, 238)';
-const DARK_SURFACE = 'rgb(24, 33, 58)';
-const DARK_LINE = 'rgb(42, 53, 84)';
+const LIGHT_LINE = 'rgb(225, 230, 240)';
+const DARK_SURFACE = 'rgb(37, 46, 69)';
+const DARK_LINE = 'rgb(43, 53, 80)';
 const style = (locator: Locator, property: string) =>
   locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
@@ -17,7 +19,7 @@ test('the app follows a dark system theme', async ({ page }) => {
   await page.goto('/');
   const root = page.locator('html');
   await expect(root).toHaveAttribute('data-theme', 'dark');
-  expect(await style(root, 'background-color')).toBe(DARK_BG);
+  expect(await style(root, 'background-color')).toBe(DARK_GROUND);
 });
 
 test('previews stay light', async ({ page }) => {
@@ -52,7 +54,7 @@ for (const width of [360, 1280])
     );
     expect(await style(card, 'background-color')).toBe(DARK_BG);
     expect(await style(card, 'border-top-color')).toBe(DARK_LINE);
-    expect(await style(page.locator('.assistant-composer'), 'background-color')).toBe(DARK_BG);
+    expect(await style(page.locator('.assistant-composer'), 'background-color')).toBe(DARK_GROUND);
     expect(await style(page.locator('.assistant-composer-box'), 'background-color')).toBe(DARK_BG);
     await page.screenshot({
       path: `test-results/assistant-dark-${width}-${test.info().project.name}.png`,
@@ -78,5 +80,5 @@ test('selects draw their chevron in the dark stroke', async ({ page }) => {
   await openMoreTools(page, '图表工具');
   const select = page.getByRole('combobox', { name: '数据来源' });
   await expect(select).toBeVisible();
-  expect(await style(select, 'background-image')).toContain('%239aa4bc');
+  expect(await style(select, 'background-image')).toContain('%23a3adc4');
 });
