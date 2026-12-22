@@ -1,8 +1,10 @@
-import type { ReactNode, Ref } from 'react';
+import type { Ref } from 'react';
 import { t } from '../../../i18n';
 import { Button } from '../../../ui/Button';
 import { cx } from '../../../ui/cx';
 import { MessageBar } from '../../../ui/MessageBar';
+import { ActionFooter } from '../../workbench/ActionFooter';
+import type { CardParts } from '../../presentation/card-frame';
 import type { CardKind } from './actions';
 
 /** The cards' titles in both languages, so a finished run's summary follows the language. */
@@ -26,9 +28,9 @@ export function cardTitle(title: string): () => string {
   return pair ? () => t(pair[0], pair[1]) : () => title;
 }
 
-export interface PptCardProps {
+export interface PptCardProps extends CardParts {
   panelRef: Ref<HTMLElement>;
-  /** What the card holds, such as 页面规划 or 演示稿. */
+  /** What the card holds, such as 页面规划 or 演示稿: its name, and its heading unless given one. */
   title: string;
   /** Its size, such as 10 页. */
   count?: string;
@@ -40,15 +42,13 @@ export interface PptCardProps {
   /** What the last run did. */
   notice?: string;
   onDismissNotice: () => void;
-  headerExtra?: ReactNode;
   onDiscard: () => void;
   discardDisabled: boolean;
-  children: ReactNode;
 }
 
 /**
- * A PowerPoint card in the thread: its header, running and failed states and notice match a
- * text result's, around a deck, slide change or chart component.
+ * A PowerPoint card in the thread: its header, running and failed states, and footer match a
+ * text result's, around what a deck, slide change or chart component shows.
  */
 export function PptCard({
   panelRef,
@@ -59,9 +59,11 @@ export function PptCard({
   error,
   notice,
   onDismissNotice,
-  headerExtra,
   onDiscard,
   discardDisabled,
+  heading,
+  tools,
+  bar,
   children,
 }: PptCardProps) {
   return (
@@ -73,7 +75,7 @@ export function PptCard({
       aria-busy={Boolean(generating)}
     >
       <div className="result-header">
-        <h2>{title}</h2>
+        {heading ?? <h2>{title}</h2>}
         {count && <span className="result-count">{count}</span>}
         {status && (
           <span className={cx('result-status', `result-status--${status.tone}`)}>
@@ -81,7 +83,7 @@ export function PptCard({
           </span>
         )}
         <span className="result-header__spacer" />
-        {headerExtra}
+        {tools}
       </div>
       {generating && (
         <p className="result-generating" role="status">
@@ -104,21 +106,26 @@ export function PptCard({
         </MessageBar>
       )}
       {children}
-      <div className="ppt-card-footer">
-        {notice && (
-          <MessageBar intent="success" onDismiss={onDismissNotice}>
-            {notice}
-          </MessageBar>
-        )}
-        <Button
-          variant="subtle"
-          className="action-footer__discard"
-          onClick={onDiscard}
-          disabled={discardDisabled}
-        >
-          {t('放弃', 'Discard')}
-        </Button>
-      </div>
+      <ActionFooter
+        label={bar?.label ?? title}
+        primary={bar?.primary}
+        secondary={bar?.secondary}
+        alternatives={bar?.alternatives}
+        menuLabel={bar?.menuLabel}
+        toggleRef={bar?.toggleRef}
+        notes={bar?.note ? [bar.note] : undefined}
+        notice={
+          notice && (
+            <MessageBar intent="success" onDismiss={onDismissNotice}>
+              {notice}
+            </MessageBar>
+          )
+        }
+        onDiscard={onDiscard}
+        discardDisabled={discardDisabled}
+      >
+        {bar?.children}
+      </ActionFooter>
     </section>
   );
 }

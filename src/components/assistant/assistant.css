@@ -304,36 +304,20 @@ textarea.assistant-input:disabled {
   min-height: 24px;
   color: var(--muted);
 }
-/* A result card in the thread: bordered, with its write buttons kept inside it rather than
-   pinned, since the box is what stays at the bottom. */
+/* A result card in the thread. Its footer spans it to the edges (workbench.css). */
 .assistant-run .result-area {
-  padding: 10px 14px 12px;
+  --card-inset: 14px;
+  padding: 10px var(--card-inset) 12px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
-.assistant-run :is(.action-footer, .ppt-insert-bar) {
-  position: static;
-  /* Unpinned, it needs no layer of its own: one under the box's would hide its menu's items. */
-  z-index: auto;
-  padding-bottom: 0;
-}
 /* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
-   no second rule. 放弃 and the last notice end the card. */
+   no second rule. */
 .ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
-}
-.ppt-card-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-.ppt-card-footer > .ui-message-bar {
-  flex: 1 0 100%;
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

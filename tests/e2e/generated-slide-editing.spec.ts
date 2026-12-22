@@ -81,9 +81,9 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await expect(current).toHaveValue('2');
   await expect(current.locator('option')).toHaveText(['1. 开始', '2. 结果', '3. 已验证的结论']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // Delivery ends the deck in its bar, after the slide's inspector.
+  // Delivery ends the deck in its card's footer, after the slide's inspector.
   await expect(deck.getByRole('group', { name: '使用这份草稿' })).toBeVisible();
-  const delivery = await deck.getByRole('heading', { name: '使用这份草稿' }).elementHandle();
+  const delivery = await deck.getByRole('group', { name: '使用这份草稿' }).elementHandle();
   expect(
     await preview
       .getByRole('heading', { name: /^修改第 \d+ 页$/ })

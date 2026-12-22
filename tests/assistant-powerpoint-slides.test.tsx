@@ -53,7 +53,13 @@ async function sentMessages() {
 }
 const lastUserText = (messages: ChatMessage[]) =>
   String(messages.filter((message) => message.role === 'user').slice(-1)[0].content);
-const changesCard = () => screen.findByRole('region', { name: '幻灯片修改' });
+/** The live card, once `finished` earlier ones have become summaries. */
+const changesCard = async (finished = 0) => {
+  await waitFor(() =>
+    expect(screen.queryAllByRole('group', { name: '幻灯片修改 · 已写入' })).toHaveLength(finished),
+  );
+  return screen.findByRole('region', { name: '幻灯片修改' });
+};
 async function pin(user: ReturnType<typeof userEvent.setup>, label: string) {
   await user.click(screen.getByRole('button', { name: '操作：自动' }));
   await user.click(screen.getByRole('menuitemradio', { name: label }));
@@ -113,7 +119,7 @@ describe('slide changes from the PowerPoint box', () => {
     await screen.findByText('已写入');
     await pin(user, '修改选中的页');
     say('优化背景色，改得更漂亮些');
-    const second = await changesCard();
+    const second = await changesCard(1);
     expect(await within(second).findByText(/双色渐变将作为背景图片写入/)).toBeInTheDocument();
     await user.click(within(second).getByRole('button', { name: '应用所选 1 项改动' }));
     expect(await within(second).findByText('已写入')).toBeInTheDocument();
@@ -135,7 +141,7 @@ describe('slide changes from the PowerPoint box', () => {
         }),
       );
       say('更新这页标题');
-      const card = await changesCard();
+      const card = await changesCard(round - 1);
       const button = await within(card).findByRole('button', { name: '应用所选 1 项改动' });
       expect(lastUserText(reply.mock.calls[round - 1][1])).toContain(previous);
       fireEvent.click(button);

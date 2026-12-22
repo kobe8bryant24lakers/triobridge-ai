@@ -1,4 +1,4 @@
-import { useId, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
+import { useId, useLayoutEffect, useRef, type MouseEvent, type ReactNode, type Ref } from 'react';
 import { t } from '../../i18n';
 import { MAX_INSTRUCTION_LENGTH } from '../../core/tasks';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
@@ -70,6 +70,18 @@ export function Composer({
   // The box stays at the bottom, so it must not hide a field focused in a card above it.
   const form = useRef<HTMLFormElement>(null);
   useKeepFocusClear(form);
+  // A card's footer sticks just above the box (assistant.css), however tall the box is.
+  useLayoutEffect(() => {
+    const box = form.current;
+    const area = box?.parentElement;
+    if (!box || !area || typeof ResizeObserver === 'undefined') return;
+    const measure = () =>
+      area.style.setProperty('--composer-height', `${box.getBoundingClientRect().height}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, []);
   const tooLong = value.length > MAX_INSTRUCTION_LENGTH;
   const sendable = !disabled && !generating && !tooLong && canSend;
   function send() {

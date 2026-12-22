@@ -11,6 +11,8 @@ export interface SplitButtonProps {
   icon?: ReactNode;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
+  /** The id of what describes the main action, such as why it can't be used. */
+  describedBy?: string;
   /** Names the menu toggle, such as 更多写入方式. */
   menuLabel: string;
   entries: MenuEntry[];
@@ -26,6 +28,7 @@ export function SplitButton({
   icon,
   onClick,
   disabled,
+  describedBy,
   menuLabel,
   entries,
   menuDisabled,
@@ -46,6 +49,7 @@ export function SplitButton({
         onClick={onClick}
         disabled={disabled}
         title={label}
+        aria-describedby={describedBy}
         className="ui-split-button__main"
       >
         <span>{label}</span>

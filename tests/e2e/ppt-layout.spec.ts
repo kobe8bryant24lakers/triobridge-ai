@@ -130,15 +130,17 @@ async function expectFocusClear(field: Locator, pinned: Locator) {
   await expect.poll(coveredBy).toBeLessThanOrEqual(0);
 }
 
-test('the pinned box does not cover a focused field in the deck card', async ({ page }) => {
+test("neither the box nor the card's footer covers a focused field in the deck card", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/?demo-host=powerpoint');
   const deck = await buildDeck(page, '做一份季度经营汇报');
-  // In the thread the request box stays pinned, and the card's own bar scrolls with the card.
+  // The footer sits on top of the box, so clear of the footer is clear of both.
   // In the pane the slide inspector (修改第 1 页) starts open, so its fields are showing.
   await expectFocusClear(
     deck.getByRole('textbox', { name: '演讲备注' }),
-    page.locator('form.assistant-composer'),
+    deck.locator('.action-footer'),
   );
 });
 

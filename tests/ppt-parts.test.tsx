@@ -93,7 +93,7 @@ describe('InsertBar', () => {
       <InsertBar
         label="使用这份草稿"
         note="插入时以 PowerPoint 中选中的页为准，之后的页面顺延。"
-        download={{ label: '下载完整 PPT', icon: <span />, onClick: vi.fn(), disabled: false }}
+        secondary={{ label: '下载完整 PPT', icon: <span />, onClick: vi.fn(), disabled: false }}
         primary={{ label: '插入到选中页后', onClick: vi.fn(), disabled: false }}
         alternatives={[{ kind: 'item', id: 'end', label: '插入当前演示稿末尾', onSelect: vi.fn() }]}
         menuLabel="更多使用方式"

@@ -34,7 +34,8 @@ import {
 } from '../ui/icons';
 import { ToolPanel } from './presentation/ToolPanel';
 import { Filmstrip } from './presentation/Filmstrip';
-import { InsertBar } from './presentation/InsertBar';
+import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
+import { plainFrame, type CardFrame } from './presentation/card-frame';
 import { SlideInspector } from './presentation/SlideInspector';
 import { MessageBar } from '../ui/MessageBar';
 import { useWideLayout } from '../shell/useWideLayout';
@@ -223,6 +224,7 @@ export function DeckGenerator({
   onDesignChange,
   handle,
   onStatus,
+  frame = plainFrame,
   ...runtime
 }: PresentationRuntime & {
   onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
@@ -237,6 +239,8 @@ export function DeckGenerator({
   onDesignChange?: (update: (previous: DeckDesign) => DeckDesign) => void;
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /** Puts a card's parts in the card around it. */
+  frame?: CardFrame;
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const card = variant === 'card';
@@ -965,6 +969,86 @@ export function DeckGenerator({
         '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
         'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
       );
+  // Using the draft: the page's pinned bar, or the card's footer.
+  const bar: InsertBarProps | undefined = draft && {
+    label: t('使用这份草稿', 'Use this draft'),
+    // The note describes the main action; an open confirmation says what it will do.
+    note: confirmAppend && !outdated ? undefined : insertNote,
+    // A card has 下载完整 PPT behind the main button's arrow.
+    secondary: card
+      ? undefined
+      : {
+          label: download.label,
+          icon: download.icon,
+          onClick: download.run,
+          disabled: exportBlocked,
+        },
+    primary: mainAction && {
+      label: mainAction.label,
+      icon: mainAction.icon,
+      disabled: mainAction.disabled,
+      onClick: (event) => mainAction.run(event.currentTarget),
+    },
+    alternatives: otherActions.map((action) => ({
+      kind: 'item' as const,
+      id: action.id,
+      label: action.label,
+      icon: action.icon,
+      disabled: action.disabled,
+      onSelect: () => action.run(insertMenu.current),
+    })),
+    menuLabel: t('更多使用方式', 'More ways to use this deck'),
+    toggleRef: insertMenu,
+    children: (
+      <>
+        {appended === 'check' && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || outdated}
+            onClick={() => setAppended(false)}
+          >
+            {t(
+              '已检查现有页面，重新选择插入位置',
+              'I checked the slides. Choose an insertion point again',
+            )}
+          </button>
+        )}
+        {confirmAppend && !outdated && (
+          <div className="ppt-confirm">
+            <p>
+              {anchorPage
+                ? t(
+                    `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
+                    `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
+                  )
+                : t(
+                    `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
+                    `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
+                  )}
+            </p>
+            <div className="button-row">
+              <button className="primary" disabled={busy} onClick={() => void exportTo('append')}>
+                {t('确认插入 ', 'Confirm insertion of ')}
+                {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
+              </button>
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmAppend(false);
+                  // Back where the insert started: the split toggle or the main button.
+                  requestAnimationFrame(() => confirmFrom.current?.focus());
+                }}
+              >
+                {t('返回预览', 'Back to preview')}
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    ),
+  };
   // The slide's review findings; its refine tool and fields below are their fixes.
   const findings = draft
     ? (deckFindings(draft).find((item) => item.index === page)?.reasons ?? [])
@@ -1285,7 +1369,7 @@ export function DeckGenerator({
       )}
     </div>
   );
-  return (
+  const flow = (
     <div className="ppt-flow">
       {toolbar}
       {!card && (
@@ -1756,93 +1840,11 @@ export function DeckGenerator({
               />
             </section>
           )}
-          <InsertBar
-            label={t('使用这份草稿', 'Use this draft')}
-            // The note describes the main action; an open confirmation says what it will do.
-            note={confirmAppend && !outdated ? undefined : insertNote}
-            // A card has 下载完整 PPT behind the main button's arrow.
-            download={
-              card
-                ? undefined
-                : {
-                    label: download.label,
-                    icon: download.icon,
-                    onClick: download.run,
-                    disabled: exportBlocked,
-                  }
-            }
-            primary={
-              mainAction && {
-                label: mainAction.label,
-                icon: mainAction.icon,
-                disabled: mainAction.disabled,
-                onClick: (event) => mainAction.run(event.currentTarget),
-              }
-            }
-            alternatives={otherActions.map((action) => ({
-              kind: 'item' as const,
-              id: action.id,
-              label: action.label,
-              icon: action.icon,
-              disabled: action.disabled,
-              onSelect: () => action.run(insertMenu.current),
-            }))}
-            menuLabel={t('更多使用方式', 'More ways to use this deck')}
-            toggleRef={insertMenu}
-          >
-            {appended === 'check' && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy || outdated}
-                onClick={() => setAppended(false)}
-              >
-                {t(
-                  '已检查现有页面，重新选择插入位置',
-                  'I checked the slides. Choose an insertion point again',
-                )}
-              </button>
-            )}
-            {confirmAppend && !outdated && (
-              <div className="ppt-confirm">
-                <p>
-                  {anchorPage
-                    ? t(
-                        `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
-                        `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
-                      )
-                    : t(
-                        `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
-                        `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
-                      )}
-                </p>
-                <div className="button-row">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void exportTo('append')}
-                  >
-                    {t('确认插入 ', 'Confirm insertion of ')}
-                    {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmAppend(false);
-                      // Back where the insert started: the split toggle or the main button.
-                      requestAnimationFrame(() => confirmFrom.current?.focus());
-                    }}
-                  >
-                    {t('返回预览', 'Back to preview')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </InsertBar>
+          {!card && bar && <InsertBar {...bar} />}
         </section>
       )}
       {card && foldedPlan}
     </div>
   );
+  return card ? frame({ bar, children: flow }) : flow;
 }
