@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 detailed here · phases 2–4 get their detail in this file before they are built
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 detailed here and built on `feat/porcelain-look` · phases 2–4 get their detail in this file before they are built
 
 ## Why
 

@@ -2,24 +2,25 @@
 name: TrioBridge AI / 三桥 AI
 description: One Office-native request box for Word, Excel, and PowerPoint, in porcelain indigo.
 colors:
+  ground: "#f4f6fb"
   bg: "#ffffff"
-  surface: "#f3f5fa"
-  surface-strong: "#e9edf4"
-  line: "#dde3ee"
+  surface: "#edf0f7"
+  surface-strong: "#e1e6f1"
+  line: "#e1e6f0"
   ink: "#18202f"
   muted: "#586178"
-  brand: "#23408e"
-  brand-hover: "#1b3373"
-  brand-tint: "#e8edf8"
+  brand: "#2447a8"
+  brand-hover: "#1b3786"
+  brand-tint: "#e9eefb"
   on-brand: "#ffffff"
-  danger: "#c2412d"
+  danger: "#b83a27"
   danger-tint: "#fdf1ee"
   warning: "#8a5a00"
   warning-bg: "#fff4e0"
   control-stroke: "#7a8399"
   mark-1: "#8fa8f0"
   mark-2: "#4a66b5"
-  mark-3: "#23408e"
+  mark-3: "#2447a8"
   host-word: "#185abd"
   host-excel: "#107c41"
   host-powerpoint: "#c43e1c"
@@ -39,7 +40,7 @@ typography:
   preview:
     fontSize: "15px"
     fontWeight: 400
-    lineHeight: 1.65
+    lineHeight: 1.7
   body:
     fontFamily: "'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif"
     fontSize: "14px"
@@ -55,10 +56,12 @@ typography:
     lineHeight: 1.45
   formula:
     fontFamily: "ui-monospace, SFMono-Regular, Consolas, monospace"
-    fontSize: "16px"
-    lineHeight: 1.65
+    fontSize: "15px"
+    lineHeight: 1.35
 rounded:
-  radius: "4px"
+  radius: "6px"
+  radius-card: "10px"
+  radius-small: "4px"
   circle: "50%"
 spacing:
   "4": "4px"
@@ -106,7 +109,7 @@ components:
   menu:
     backgroundColor: "{colors.bg}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.radius}"
+    rounded: "{rounded.radius-card}"
   message:
     backgroundColor: "{colors.surface}"
     textColor: "{colors.ink}"
@@ -114,12 +117,13 @@ components:
   card:
     backgroundColor: "{colors.bg}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.radius}"
+    rounded: "{rounded.radius-card}"
   segmented:
     backgroundColor: "{colors.surface-strong}"
     rounded: "{rounded.radius}"
   segmented-checked:
     backgroundColor: "{colors.bg}"
+    rounded: "{rounded.radius-small}"
 ---
 
 # Design System: TrioBridge AI / 三桥 AI
@@ -128,7 +132,7 @@ components:
 
 **Creative North Star: "A first-party Office pane"**
 
-The pane should look at home next to Word's own panes: Office-sized controls, 1px lines, 4px corners, system fonts, Fluent System Icons and no decorative chrome. One calm brand indigo is shared by Word, Excel and PowerPoint, like blue-and-white porcelain; vermilion marks only deletions and errors. The user chose this direction and palette; the visual design is in [docs/superpowers/specs/2026-12-04-workbench-redesign-design.md](docs/superpowers/specs/2026-12-04-workbench-redesign-design.md).
+The pane should look at home next to Word's own panes: Office-sized controls, system fonts, Fluent System Icons and no decorative chrome. One calm brand indigo is shared by Word, Excel and PowerPoint, like blue-and-white porcelain; vermilion marks only deletions and errors. White cards sit on a softly tinted ground, so depth comes from tone, and colour is kept for the next step. The user chose the direction and the indigo on 2026-12-04 ([visual design](docs/superpowers/specs/2026-12-04-workbench-redesign-design.md)) and this calmer look, "refined porcelain", on 2026-12-22 ([design and phases](docs/superpowers/specs/2026-12-22-porcelain-look-design.md)).
 
 Each app opens on one request box, as Microsoft 365 Copilot and ChatGPT for Office do. You type what you want or pick a starter. Send reads the selection, and the result comes back as a card in the conversation, where one click writes it. The user asked for this to make the add-in simpler to use. Its design and phases are in [docs/superpowers/specs/2026-12-13-one-assistant-box-design.md](docs/superpowers/specs/2026-12-13-one-assistant-box-design.md).
 
@@ -137,12 +141,14 @@ The confirmed identity is TrioBridge AI / 三桥 AI with Chinese as the primary 
 **Key Characteristics:**
 
 - System typography in six sizes and two weights.
-- White panes, quiet `surface` fills, 1px `line` dividers and indigo actions.
-- One request box: starters, then a conversation of requests and result cards.
+- Three layers: a tinted `ground`, white `bg` cards on it, and what floats over both.
+- One frame per thing: a result sits on its card, never in a box inside it.
+- One solid indigo button per card, for the write.
+- One request box, always in view at the bottom of the window: starters above it, then a conversation of requests and result cards.
 - Nothing is read before Send, and nothing is written before a click. Each sent message shows what was read.
 - Explicit read, written, error and focus states.
 - One centred column, at most 760px wide, in the pane and the desktop window. PowerPoint's More tools uses columns from 960px.
-- Light and dark, following Office; previews keep their output colours.
+- Light and dark, following Office; slides and charts keep their output colours.
 
 The frontmatter records the light theme. Every colour is a CSS custom property in `src/ui/tokens.css`, and `tests/design-tokens.test.ts` keeps colour literals out of every other stylesheet (slide and preview content lines are marked `token-exempt`).
 
@@ -150,11 +156,11 @@ The frontmatter records the light theme. Every colour is a CSS custom property i
 
 ### Brand
 
-`brand` (#23408E) carries primary buttons, links, the focus ring, insertions and "kept" checks; `brand-hover` darkens it, and `brand-tint` marks selection and checks. Text and icons on a brand fill use `on-brand`. There is no green in the UI: success uses the brand indigo. Office's own host colours (`host-word`, `host-excel`, `host-powerpoint`) appear only in host glyphs. The mark uses the ramp `mark-1` → `mark-3`.
+`brand` (#2447A8) carries primary buttons, links, the focus ring, insertions and "kept" checks; `brand-hover` darkens it, and `brand-tint` fills your messages, the starters' icon tiles, insertions and success notes. Text and icons on a brand fill use `on-brand`. There is no green in the UI: success uses the brand indigo. Office's own host colours (`host-word`, `host-excel`, `host-powerpoint`) appear only in host glyphs. The mark uses the ramp `mark-1` → `mark-3`.
 
 ### Neutral
 
-`ink` carries text and `muted` secondary text (AA on `bg` and `surface`). The pane is `bg`; bars, selected rows and quiet fills use `surface`, and pressed or segmented backgrounds `surface-strong`. `line` draws 1px dividers and control borders; inputs and selects add a `control-stroke` bottom edge, which meets 3:1.
+`ground` lies behind everything: the page, the header and the strip the request box sits on. `bg` fills what sits on it: cards, the request box, fields, menus and dialogs. `ink` carries text and `muted` secondary text, both AA on every fill. Quiet fills and hover use `surface`, pressed and segmented backgrounds `surface-strong`. `line` draws hairlines and borders; inputs and selects add a `control-stroke` bottom edge, which meets 3:1 on `ground` and `bg`.
 
 ### States
 
@@ -162,7 +168,7 @@ Errors and deletions use `danger` (on `danger-tint` for message bars); warnings 
 
 ### Dark theme
 
-Each token has a dark value under `:root[data-theme='dark']` (pane `#0F1524`, brand `#8FA8F0`, text on brand `#0F1524`), which `src/shell/theme.ts` sets before the first render. Inside Office the pane follows Office's theme: `officeTheme.isDarkTheme`, else the luminance of its body colour, else light; Word, Excel and PowerPoint raise no theme-change event, so the theme is read again when the pane regains focus. The pane never falls back to the system's theme, which can disagree with Office's. The browser demo and the standalone window follow `prefers-color-scheme` as it changes. Previews keep their output colours: an element marked `data-theme="light"` (a result card's preview box, slides and their thumbnails, the chart, the report, slide maps, the theme sample and the demo document) takes the light tokens, its own text colour and `color-scheme: light` inside a dark page. The select chevron is a token with a stroke for each theme.
+Each token has a dark value under `:root[data-theme='dark']` (ground `#131825`, cards `#1B2233`, brand `#9FB4F7`, text on brand `#131825`), which `src/shell/theme.ts` sets before the first render. Inside Office the pane follows Office's theme: `officeTheme.isDarkTheme`, else the luminance of its body colour, else light; Word, Excel and PowerPoint raise no theme-change event, so the theme is read again when the pane regains focus. The pane never falls back to the system's theme, which can disagree with Office's. The browser demo and the standalone window follow `prefers-color-scheme` as it changes. Text results follow the theme: rewrites, answers, formulas, reports and new sheets. Pictures of the output keep its colours: an element marked `data-theme="light"` (slides and their thumbnails, the chart, slide maps, the theme sample and the demo document) takes the light tokens, its own text colour and `color-scheme: light` inside a dark page. Formatted text comes from the converter that also writes to Word, with Word's colours inline; on screen `.word-rich-text` overrides them with the theme's, and what goes into Word is unchanged. The select chevron is a token with a stroke for each theme.
 
 **The Visible State Rule.** Retain the text and icon cues accompanying color:
 - the action button names what Send runs, and its menu checks the current action;
@@ -173,15 +179,15 @@ Each token has a dark value under `:root[data-theme='dark']` (pane `#0F1524`, br
 
 The stack is `"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif`; nothing is downloaded.
 
-- Sizes: 12 captions and notes; 13 secondary text; 14 body and controls; 15 document previews; 16 card titles and the header's page title; 20 dialog titles and the working copy's heading.
-- Weights 400 and 600 only. Line height 1.45; previews 1.65.
+- Sizes: 12 captions, notes and what goes with a message; 13 compact controls and secondary text; 14 body, controls, fields and card titles; 15 results; 16 the starters' heading and the header's page title; 20 dialog titles and the working copy's heading. Nothing is smaller than 12, except inside a drawing of a slide.
+- Weights 400 and 600 only: 600 for titles, field labels and the primary button. Line height 1.45; results 1.7.
 - `formula` uses a monospace stack. General document previews keep the system face even inside a `pre` element.
 
 ## Layout
 
-Below 960px (the task pane, 320–480px wide) a sticky 48px header holds the mark, the title 三桥 AI, 新对话 once there is a conversation, the model button and an overflow menu, over one column with 16px gutters. From 960px (the desktop window) the header is a 44px top bar: the mark, the app switcher in the browser demo, the title, then 新对话 and the model button, which share at most 220px, then Settings, Guide and the language on the right. Page labels collapse to icons below 1200px, or below 1400px when the bar also holds the demo's app switcher. Page content is at most 1260px wide with 24px by 32px padding. Message bars sit in the flow under the header and never cover content. The CSS body minimum is 280px; nothing scrolls sideways from 300px. Settings is a single column at most 760px wide.
+Below 960px (the task pane, 320–480px wide) a sticky 48px header holds the mark, the title 三桥 AI, 新对话 once there is a conversation, the model button and an overflow menu, over one column with 12px gutters (16px from 480px). From 960px (the desktop window) the header is a 44px top bar: the mark, the app switcher in the browser demo, the title, then 新对话 and the model button, which share at most 220px, then Settings, Guide and the language on the right. Page labels collapse to icons below 1200px, or below 1400px when the bar also holds the demo's app switcher. Page content is at most 1260px wide with 24px by 32px padding. Message bars sit in the flow under the header and never cover content. The CSS body minimum is 280px; nothing scrolls sideways from 300px. Settings is a single column at most 760px wide.
 
-The work page is one column, centred and at most 760px wide, with 12px gaps: a message bar when there is a notice, the demo note and sample picker in the browser demo, the starters or the conversation, then the request box. The box follows the starters until there is a conversation. From then on it is pinned to the bottom of the view over a 1px `line`, and the conversation scrolls under it. Cards keep their write buttons inside them, unpinned, because the box is what stays at the bottom. A new result shows whole between the header and the box, with its write buttons and quick refinements; one too tall for that shows from its title. A field that takes focus in a card moves clear of the box.
+The work page is one column, centred and at most 760px wide, with 12px gaps: a message bar when there is a notice, the demo note and sample picker in the browser demo, the starters or the conversation, then the request box. The column is as tall as the window, and the box is at its bottom from the first screen on, at every size the pane opens at; what scrolls behind it fades over 12px. In a pane too short for both, the starters scroll and the box doesn't. Cards keep their write buttons inside them, unpinned, because the box is what stays at the bottom. A new result shows whole between the header and the box, with its write buttons and quick refinements; one too tall for that shows from its title. A field that takes focus in a card moves clear of the box.
 
 A deck card splits once more from 960px: the selected slide and its filmstrip on the left, and that slide's inspector, 260px wide (300px from 1200px), on the right.
 
@@ -191,21 +197,21 @@ Long result text and target labels wrap. Confirmation comparisons stack at 600px
 
 ## Elevation & Depth
 
-Resting surfaces use 1px lines and tonal fills, never shadows. Menus and popovers use `--shadow-menu`; dialogs use `--shadow-dialog` over `--overlay`. Motion is limited to 120ms fades and slides (`--motion`) and is off under `prefers-reduced-motion`. Loading indicators rotate at one second per revolution.
+Depth comes from tone: white cards on the ground, each with a hairline and no shadow. Only what floats over the page casts one: the request box (`--shadow-lift`), menus and popovers (`--shadow-menu`), and dialogs (`--shadow-dialog` over `--overlay`). Finished results are flat on the ground, so the live card is the one that stands out. Motion is limited to 120ms fades and slides (`--motion`) and is off under `prefers-reduced-motion`. Loading indicators rotate at one second per revolution.
 
 ## Shapes
 
-Every corner is `--radius` (4px); only circles use 50%. Controls are 32px (compact) or 36px (default) tall on a 4px grid. The focus ring is 2px `brand` with a 1px offset. Borders, not lift or scale effects, define control edges.
+Three corners: `--radius` (6px) for controls, `--radius-card` (10px) for cards, the request box, menus and dialogs, and `--radius-small` (4px) for what sits inside a control, such as a segmented option. Only circles use 50%. Buttons, text fields and selects are 36px tall, compact controls 32px, and those on a line of text 24–28px. The focus ring is 2px `brand` with a 1px offset. Borders, not lift or scale effects, define control edges.
 
 ## Components
 
 ### Buttons
 
-The shell, the request box and the cards use the Office-sized controls in `src/ui`: primary (`brand` fill), secondary (a `line` border) and subtle (no border until hover) buttons, 36px tall or 32px compact, and icon buttons with a tooltip name. A split button pairs the main action with a chevron that opens the other choices as a menu; a long main label, such as a sheet name, ends in an ellipsis before anything wraps, and the menu opens above the button when there is no room below. Quick refinements (such as 更简短 or 求和) are compact secondary buttons under the live card; each sends 修改结果 with its words at once. Disabled buttons use opacity 0.48 and a not-allowed cursor. Every page's `.primary`, `.secondary` and `.danger` buttons are 36px, and PowerPoint's icon buttons 32px; a file picker drawn as a button is a label around a hidden file input and centres its text like a button.
+The shell, the request box and the cards use the Office-sized controls in `src/ui`: primary (`brand` fill), secondary (a `line` border) and subtle (no border until hover) buttons, 36px tall or 32px compact, and icon buttons with a tooltip name. A split button pairs the main action with a chevron that opens the other choices as a menu; a long main label, such as a sheet name, ends in an ellipsis before anything wraps, and the menu opens above the button when there is no room below. A split button is quiet, with a border instead of the fill, where its main action changes nothing, as an answer's 复制 does. Quick refinements (such as 更简短 or 求和) are 28px chips under the live card; each sends 修改结果 with its words at once. A primary button that can't be used yet is a `surface-strong` fill with `muted` text, and its split arrow turns secondary; other disabled buttons use opacity 0.48. All take a not-allowed cursor. Every page's `.primary`, `.secondary` and `.danger` buttons are 36px, and PowerPoint's icon buttons 32px; a file picker drawn as a button is a label around a hidden file input and centres its text like a button.
 
 ### Inputs / Fields
 
-Inputs and selects have a 44px minimum height, a `line` border with a `control-stroke` bottom edge, and a `bg` fill. Native select behavior is retained with a standard chevron and normalized appearance so WebKit respects the control height. Textareas resize vertically and use a 1.85 line height, except the request box and its pasted-text panel, which grow with their text instead of resizing, at 1.6: the request from two lines to eight, the pasted text from three to eight. Narrow document inputs use 16px type. A field inside its label reads at weight 400 under the label's 600. Disabled fields use muted text on `surface`; invalid fields have an error border plus an associated message. Over a length limit (4,000 characters for a request, 30,000 for pasted text), the text stays whole and a message says so.
+Inputs and selects are 36px tall, like the buttons beside them, with 14px type at every width, a `line` border with a `control-stroke` bottom edge, and a `bg` fill. Native select behavior is retained with a standard chevron and normalized appearance so WebKit respects the control height. Textareas resize vertically and use a 1.6 line height, except the request box and its pasted-text panel, which grow with their text instead of resizing: the request from two lines (one once there is a conversation) to eight, or as many as its example needs, the pasted text from three to eight. Checkboxes and radio buttons are 16px. A field inside its label reads at weight 400 under the label's 600. Disabled fields use muted text on `surface`; invalid fields have an error border plus an associated message. Over a length limit (4,000 characters for a request, 30,000 for pasted text), the text stays whole and a message says so.
 
 Model connection starts with a provider selector and API key. Presets fill the service name, endpoint and model without sending a request; the destination remains visible as wrapping help text. A single “连接并保存” action tests before saving. Advanced settings disclose editable names, endpoints, model IDs, timeouts and an offline save action. Custom profiles open these fields immediately; existing saved values remain intact. The saved-profile toolbar appears only after at least one profile exists. Changing the provider or endpoint clears its credential and remember-key choice.
 
@@ -219,15 +225,17 @@ In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each togg
 
 ### The request box
 
-**Starters.** While the conversation is empty, a muted line invites a start (选中文字后从这里开始，或直接输入要求; Excel: 选中数据后从这里开始，或直接提问; PowerPoint: 选中幻灯片后从这里开始，或直接输入要求). Under it, full-width starters sit on `surface` with a 1px `line` border, each a 600 label over one muted 12px line of description; hover takes `brand-tint` and a `brand` border.
-- Word: 改写润色, 提炼摘要, 翻译成英文 (Translate to Chinese in the English interface), 起草内容… and 写一份报告….
+**Starters.** While the conversation is empty, a 16px heading says how to begin (选中文字，然后输入要求; Excel: 选中数据，然后提问或输入要求; PowerPoint: 选中幻灯片，或直接说要做什么). Under it, one card holds a 44px row per starter: a Fluent icon in `brand` on a 28px `brand-tint` tile, the action's name, and a few muted words on what it does at the far end. Words that don't fit beside the name leave the row whole rather than being cut; they still describe the button to a screen reader.
+- Word: 改写润色, 提炼摘要, 翻译成英文 (Translate to Chinese in the English interface), 起草内容… and 写报告….
 - Excel: 写公式…, 解释公式, 分析数据 and 新建表格….
 - PowerPoint: 做一份 PPT… and 修改选中的页.
 - Every app ends with 对话… (Chat…), which answers without reading the document.
 
+**One name per action.** A starter, the action menu, the sent message and 换成… all use the task's `label` (`src/core/tasks.ts`), in sentence case in English; … marks a starter that waits for words. The tuned prompts were written with some older names, which stay in `promptName`: changing a label never changes a prompt, and `tests/task-names.test.tsx` holds both.
+
 Rewrite, summarize, translate, explain and analyze send at once with the selection. The others set the action and wait for words, with an example as the placeholder.
 
-**The box.** One field with a 1px `line` border, a `control-stroke` bottom edge and a `brand` border while focused. It holds the attachments, the words, and a row of controls: "+" (添加内容), the action button, 先列提纲 (Outline first) for a report, and 发送 (Send), primary, at the end. While a request runs, Send becomes 停止 (Stop). Enter sends and Shift+Enter adds a line; input-method composition is respected. A mouse click on Send or Stop leaves the caret in the box. Its label is 输入要求 (Your request).
+**The box.** A `bg` card with `--shadow-lift`, a 1px `line` border and a `brand` border while focused. It holds the attachments, the words, and a row of controls: "+" (添加内容), the action button, 先列提纲 (Outline first) for a report, and Send at the end, a 32px button with an arrow, named 发送: a quiet `surface` fill until there is something to send, then `brand`. While a request runs, it becomes 停止 (Stop), with its label. Enter sends and Shift+Enter adds a line; input-method composition is respected. A mouse click on Send or Stop leaves the caret in the box. Its label is 输入要求 (Your request).
 
 **The action button** names what Send runs:
 - 自动 (Auto) by default: the words choose the action, with no model call;
@@ -236,42 +244,43 @@ Rewrite, summarize, translate, explain and analyze send at once with the selecti
 
 Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it, such as 要怎么改？例如：再短一点 for Refine.
 
-**"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as panels above the box, on `surface` with a 600 label and a remove button. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
+**"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as cards above the box, with a 600 label and a remove button; together they scroll within the room above the box, so it stays whole. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
 
-**No model.** The starters give way to a `surface` box with one sentence and one button: 连接你的模型后即可开始。 and 添加模型 (Add a model). While shared settings load, or when the local model service isn't ready, the sentence says so and the button opens 模型设置. The request box is disabled until a model is ready.
+**No model.** The starters give way to a card with one sentence and one button: 连接你的模型后即可开始。 and 添加模型 (Add a model). While shared settings load, or when the local model service isn't ready, the sentence says so and the button opens 模型设置. The request box is disabled until a model is ready.
 
 ### The conversation
 
-**Your message** sits on the right, on `surface`, at most 85% wide:
-- the action that ran, in 12px 600 `brand`, such as 改写润色, 翻译 → 英语 or 追问;
-- your words;
-- chips for what was read, such as 选区 · 240 字 or 销售汇总!A1:D5 · 5 行 × 4 列, each opening a read-only view of exactly that text;
-- chips for attached files and, on a follow-up, the earlier questions sent with it (含前 2 轮问答).
+**Your message** sits on the right: your words in a `brand-tint` bubble, at most 88% wide, over one muted 12px line of what went with them:
+- the action that ran, such as 改写润色, 翻译 → 英语 or 追问. A request sent without words shows it as the bubble instead, once;
+- what was read, such as 选区 · 240 字 or 销售汇总!A1:D5 · 5 行 × 4 列, which opens a read-only view of exactly that text under the message;
+- attached files and, on a follow-up, the earlier questions sent with it (含前 2 轮问答);
+- on the live request, ⋯.
 
-A read error shows under the message in `danger` with an icon, and 重试 (Try again) reads again. In PowerPoint, when slides rather than text were selected, 改为修改选中的页 sits beside it. The live request's ⋯ offers 换成… (Redo as…): the same words as another action, read afresh.
+A read error shows under the message in `danger` with an icon, and 重试 (Try again) reads again. In PowerPoint, when slides rather than text were selected, 改为修改选中的页 sits beside it. ⋯ offers 换成… (Redo as…): the same words as another action, read afresh.
 
-**The thread** is a log (`role="log"`, `aria-live="polite"`) of runs, 16px apart. Only the latest run is live; a new request freezes it first. A finished run keeps its messages and folds its result to one line on `surface` with a 1px border: its title and what became of it (已写入, 已复制 or 未使用), with 展开 (Show) and 复制 (Copy). Earlier answers stay open in full, formatted as their card showed them, with Copy. 新对话 clears the thread. Nothing in the conversation is saved to browser storage.
+**The thread** is a log (`role="log"`, `aria-live="polite"`) of runs, 16px apart. Only the latest run is live; a new request freezes it first. A finished run keeps its messages and folds its result to one line on the ground, inside a hairline: its title and what became of it (已写入, 已复制 or 未使用), with 展开 (Show) and 复制 (Copy). Earlier answers stay open in full, formatted as their card showed them, with Copy. 新对话 clears the thread. Nothing in the conversation is saved to browser storage.
 
 ### Result cards
 
-**The card.** A result card is a region named by its title: a `bg` fill, a 1px `line` border, 4px corners and 12px padding. Its header holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 16px 600, the count in muted 13px (“7 处修改”, “2 节 · 1 张表”) and the status: 已写入 on `brand-tint`, or 待修正 on `warning-bg`. On the right sit the view switch for a rewrite and 编辑 (Edit). Editing works through 完成编辑, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON. A muted line under the header names the model, or says 固定演示样例 · 未调用 AI in the demo. While generating, the card says 正在生成… and the model, and Send becomes Stop. A failed or stopped request shows as a message bar on the card with 重试, and a failed refinement keeps the result it was refining.
+**The card.** A result card is a region named by its title: a `bg` fill, a 1px `line` border, 10px corners and 14px padding. Its header, one row in a 360px pane, holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 14px 600, the count in muted 12px (“7 处修改”, “2 节 · 1 张表”), then the view switch for a rewrite and 编辑 (Edit) as an icon. Once written, 已写入 on `brand-tint` takes the count's place; 待修正 sits on `warning-bg`. Editing works through 完成编辑, which is the same button so the keyboard keeps its place, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON. While generating, the card says 正在生成… and the model, and Send becomes Stop. A failed or stopped request shows as a message bar on the card with 重试, and a failed refinement keeps the result it was refining.
 
-**The preview box.** The result sits in one box: `bg` (light even in a dark page), a 1px `line` border, 4px corners and 12px by 16px padding, holding 15px text at 1.65. It is at most 560px tall and scrolls inside, except tracked changes, which flow with the card so a change's menu is never cut off. While editing, the box steps back and the editors bring their own fields. Its keyboard-visible outline is the 2px `brand` focus ring, as on every other control.
+**The result** sits on the card with no box of its own: 15px text at 1.7, with at least 84% of a 360px pane. It is at most 560px tall and scrolls inside the card, except tracked changes, which flow with it so a change's menu is never cut off. Under it, evenly spaced, come the figure checks and then where it came from: the model, or 固定演示样例 · 未调用 AI in the demo. Its keyboard-visible outline is the 2px `brand` focus ring, as on every other control.
 
-**Tracked changes.** A plain-text rewrite opens as tracked changes against the text it was made from, like Word's Review tab: deletions struck through in `danger`, insertions underlined in `brand`, each change a button that offers 接受 / 拒绝 (all start accepted; the header then counts “接受 3 / 4 处修改”). A 修订 | 最终稿 switch shows the merged text; formatted results and rewrites with too many changes show the final version only, with the reason beside the switch. Copy, download, the write and refining all use the merged text, so a rejected change stays rejected in the next round, and rejecting every change disables writing. Under the result, a local figure check says whether the source's figures survived, or which figures are missing or new; it never calls the model.
+**Tracked changes.** A plain-text rewrite opens as tracked changes against the text it was made from, like Word's Review tab: deletions struck through in `danger`, insertions underlined in `brand` on `brand-tint`, each change a button that offers 接受 / 拒绝 (all start accepted; the header then counts “接受 3 / 4 处修改”). A 修订 | 最终稿 switch shows the merged text; formatted results and rewrites with too many changes show the final version only, with the reason under the header. Copy, download, the write and refining all use the merged text, so a rejected change stays rejected in the next round, and rejecting every change disables writing. Under the result, a local figure check says whether the source's figures survived, or which figures are missing or new; it never calls the model.
 
-**Formulas.** A formula names its target (公式目标：Sheet1!E2 · 表格 A1:D13) in the brand colour just above it. The target is the cell captured on Send, and the write goes there: the write button names it (写入 Sheet1!E2).
+**Formulas.** A formula reads as in Excel's formula bar: its cell on `surface`, *fx*, then the formula in `brand` monospace, which wraps inside the bar. The cell is the target captured on Send, and the write goes there: the message names it with the table around it (目标 Sheet1!E2 · 表格 A1:D13) and the write button in full (写入 Sheet1!E2). The standalone window reads no target, so its bar shows no cell.
 
-**The footer** ends the card: a group named 写入 (Write), over a 1px rule.
+**The footer** ends the card: a group named 写入 (Write).
 - The last action's message bar (copied, written, an error) sits at its top, beside the actions it reports on.
-- A split button holds the main write: 替换选区, 插入到光标处, 插入报告, 创建新工作表, 写入 Sheet1!E2 or 创建幻灯片. An answer's main action is 复制, and an answer never replaces the selection.
-- The other ways to use the result sit behind its arrow, 更多写入方式: 插入到光标处, 填充到下方…, 复制, and 下载文本 or 下载 JSON.
-- A subtle 放弃草稿 (Discard) on the right folds the run into the thread, as 未使用 unless it was written or copied, and returns focus to the box.
+- A split button holds the main write: 替换选区, 插入到光标处, 插入报告, 创建新工作表, 写入 Sheet1!E2 or 创建幻灯片. It keeps its whole name from 320px, giving up its icon first; only a long sheet name is shortened. An answer's main action is a quiet 复制, and an answer never replaces the selection.
+- 复制 (Copy) is an icon beside a main write.
+- The other ways to use the result sit behind the arrow, 更多写入方式: 插入到光标处, 填充到下方…, and 下载文本 or 下载 JSON.
+- A muted 放弃 (Discard) on the right folds the run into the thread, as 未使用 unless it was written or copied, and returns focus to the box.
 - A muted note under the row says what a write does where the button alone doesn't, such as where 创建幻灯片 puts its slides.
 
 **Writing.** The card is the preview, so the main write writes at once. The notice after it says how to reverse the write: Office Undo (已写入 Office。需要恢复时，请使用 Office 撤销。), or for a new sheet, deleting the sheet. Only a formula over a filled cell, or 填充到下方…, asks first (see Write confirmation). After writing, the card says 已写入, its write buttons are disabled and the action returns to 自动. A write that fails keeps the card live and shows why.
 
-**Quick refinements** sit under the live card as compact secondary buttons, such as 更简短, 更正式 or 求和. Each sends 修改结果 with its words.
+**Quick refinements** sit under the live card as chips, such as 更简短, 更正式 or 求和. Each sends 修改结果 with its words.
 
 ### Structured document editing
 
@@ -279,13 +288,13 @@ Report previews use native heading, paragraph, list and table semantics. Tables 
 
 A new sheet's preview ends with its totals row (bold, over a heavier rule). Dropdown columns carry a brand ▾ in the header, and their values are listed under the table. The table editor's column inspector holds the column total and dropdown values beside the display format. Reports cite their files. A section's sources render as a small muted line under it (9pt #595959 in Word), and a references list closes the report. Both labels follow the report's language, not the interface's. With 先列提纲 on, a report starts as an outline in its card. The outline reuses the slide plan's pattern: heading, points, files, table, and move, add and remove. 按提纲生成报告 builds the report into the same card, and the outline folds under it as 报告提纲（N 节）. Visual editors retain the existing labeled-control vocabulary. Report sections expose titles, paragraphs, bullets and table cells. Slides expose title, one-bullet-per-line editing and page order controls. Excel tables use a grid with one keyboard tab stop and arrow-key cell navigation, followed by a typed cell editor; unapplied changes block completion and writing. “取消本轮编辑” restores the result from the start of that editing session. JSON editing remains an explicit alternative; downloads state their actual JSON/text format.
 
-Warnings use the documented amber foreground/background and always include explanatory text. Word document HTML deliberately uses neutral black headings, gray table borders and light blue table headers: document formatting is separate from the indigo application shell. These colors are intentional output styles, not UI drift.
+Warnings use the documented amber foreground/background and always include explanatory text. What goes into Word deliberately uses neutral black headings, gray table borders and light blue table headers: document formatting is separate from the indigo application shell. On screen the same text takes the theme's colours.
 
 Slide preview numbers reserve two nonshrinking characters so narrow Office panes keep `01` on one line. Template themes are read locally from a `.pptx` or `.potx`: the colour scheme through the master's colour map, the master background and title colour, the heading and body fonts, and the slide size. Because pptxgenjs writes one typeface per text run, each text box, list or table uses the template's East Asian font when its text contains CJK characters, and the Latin font otherwise. A template with master art (shapes outside placeholders, or a picture or gradient background) is also kept, without its own slides, in IndexedDB, and exported decks are built inside it: the rendered slides, notes, charts and media move into the template package with their relationship ids, and each slide points to the template's Title Only layout, or its Title Slide layout for covers and closing slides. Content is laid out on a virtual page the size of the union of the content layout's title and body placeholders and then moved into place, so it stays clear of the art; covers use the Title Slide's title and subtitle placeholders and the text colours they show there (the placeholder's own, else the master's text style through the layout's colour map). PowerPoint draws the art in the export; the preview approximates it from pictures, preset-shape fills, lines, text and groups, and skips what browsers cannot draw, such as EMF. Without art, the export is unchanged. Statement, agenda, section and comparison slides reuse the title, subtitle, bullets and columns fields (a comparison adds a recommended index), so parsing, planning, editing and the working copy handle them like the other slide types. Agenda items and comparison headings and points are limited by width rather than characters (30, 20 and 30 em, measured with the layout's own estimate, so about 30 Chinese or 50 English characters for items and points): the longest allowed content fits at readable sizes under a two-line title in either language, and the layout-overflow test checks that none of their text shrinks at those limits. Deck styles (classic, bold, minimal) are a theme field the layout reads: on content slides they change only decoration (the title rule or bar, card tints), never where text goes, so the fit checks hold in every style; bold and minimal covers, closing and section slides use the large-type block of statements and sections (with an accent fill in bold), which the layout-overflow test checks at the parse limits; inside a template frame nothing is filled, because the template's own layouts draw covers and section slides. Section numbers are computed from the deck at layout time, and inside a template section slides go on its Section Header layout, with the number before the name in its title placeholder. Native PowerPoint output estimates font sizes from the text and the space available before Office auto-fit, because PowerPoint does not reliably recompute auto-fit when a file opens; this also avoids the line-spacing compression observed with dense Chinese text. Lines are estimated word by word for Latin text and per character for CJK text. Lists, metric cards and process steps take the largest size in their range that fits with a margin, then without it, and only then rely on auto-fit. Each list is one text box of bullet paragraphs, so it edits as a list. A two-line title gets the narrowest box that keeps it on two lines, so the lines come out about equally long. Dense-content guidance remains visible because font metrics and templates differ. Structured Word reports start in a new paragraph so their heading styles do not affect existing text.
 
 ### PowerPoint cards
 
-PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header (title, count, 已写入), running line, error bar with 重试 and last notice, ending with 放弃草稿.
+PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header (title, count, 已写入), running line, error bar with 重试 and last notice, ending with 放弃.
 
 **The plan card.** 做一份 PPT sends for a slide plan, titled 页面规划 with its page count. Each slide is a compact row: its number and actions on the first line, then the takeaway, the layout (with its data and picture choices) and the points at full width. Under the rows sit 按规划生成整套 PPT (primary), 重新规划 and 恢复上一版规划. Under the header, a toolbar of subtle toggles, 整稿工具, holds 设计 (Design); the open toggle takes the `surface-strong` fill. 设计 is one panel with three sections, 模板, 样式 and 尺寸 (fields at most 640px wide). A change there re-renders the preview and calls no model.
 
@@ -314,7 +323,7 @@ After applying, it says what was applied (已应用 N 项改动), and the next r
 
 ### More tools
 
-PowerPoint's full tools are a page inside the pane, opened from + › 更多工具…. It has 返回对话 (Back to conversation), the title 更多工具 and a segmented switch: 页面工具 (Slide tools), 工作副本 (Working copy) and 图表工具 (Chart builder). It stays as it was when you go back, and uses the page's full width (see Layout).
+PowerPoint's full tools are a page inside the pane, opened from + › 更多工具…. It has 返回对话 (Back to conversation), the title 更多工具 and a segmented switch: 页面工具 (Slide tools), 工作副本 (Working copy) and 图表工具 (Chart builder). The open tool sits on a card. It stays as it was when you go back, and uses the page's full width (see Layout).
 
 **Toolbar.** 页面工具 shows 直接改文字, 快速换主题 and 优化布局 once slides are read; where the host can't apply a theme, a line under the toggles says so and how to get one.
 
@@ -326,15 +335,15 @@ PowerPoint's full tools are a page inside the pane, opened from + › 更多工�
 
 ### Settings and Guide
 
-**Settings** reads as sections under headings, each under a 1px line, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接 (the service, the key, Advanced as a disclosure, and 连接并保存), 配置管理 (import, export and delete) and 关于 (the version). From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
+**Settings** reads as one card per section, each under its heading, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接 (the service, the key, Advanced as a disclosure, and 连接并保存), 配置管理 (import, export and delete) and 关于 (the version). From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
 
-**Guide** has no hero: four numbered steps (连接模型, 提供上下文, 提问, 检查后写入), then short sections under 1px lines (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
+**Guide** has no hero: four numbered steps on one card (连接模型, 提供上下文, 提问, 检查后写入), then a card for each short section (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
 
 **Empty states** are one sentence with the next action, such as 页面工具's 读取页面后，填写编辑要求并生成修改方案。
 
 ### Cards / Containers
 
-The page has no card around it: 1px lines and spacing separate its parts. The conversation's containers are few and flat: your message on `surface`; a result card as a 1px `line` border on `bg` with 12px padding; finished results, earlier answers and the panels above the box on `surface` with a 1px border. Inside a result card the preview is the one box (see Result cards).
+The page itself has no card. On its ground sit the starters, the live result, the request box and the panels above it, the settings and guide sections and the open tool, each a `bg` card with a hairline and 10px corners. Finished results and earlier answers keep the hairline and lose the fill. Nothing inside a card gets a frame of its own unless it is a control, a picture or a table; the formula bar is a control.
 
 ### Write confirmation
 
@@ -347,12 +356,14 @@ In Word and Excel, only a formula asks before writing: when its target cell alre
 - **Do** use the tokens in `src/ui/tokens.css`; never write a colour literal in another stylesheet.
 - **Do** retain labels, icons, and focus outlines alongside color states.
 - **Do** read nothing before Send, and show on each sent message what was read.
-- **Do** keep the request box in reach: pinned under the conversation, never covering a focused field.
+- **Do** keep the whole request box in view from the first screen on, and never let it cover a focused field.
+- **Do** give each action one name, and keep the name the model is sent in `promptName`.
 - **Do** keep long confirmation content scrollable and keyboard-focusable.
 
 ### Don't:
 
-- **Don't** add shadows to resting surfaces or corners other than 4px.
+- **Don't** add shadows to anything that doesn't float, or corners other than the three.
+- **Don't** frame a result inside its card, or put a second solid indigo button on it.
 - **Don't** replace document preview text with monospace unless it is a formula.
 - **Don't** present pending output with the applied-state label before a write succeeds.
 - **Don't** write without a click, and don't ask before every write: only a formula over a filled cell, 填充到下方… and slide structure changes ask first.

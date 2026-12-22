@@ -127,6 +127,7 @@ describe('design tokens', () => {
       ['muted', 'ground'],
       ['muted', 'bg'],
       ['muted', 'surface'],
+      ['muted', 'surface-strong'],
       ['muted', 'brand-tint'],
       ['brand', 'ground'],
       ['brand', 'bg'],

@@ -304,6 +304,35 @@ test('POWERPOINT.md quotes the quick-theme button as the app labels it', () => {
   assert.ok(read('docs/POWERPOINT.md').includes('「更新整稿预览」'));
 });
 
+// DESIGN.md's frontmatter states the light theme's values; the app takes them from tokens.css.
+test('DESIGN.md states the colours and corners the app uses', () => {
+  const css = read('src/ui/tokens.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const light = css.slice(css.indexOf(':root,'), css.indexOf(":root[data-theme='dark']"));
+  const token = (name) => new RegExp(`--${name}:\\s*([^;]+);`).exec(light)?.[1].toLowerCase();
+  const design = read('DESIGN.md').split('\n---\n')[0];
+  const block = (name) => {
+    const lines = design.slice(design.indexOf(`\n${name}:\n`) + name.length + 3).split('\n');
+    const end = lines.findIndex((line) => !line.startsWith('  '));
+    return lines
+      .slice(0, end < 0 ? undefined : end)
+      .map((line) => /^ {2}"?([a-z0-9-]+)"?: "([^"]+)"$/.exec(line))
+      .filter(Boolean)
+      .map(([, key, value]) => [key, value.toLowerCase()]);
+  };
+  const named = [...block('colors'), ...block('rounded')].filter(([key]) => token(key));
+  for (const key of ['ground', 'bg', 'surface', 'line', 'muted', 'brand', 'brand-tint', 'danger'])
+    assert.ok(
+      named.some(([name]) => name === key),
+      `DESIGN.md should state ${key}`,
+    );
+  for (const key of ['radius', 'radius-card', 'radius-small'])
+    assert.ok(
+      named.some(([name]) => name === key),
+      `DESIGN.md should state ${key}`,
+    );
+  for (const [key, value] of named) assert.equal(value, token(key), `DESIGN.md's ${key}`);
+});
+
 test("the add-in's description in Office has no Generate preview or Confirm write", () => {
   const description = /<Description DefaultValue="([^"]*)"/.exec(read('manifest.xml'))[1];
   for (const term of ['生成预览', '确认写入']) {
