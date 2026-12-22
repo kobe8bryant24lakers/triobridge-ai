@@ -29,7 +29,7 @@ An audit of v0.17.4 in the browser build, in the real pane at 360px unless noted
 
 ## Non-goals
 
-- No change to prompts, model requests, file reading, the PPTX builder or what is written to Office.
+- No change to task prompts, model requests, file reading, the PPTX builder or what is written to Office.
 - No word-by-word replies. Every request is sent with `stream: false`, and a reply crosses four transports (direct, the development proxy, the local service, the native window), so that is a project of its own.
 - No new icon artwork beyond recolouring, no illustrations, no remote fonts.
 
@@ -116,7 +116,9 @@ The starter, the action menu, the message and 换成… all use the task's label
 
 English labels take sentence case throughout: *Explain a formula*, *Make a deck*, *Change selected slides*, *Presentation outline*, *Rewrite slide text*, *Organize key points*.
 
-**The model still gets the old names.** `buildMessages` sends the label as `task`, and refining quotes it for a request sent without words. Each task keeps that name in `promptName`, so no prompt changes; a test pins every one of them in both languages.
+**The model still gets the old names.** `buildMessages` sends the label as `task`, and refining quotes it for a request sent without words. Each task keeps that name in `promptName`, so no task's prompt changes; a test pins every one of them in both languages.
+
+One prompt does follow the screen: the guidance behind questions about the add-in (`generalInstruction`) quotes button names, so its English says *Make a deck* and *Change selected slides*.
 
 ### Messages
 
@@ -147,7 +149,7 @@ Text, answers, formulas, reports and tables follow the theme. Slides, charts, sl
 2. The box keeps its place when a conversation starts.
 3. A rewrite's text gets at least 84% of a 360px pane.
 4. The result header is one row at 360px in both languages, before and after writing.
-5. Every task has one label. Every prompt is byte-for-byte what v0.17.4 sent.
+5. Every task has one label. Every task's prompt is byte-for-byte what v0.17.4 sent, and the guidance changes only in the two button names it quotes.
 6. AA holds in both themes on the work page, Settings, the guide, answers and the deck. Nothing scrolls sideways from 300px.
 7. In dark mode a text result, an answer and a formula have a dark background and a slide keeps its own.
 8. All existing keyboard, focus, write and refine tests pass, changed only where a label or a structure above changed.
