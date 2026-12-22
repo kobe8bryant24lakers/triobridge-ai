@@ -61,6 +61,25 @@ describe('Charts on the PowerPoint layout', () => {
     expect(bar().getByRole('spinbutton', { name: '插在第几页之后' })).toBeInTheDocument();
   });
 
+  it('charts data pasted over a wider table', async () => {
+    setup();
+    paste('月份\t营收\t成本\n一月\t128\t60\n二月\t156\t70');
+    await userEvent.click(screen.getByRole('checkbox', { name: '成本' }));
+    // The new data has no third column to choose or to leave out.
+    paste('月份\t营收\n三月\t90\n四月\t95');
+    expect(bar().getByRole('button', { name: '插入可编辑图表' })).toBeEnabled();
+    expect(screen.queryByText(/^请选择分类列/)).toBeNull();
+  });
+
+  it('names its categories from the first column when theirs is gone', async () => {
+    setup();
+    paste('营收\t成本\t月份\n128\t60\t一月\n156\t70\t二月');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: '分类列' }), '月份');
+    await userEvent.click(screen.getByRole('checkbox', { name: '营收' }));
+    paste('月份\t营收\n三月\t90\n四月\t95');
+    expect(bar().getByRole('button', { name: '插入可编辑图表' })).toBeEnabled();
+  });
+
   it('offers only the download where PowerPoint cannot insert', () => {
     setup(false);
     paste();

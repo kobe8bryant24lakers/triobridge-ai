@@ -132,6 +132,8 @@ export function DataChart({
   // Data taken from text: the figures the text doesn't have. Undefined until there is any.
   const [stray, setStray] = useState<string[]>(),
     [editingData, setEditingData] = useState(false);
+  // How many columns the data had when it was last a whole table.
+  const columnCount = useRef(0);
   const dataField = useRef<HTMLTextAreaElement>(null),
     editButton = useRef<HTMLButtonElement>(null);
   const [columns] = useState(() => {
@@ -245,6 +247,30 @@ export function DataChart({
     setConfirm(false);
     setReason('');
   }
+  /**
+   * New rows for the data, typed or pasted. Columns that went are no longer charted, and one
+   * added to data from text is, as the ones it came with were.
+   */
+  function changeRows(value: string) {
+    setPasted(value);
+    reset();
+    let count: number;
+    try {
+      count = tableFromText(value).headers.length;
+    } catch {
+      // Half typed. The columns settle once it is a table again.
+      return;
+    }
+    const added = prose ? count - (columnCount.current || count) : 0;
+    columnCount.current = count;
+    const names = category < count ? category : 0;
+    const next = [
+      ...series,
+      ...Array.from({ length: Math.max(0, added) }, (_, i) => count - added + i),
+    ].filter((i) => i < count && i !== names);
+    setCategory(names);
+    setSeries(next.length ? next.slice(0, 6) : [names ? 0 : 1]);
+  }
   /** `words`, a card's request, go with its first recommendation, so it can follow them. */
   function recommendationMessages(words = '') {
     return materialMessages(
@@ -300,6 +326,7 @@ export function DataChart({
     setLengthInput('30');
     setCategory(0);
     setSeries(result.table.headers.slice(1).map((_, i) => i + 1));
+    columnCount.current = result.table.headers.length;
     setForm(result.form);
     setUnit(result.unit);
     setTitle(result.title);
@@ -619,10 +646,7 @@ export function DataChart({
             value={pasted}
             maxLength={60000}
             disabled={busy}
-            onChange={(e) => {
-              setPasted(e.target.value);
-              reset();
-            }}
+            onChange={(e) => changeRows(e.target.value)}
             placeholder={t(
               '月份\t华东\t华南\n1月\t128\t96\n2月\t156\t112\n3月\t184\t138',
               'Month\tEast\tSouth\nJanuary\t128\t96\nFebruary\t156\t112\nMarch\t184\t138',
@@ -971,10 +995,7 @@ export function DataChart({
           maxLength={60000}
           disabled={busy}
           spellCheck={false}
-          onChange={(e) => {
-            setPasted(e.target.value);
-            reset();
-          }}
+          onChange={(e) => changeRows(e.target.value)}
         />
       </label>
       <p className="field-help">

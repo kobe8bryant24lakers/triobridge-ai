@@ -428,6 +428,42 @@ describe('charts from plain text', () => {
     expect(within(card).queryByText(/没有在原文中找到/)).toBeNull();
   });
 
+  it('follows a column taken away or added by hand', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(
+      taken({
+        headers: ['季度', '直营', '加盟'],
+        rows: [
+          ['Q1', 10, 8],
+          ['Q2', 12, 9],
+        ],
+      }),
+    );
+    renderPpt();
+    say('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
+    const card = await chartCard();
+    await within(card).findByRole('heading', { name: '前三季度营收' });
+    const edit = async (value: string) => {
+      await user.click(within(card).getByRole('button', { name: '修改数据' }));
+      fireEvent.change(within(card).getByRole('textbox', { name: '图表数据' }), {
+        target: { value },
+      });
+      await user.click(within(card).getByRole('button', { name: '完成' }));
+    };
+    await edit('季度\t直营\nQ1\t10\nQ2\t12');
+    expect(rowsOf(card)[0]).toEqual(['季度', '直营']);
+    await edit('季度\t直营\t加盟\t线上\nQ1\t10\t8\t3\nQ2\t12\t9\t4');
+    expect(rowsOf(card)[0]).toEqual(['季度', '直营', '加盟', '线上']);
+    // A column left out in the settings stays out while the rows are put right.
+    await user.click(within(card).getByText('图表设置'));
+    await user.click(within(card).getByRole('checkbox', { name: '加盟' }));
+    await edit('季度\t直营\t加盟\t线上\nQ1\t11\t8\t3\nQ2\t12\t9\t4');
+    expect(rowsOf(card).slice(0, 2)).toEqual([
+      ['季度', '直营', '线上'],
+      ['Q1', '11', '3'],
+    ]);
+  });
+
   it('makes a table slide instead', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(
