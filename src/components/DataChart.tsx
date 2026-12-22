@@ -9,7 +9,7 @@ import {
   type ReactNode,
   type Ref,
 } from 'react';
-import { AlertCircle, CheckCheck, Download, PencilLine, Sparkles } from '../ui/icons';
+import { Download, Info, PencilLine, Sparkles } from '../ui/icons';
 import {
   CHART_FORMS,
   chartData,
@@ -21,7 +21,6 @@ import {
 } from '../presentation/charts';
 import { allTables } from '../presentation/content';
 import { chartColumns } from '../presentation/plan';
-import { figuresIn } from '../core/figures';
 import { materialMessages } from '../presentation/materials';
 import {
   parseTextChart,
@@ -57,9 +56,8 @@ import { MessageBar } from '../ui/MessageBar';
 import { useWideLayout } from '../shell/useWideLayout';
 import { AutoGrowTextarea } from '../ui/AutoGrowTextarea';
 import { Button } from '../ui/Button';
-import { cx } from '../ui/cx';
 import type { TextSource } from './assistant/powerpoint/read';
-import { figureList } from './workbench/figure-notes';
+import { TextDataNote } from './workbench/figure-notes';
 import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
 import { plainFrame, type CardFrame } from './presentation/card-frame';
 
@@ -944,31 +942,20 @@ export function DataChart({
   );
   // Where data from text came from, and whether its figures are there.
   const held = parsed.table ? strayFigures(parsed.table, '') : [];
-  const toCheck = (stray ?? []).filter((figure) => held.includes(figure));
-  const figures = (parsed.table?.rows ?? [])
-    .flatMap((row) => row.slice(1))
-    .reduce<number>((sum, cell) => sum + figuresIn(String(cell ?? ''), true).length, 0);
   const provenance = prose && parsed.table && (
     <div className="result-checks">
-      <p
-        className={cx('result-check', toCheck.length > 0 && 'result-check--warning')}
-        role="status"
-      >
-        {toCheck.length ? <AlertCircle size={16} /> : <CheckCheck size={16} />}
-        {demo
-          ? t('固定演示数据，未调用模型。', 'Fixed demo data. No model was called.')
-          : toCheck.length
-            ? t(
-                `请核对：${figureList(toCheck)} 没有在原文中找到，可能经过换算或合计。`,
-                `Check ${figureList(toCheck)}: not in the text. It may have been converted or added up.`,
-              )
-            : figures
-              ? t(
-                  `数据从${prose.name()}中整理，${figures} 个数字都能在原文中找到。`,
-                  `Taken from ${prose.name()}. ${figures === 1 ? 'Its one figure is' : `All ${figures} figures are`} in the text.`,
-                )
-              : t(`内容从${prose.name()}中整理。`, `Taken from ${prose.name()}.`)}
-      </p>
+      {demo ? (
+        <p className="result-check" role="status">
+          <Info size={16} />
+          {t('固定演示数据，未调用模型。', 'Fixed demo data. No model was called.')}
+        </p>
+      ) : (
+        <TextDataNote
+          table={parsed.table}
+          stray={(stray ?? []).filter((figure) => held.includes(figure))}
+          origin={prose.name()}
+        />
+      )}
     </div>
   );
   // Data from text can be put right by hand: the rows as text, which the chart follows.

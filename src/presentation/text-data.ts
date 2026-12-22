@@ -50,8 +50,7 @@ export function withTextTables(
   tables: MaterialTable[] | undefined,
 ): MaterialContext {
   if (!tables?.length) return context;
-  const before = context.materials.find((material) => material.id === TEXT_DATA)?.tables ?? [];
-  const now = new Map([...before, ...tables].map((table) => [table.id, table]));
+  const now = new Map([...textTables(context), ...tables].map((table) => [table.id, table]));
   return {
     ...context,
     materials: [
@@ -66,6 +65,10 @@ export function withTextTables(
     ],
   };
 }
+
+/** The tables taken from text that are already among the sources. */
+export const textTables = (context: MaterialContext): MaterialTable[] =>
+  context.materials.find((material) => material.id === TEXT_DATA)?.tables ?? [];
 
 /** What figures are checked against: the person's words and the text of the sources. */
 export function sourceText(context: MaterialContext, ...said: string[]): string {
@@ -206,11 +209,33 @@ export function parseTextTables(
   };
 }
 
-/** Added to a plan's or a deck's prompt when its texts hold figures. */
+/**
+ * Reads the tables a plan or a deck brings into its sources. `tableId` gives a slide's table the
+ * id it has there; `sourceIds` leaves out ids that name the text itself, which a slide can't
+ * cite; `used` is the tables its slides show.
+ */
+export function joinTextTables(value: unknown, context: MaterialContext) {
+  const { tables, ids } = parseTextTables(value ?? [], textTables(context));
+  const sources = withTextTables(context, tables);
+  return {
+    sources,
+    tableId: (id: unknown) => ids.get(id as string) ?? id,
+    sourceIds: (given: string[]) => given.filter((id) => id !== TEXT_DATA && !ids.has(id)),
+    used: (shown: (string | undefined)[]) =>
+      textTables(sources).filter((table) => shown.includes(table.id)),
+  };
+}
+
+/** The rule below, for a plan or a deck whose words or sources may hold figures. */
+export function textTablesRuleFor(context: MaterialContext, ...said: string[]): string {
+  return mayHaveFigures(sourceText(context, ...said)) ? textTablesRule() : '';
+}
+
+/** How a plan or a deck asks for charts and tables of the figures written in its texts. */
 export function textTablesRule(): string {
   return t(
-    '\n要求或素材文字里写出的数字，也可以做成图表或表格：在顶层增加 "tables"（最多 4 张），格式 {"id":"text-1","name":"表名","headers":["季度","营收（万元）"],"rows":[["Q1",10],["Q2",12]]}，再在使用它的 chart 或 table 页填写这个 id 作为 tableId。第一列是分类，其余列是数值，单位写进表头，百分数写成 "88%" 且图表的 unit 写 %；数字照原文填写，不换算、不估算、不合计、不补全，原文没有的数据填 null。图表至少需要两个分类各有一个数值。用户要求图表或表格、而提供的表格里没有对应数据时，用这种方式，不要写“待补充”。',
-    '\nFigures written in the brief or in the text of the materials can also become a chart or a table: add a top-level "tables" (up to 4), each {"id":"text-1","name":"Table name","headers":["Quarter","Revenue ($M)"],"rows":[["Q1",10],["Q2",12]]}, and use that id as tableId on the chart or table slide that shows it. The first column names the categories and the others hold numbers, with their unit in the header; write percentages as "88%" and give that chart the unit %. Copy the numbers as written: never convert, estimate, add up or fill in, and use null for what the text does not give. A chart needs at least two categories with a value each. When the user asks for a chart or a table that no supplied table covers, do this instead of writing “To be confirmed”.',
+    '\n要求或素材文字里写出的数字，也可以做成图表或表格：在顶层增加 "tables"（最多 4 张），格式 {"id":"text-1","name":"表名","headers":["季度","营收（万元）"],"rows":[["Q1",10],["Q2",12]]}，再在使用它的 chart 或 table 页填写这个 id 作为 tableId，不受“只能使用提供的表格”限制。第一列是分类，其余列是数值，单位写进表头，百分数写成 "88%" 且图表的 unit 写 %；数字照原文填写，不换算、不估算、不合计、不补全，原文没有的数据填 null。图表至少需要两个分类各有一个数值。用户要求图表或表格、而提供的表格里没有对应数据时，用这种方式，不要写“待补充”。',
+    '\nFigures written in the brief or in the text of the materials can also become a chart or a table: add a top-level "tables" (up to 4), each {"id":"text-1","name":"Table name","headers":["Quarter","Revenue ($M)"],"rows":[["Q1",10],["Q2",12]]}, and use that id as tableId on the chart or table slide that shows it, as an exception to using supplied tables only. The first column names the categories and the others hold numbers, with their unit in the header; write percentages as "88%" and give that chart the unit %. Copy the numbers as written: never convert, estimate, add up or fill in, and use null for what the text does not give. A chart needs at least two categories with a value each. When the user asks for a chart or a table that no supplied table covers, do this instead of writing “To be confirmed”.',
   );
 }
 

@@ -4,8 +4,11 @@ import { ToolSheet } from './presentation/ToolSheet';
 import { t } from '../i18n';
 import { WIDE } from '../presentation/render';
 import { titleFit } from '../presentation/slide-scene';
-import type { DeckContent } from '../presentation/types';
-export function deckFindings(deck: DeckContent) {
+import type { DeckContent, DeckSlide } from '../presentation/types';
+import { figureList } from './workbench/figure-notes';
+
+/** `stray` gives the figures of a slide's data that the text they came from doesn't have. */
+export function deckFindings(deck: DeckContent, stray?: (slide: DeckSlide) => string[]) {
   const seen = new Set<string>();
   return deck.slides.flatMap((slide, index) => {
     const reasons: string[] = [];
@@ -26,6 +29,14 @@ export function deckFindings(deck: DeckContent) {
         t('与前页标题重复，明确这页的作用', 'Differentiate this slide from the earlier one'),
       );
     seen.add(normalized);
+    const toCheck = stray?.(slide) ?? [];
+    if (toCheck.length)
+      reasons.push(
+        t(
+          `核对 ${figureList(toCheck)}：没有在原文中找到`,
+          `Check ${figureList(toCheck)}: not in the text`,
+        ),
+      );
     if (slide.chart && !slide.chart.unit)
       reasons.push(t('确认图表是否需要标明单位', 'Check the chart unit'));
     const bullets = [...(slide.bullets || []), ...(slide.columns || []).flatMap((c) => c.bullets)];
@@ -37,15 +48,17 @@ export function deckFindings(deck: DeckContent) {
 }
 export function DeckReview({
   deck,
+  stray,
   busy,
   onSelect,
 }: {
   deck: DeckContent;
+  stray?: (slide: DeckSlide) => string[];
   busy: boolean;
   onSelect: (n: number) => void;
 }) {
   const [open, setOpen] = useState(false),
-    items = deckFindings(deck);
+    items = deckFindings(deck, stray);
   return (
     <div className="deck-review">
       <button
