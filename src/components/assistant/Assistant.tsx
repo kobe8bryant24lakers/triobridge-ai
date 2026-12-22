@@ -121,6 +121,7 @@ import {
   resultCount,
   resultText,
   resultTitle,
+  refineExample,
   taskPlaceholder,
   writeOptions,
 } from './result-meta';
@@ -406,7 +407,7 @@ export function Assistant({
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
     action.id === 'refine'
-      ? t('要怎么改？例如：再短一点', 'e.g. make it shorter')
+      ? refineExample(live?.card?.kind)
       : action.id === 'followup'
         ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
         : taskPlaceholder(action.id, host);

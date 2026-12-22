@@ -122,17 +122,21 @@
 
 /* Action footer: the last action's message, what blocks or confirms the main one, then one row
    of buttons and what they do. It stays just above the request box while its card scrolls; what
-   passes behind it fades out. Its layer is over the box's, so its menu can open across it. */
+   passes behind it fades out. It lies under the box, whose menus open up over it, except while
+   it has the focus: then its own menu can open down over the box. */
 .action-footer {
   position: sticky;
   bottom: var(--composer-height, 0px);
-  z-index: 4;
+  z-index: 2;
   display: grid;
   gap: 8px;
   margin: 4px calc(-1 * var(--card-inset, 0px)) -12px;
   padding: 8px var(--card-inset, 0px) 12px;
   background: var(--bg);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+.action-footer:focus-within {
+  z-index: 4;
 }
 .action-footer::before {
   position: absolute;

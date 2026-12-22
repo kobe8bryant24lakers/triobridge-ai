@@ -312,12 +312,23 @@ textarea.assistant-input:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
-/* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
-   no second rule. */
-.ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
+/* A PowerPoint card: what it shows follows its header with no second rule. */
+.ppt-card :is(.slide-plan, .ppt-result) {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
+}
+/* Tools in the header share its row; an open one's sheet takes the row under it. */
+.result-header > .ppt-toolbar {
+  display: contents;
+}
+/* The last tool's artwork, not its hover fill, lines up with the text's edge. */
+.result-header .ppt-tool__toggle {
+  height: 32px;
+  min-height: 32px;
+  margin-inline-end: -8px;
+  padding: 0 8px;
+  font-size: 13px;
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

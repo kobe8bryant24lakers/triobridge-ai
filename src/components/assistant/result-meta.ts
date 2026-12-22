@@ -14,6 +14,7 @@ import type {
   TaskSpec,
   WriteKind,
 } from '../../core/types';
+import type { CardKind } from './powerpoint/actions';
 
 /** A formula's context: the table around its target, plus any selection that was read. */
 export function formulaSource(target: FormulaTarget, source: string) {
@@ -180,6 +181,20 @@ export function writeOptions(
     fill: task.output === 'formula' && Boolean(bridge.formulaTarget),
     copyPrimary: !primary,
   };
+}
+
+/** An example of a change to ask for: of a text result, or of what a PowerPoint card shows. */
+export function refineExample(kind?: CardKind): string {
+  switch (kind) {
+    case 'deck':
+      return t('要怎么改？例如：第 3 页换成对比', 'e.g. make slide 3 a comparison');
+    case 'slides':
+      return t('要怎么改？例如：标题再短一点', 'e.g. make the title shorter');
+    case 'chart':
+      return t('要怎么改？例如：换成折线图', 'e.g. make it a line chart');
+    default:
+      return t('要怎么改？例如：再短一点', 'e.g. make it shorter');
+  }
 }
 
 /** The example shown in an empty request box for a task, or for Auto. */

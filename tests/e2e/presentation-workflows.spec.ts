@@ -3,7 +3,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
 import { templateBytes } from '../template-fixture';
-import { buildDeck, chooseAction, openMoreTools, planDeck, send } from './shell-helpers';
+import { BUILD, buildDeck, chooseAction, openMoreTools, planDeck, send } from './shell-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -330,7 +330,7 @@ test("a company template sets the generated deck's colours and fonts", async ({ 
     buffer: Buffer.from(await templateBytes({ template: true })),
   });
   await expect(plan.getByText('正在使用模板：公司模板（16:9）')).toBeVisible();
-  await plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click();
+  await plan.getByRole('button', { name: BUILD }).click();
   const slide = page.getByRole('figure', { name: '第 1 页预览' });
   // The cover's accent band and its Chinese title follow the template.
   await expect(slide.locator('.slide-canvas-stage > div').first()).toHaveCSS(
@@ -343,7 +343,7 @@ test("a company template's logos and backgrounds come with the deck, after a rel
   page,
 }) => {
   const build = (plan: import('@playwright/test').Locator) =>
-    plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click();
+    plan.getByRole('button', { name: BUILD }).click();
   const cover = page.getByRole('figure', { name: '第 1 页预览' });
   const expectArt = async () => {
     // The title slide's picture background and the master's logo are drawn in the preview.

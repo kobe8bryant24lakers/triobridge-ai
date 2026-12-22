@@ -79,7 +79,7 @@ import { ThemeDesigner } from './ThemeDesigner';
 import { DeckReview, deckFindings } from './DeckReview';
 import { DraftLayout } from './DraftLayout';
 import { SlideRefinement } from './SlideRefinement';
-import { SlidePlan } from './SlidePlan';
+import { planBar, revealPlanSlide, SlidePlan } from './SlidePlan';
 import { DECK_STYLES, STYLE_HINTS, STYLE_LABELS, themeFonts } from '../presentation/design-themes';
 import {
   applyPlan,
@@ -296,7 +296,9 @@ export function DeckGenerator({
   const [plan, setPlan] = useState<DeckPlan>(),
     [planStamp, setPlanStamp] = useState(''),
     [previousPlan, setPreviousPlan] = useState<DeckPlan>(),
-    [planOpen, setPlanOpen] = useState(false);
+    [planOpen, setPlanOpen] = useState(false),
+    // The plan's one slide open to its fields.
+    [planSlide, setPlanSlide] = useState<number>();
   const planHeading = useRef<HTMLHeadingElement>(null);
   const focusPlan = useRef(false);
   useEffect(() => {
@@ -476,12 +478,14 @@ export function DeckGenerator({
     setConfirmAppend(false);
     setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
     setFollowUp('');
-    notify(
-      t(
-        `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
-        `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
-      ),
-    );
+    // A card's header says what it now holds.
+    if (!card)
+      notify(
+        t(
+          `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
+          `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
+        ),
+      );
   }
   async function generate() {
     await run(
@@ -517,13 +521,15 @@ export function DeckGenerator({
         setPlan(result);
         setPlanStamp(fingerprint);
         setPlanOpen(true);
+        setPlanSlide(undefined);
         setPlanTurns([{ instruction: brief, result: JSON.stringify(result) }]);
-        notify(
-          t(
-            `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
-            `Planned ${englishCount(result.slides.length, 'slide')}. Check each takeaway, layout and set of points, then build the deck.`,
-          ),
-        );
+        if (!card)
+          notify(
+            t(
+              `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
+              `Planned ${englishCount(result.slides.length, 'slide')}. Check each takeaway, layout and set of points, then build the deck.`,
+            ),
+          );
       },
       true,
     );
@@ -803,6 +809,16 @@ export function DeckGenerator({
     if (strip && selected && strip.scrollWidth > strip.clientWidth)
       strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }, [page, draft]);
+  const planActions =
+    plan &&
+    planBar({
+      plan,
+      context,
+      busy,
+      onBuild: () => void buildFromPlan(),
+      onReplan: () => void makePlan(),
+      onFix: (problem) => revealPlanSlide(problem, setPlanSlide),
+    });
   const slidePlan = plan && (
     <SlidePlan
       plan={plan}
@@ -810,9 +826,9 @@ export function DeckGenerator({
       busy={busy}
       outdated={planStamp !== fingerprint}
       canRestore={Boolean(previousPlan)}
+      open={planSlide}
+      onOpen={setPlanSlide}
       onChange={setPlan}
-      onBuild={() => void buildFromPlan()}
-      onReplan={() => void makePlan()}
       onRestore={() => {
         setPlan(previousPlan);
         setPreviousPlan(undefined);
@@ -820,7 +836,10 @@ export function DeckGenerator({
       headingRef={planHeading}
       // A plan card's header names the plan; folded under a deck, the plan names itself.
       heading={!card || Boolean(draft)}
-    />
+    >
+      {/* A plan card's footer holds its actions; anywhere else they end the plan. */}
+      {planActions && !(card && !draft) && <InsertBar {...planActions} />}
+    </SlidePlan>
   );
   // A card keeps the pane's one-column stage at every width: the thread column is narrow.
   const wideWindow = useWideLayout();
@@ -1369,9 +1388,11 @@ export function DeckGenerator({
       )}
     </div>
   );
+  // While a card shows its plan, 设计 is the one tool there is, in the card's header.
+  const planCard = card && !draft;
   const flow = (
     <div className="ppt-flow">
-      {toolbar}
+      {!planCard && toolbar}
       {!card && (
         <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
           {sources}
@@ -1846,5 +1867,10 @@ export function DeckGenerator({
       {card && foldedPlan}
     </div>
   );
-  return card ? frame({ bar, children: flow }) : flow;
+  if (!card) return flow;
+  return frame({
+    tools: planCard && toolbar,
+    bar: planCard ? planActions : bar,
+    children: flow,
+  });
 }

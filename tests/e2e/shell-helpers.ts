@@ -1,6 +1,6 @@
 // Navigation helpers for end-to-end tests. From 960px the header is a top bar with page
 // buttons; below it, pages and apps sit in a menu.
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 export const isWide = (page: Page) => (page.viewportSize()?.width ?? 1280) >= 960;
 
@@ -132,21 +132,27 @@ export async function chooseAction(page: Page, label: string | RegExp): Promise<
   await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 }
 
-const buildFromPlan = /^(按规划生成整套 PPT|Build deck from plan)$/;
+/** The plan's main button, which counts its slides: 按规划生成 8 页. */
+export const BUILD = /^(按规划生成 \d+ 页|Build \d+ slides)$/;
+
+/** Opens a slide's row in a plan, to its fields. */
+export async function openPlanSlide(plan: Locator, n: number): Promise<void> {
+  await plan.getByRole('button', { name: new RegExp(`^(第 ${n} 页|Slide ${n}) `) }).click();
+}
 
 /** PowerPoint: sends a deck request from the box and waits for its plan card. */
 export async function planDeck(page: Page, words: string) {
   await chooseAction(page, /^(做一份 PPT|Make a deck)$/);
   await send(page, words);
   const plan = page.getByRole('region', { name: /^(页面规划|Slide plan)$/ });
-  await expect(plan.getByRole('button', { name: buildFromPlan })).toBeEnabled();
+  await expect(plan.getByRole('button', { name: BUILD })).toBeEnabled();
   return plan;
 }
 
 /** PowerPoint: plans and builds a deck from the box, and returns the deck's card. */
 export async function buildDeck(page: Page, words: string) {
   const plan = await planDeck(page, words);
-  await plan.getByRole('button', { name: buildFromPlan }).click();
+  await plan.getByRole('button', { name: BUILD }).click();
   const deck = page.getByRole('region', { name: /^(演示稿|Deck)$/ });
   await expect(deck.getByRole('combobox', { name: /^(预览页面|Preview slide)$/ })).toBeVisible();
   return deck;

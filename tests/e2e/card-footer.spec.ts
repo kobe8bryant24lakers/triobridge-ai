@@ -1,7 +1,15 @@
 // A card's footer: its main action stays in the window, just above the request box, however
 // tall the card is, and gives way to whatever the box needs.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { planDeck, openPlus, send, startWith, useLanguage, useTestModel } from './shell-helpers';
+import {
+  openPlanSlide,
+  planDeck,
+  openPlus,
+  send,
+  startWith,
+  useLanguage,
+  useTestModel,
+} from './shell-helpers';
 
 const LONG = Array.from(
   { length: 40 },
@@ -74,25 +82,34 @@ test('the footer moves up with a growing box, and never over a panel', async ({ 
     .toBe(true);
 });
 
-test("a pinned footer's menu is whole in the window and takes a click", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 600 });
-  const { footer } = await longRewrite(page);
-  await footer.getByRole('button', { name: '更多写入方式' }).click();
-  const items = page.getByRole('menuitem');
+/** Every item of the open menu is whole in the window and takes a click at its middle. */
+async function expectWholeMenu(page: Page, height: number) {
+  const items = page.locator('[data-menu-entry]');
   await expect(items.first()).toBeVisible();
   for (const item of await items.all()) {
     const box = (await item.boundingBox())!;
     expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(600);
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
     expect(
       await item.evaluate((element) => {
-        const { left, top, width, height } = element.getBoundingClientRect();
-        return element.contains(document.elementFromPoint(left + width / 2, top + height / 2));
+        const { left, top, width, height: tall } = element.getBoundingClientRect();
+        return element.contains(document.elementFromPoint(left + width / 2, top + tall / 2));
       }),
     ).toBe(true);
   }
   await items.last().click();
   await expect(items.first()).toBeHidden();
+}
+
+test("a pinned footer's menu and the box's menus open over each other", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 600 });
+  const { footer } = await longRewrite(page);
+  await footer.getByRole('button', { name: '更多写入方式' }).click();
+  await expectWholeMenu(page, 600);
+  await page.getByRole('button', { name: /^操作：/ }).click();
+  await expectWholeMenu(page, 600);
+  await page.getByRole('button', { name: '添加内容' }).click();
+  await expectWholeMenu(page, 600);
 });
 
 test('a short card ends in its footer, with no gap under it', async ({ page }) => {
@@ -119,7 +136,8 @@ test('a focused field is clear of the footer and the box', async ({ page }) => {
   await page.goto('/?demo-host=powerpoint');
   const plan = await planDeck(page, '做一份季度经营汇报');
   const footer = plan.locator('.action-footer');
-  const field = plan.getByRole('textbox', { name: '第 5 页结论' });
+  await openPlanSlide(plan, 6);
+  const field = plan.getByRole('textbox', { name: '第 6 页结论' });
   // In the window, where a browser won't scroll to it on focus, but under the footer.
   await field.evaluate((element) => {
     const bar = element.closest('.result-area')!.querySelector('.action-footer')!;

@@ -77,10 +77,10 @@ describe("the general path's guidance", () => {
   it('knows that sending a deck request shows the slide plan, which then builds the deck', () => {
     const zh = generalInstruction('powerpoint', 'zh-CN');
     expect(zh).toContain('先出页面规划');
-    expect(zh).toContain('「按规划生成整套 PPT」');
+    expect(zh).toContain('「按规划生成」');
     const en = generalInstruction('powerpoint', 'en');
     expect(en).toContain('a slide plan comes first');
-    expect(en).toContain('Build deck from plan');
+    expect(en).toContain('then choose Build, which shows the slide count');
   });
 
   it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
