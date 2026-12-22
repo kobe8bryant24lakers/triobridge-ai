@@ -174,3 +174,31 @@ test('invalid-value errors do not become missing-field negotiation', async () =>
     assert.equal(calls, 1, message);
   }
 });
+
+test('a local process calls Anthropic without the header a page has to send', async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push([url, init.headers]);
+    return url.includes('/models/')
+      ? Response.json({ max_tokens: 1000 })
+      : Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] });
+  };
+  await sendModelRequest(
+    fetcher,
+    'https://api.anthropic.com/v1/messages',
+    'anthropic',
+    'some-model',
+    messages,
+    'synthetic-key',
+  );
+  assert.deepEqual(
+    calls.map(([url]) => url),
+    ['https://api.anthropic.com/v1/models/some-model', 'https://api.anthropic.com/v1/messages'],
+  );
+  for (const [, headers] of calls)
+    assert.deepEqual(headers, {
+      'Content-Type': 'application/json',
+      'anthropic-version': '2023-06-01',
+      'x-api-key': 'synthetic-key',
+    });
+});

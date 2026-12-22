@@ -4,8 +4,11 @@ import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import { ModelSettings } from '../src/components/ModelSettings';
 import { setUiLanguage } from '../src/i18n';
+import { MODEL_PRESETS } from '../src/core/model-presets';
 import { emptyProfile, PROFILE_KEY } from '../src/core/profile-store';
 import { openPage } from './helpers/shell';
+
+const OPENAI = MODEL_PRESETS.find(({ id }) => id === 'openai')!;
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -118,7 +121,7 @@ describe('quick model setup', () => {
     const [url, options] = fetcher.mock.calls[0];
     expect(url).toBe('https://api.openai.com/v1/chat/completions');
     expect(JSON.parse(options.body)).toMatchObject({
-      model: 'gpt-4.1-mini',
+      model: OPENAI.model,
       messages: [{ role: 'user', content: 'Reply with OK.' }],
     });
     const saved = localStorage.getItem(PROFILE_KEY)!;
@@ -127,7 +130,7 @@ describe('quick model setup', () => {
     await user.click(screen.getByRole('button', { name: '返回工作台' }));
     await user.click(screen.getByRole('button', { name: /^当前模型：/ }));
     expect(
-      screen.getByRole('menuitemradio', { name: 'OpenAI · gpt-4.1-mini' }),
+      screen.getByRole('menuitemradio', { name: `OpenAI · ${OPENAI.model}` }),
     ).toBeInTheDocument();
   });
 

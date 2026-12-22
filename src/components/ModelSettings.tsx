@@ -24,7 +24,7 @@ import {
   type SharedModelActions,
 } from '../core/profile-store';
 import { completionUrl, testConnection, validateProfile } from '../core/model-client';
-import { MODEL_PRESETS, presetFor, customFormatSuffix } from '../core/model-presets';
+import { MODEL_PRESETS, serviceOf, customFormatSuffix } from '../core/model-presets';
 import { officeError } from '../office/bridge';
 import type {
   ModelApiFormat,
@@ -32,6 +32,13 @@ import type {
   ProfileDetails,
   SharedModelProfile,
 } from '../core/types';
+
+/** This page's menu has one entry for a local model, another address, or another model. */
+function menuService(profile: ModelProfile) {
+  const service = serviceOf(profile);
+  const preset = MODEL_PRESETS.find(({ id }) => id === service);
+  return service && preset?.model !== profile.model ? 'custom' : service;
+}
 
 function ApiFormatField({
   profile,
@@ -164,8 +171,8 @@ function LocalModelSettings({
     ...(state.profiles.find((p) => p.id === state.activeId) || emptyProfile()),
   }));
   const [status, setStatus] = useState<SettingsStatus>();
-  const [provider, setProvider] = useState(() => presetFor(draft));
-  const [advanced, setAdvanced] = useState(() => presetFor(draft) === 'custom');
+  const [provider, setProvider] = useState(() => menuService(draft));
+  const [advanced, setAdvanced] = useState(() => menuService(draft) === 'custom');
   const [testing, setTesting] = useState(false);
   const [showApiKey, setShowApiKey] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -182,8 +189,8 @@ function LocalModelSettings({
   function selectProfile(profile: ModelProfile) {
     setShowApiKey(false);
     setDraft({ ...profile });
-    setProvider(presetFor(profile));
-    setAdvanced(presetFor(profile) === 'custom');
+    setProvider(menuService(profile));
+    setAdvanced(menuService(profile) === 'custom');
     setStatus(undefined);
     setDeleting(false);
   }
@@ -198,7 +205,7 @@ function LocalModelSettings({
         ...p,
         name: next.name,
         baseUrl: next.baseUrl,
-        apiFormat: 'openai',
+        apiFormat: next.apiFormat,
         model: next.model,
         apiKey: '',
         rememberKey: false,
@@ -416,7 +423,7 @@ function LocalModelSettings({
                     <>
                       {' '}
                       ·{' '}
-                      <a href={preset.docsUrl} target="_blank" rel="noreferrer">
+                      <a href={preset.modelsUrl} target="_blank" rel="noreferrer">
                         {t('服务说明', 'Service documentation')}
                       </a>
                     </>
@@ -675,7 +682,7 @@ function sharedProvider(profile: ModelProfile) {
       /* A new profile starts without an address. */
     }
   }
-  return presetFor(profile);
+  return menuService(profile);
 }
 
 function SharedModelSettings({
@@ -801,7 +808,7 @@ function SharedModelSettings({
         ...current,
         name: preset.name,
         baseUrl: preset.baseUrl,
-        apiFormat: 'openai',
+        apiFormat: preset.apiFormat,
         model: preset.model,
         apiKey: '',
       }));

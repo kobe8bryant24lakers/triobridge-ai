@@ -265,6 +265,14 @@ export async function sendModelRequest(
 ) {
   const target = requestEndpoint(endpoint, apiFormat, model, purpose);
   const { headers, body } = modelRequest(apiFormat, model, messages, key, purpose);
+  const anthropic =
+    apiFormat === 'anthropic' &&
+    !endpoint.startsWith('/') &&
+    new URL(endpoint).origin === 'https://api.anthropic.com';
+  // Anthropic refuses a page's requests unless the page says it is one: here the key is the
+  // person's own, on their own computer. A local process has nothing to declare.
+  if (anthropic && typeof window !== 'undefined')
+    headers['anthropic-dangerous-direct-browser-access'] = 'true';
   const completionHeaders =
     purpose === 'presentation-deck' && endpoint.startsWith('/model-proxy/')
       ? { ...headers, 'x-triobridge-purpose': purpose }
@@ -285,8 +293,7 @@ export async function sendModelRequest(
     });
   };
   if (apiFormat !== 'anthropic') return send();
-  if (!endpoint.startsWith('/') && new URL(endpoint).origin === 'https://api.anthropic.com')
-    return send(await modelOutputLimit(fetcher, endpoint, model, headers, signal));
+  if (anthropic) return send(await modelOutputLimit(fetcher, endpoint, model, headers, signal));
   const response = await send();
   // Never replay a successful (including partially generated) response, or a
   // rejection unrelated to the one required field that we can negotiate.

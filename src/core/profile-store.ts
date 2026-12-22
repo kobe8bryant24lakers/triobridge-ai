@@ -65,7 +65,8 @@ export const emptyProfile = (): ModelProfile => ({
   apiFormat: 'openai',
   model: '',
   apiKey: '',
-  timeoutSeconds: 60,
+  // Most models now think before they answer, and a reply comes back whole.
+  timeoutSeconds: 180,
   rememberKey: false,
 });
 
