@@ -6,20 +6,20 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 8px;
-  min-height: 36px;
+  min-height: 32px;
 }
 .result-header h2 {
   margin: 0;
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
 }
 .result-count {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
 }
 .result-status {
   padding: 0 6px;
-  border-radius: var(--radius);
+  border-radius: var(--radius-small);
   font-size: 12px;
   line-height: 20px;
   font-weight: 600;
@@ -35,10 +35,12 @@
 .result-header__spacer {
   flex: 1;
 }
+/* The last icon's artwork, not its hover fill, lines up with the text's edge. */
 .result-edit-controls {
   display: flex;
   flex-wrap: wrap;
   gap: 2px;
+  margin-inline-end: -8px;
 }
 .result-generating,
 .result-empty {
@@ -49,9 +51,11 @@
 .result-error .ui-button {
   margin-top: 6px;
 }
+/* What was checked, then where the result came from: quiet lines under it, evenly spaced. */
 .result-checks {
   display: grid;
   gap: 4px;
+  margin-top: 10px;
 }
 .result-check {
   display: flex;
@@ -59,15 +63,64 @@
   gap: 6px;
   margin: 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 .result-check svg {
-  margin-top: 2px;
+  margin-top: 1px;
   color: var(--brand);
 }
+.result-model {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.result-content + .result-model {
+  margin-top: 10px;
+}
 
-/* Action footer: the split button and Discard, the last action's message, and notes.
+/* A formula, as Excel's formula bar shows it: its cell, fx, then the formula, which wraps. */
+.formula-bar {
+  display: flex;
+  min-height: 40px;
+  overflow: hidden;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.formula-bar > * {
+  padding-block: 9px;
+  line-height: 20px;
+}
+.formula-bar-cell {
+  flex: none;
+  min-width: 44px;
+  padding-inline: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+}
+.formula-bar-fx {
+  flex: none;
+  padding-inline: 10px 8px;
+  color: var(--muted);
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 14px;
+  font-style: italic;
+}
+.formula-bar .formula-text {
+  flex: 1;
+  min-width: 0;
+  padding-right: 10px;
+  color: var(--brand);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 15px;
+}
+
+/* Action footer: the main write, Copy and 放弃, the last action's message, and notes.
    It stays pinned to the bottom of the view while the result scrolls under it. */
 .action-footer {
   position: sticky;
@@ -75,24 +128,39 @@
   z-index: 2;
   display: grid;
   gap: 8px;
-  margin-top: 16px;
-  padding: 12px 0;
+  padding: 14px 0 0;
   background: var(--bg);
-  border-top: 1px solid var(--line);
 }
 .action-footer__row {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
 /* A long target, such as a sheet name, shortens the main label before anything wraps. */
 .action-footer__row .ui-split-button {
   flex: 0 1 auto;
 }
+.action-footer__row .ui-icon-button {
+  flex: none;
+  width: 32px;
+}
 .action-footer__discard {
   flex: none;
-  margin-left: auto;
+  margin-inline: auto -8px;
+  padding-inline: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+/* In the narrowest pane the main write keeps its words and gives up its icon. */
+@media (max-width: 345px) {
+  .action-footer__row .ui-split-button__main {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
+  .action-footer__row .ui-split-button__main svg {
+    display: none;
+  }
 }
 .action-footer__note {
   margin: 0;
@@ -125,9 +193,13 @@
 }
 .markup-switch .ui-segmented__option {
   flex: 0 0 auto;
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 12px;
   white-space: nowrap;
 }
 .markup-reason {
+  margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
@@ -139,10 +211,10 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-size: 15px;
-  line-height: 1.65;
+  line-height: 1.7;
 }
 .markup-change {
-  border-radius: var(--radius);
+  border-radius: var(--radius-small);
   cursor: pointer;
 }
 .markup-change:hover {
@@ -158,8 +230,9 @@
 }
 .markup-change ins {
   color: var(--brand);
+  background: var(--brand-tint);
   text-decoration: underline;
-  text-decoration-thickness: 2px;
+  text-decoration-thickness: 1.5px;
   text-underline-offset: 3px;
 }
 .markup-change--rejected {

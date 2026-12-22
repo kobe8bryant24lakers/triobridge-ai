@@ -16,7 +16,7 @@ const COPY = {
     shorter: '更简短',
     footer: '写入',
     toggle: '更多写入方式',
-    discard: '放弃草稿',
+    discard: '放弃',
   },
   en: {
     rewrite: 'Rewrite',
@@ -118,7 +118,7 @@ test('keyboard path through the split button and the fill-down dialog', async ({
   const { result } = await sampleResult(page, 'excel', 'zh-CN');
   const toggle = result.getByRole('button', { name: '更多写入方式' });
   await expect(toggle).toBeVisible();
-  // Back from the box, past the refine chips and 放弃草稿, to the write menu.
+  // Back from the box, past the refine chips, 放弃 and 复制, to the write menu.
   for (let i = 0; i < 40 && !(await toggle.evaluate((el) => el === document.activeElement)); i++)
     await page.keyboard.press('Shift+Tab');
   await expect(toggle).toBeFocused();

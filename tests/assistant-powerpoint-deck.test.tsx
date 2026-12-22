@@ -194,7 +194,7 @@ describe('decks from the PowerPoint box', () => {
     await user.click(within(planCard()).getByRole('button', { name: '设计' }));
     await user.click(within(planCard()).getByRole('radio', { name: '醒目' }));
     expect(within(planCard()).getByRole('radio', { name: '醒目' })).toBeChecked();
-    await user.click(within(planCard()).getByRole('button', { name: '放弃草稿' }));
+    await user.click(within(planCard()).getByRole('button', { name: '放弃' }));
     expect(within(log()).getByRole('group', { name: '页面规划 · 未使用' })).toBeInTheDocument();
     say('再做一份年度总结 PPT');
     await waitFor(() => expect(takeaways(planCard())).toHaveLength(8));

@@ -65,6 +65,7 @@ import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
+import { Chip } from '../../ui/Chip';
 import {
   ChatAdd,
   Check,
@@ -1283,7 +1284,7 @@ export function Assistant({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  /** 放弃草稿: the run stays in the thread as a summary, and the box is ready for the next request. */
+  /** 放弃: the run stays in the thread as a summary, and the box is ready for the next request. */
   function discard() {
     if (operation.current) return;
     freezeLive();
@@ -1792,9 +1793,13 @@ export function Assistant({
   }
   const editControls = task && (
     <div className="result-edit-controls">
+      {/* One button for both, so the keyboard keeps its place as Edit becomes Done. */}
       <Button
         variant="subtle"
         size="compact"
+        className={editing ? undefined : 'ui-icon-button'}
+        aria-label={editing ? undefined : t('编辑', 'Edit')}
+        title={editing ? undefined : t('编辑', 'Edit')}
         icon={editing ? <Check size={16} /> : <Pencil size={16} />}
         disabled={active || pendingCell}
         onClick={() => {
@@ -1807,7 +1812,7 @@ export function Assistant({
           setEditing(!editing);
         }}
       >
-        {editing ? t('完成编辑', 'Done') : t('编辑', 'Edit')}
+        {editing && t('完成编辑', 'Done')}
       </Button>
       {editing && (
         <Button
@@ -2111,10 +2116,10 @@ export function Assistant({
                             onSelect={(id) => setMarkupView(id as 'markup' | 'final')}
                             disabled={!markup}
                           />
-                          {markupReason && <span className="markup-reason">{markupReason}</span>}
                         </div>
                       )
                     }
+                    note={markupReason && <p className="markup-reason">{markupReason}</p>}
                     editControls={editControls}
                     status={
                       written
@@ -2202,15 +2207,12 @@ export function Assistant({
                     aria-label={t('快速修改', 'Quick refinements')}
                   >
                     {chips.map((chip) => (
-                      <Button
+                      <Chip
                         key={chip.label}
-                        variant="secondary"
-                        size="compact"
+                        label={chip.label}
                         disabled={active || !ready || pendingCell}
                         onClick={() => void send({ taskId: 'refine', words: chip.text })}
-                      >
-                        {chip.label}
-                      </Button>
+                      />
                     ))}
                   </div>
                 )}

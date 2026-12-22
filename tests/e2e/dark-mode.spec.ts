@@ -1,5 +1,5 @@
-// Dark mode: the app follows a dark system theme in the browser demo, previews keep their
-// output colours, and a theme change while the app is open reaches everything.
+// Dark mode: the app and its text results follow a dark system theme in the browser demo,
+// slides keep their output colours, and a theme change while the app is open reaches everything.
 import { expect, test, type Locator } from '@playwright/test';
 import { buildDeck, openMoreTools, startWith } from './shell-helpers';
 
@@ -12,6 +12,7 @@ const LIGHT_BG = 'rgb(255, 255, 255)';
 const LIGHT_LINE = 'rgb(225, 230, 240)';
 const DARK_TINT = 'rgb(41, 52, 90)';
 const DARK_LINE = 'rgb(43, 53, 80)';
+const DARK_INK = 'rgb(232, 236, 245)';
 const style = (locator: Locator, property: string) =>
   locator.evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
 
@@ -22,14 +23,14 @@ test('the app follows a dark system theme', async ({ page }) => {
   expect(await style(root, 'background-color')).toBe(DARK_GROUND);
 });
 
-test('previews stay light', async ({ page }) => {
+test('text results follow the theme, and slides keep their own colours', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=word');
   await startWith(page, '改写润色');
   const result = page.locator('.result-content');
   await expect(result).toBeVisible();
-  expect(await style(result, 'background-color')).toBe(LIGHT_BG);
-  expect(await style(result, 'color')).toBe('rgb(24, 32, 47)');
+  expect(await style(result, 'color')).toBe(DARK_INK);
+  expect(await style(result, 'color-scheme')).toBe('dark');
 
   await page.goto('/?demo-host=powerpoint');
   const deck = await buildDeck(page, '做一份季度经营汇报');

@@ -40,6 +40,11 @@ export function formulaSource(target: FormulaTarget, source: string) {
   return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
 }
 
+/** The cell of a target's full address, such as E2 for Sheet1!E2. */
+export function targetCell(address: string): string {
+  return address.slice(address.lastIndexOf('!') + 1);
+}
+
 export async function copyText(text: string) {
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(text);

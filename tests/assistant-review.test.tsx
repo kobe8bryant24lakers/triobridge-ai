@@ -166,8 +166,7 @@ describe('reviewing a rewrite', () => {
     renderAssistant(bridge, withModel);
     const card = await rewrite();
     await reject(card, 1);
-    await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
-    await user.click(screen.getByRole('menuitem', { name: '复制' }));
+    await user.click(within(card).getByRole('button', { name: '复制' }));
     expect(writeText).toHaveBeenCalledWith('The dog sat on the mat.');
   });
 

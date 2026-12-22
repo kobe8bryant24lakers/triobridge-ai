@@ -41,6 +41,15 @@ export const useWideFont = (page: Page) =>
   });
 
 /**
+ * Draws the interface in Arial, or Liberation Sans with the same widths on Linux: about as wide
+ * as Office's own fonts, for a check that ordinary labels fit.
+ */
+export const useOfficeWidths = (page: Page) =>
+  page.addStyleTag({
+    content: '* { font-family: Arial, "Liberation Sans", sans-serif !important; }',
+  });
+
+/**
  * PowerPoint: opens More tools from the box's "+" menu, unless it is open already, and shows
  * one of its pages: 页面工具, 工作副本 or 图表工具.
  */
@@ -141,4 +150,58 @@ export async function buildDeck(page: Page, words: string) {
   const deck = page.getByRole('region', { name: /^(演示稿|Deck)$/ });
   await expect(deck.getByRole('combobox', { name: /^(预览页面|Preview slide)$/ })).toBeVisible();
   return deck;
+}
+
+/** Visible text whose contrast against its nearest opaque background is below AA. */
+export function lowContrast(page: Page) {
+  return page.evaluate(() => {
+    const parse = (value: string) => {
+      const match = /rgba?\(([^)]+)\)/.exec(value);
+      if (!match) return null;
+      const [r, g, b, a = 1] = match[1]
+        .split(/[\s,/]+/)
+        .filter(Boolean)
+        .map(Number);
+      return { r, g, b, a };
+    };
+    const luminance = ({ r, g, b }: { r: number; g: number; b: number }) => {
+      const f = (v: number) => {
+        const c = v / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      };
+      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+    };
+    const background = (element: Element) => {
+      for (let node: Element | null = element; node; node = node.parentElement) {
+        const colour = parse(getComputedStyle(node).backgroundColor);
+        if (colour && colour.a > 0.9) return colour;
+      }
+      return { r: 255, g: 255, b: 255, a: 1 };
+    };
+    const skipped =
+      '[aria-hidden="true"], .sr-only, .visually-hidden, .slide-canvas, .ppt-slide-map, svg, :disabled, [aria-disabled="true"], fieldset:disabled';
+    const failures: string[] = [];
+    for (const element of document.querySelectorAll('body *')) {
+      const text = [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent!.trim())
+        .join('');
+      if (!text || element.closest(skipped)) continue;
+      const style = getComputedStyle(element);
+      const box = element.getBoundingClientRect();
+      if (!box.width || !box.height || style.visibility === 'hidden' || Number(style.opacity) < 1)
+        continue;
+      const fg = parse(style.color);
+      if (!fg) continue;
+      const [hi, lo] = [luminance(fg), luminance(background(element))].sort((x, y) => y - x);
+      const ratio = (hi + 0.05) / (lo + 0.05);
+      const size = parseFloat(style.fontSize);
+      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 600);
+      if (ratio < (large ? 3 : 4.5))
+        failures.push(
+          `${ratio.toFixed(2)} "${text.slice(0, 24)}" ${style.color} <${element.tagName}>`,
+        );
+    }
+    return failures;
+  });
 }

@@ -16,7 +16,7 @@ import { ReportPreview, TablePreview } from '../StructuredPreview';
 import { WordTextPreview } from '../WordTextPreview';
 import { ActionFooter } from '../workbench/ActionFooter';
 import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
-import type { WriteOptions } from './result-meta';
+import { targetCell, type WriteOptions } from './result-meta';
 
 /** The ways to use a result: the main write, the others behind its chevron, and Discard. */
 export interface CardActions {
@@ -67,14 +67,6 @@ function footer(actions: CardActions) {
   const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
     if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
   };
-  const copy: MenuEntry = {
-    kind: 'item',
-    id: 'copy',
-    label: t('复制', 'Copy'),
-    icon: <Copy size={16} />,
-    disabled: actions.copyDisabled,
-    onSelect: actions.onCopy,
-  };
   const alternatives: MenuEntry[] = [
     ...(options.insert
       ? [
@@ -100,7 +92,6 @@ function footer(actions: CardActions) {
           },
         ]
       : []),
-    ...(options.primary ? [copy] : []),
     ...(options.primary?.kind === 'formula'
       ? []
       : [
@@ -132,8 +123,10 @@ function footer(actions: CardActions) {
               icon: <Copy size={16} />,
               disabled: actions.copyDisabled,
               onClick: actions.onCopy,
+              quiet: true,
             }
       }
+      copy={write && { onCopy: actions.onCopy, disabled: actions.copyDisabled }}
       alternatives={alternatives}
       toggleRef={toggleRef}
       onDiscard={actions.onDiscard}
@@ -141,6 +134,23 @@ function footer(actions: CardActions) {
       notes={actions.notes ?? []}
       notice={actions.notice}
     />
+  );
+}
+
+/** A formula as Excel's formula bar shows it: its cell, where one was read, then the formula. */
+function FormulaBar({ text, target }: { text: string; target?: FormulaTarget }) {
+  return (
+    <div className="formula-bar">
+      {target && (
+        <span className="formula-bar-cell" title={target.address}>
+          {targetCell(target.address)}
+        </span>
+      )}
+      <span className="formula-bar-fx" aria-hidden="true">
+        fx
+      </span>
+      <pre className="result-text formula-text">{text}</pre>
+    </div>
   );
 }
 
@@ -177,14 +187,7 @@ export function ResultCard({
         </>
       }
     >
-      {task.output === 'formula' && formulaTarget && (
-        <p className="formula-target">
-          {t('公式目标：', 'Formula target: ')}
-          {formulaTarget.label}
-        </p>
-      )}
       <div
-        data-theme="light"
         className={`result-content${contentMode ? ` result-content--${contentMode}` : ''}`}
         tabIndex={contentMode === 'editing' ? undefined : 0}
         role="region"
@@ -214,10 +217,10 @@ export function ResultCard({
           ) : // Word's text, and answers in every app, read as formatted text.
           (host === 'word' || isAnswer(task)) && task.output === 'text' ? (
             <WordTextPreview text={text} className="result-text" />
+          ) : task.output === 'formula' ? (
+            <FormulaBar text={text} target={formulaTarget} />
           ) : (
-            <pre className={`result-text${task.output === 'formula' ? ' formula-text' : ''}`}>
-              {text}
-            </pre>
+            <pre className="result-text">{text}</pre>
           ))}
       </div>
     </ResultPanel>

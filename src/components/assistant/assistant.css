@@ -308,7 +308,7 @@ textarea.assistant-input:disabled {
 /* A result card in the thread: bordered, with its write buttons kept inside it rather than
    pinned, since the box is what stays at the bottom. */
 .assistant-run .result-area {
-  padding: 12px;
+  padding: 10px 14px 12px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
@@ -320,7 +320,7 @@ textarea.assistant-input:disabled {
   padding-bottom: 0;
 }
 /* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
-   no second rule. 放弃草稿 and the last notice end the card. */
+   no second rule. 放弃 and the last notice end the card. */
 .ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
   margin-top: 0;
   padding-top: 0;
@@ -399,10 +399,9 @@ textarea.assistant-input:disabled {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 2px 4px 8px 12px;
-  background: var(--surface);
+  padding: 4px 6px 10px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-answer-text {
   min-width: 0;
@@ -420,15 +419,15 @@ textarea.assistant-input:disabled {
   margin: 0;
 }
 
-/* A finished run's result: one line, what became of it, Show and Copy. */
+/* A finished run's result: one line, what became of it, Show and Copy. Like an earlier answer
+   it is flat on the ground, so the live card is the one that stands out. */
 .assistant-summary {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 2px 4px 2px 12px;
-  background: var(--surface);
+  padding: 4px 6px 4px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-summary-row {
   display: flex;
@@ -438,7 +437,8 @@ textarea.assistant-input:disabled {
 }
 .assistant-summary-text {
   margin-inline-end: auto;
-  font-weight: 600;
+  color: var(--muted);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .assistant-summary-result {

@@ -270,7 +270,7 @@
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--bg);
   color: var(--ink);
   font-size: 13px;
   font-weight: 400;
@@ -278,7 +278,7 @@
   white-space: nowrap;
 }
 .ui-chip:hover:not(:disabled) {
-  background: var(--surface-strong);
+  background: var(--surface);
 }
 
 /* Split button: the main action, then a chevron for the alternatives */
@@ -308,7 +308,12 @@
   padding: 0;
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
+}
+.ui-split-button--primary .ui-split-button__menu .ui-menu-button__trigger {
   box-shadow: inset 1px 0 0 var(--brand-hover);
+}
+.ui-split-button--secondary .ui-split-button__menu .ui-menu-button__trigger {
+  border-left: 0;
 }
 .ui-split-button__menu .ui-menu-button__label {
   display: inline-flex;
