@@ -32,24 +32,32 @@ const LETTER = /[A-Za-z]/;
 // is an enumeration, not a list, so 、 marks an item only when no digit follows it.
 const LIST_MARKER = /^([ \t]*)(\d{1,3})(?=[.)][ \t]|、(?!\d))/gm;
 
-export function extractFigures(text: string): Figure[] {
+/**
+ * Every figure in a text, in order and with repeats. With `units`, one whose unit is written
+ * right after it counts too, as in 10M or 12kg.
+ */
+export function figuresIn(text: string, units = false): Figure[] {
   const ascii = toAscii(text).replace(
     LIST_MARKER,
     (_marker, indent: string, digits: string) => indent + ' '.repeat(digits.length),
   );
-  const seen = new Set<string>();
   const figures: Figure[] = [];
   for (const match of ascii.matchAll(NUMBER)) {
     const start = match.index;
     const end = start + match[0].length;
     // Cell addresses and names such as B6, A1 or 5G are not figures.
-    if (LETTER.test(ascii[start - 1] ?? '') || LETTER.test(ascii[end] ?? '')) continue;
+    if (LETTER.test(ascii[start - 1] ?? '')) continue;
+    if (!units && LETTER.test(ascii[end] ?? '')) continue;
     const key = String(Number(match[0].replace(/[,%‰]/g, '')));
-    if (seen.has(key)) continue;
-    seen.add(key);
     figures.push({ key, shown: text.slice(start, end) });
   }
   return figures;
+}
+
+/** The distinct figures in a text, as first written. */
+export function extractFigures(text: string): Figure[] {
+  const seen = new Set<string>();
+  return figuresIn(text).filter(({ key }) => !seen.has(key) && seen.add(key));
 }
 
 export function checkFigures(input: {

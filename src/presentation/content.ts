@@ -8,10 +8,12 @@ import type {
   ChartKind,
 } from './types';
 import { fields, json, list, object, text } from './validation';
-import { chartData } from './charts';
+import { chartData, tableSlideFits } from './charts';
 import { parseFill } from './page-edits';
 import { materialMessages } from './materials';
 import { textUnits } from './text-width';
+
+export { tableSlideFits };
 
 export const LAYOUT_LABELS: Record<SlideLayout, string> = {
   get cover() {
@@ -89,15 +91,6 @@ export function checkWidth(value: string, units: number | undefined, label: stri
 }
 export function allTables(context: MaterialContext): MaterialTable[] {
   return context.materials.flatMap((m) => m.tables);
-}
-/** A table slide shows at most 6 columns and 10 rows, with short headers and cells. */
-export function tableSlideFits(table: MaterialTable): boolean {
-  return (
-    table.headers.length <= 6 &&
-    table.rows.length <= 10 &&
-    table.headers.every((h) => h.length <= 50) &&
-    table.rows.every((r) => r.every((c) => String(c ?? '').length <= 80))
-  );
 }
 const texts = (value: unknown, max: number, length: number, label: string) =>
   list(value, max, label).map((v) => text(v, length, label));
