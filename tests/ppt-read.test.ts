@@ -4,8 +4,10 @@ import {
   chartSource,
   isTextReadError,
   readSlides,
+  slideSource,
   slidesLabel,
   slidesText,
+  writtenSource,
 } from '../src/components/assistant/powerpoint/read';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
@@ -113,23 +115,65 @@ describe('the data a chart is made from', () => {
   it('takes pasted data first, labelled with its rows in both languages', () => {
     const found = chartSource('Month,Sales\nJan,120\nFeb,150', files)!;
     expect(found).toMatchObject({ source: 'paste', pasted: 'Month,Sales\nJan,120\nFeb,150' });
-    expect(found.label()).toBe('粘贴的数据 · 2 行');
+    expect(found.label!()).toBe('粘贴的数据 · 2 行');
     act(() => setUiLanguage('en'));
-    expect(found.label()).toBe('Pasted data · 2 rows');
+    expect(found.label!()).toBe('Pasted data · 2 rows');
   });
 
   it("then the files' first table, by its name", () => {
     const found = chartSource('  ', files)!;
     expect(found).toMatchObject({ source: 'm2-t1', pasted: '' });
-    expect(found.label()).toBe('sales.xlsx · 收入');
+    expect(found.label!()).toBe('sales.xlsx · 收入');
     // Pasted text that isn't a table gives way to a file's table.
     expect(chartSource('只有一行文字', files)).toMatchObject({ source: 'm2-t1' });
   });
 
-  it('has nothing without data, and says why pasted text is not a table', () => {
+  it('has no table in prose, or without anything', () => {
     expect(chartSource('', none)).toBeUndefined();
-    expect(() => chartSource('只有一行文字', none)).toThrow(
-      '请粘贴含表头、分类列及至少一列数值的数据。',
-    );
+    expect(chartSource('一季度 10 万元，二季度 12 万元', none)).toBeUndefined();
+  });
+
+  it('else takes the request and what was added to it as text', () => {
+    const yes = vi.fn(() => true);
+    const typed = writtenSource('Q1 10、Q2 12', ' ', none, yes)!;
+    expect(yes).toHaveBeenLastCalledWith('Q1 10、Q2 12');
+    expect(typed).toMatchObject({ source: 'paste', pasted: '' });
+    // Nothing was read, so the message has nothing to say about it.
+    expect(typed.label).toBeUndefined();
+    expect(typed.text).toMatchObject({ context: { materials: [] }, citable: false });
+    expect(typed.text!.name()).toBe('你的要求');
+    const added = writtenSource('画成图', '一季度 10', files, yes)!;
+    expect(yes).toHaveBeenLastCalledWith('画成图\n一季度 10\n笔记');
+    expect(added.label!()).toBe('粘贴的文字 · notes.md');
+    expect(added.text!.name()).toBe('粘贴的文字、notes.md');
+    expect(added.text!.citable).toBe(false);
+    expect(writtenSource('画成图', '', files, yes)!.text!.citable).toBe(true);
+    act(() => setUiLanguage('en'));
+    expect(typed.text!.name()).toBe('your request');
+    expect(added.text!.name()).toBe('the pasted text, notes.md');
+    expect(writtenSource('画成图', '一季度', none, () => false)).toBeUndefined();
+  });
+
+  it('or the slides just read, and remembers where they are', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const one = slideSource(await access.read('selected'))!;
+    expect(one.label!()).toBe('选中的第 1 页');
+    expect(one.text!.slide).toEqual({ id: 'demo-1', index: 0 });
+    expect(one.text!.context.materials[0].text).toContain('24 小时缩短至 8 小时');
+    const all = slideSource(await access.read('all'))!;
+    expect([all.label!(), all.text!.slide]).toEqual(['整份演示稿', undefined]);
+    act(() => setUiLanguage('en'));
+    expect([one.label!(), one.text!.name()]).toEqual(['Selected slide 1', 'selected slide 1']);
+    expect([all.label!(), all.text!.name()]).toEqual(['Whole deck', 'the whole deck']);
+    // A slide of pictures has no text to take figures from.
+    const read = await access.read('selected');
+    const pictures = {
+      ...read,
+      slides: read.slides.map((slide) => ({
+        ...slide,
+        shapes: slide.shapes.map((shape) => ({ ...shape, text: undefined })),
+      })),
+    };
+    expect(slideSource(pictures)).toBeUndefined();
   });
 });

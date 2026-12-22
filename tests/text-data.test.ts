@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { tableFromText, tableText } from '../src/presentation/charts';
+import { chartData, tableFromText, tableText } from '../src/presentation/charts';
 import { allTables } from '../src/presentation/content';
 import {
   hasFigures,
@@ -127,19 +127,22 @@ describe('the table a model takes from text', () => {
     expect(() => parseTextChart(chart({ rows: [['Q1', '0.8 亿'], ...rows] }))).toThrow(/不是数值/);
   });
 
-  it('reads percentages as the numbers they show', () => {
+  // A chart in % draws shares of one, which a supplied "88%" is read as too.
+  it.each([
+    ['written with the sign', '', ['88%', '42%']],
+    ['given as numbers in %', '%', [88, 42]],
+  ])('keeps percentages %s as percentages', (_, unit, [first, second]) => {
     const rows = [
+      ['满意度', first],
+      ['复购率', second],
+    ];
+    const result = parseTextChart(chart({ unit, rows }));
+    expect(result.unit).toBe('%');
+    expect(result.table.rows).toEqual([
       ['满意度', '88%'],
       ['复购率', '42%'],
-    ];
-    const result = parseTextChart(chart({ unit: '', rows }));
-    expect([result.unit, result.table.rows]).toEqual([
-      '%',
-      [
-        ['满意度', 88],
-        ['复购率', 42],
-      ],
     ]);
+    expect(chartData(result.table, 0, [1], 'column').series[0].values).toEqual([0.88, 0.42]);
   });
 
   it('may be a table slide, with words in its cells', () => {
@@ -254,6 +257,28 @@ describe('tables from text among the sources', () => {
     ]);
     // A new table does not take the place of one that is there.
     expect(parseTextTables([raw('t1')], taken).tables[0].id).toBe('text-2');
+  });
+
+  it('have plain numbers, with the unit they carried in the header', () => {
+    const [table] = parseTextTables(
+      [
+        {
+          id: 't1',
+          name: '门店',
+          headers: ['门店', '营收', '成本（万元）', '占比（%）', '备注'],
+          rows: [
+            ['A', '10 万元', '4 万元', 60, '新店'],
+            ['B', '12 万元', '5 万元', 40, '3 家'],
+          ],
+        },
+      ],
+      [],
+    ).tables;
+    expect(table.headers).toEqual(['门店', '营收（万元）', '成本（万元）', '占比（%）', '备注']);
+    expect(table.rows).toEqual([
+      ['A', 10, 4, '60%', '新店'],
+      ['B', 12, 5, '40%', '3 家'],
+    ]);
   });
 
   it('refuses a fifth table and two with one id', () => {

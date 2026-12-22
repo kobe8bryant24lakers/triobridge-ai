@@ -143,7 +143,12 @@ const DECK_ZH = new RegExp(
 );
 const DECK_EN =
   /\b(?:make|create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:a|an|one|another|\d+|\d+-(?:slide|page)|[a-z]+-(?:slide|page))\b[\s\S]{0,40}?\b(?:deck|presentation|slides|slideshow|ppt)\b|\b(?:create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:slides|a deck|a presentation)\s+(?:about|for|on|from)\b/i;
-const CHART = /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|\bchart|\bgraph|\bplot/i;
+const CHART =
+  /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|可视化|(?:画|绘|做|生)(?:制|成|出)?(?:一?[个张幅])?图(?![片标像形案层])|\bchart|\bgraph|\bplot|\bvisuali[sz]/i;
+// A table slide comes from the same card: a verb that makes one, so a change to a table that is
+// already there ("把表格的字放大") stays an edit.
+const TABLE_SLIDE =
+  /(?:做|生成|制作|创建|新建|整理|列|转|变)(?:成[^\s，。,、]{0,8}|(?:为|出)?(?:一?[个张份][^\s，。,、]{0,8})?)表格|\b(?:make|create|build|draw)\s+(?:me\s+)?an?\s+(?:[\w-]+\s+){0,3}table\b|\b(?:in|into|as)\s+an?\s+(?:[\w-]+\s+){0,2}table\b/i;
 const AGENDA = /议程|\bagenda/i;
 const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
 const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
@@ -152,7 +157,7 @@ const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
 function choosePowerPointTask(request: string, context: ReadContext): TaskChoice {
   if (OUTLINE.test(request)) return { taskId: 'outline', reason: 'outline' };
   if (DECK_ZH.test(request) || DECK_EN.test(request)) return { taskId: 'deck', reason: 'deck' };
-  if (CHART.test(request)) return { taskId: 'chart', reason: 'chart' };
+  if (CHART.test(request) || TABLE_SLIDE.test(request)) return { taskId: 'chart', reason: 'chart' };
   if (AGENDA.test(request)) return { taskId: 'outline', reason: 'outline' };
   if (ORGANIZE.test(request)) return { taskId: 'organize', reason: 'organize' };
   if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))

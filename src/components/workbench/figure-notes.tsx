@@ -4,7 +4,7 @@ import { t } from '../../i18n';
 import { CheckCheck, Info } from '../../ui/icons';
 
 // The first eight figures; Chinese then gives the total (等 N 个), English what's left.
-const figureList = (figures: string[]) =>
+export const figureList = (figures: string[]) =>
   figures.slice(0, 8).join(t('、', ', ')) +
   (figures.length > 8 ? t(` 等 ${figures.length} 个`, ` and ${figures.length - 8} more`) : '');
 

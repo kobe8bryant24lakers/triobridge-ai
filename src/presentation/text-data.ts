@@ -127,7 +127,8 @@ const AMOUNT = /^([$¥￥€£]?)\s*([+-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)\
 /**
  * A column's numbers without the unit they all carry ("10 万元", "$12M", "88%"), and that unit.
  * Undefined when they aren't all numbers of one unit: 0.8 亿 beside 12 万元 would draw a wrong
- * bar. `unit` is the one given for the whole table, which a number may leave out.
+ * bar. `unit` is the one given for the column, which a number may leave out. Percentages keep
+ * their sign: a chart in % draws shares of one, and "88%" is read as one.
  */
 function plainColumn(cells: Cell[], unit = ''): { cells: Cell[]; unit: string } | undefined {
   const units = new Set<string>();
@@ -144,17 +145,21 @@ function plainColumn(cells: Cell[], unit = ''): { cells: Cell[]; unit: string } 
     units.add(match[1] + match[3].trim());
     plain.push(Number(match[2].replace(/,/g, '')));
   }
-  const carried = [...units].filter(Boolean);
-  if (carried.length > 1 || (carried.length && units.has('') && carried[0] !== unit))
-    return undefined;
-  return { cells: plain, unit: carried[0] ?? '' };
+  const [carried, ...others] = [...units].filter(Boolean);
+  if (others.length || (carried && units.has('') && carried !== unit)) return undefined;
+  if (carried && unit && carried !== unit && [carried, unit].includes('%')) return undefined;
+  const percent = (carried ?? unit) === '%';
+  return {
+    cells: percent ? plain.map((cell) => (cell === null ? null : `${cell}%`)) : plain,
+    unit: carried ?? '',
+  };
 }
 
 /** A table with its value columns as plain numbers; the unit a column carried joins its name. */
 function plainTable(table: MaterialTable): MaterialTable {
   const columns = table.headers.map((header, index) => {
     const cells = table.rows.map((row) => row[index]);
-    const plain = index ? plainColumn(cells) : undefined;
+    const plain = index ? plainColumn(cells, /[%％]/.test(header) ? '%' : '') : undefined;
     if (!plain) return { header, cells };
     const { unit } = plain;
     return {
@@ -204,8 +209,8 @@ export function parseTextTables(
 /** Added to a plan's or a deck's prompt when its texts hold figures. */
 export function textTablesRule(): string {
   return t(
-    '\n要求或素材文字里写出的数字，也可以做成图表或表格：在顶层增加 "tables"（最多 4 张），格式 {"id":"text-1","name":"表名","headers":["季度","营收（万元）"],"rows":[["Q1",10],["Q2",12]]}，再在使用它的 chart 或 table 页填写这个 id 作为 tableId。第一列是分类，其余列是数值，单位写进表头；数字照原文填写，不换算、不估算、不合计、不补全，原文没有的数据填 null。图表至少需要两个分类各有一个数值。用户要求图表或表格、而提供的表格里没有对应数据时，用这种方式，不要写“待补充”。',
-    '\nFigures written in the brief or in the text of the materials can also become a chart or a table: add a top-level "tables" (up to 4), each {"id":"text-1","name":"Table name","headers":["Quarter","Revenue ($M)"],"rows":[["Q1",10],["Q2",12]]}, and use that id as tableId on the chart or table slide that shows it. The first column names the categories and the others hold numbers, with their unit in the header. Copy the numbers as written: never convert, estimate, add up or fill in, and use null for what the text does not give. A chart needs at least two categories with a value each. When the user asks for a chart or a table that no supplied table covers, do this instead of writing “To be confirmed”.',
+    '\n要求或素材文字里写出的数字，也可以做成图表或表格：在顶层增加 "tables"（最多 4 张），格式 {"id":"text-1","name":"表名","headers":["季度","营收（万元）"],"rows":[["Q1",10],["Q2",12]]}，再在使用它的 chart 或 table 页填写这个 id 作为 tableId。第一列是分类，其余列是数值，单位写进表头，百分数写成 "88%" 且图表的 unit 写 %；数字照原文填写，不换算、不估算、不合计、不补全，原文没有的数据填 null。图表至少需要两个分类各有一个数值。用户要求图表或表格、而提供的表格里没有对应数据时，用这种方式，不要写“待补充”。',
+    '\nFigures written in the brief or in the text of the materials can also become a chart or a table: add a top-level "tables" (up to 4), each {"id":"text-1","name":"Table name","headers":["Quarter","Revenue ($M)"],"rows":[["Q1",10],["Q2",12]]}, and use that id as tableId on the chart or table slide that shows it. The first column names the categories and the others hold numbers, with their unit in the header; write percentages as "88%" and give that chart the unit %. Copy the numbers as written: never convert, estimate, add up or fill in, and use null for what the text does not give. A chart needs at least two categories with a value each. When the user asks for a chart or a table that no supplied table covers, do this instead of writing “To be confirmed”.',
   );
 }
 
