@@ -1957,7 +1957,12 @@ export function Assistant({
           </HeaderPortal>
         </>
       )}
-      <section className="assistant" aria-label={t('助手', 'Assistant')} hidden={moreOpen}>
+      <section
+        className="assistant"
+        aria-label={t('助手', 'Assistant')}
+        data-wide={live?.card && cardStatus?.wide ? '' : undefined}
+        hidden={moreOpen}
+      >
         {notice && (
           <MessageBar
             intent={notice.error ? 'error' : 'success'}

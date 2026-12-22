@@ -50,7 +50,7 @@ export function DeckTitle({
 
   if (editing)
     return (
-      <div className="deck-title">
+      <div className="deck-title deck-title--editing">
         <input
           ref={field}
           className="deck-title__field"

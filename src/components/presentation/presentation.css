@@ -115,6 +115,93 @@
   background: var(--surface-strong);
 }
 
+/* A deck's card in the pane: its tools in one row under the slides, edge to edge. An open
+   tool's sheet takes the row beneath them. */
+.deck-card .ppt-toolbar {
+  justify-content: space-between;
+  gap: 0;
+  margin-inline: -4px;
+  padding-bottom: 4px;
+  border-bottom: 0;
+}
+.deck-card .ppt-toolbar .theme-sheet {
+  flex-basis: calc(100% - 8px);
+  margin: 0 4px 4px;
+}
+/* Four tools that all open: a chevron on one of them would set it apart. */
+.ppt-toolbar--even .ppt-tool__chevron {
+  display: none;
+}
+/* The tools' toggles in a card, in its header or under its slides, are one compact kind. */
+:is(.deck-card, .result-header) .ppt-tool > button,
+:is(.deck-card, .result-header) :is(.deck-review, .draft-layout) > button.secondary,
+:is(.deck-card, .result-header) .theme-designer > .button-row > button.secondary {
+  height: 32px;
+  min-height: 32px;
+  gap: 4px;
+  padding: 0 4px;
+  font-size: 13px;
+}
+.result-header .ppt-toolbar .ppt-tool > button {
+  padding: 0 8px;
+}
+@media (max-width: 345px) {
+  .deck-card .ppt-tool > button svg,
+  .deck-card .ppt-toolbar :is(.deck-review, .draft-layout) > button.secondary svg,
+  .deck-card .ppt-toolbar .theme-designer > .button-row > button.secondary svg {
+    display: none;
+  }
+}
+
+/* On desktop the deck has two columns: its slide, thumbnails and plan, which stay in view under
+   the header, and the shown slide's fields, under whichever tool is open. The open tool comes
+   first in the page, right after the tools, so the keyboard reaches it next. */
+@media (min-width: 960px) {
+  .deck-card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 320px;
+    grid-template-rows: auto auto 1fr;
+    align-items: start;
+  }
+  .deck-card > .ui-message-bar {
+    grid-column: 1 / -1;
+    margin-bottom: 8px;
+  }
+  .deck-card__main {
+    grid-row: 2 / span 2;
+    grid-column: 1;
+    align-self: stretch;
+    padding-right: 20px;
+  }
+  .deck-card__pinned {
+    position: sticky;
+    top: calc(var(--header-height) + 8px);
+  }
+  .deck-card__sheet,
+  .deck-card > .ppt-inspector {
+    grid-column: 2;
+    align-self: stretch;
+    padding-left: 20px;
+    border-left: 1px solid var(--line);
+  }
+  .deck-card__sheet {
+    grid-row: 2;
+  }
+  .deck-card__sheet > .theme-sheet {
+    margin: 4px 0 16px;
+    padding: 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .deck-card > .ppt-inspector {
+    grid-row: 3;
+    padding-top: 4px;
+  }
+  .deck-card .ppt-section {
+    margin-top: 4px;
+  }
+}
+
 /* Insert bar: pinned to the bottom of its result while the result scrolls under it. */
 .ppt-insert-bar {
   position: sticky;
@@ -170,8 +257,9 @@
   scroll-margin-bottom: 160px;
 }
 
-/* Inspector: the selected slide's details. */
-.ppt-inspector {
+/* Inspector: the shown slide's fields, a column on desktop and a folding part in the pane. */
+section.ppt-inspector,
+.ppt-inspector__body {
   display: grid;
   align-content: start;
   gap: 12px;
@@ -183,12 +271,48 @@
   font-size: 16px;
   font-weight: 600;
 }
-details.ppt-inspector > summary {
-  cursor: pointer;
-  padding: 8px 0;
+/* A part that folds in place under a row: the slide's fields, the plan a deck came from. */
+.ppt-section {
+  border-top: 1px solid var(--line);
 }
-details.ppt-inspector[open] > summary {
-  margin-bottom: 4px;
+.ppt-section > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0;
+  color: var(--ink);
+  list-style: none;
+}
+.ppt-section > summary::-webkit-details-marker {
+  display: none;
+}
+.ppt-section > summary :is(h3, span) {
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.ppt-section > summary > svg {
+  color: var(--muted);
+}
+.ppt-section > summary > svg:last-child {
+  margin-inline-start: auto;
+  transition: transform var(--motion);
+}
+.ppt-section[open] > summary > svg:last-child {
+  transform: rotate(180deg);
+}
+.ppt-section > summary > .ppt-section__note {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-align: end;
+  text-overflow: ellipsis;
+}
+.ppt-section[open] {
+  padding-bottom: 12px;
 }
 .ppt-inspector__layout {
   margin: 0;
@@ -221,9 +345,6 @@ details.ppt-inspector[open] > summary {
 /* A deck preview on desktop: the heading across the top, the slide and its filmstrip
    with the whole-draft refine on the left, the selected slide's inspector on the right,
    and the bar across the bottom. */
-.deck-stage .deck-thumbnails li {
-  flex-basis: 118px;
-}
 @media (min-width: 960px) {
   .draft-preview {
     display: grid;

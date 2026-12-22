@@ -75,14 +75,14 @@ describe('editing a generated deck', () => {
     // The whole-draft tools sit in the toolbar, above the preview.
     const tools = within(screen.getByRole('group', { name: '整稿工具' }));
     await userEvent.selectOptions(preview.getByLabelText('预览页面'), '2');
-    await userEvent.click(tools.getByRole('button', { name: '优化布局' }));
+    await userEvent.click(tools.getByRole('button', { name: '布局' }));
     expect(tools.getByLabelText('重排效果预览')).toHaveValue('2');
     expect(tools.getByRole('checkbox', { name: /3\. 工具成效/ })).toBeChecked();
     expect(tools.getByRole('checkbox', { name: /1\. 开场/ })).not.toBeChecked();
     await userEvent.click(tools.getByRole('checkbox', { name: /1\. 开场/ }));
     await userEvent.click(tools.getByRole('button', { name: '应用所选 2 页布局' }));
     await userEvent.selectOptions(preview.getByLabelText('预览页面'), '1');
-    await userEvent.click(tools.getByRole('button', { name: '优化布局' }));
+    await userEvent.click(tools.getByRole('button', { name: '布局' }));
     expect(tools.getAllByRole('checkbox')).toHaveLength(1);
     expect(tools.getByRole('checkbox', { name: /2\. 业务痛点/ })).toBeChecked();
   });
@@ -92,7 +92,7 @@ describe('editing a generated deck', () => {
     const tools = within(screen.getByRole('group', { name: '整稿工具' }));
     const picker = preview.getByLabelText('预览页面');
     expect(preview.getByRole('heading', { name: '整稿预览' })).toHaveFocus();
-    await userEvent.click(tools.getByRole('button', { name: '检查成稿' }));
+    await userEvent.click(tools.getByRole('button', { name: '检查' }));
     await userEvent.click(tools.getByRole('button', { name: '2. 业务痛点' }));
     expect(picker).toHaveFocus();
     expect(picker).toHaveValue('1');

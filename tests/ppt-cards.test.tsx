@@ -1,6 +1,6 @@
 import { createRef } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { DataChart } from '../src/components/DataChart';
 import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../src/components/DeckGenerator';
@@ -133,8 +133,8 @@ describe('the deck card', () => {
     await userEvent.click(screen.getByRole('button', { name: BUILD }));
     const insert = await screen.findByRole('button', { name: '插入当前演示稿末尾' });
     expect(insert).toBeEnabled();
-    // The note describes the main button, which appends in a card.
-    expect(screen.getByText('新页面添加在当前演示稿末尾。')).toBeInTheDocument();
+    // The button says where the slides go; a note would only repeat it.
+    expect(screen.queryByText('新页面添加在当前演示稿末尾。')).toBeNull();
     expect(screen.queryByText(/已变化/)).toBeNull();
     expect(onStatus).toHaveBeenLastCalledWith(
       expect.objectContaining({ ready: true, written: false }),
@@ -245,6 +245,72 @@ describe('the deck card', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '设计' }));
     expect(screen.getByRole('radio', { name: '醒目' })).toBeChecked();
+  });
+
+  /** Plans and builds a three-slide deck in a card. */
+  async function buildCard(access = hostAccess()) {
+    const { props } = runtime([planJson(titlesOf(3)), deckJson(3)], access);
+    render(<DeckGenerator {...props} variant="card" entry={{ brief: '季度复盘', count: 3 }} />);
+    await userEvent.click(await screen.findByRole('button', { name: BUILD }));
+    return within(await screen.findByRole('region', { name: '整稿预览' }));
+  }
+  const follows = (first: Element, second: Element) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("shows a deck's slide, then its thumbnails, tools and the slide's fields", async () => {
+    const deck = await buildCard();
+    const order = [
+      deck.getByRole('figure', { name: '第 1 页预览' }),
+      deck.getByRole('list', { name: '幻灯片缩略图' }),
+      deck.getByRole('group', { name: '整稿工具' }),
+      deck.getByRole('heading', { name: '修改第 1 页' }),
+      deck.getByText('页面规划（3 页）'),
+    ];
+    order.slice(1).forEach((part, i) => expect(follows(order[i], part)).toBe(true));
+    expect(
+      within(order[2] as HTMLElement)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['设计', '换主题', '布局', '检查']);
+    // The thumbnails choose the slide: no second picker, and no second heading.
+    expect(deck.queryByRole('combobox', { name: '预览页面' })).toBeNull();
+    expect(deck.queryByRole('button', { name: '下一页' })).toBeNull();
+    expect(deck.queryByRole('heading', { name: '整稿预览' })).toBeNull();
+    // The slide's fields and the plan start folded.
+    for (const part of [order[3], order[4]])
+      expect(part.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(deck.getByRole('button', { name: /^第 2 页：/ }));
+    expect(deck.getByRole('heading', { name: '修改第 2 页' })).toBeInTheDocument();
+  });
+
+  it("names a deck's card by its title, which can be changed", async () => {
+    await buildCard();
+    expect(screen.getByRole('heading', { name: '季度复盘' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '修改文件标题' }));
+    await userEvent.keyboard('三季度汇报{Enter}');
+    expect(screen.getByRole('heading', { name: '三季度汇报' })).toBeInTheDocument();
+  });
+
+  it("opens the slide's fields from a finding, and focuses its thumbnail", async () => {
+    const deck = await buildCard();
+    await userEvent.click(deck.getByRole('button', { name: '检查' }));
+    await userEvent.click(deck.getByRole('button', { name: /^3\. / }));
+    const heading = deck.getByRole('heading', { name: '修改第 3 页' });
+    expect(heading.closest('details')).toHaveAttribute('open');
+    expect(deck.getByRole('heading', { name: '检查结果' })).toBeInTheDocument();
+    await waitFor(() => expect(deck.getByRole('button', { name: /^第 3 页：/ })).toHaveFocus());
+  });
+
+  it('leads with the next way to use a deck where slides can’t be inserted', async () => {
+    const access = hostAccess();
+    access.capabilities.insert = false;
+    await buildCard(access);
+    const bar = within(screen.getByRole('group', { name: '使用这份草稿' }));
+    expect(bar.getByRole('button', { name: '在 PowerPoint 中打开' })).toBeEnabled();
+    expect(bar.queryByRole('button', { name: '插入当前演示稿末尾' })).toBeNull();
+    expect(bar.getByText(/此入口无法将完整页面插入当前稿/)).toBeInTheDocument();
+    // Download is one click away, not behind the arrow.
+    expect(screen.getAllByRole('button', { name: '下载完整 PPT' })).toHaveLength(1);
   });
 
   it('leaves the page variant unchanged', () => {

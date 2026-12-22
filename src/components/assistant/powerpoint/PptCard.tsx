@@ -76,7 +76,8 @@ export function PptCard({
     >
       <div className="result-header">
         {heading ?? <h2>{title}</h2>}
-        {count && <span className="result-count">{count}</span>}
+        {/* As on a text result: once written, that takes the size's place on the row. */}
+        {count && status?.tone !== 'done' && <span className="result-count">{count}</span>}
         {status && (
           <span className={cx('result-status', `result-status--${status.tone}`)}>
             {status.text}

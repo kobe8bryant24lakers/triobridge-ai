@@ -7,7 +7,6 @@ import {
   lowContrast,
   openMoreTools,
   openPage,
-  planDeck,
   send,
   startWith,
   useLanguage,
@@ -77,8 +76,11 @@ for (const width of [360, 1280])
   }) => {
     await page.setViewportSize({ width, height: 860 });
     await page.goto('/?demo-host=powerpoint');
-    const plan = await planDeck(page, '做一份季度经营汇报');
-    expect(await fieldSizes(plan)).toEqual({ count: true, heights: [36], type: ['14px'] });
+    // A deck's card with everything open: the shown slide's fields and the design's.
+    const deck = await buildDeck(page, '做一份季度经营汇报');
+    if (width < 960) await deck.getByRole('heading', { name: '修改第 1 页' }).click();
+    await deck.getByRole('button', { name: '设计', exact: true }).click();
+    expect(await fieldSizes(deck)).toEqual({ count: true, heights: [36], type: ['14px'] });
     await openPage(page, '模型设置');
     await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
     expect(await fieldSizes(page.locator('.settings-page'))).toEqual({

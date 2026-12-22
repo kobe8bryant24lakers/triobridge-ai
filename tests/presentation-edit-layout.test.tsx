@@ -53,8 +53,8 @@ describe('Edit slides on the PowerPoint toolbar', () => {
     const toolbar = await screen.findByRole('group', { name: '页面工具' });
     const tools = within(toolbar);
     expect(tools.getByRole('button', { name: '直接改文字' })).toBeInTheDocument();
-    expect(tools.getByRole('button', { name: '快速换主题' })).toBeInTheDocument();
-    expect(tools.getByRole('button', { name: '优化布局' })).toBeInTheDocument();
+    expect(tools.getByRole('button', { name: '换主题' })).toBeInTheDocument();
+    expect(tools.getByRole('button', { name: '布局' })).toBeInTheDocument();
     // First in the workflow, above the inputs.
     expect(toolbar.parentElement?.firstElementChild).toBe(toolbar);
   });

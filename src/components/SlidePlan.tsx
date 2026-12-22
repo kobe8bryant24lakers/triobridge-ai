@@ -1,8 +1,9 @@
-import type { ReactNode, Ref } from 'react';
+import { useEffect, type ReactNode, type Ref } from 'react';
 import { ArrowDown, ArrowUp, ChevronDown, Plus, RefreshCw, RotateCcw, Trash2 } from '../ui/icons';
 import { AutoGrowTextarea } from '../ui/AutoGrowTextarea';
 import { Button } from '../ui/Button';
 import { cx } from '../ui/cx';
+import { revealOpened } from '../ui/reveal';
 import { t } from '../i18n';
 import { DeckTitle } from './DeckTitle';
 import { LayoutDrawing } from './LayoutDrawing';
@@ -150,6 +151,11 @@ export function SlidePlan({
   heading = true,
   children,
 }: Props) {
+  // An opened row shows its fields above the footer, with the row itself still in view.
+  useEffect(() => {
+    if (open !== undefined)
+      revealOpened(document.getElementById(`slide-plan-row-${open}`)?.closest('li') ?? null);
+  }, [open]);
   const support = layoutSupport(context);
   const layouts = supportedLayouts(support);
   const problems = planProblems(cleanPlan(plan), context);

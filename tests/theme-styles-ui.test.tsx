@@ -76,7 +76,7 @@ describe('deck styles in quick themes', () => {
       modelStamp: 'x',
     };
     render(<ThemeDesigner runtime={runtime} samples={[{ title: '季度复盘' }]} onApply={vi.fn()} />);
-    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('button', { name: '换主题' }));
     const card = (name: string) => screen.getByRole('radio', { name }).closest('label')!;
     expect(card('蓝色简报').textContent).toContain('经典');
     expect(card('夜间讲堂').textContent).toContain('醒目');
@@ -106,7 +106,7 @@ describe('data bars on the quick-theme tiles', () => {
     render(
       <ThemeDesigner runtime={runtime} samples={[{ title: '通过率', values }]} onApply={vi.fn()} />,
     );
-    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('button', { name: '换主题' }));
     const tile = (name: string) =>
       screen
         .getByRole('radio', { name })
@@ -140,7 +140,7 @@ describe('choosing a deck style in 样式', () => {
   it("takes a quick theme's style", async () => {
     setup();
     await generate();
-    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('button', { name: '换主题' }));
     await userEvent.click(screen.getByRole('radio', { name: '夜间讲堂' }));
     await userEvent.click(screen.getByRole('button', { name: '更新整稿预览' }));
     await open('样式');
@@ -187,7 +187,7 @@ describe('the preview the quick themes update', () => {
     const cases = [
       {
         language: 'zh-CN',
-        open: '快速换主题',
+        open: '换主题',
         help: '此入口只能更新整稿预览。',
         scope: '整稿预览 · 全部 2 页',
         update: '更新整稿预览',
@@ -195,7 +195,7 @@ describe('the preview the quick themes update', () => {
       },
       {
         language: 'en',
-        open: 'Quick themes',
+        open: 'Themes',
         help: 'This entry updates the deck preview.',
         scope: 'Deck preview · All 2 slides',
         update: 'Update deck preview',

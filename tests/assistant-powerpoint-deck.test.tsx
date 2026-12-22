@@ -135,7 +135,7 @@ describe('decks from the PowerPoint box', () => {
       .mockResolvedValueOnce(deckJson(3, '更简洁第'));
     renderPpt();
     const deck = await buildDeck(user, '做一份 3 页的季度汇报');
-    await within(deck).findByRole('combobox', { name: '预览页面' });
+    await within(deck).findByRole('button', { name: /^第 1 页：/ });
     expect(screen.getByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
     say('更简洁');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
@@ -143,10 +143,9 @@ describe('decks from the PowerPoint box', () => {
     const refined = within(log()).getAllByRole('article')[1];
     expect(within(refined).getByText('修改结果')).toBeInTheDocument();
     expect(within(refined).getByText('更简洁')).toBeInTheDocument();
-    const picker = within(deck).getByRole('combobox', { name: '预览页面' });
-    await waitFor(() =>
-      expect(within(picker).getAllByRole('option')[0]).toHaveTextContent('更简洁第 1 页'),
-    );
+    expect(
+      await within(deck).findByRole('button', { name: '第 1 页：更简洁第 1 页' }),
+    ).toBeInTheDocument();
   });
 
   it('sends a reply with Pro once it is turned on after the first draft', async () => {
@@ -157,7 +156,7 @@ describe('decks from the PowerPoint box', () => {
       .mockResolvedValueOnce(deckJson(3, '按需求第'));
     renderPpt(proModel);
     const deck = await buildDeck(user, '做一份 3 页的季度汇报');
-    await within(deck).findByRole('combobox', { name: '预览页面' });
+    await within(deck).findByRole('button', { name: /^第 1 页：/ });
     expect(reply.mock.calls[1][4]).toBe('presentation-deck');
     await user.click(screen.getByRole('button', { name: '添加内容' }));
     await user.click(screen.getByRole('menuitemcheckbox', { name: '使用 GPT-6 Pro 推理' }));

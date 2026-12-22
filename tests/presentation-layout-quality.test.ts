@@ -189,7 +189,7 @@ describe('existing slide layout repair', () => {
       screen.getByLabelText('打开 PPTX 工作副本'),
       new File([Uint8Array.from(original).buffer], '案例.pptx'),
     );
-    await user.click(await screen.findByRole('button', { name: '优化布局' }));
+    await user.click(await screen.findByRole('button', { name: '布局' }));
     await user.selectOptions(screen.getByLabelText('布局范围'), before.slideIds[1]);
     await user.click(screen.getByRole('button', { name: '预览布局改动' }));
     await user.click(await screen.findByRole('button', { name: '应用所选 2 项改动' }));

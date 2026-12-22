@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ListChecks } from '../ui/icons';
+import { ToolSheet } from './presentation/ToolSheet';
 import { t } from '../i18n';
 import { WIDE } from '../presentation/render';
 import { titleFit } from '../presentation/slide-scene';
@@ -55,10 +56,10 @@ export function DeckReview({
         onClick={() => setOpen(!open)}
       >
         <ListChecks size={16} />
-        {t('检查成稿', 'Review deck')}
+        {t('检查', 'Review')}
       </button>
       {open && (
-        <div className="theme-sheet" aria-live="polite">
+        <ToolSheet aria-live="polite">
           {items.length ? (
             <>
               <p className="field-help">
@@ -67,7 +68,7 @@ export function DeckReview({
                   'Select a title to inspect the slide and decide what to change.',
                 )}
               </p>
-              <ol>
+              <ol className="deck-findings">
                 {items.map((v) => (
                   <li key={v.index}>
                     <button
@@ -93,7 +94,7 @@ export function DeckReview({
               )}
             </p>
           )}
-        </div>
+        </ToolSheet>
       )}
     </div>
   );

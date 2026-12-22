@@ -3,7 +3,17 @@
 // beside its result on desktop, the pinned box leaves a focused field clear, and the card's
 // design panel works from the keyboard.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { buildDeck, chooseApp, openMoreTools, useLanguage } from './shell-helpers';
+import {
+  BUILD,
+  openPlanSlide,
+  planDeck,
+  thumbnail,
+  useOfficeWidths,
+  buildDeck,
+  chooseApp,
+  openMoreTools,
+  useLanguage,
+} from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 type Workflow = 'deck' | 'slides' | 'chart';
@@ -81,24 +91,131 @@ for (const language of ['zh-CN', 'en'] as const)
           .toBeLessThanOrEqual(700);
       });
 
-for (const width of [1280, 960])
-  test(`desktop ${width}px: the deck card puts the slide and its inspector side by side`, async ({
+/** `part` is whole between the header and what is pinned over the bottom of the window. */
+async function expectShown(page: Page, card: Locator, part: Locator) {
+  await expect
+    .poll(async () => {
+      const box = (await part.boundingBox())!;
+      const header = (await page.locator('.app-header').boundingBox())!;
+      const footer = (await card.locator('.action-footer').boundingBox())!;
+      return box.y >= header.y + header.height - 0.5 && box.y + box.height <= footer.y + 0.5;
+    })
+    .toBe(true);
+}
+
+for (const language of ['zh-CN', 'en'] as const)
+  test(`${language}: a new deck shows its slide, thumbnails, tools and main button at once`, async ({
     page,
   }) => {
-    await page.setViewportSize({ width, height: 860 });
+    await useLanguage(page, language);
+    await page.setViewportSize({ width: 360, height: 720 });
+    await page.goto('/?demo-host=powerpoint');
+    const deck = await buildDeck(page, COPY[language].deckRequest);
+    for (const part of [
+      deck.getByRole('figure').first(),
+      deck.getByRole('list', { name: /^(幻灯片缩略图|Slide thumbnails)$/ }),
+      deck.getByRole('group', { name: /^(整稿工具|Deck tools)$/ }),
+    ])
+      await expectShown(page, deck, part);
+    const insert = deck.getByRole('button', {
+      name: /^(插入当前演示稿末尾|Append to current deck)$/,
+    });
+    const box = (await insert.boundingBox())!;
+    const composer = (await page.locator('.assistant-composer').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(composer.y + 0.5);
+  });
+
+for (const language of ['zh-CN', 'en'] as const)
+  test(`${language} 320px: a deck's tools and buttons keep their words, on one row each`, async ({
+    page,
+  }) => {
+    await useLanguage(page, language);
+    await page.setViewportSize({ width: 320, height: 720 });
+    await page.goto('/?demo-host=powerpoint');
+    const deck = await buildDeck(page, COPY[language].deckRequest);
+    await useOfficeWidths(page);
+    const tools = deck.getByRole('group', { name: /^(整稿工具|Deck tools)$/ });
+    expect((await tools.boundingBox())!.height).toBeLessThanOrEqual(40);
+    expect((await deck.locator('.action-footer__row').boundingBox())!.height).toBeLessThanOrEqual(
+      36,
+    );
+    expect((await deck.locator('.result-header').boundingBox())!.height).toBeLessThanOrEqual(36);
+    const cut = await deck.evaluate((card) =>
+      [
+        ...card.querySelectorAll(
+          '.ppt-toolbar button, .action-footer button, .ppt-section > summary h3',
+        ),
+      ]
+        .filter((part) => part.scrollWidth > part.clientWidth + 1)
+        .map((part) => part.textContent),
+    );
+    expect(cut).toEqual([]);
+  });
+
+test('an opened part comes into view, and the slide it changes stays there', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto('/?demo-host=powerpoint');
+  const plan = await planDeck(page, '做一份季度经营汇报');
+  await openPlanSlide(plan, 8);
+  await expectShown(page, plan, plan.getByRole('textbox', { name: '第 8 页结论' }));
+  await expectShown(page, plan, plan.getByRole('button', { name: '删除第 8 页' }));
+  await plan.getByRole('button', { name: BUILD }).click();
+  const deck = page.getByRole('region', { name: '演示稿', exact: true });
+  await expect(thumbnail(deck, 1)).toBeVisible();
+  const slide = deck.getByRole('figure', { name: '第 1 页预览' });
+  await deck.getByRole('heading', { name: '修改第 1 页' }).click();
+  await expectShown(page, deck, slide);
+  await expectShown(page, deck, deck.getByRole('button', { name: '优化本页内容' }));
+  await deck.getByRole('heading', { name: '修改第 1 页' }).click();
+  await deck.getByRole('button', { name: '设计', exact: true }).click();
+  await expectShown(page, deck, slide);
+  await expectShown(page, deck, deck.getByRole('button', { name: '使用模板文件…' }));
+});
+
+for (const [width, least] of [
+  [1280, 640],
+  [960, 480],
+] as const)
+  test(`desktop ${width}px: a deck gets the window's width, with the slide's fields beside it`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 800 });
     await page.goto('/?demo-host=powerpoint');
     const deck = await buildDeck(page, '做一份季度经营汇报');
+    const box = async (part: Locator) => (await part.boundingBox())!;
     const figure = deck.getByRole('figure', { name: '第 1 页预览' });
+    const fields = deck.getByRole('region', { name: '修改第 1 页' });
     await expect(figure).toBeVisible();
-    // The card sits in the thread, at most 760px wide, with the deck tools at its head.
-    const card = (await deck.boundingBox())!;
-    const slide = (await figure.boundingBox())!;
-    const inspector = (await deck.getByRole('region', { name: '修改第 1 页' }).boundingBox())!;
-    const tools = (await deck.getByRole('group', { name: '整稿工具' }).boundingBox())!;
-    expect(card.width).toBeLessThanOrEqual(760);
+    const card = await box(deck);
+    const slide = await box(figure);
+    const inspector = await box(fields);
+    expect(card.width).toBeGreaterThan(Math.min(1040, width - 70));
+    expect(card.width).toBeLessThanOrEqual(1080);
+    expect(slide.width).toBeGreaterThanOrEqual(least);
     expect(inspector.x).toBeGreaterThan(slide.x + slide.width);
-    for (const box of [slide, inspector]) expect(tools.y + tools.height).toBeLessThanOrEqual(box.y);
-    expect(slide.width).toBeGreaterThanOrEqual(320);
+    expect(Math.abs(inspector.y - slide.y)).toBeLessThanOrEqual(12);
+    // The tools share the header's row with the deck's title, and download has its name.
+    const title = await box(deck.getByRole('heading', { level: 2 }).first());
+    for (const name of ['设计', '换主题', '布局', '检查']) {
+      const tool = await box(deck.getByRole('button', { name, exact: true }));
+      expect(Math.abs(tool.y + tool.height / 2 - (title.y + title.height / 2))).toBeLessThan(6);
+    }
+    await expect(
+      deck.locator('.action-footer').getByRole('button', { name: '下载完整 PPT' }),
+    ).toHaveText('下载完整 PPT');
+    // An open tool shows beside the slide, over its fields, and takes the keyboard next.
+    await deck.getByRole('button', { name: '设计', exact: true }).click();
+    const design = await box(deck.getByRole('region', { name: '设计', exact: true }));
+    expect(design.x).toBeGreaterThan(slide.x + slide.width);
+    await expect(figure).toBeInViewport({ ratio: 0.9 });
+    await deck.getByRole('button', { name: '设计', exact: true }).click();
+    // The request box is as wide as the card, and the slide stays while its fields scroll.
+    const request = await box(page.locator('.assistant-composer'));
+    expect(Math.abs(request.width - card.width)).toBeLessThanOrEqual(1);
+    await fields.getByText('调整页序或移除本页').scrollIntoViewIfNeeded();
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    const header = await box(page.locator('.app-header'));
+    expect((await box(figure)).y).toBeGreaterThanOrEqual(header.y + header.height);
   });
 
 test("desktop More tools puts each tool's inputs beside its result", async ({ page }) => {
@@ -137,14 +254,14 @@ test("neither the box nor the card's footer covers a focused field in the deck c
   await page.goto('/?demo-host=powerpoint');
   const deck = await buildDeck(page, '做一份季度经营汇报');
   // The footer sits on top of the box, so clear of the footer is clear of both.
-  // In the pane the slide inspector (修改第 1 页) starts open, so its fields are showing.
+  await deck.getByRole('heading', { name: '修改第 1 页' }).click();
   await expectFocusClear(
     deck.getByRole('textbox', { name: '演讲备注' }),
     deck.locator('.action-footer'),
   );
 });
 
-test('the deck download menu stays under the pointer over the pinned box', async ({ page }) => {
+test("the deck's menu stays under the pointer over the pinned box", async ({ page }) => {
   const afterFocusScroll = () =>
     page.evaluate(
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
@@ -153,7 +270,7 @@ test('the deck download menu stays under the pointer over the pinned box', async
   await page.goto('/?demo-host=powerpoint');
   const deck = await buildDeck(page, '做一份 2 页的季度经营复盘');
   await deck.getByRole('button', { name: '更多使用方式' }).click();
-  const item = page.getByRole('menuitem', { name: '下载完整 PPT' });
+  const item = page.getByRole('menuitem', { name: '在工作副本中继续编辑' });
   await afterFocusScroll();
   // Put the second item just over the top edge of the request box.
   await item.evaluate((el) => {
@@ -186,7 +303,7 @@ test('a new deck card comes into view from its title, under the header', async (
     () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
   );
   const header = (await page.getByRole('banner').boundingBox())!;
-  const title = deck.getByRole('heading', { name: /^演示稿/ }).first();
+  const title = deck.getByRole('heading', { level: 2 }).first();
   await expect(title).toBeInViewport();
   expect((await title.boundingBox())!.y).toBeGreaterThanOrEqual(header.y + header.height);
 });
@@ -210,7 +327,7 @@ test("keyboard through the deck card's design panel", async ({ page, browserName
   const deck = await buildDeck(page, '做一份季度经营汇报');
   // A card gathers 模板, 样式 and 尺寸 under one 设计 panel, before the deck's tools.
   const design = deck.getByRole('button', { name: '设计', exact: true });
-  await deck.getByRole('button', { name: '检查成稿', exact: true }).focus();
+  await deck.getByRole('button', { name: '换主题', exact: true }).focus();
   await page.keyboard.press('Shift+Tab');
   await expect(design).toBeFocused();
   await page.keyboard.press('Enter');

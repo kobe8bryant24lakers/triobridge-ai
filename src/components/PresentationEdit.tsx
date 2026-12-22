@@ -53,6 +53,7 @@ import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optim
 import { MessageBar } from '../ui/MessageBar';
 import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
 import { plainFrame, type CardFrame } from './presentation/card-frame';
+import { ToolSheet } from './presentation/ToolSheet';
 
 function displayChange(value: unknown, empty: string) {
   if (typeof value === 'number')
@@ -777,10 +778,10 @@ export function PresentationEdit({
               aria-expanded={layoutOpen}
               onClick={() => setLayoutOpen(!layoutOpen)}
             >
-              {t('优化布局', 'Optimize layout')}
+              {t('布局', 'Layout')}
             </button>
             {layoutOpen && (
-              <div className="theme-sheet">
+              <ToolSheet>
                 <div className="ppt-field-grid">
                   <label>
                     {t('布局范围', 'Layout scope')}
@@ -831,7 +832,7 @@ export function PresentationEdit({
                 >
                   {t('预览布局改动', 'Preview layout changes')}
                 </button>
-              </div>
+              </ToolSheet>
             )}
           </div>
           {!(working || access?.capabilities.backgrounds) && (

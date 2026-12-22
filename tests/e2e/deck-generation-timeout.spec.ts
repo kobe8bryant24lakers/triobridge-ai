@@ -74,13 +74,13 @@ test('a deck from an attached file finishes after the model timeout, and a reply
   await page.clock.fastForward(65_000);
   await answer(building, deck);
   const card = page.getByRole('region', { name: '演示稿', exact: true });
-  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await expect(card.getByRole('heading', { name: deck.title })).toBeVisible();
   await expect(card.getByRole('figure', { name: '第 1 页预览' })).toContainText('24 participants');
 
   // A reply refines the deck; Stop ends it and keeps the deck as it was.
   const refining = await held(() => send(page, '更简洁'));
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(card.getByText('已停止，之前的资料与预览仍保留。')).toBeVisible();
-  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await expect(card.getByRole('heading', { name: deck.title })).toBeVisible();
   await refining.abort();
 });

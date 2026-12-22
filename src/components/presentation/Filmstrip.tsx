@@ -54,6 +54,8 @@ export function Filmstrip({
             className="deck-thumbnail"
             aria-label={itemLabel(index)}
             aria-current={index === current ? 'true' : undefined}
+            // One Tab stop for the strip: the arrow keys move within it.
+            tabIndex={index === current ? 0 : -1}
             disabled={disabled}
             onClick={() => onSelect(index)}
           >

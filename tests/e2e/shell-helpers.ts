@@ -149,12 +149,16 @@ export async function planDeck(page: Page, words: string) {
   return plan;
 }
 
+/** A slide's thumbnail in a deck's card, which shows the slide. */
+export const thumbnail = (deck: Locator, n: number) =>
+  deck.getByRole('button', { name: new RegExp(`^(第 ${n} 页：|Slide ${n}: )`) });
+
 /** PowerPoint: plans and builds a deck from the box, and returns the deck's card. */
 export async function buildDeck(page: Page, words: string) {
   const plan = await planDeck(page, words);
   await plan.getByRole('button', { name: BUILD }).click();
   const deck = page.getByRole('region', { name: /^(演示稿|Deck)$/ });
-  await expect(deck.getByRole('combobox', { name: /^(预览页面|Preview slide)$/ })).toBeVisible();
+  await expect(thumbnail(deck, 1)).toBeVisible();
   return deck;
 }
 

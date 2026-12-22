@@ -1774,12 +1774,19 @@ summary {
   color: var(--brand);
   text-decoration: none;
 }
-.deck-review ol {
+/* A deck's findings, each under its slide's number and title. */
+.deck-findings {
+  display: grid;
+  gap: 8px;
   margin: 0;
-  padding-left: 22px;
+  padding: 0;
+  list-style: none;
 }
-.deck-review li {
-  margin: 0 0 8px;
+.deck-findings .text-button {
+  min-height: 0;
+  padding: 0;
+  text-align: start;
+  white-space: normal;
 }
 
 .ppt-edit-session {

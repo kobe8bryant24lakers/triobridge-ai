@@ -14,7 +14,8 @@
 .assistant-header-inline .assistant-title {
   margin-inline-end: auto;
 }
-/* One column as tall as the window; from 960px it stays centred and at most 760px wide. */
+/* One column as tall as the window; it stays centred and at most 760px wide, or 1080px while
+   it shows a deck, whose slide and fields sit side by side. */
 .assistant {
   display: flex;
   flex: 1;
@@ -23,6 +24,10 @@
   width: 100%;
   max-width: 760px;
   margin-inline: auto;
+}
+
+.assistant[data-wide] {
+  max-width: 1080px;
 }
 
 /* The browser demo's note and its sample document, in one strip. */
@@ -227,7 +232,7 @@ textarea.assistant-input:disabled {
   min-width: 0;
 }
 .assistant-message-text {
-  max-width: 88%;
+  max-width: min(88%, 640px);
   margin: 0;
   padding: 8px 12px;
   white-space: pre-wrap;
@@ -323,12 +328,21 @@ textarea.assistant-input:disabled {
   display: contents;
 }
 /* The last tool's artwork, not its hover fill, lines up with the text's edge. */
-.result-header .ppt-tool__toggle {
-  height: 32px;
-  min-height: 32px;
+.ppt-card > .result-header {
   margin-inline-end: -8px;
-  padding: 0 8px;
-  font-size: 13px;
+}
+.ppt-card > .result-header .theme-sheet {
+  flex-basis: calc(100% - 8px);
+  margin-inline-end: 8px;
+}
+/* A deck's title gives way to its size and tools, so the header keeps one row. */
+.ppt-card > .result-header > .deck-title {
+  max-width: calc(100% - 112px);
+}
+@media (min-width: 960px) {
+  .ppt-card > .result-header > .deck-title {
+    max-width: calc(100% - 440px);
+  }
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

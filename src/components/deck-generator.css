@@ -12,61 +12,76 @@
   grid-template-columns: minmax(0, 1fr) auto;
 }
 
-/* The filmstrip: one sideways row of thumbnails that scrolls inside itself, never the page. */
+/* The filmstrip: one sideways row of thumbnails that scrolls inside itself, never the page.
+   Four fit a 360px pane, with the edge of a fifth to say there are more. */
 .deck-thumbnails {
   position: relative;
   display: flex;
   gap: 8px;
-  margin: 12px 0;
-  padding: 2px 2px 6px;
+  margin: 8px 0 4px;
+  padding: 2px;
   overflow-x: auto;
   list-style: none;
   scroll-snap-type: x proximity;
 }
 
 .deck-thumbnails li {
-  flex: 0 0 118px;
+  flex: 0 0 clamp(58px, calc((100% - 32px) / 4.25), 96px);
   scroll-snap-align: center;
 }
 
 .deck-thumbnail {
   position: relative;
-  display: block;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
   width: 100%;
+  min-height: 0;
   padding: 0;
-  border: 2px solid transparent;
-  border-radius: var(--radius);
+  border-radius: var(--radius-small);
   background: transparent;
 }
-
-.deck-thumbnail:hover:not(:disabled) {
-  border-color: var(--line);
+.deck-thumbnail:focus-visible {
+  outline-offset: 0;
 }
 
-.deck-thumbnail[aria-current='true'] {
+/* The shown slide's ring. It is the strip's own, so it keeps the theme's colour over a slide. */
+.deck-thumbnail::before {
+  position: absolute;
+  inset: 0 0 18px;
+  z-index: 1;
+  border: 2px solid transparent;
+  border-radius: var(--radius-small);
+  content: '';
+  pointer-events: none;
+}
+.deck-thumbnail:hover:not(:disabled)::before {
+  border-color: var(--control-stroke);
+}
+.deck-thumbnail[aria-current='true']::before {
   border-color: var(--brand);
 }
 
 .deck-thumbnail .slide-canvas {
-  border-radius: var(--radius);
+  border-radius: var(--radius-small);
 }
 
 .deck-thumbnail-number {
-  position: absolute;
-  bottom: 4px;
-  left: 4px;
-  min-width: 18px;
-  padding: 0 4px;
-  border-radius: var(--radius);
-  background: var(--bg);
-  color: var(--ink);
+  color: var(--muted);
   font-size: 12px;
   line-height: 16px;
   text-align: center;
 }
+.deck-thumbnail[aria-current='true'] .deck-thumbnail-number {
+  color: var(--brand);
+  font-weight: 600;
+}
 
 .deck-preview {
   margin: 12px 0 6px;
+}
+.deck-card .deck-preview {
+  margin: 4px 0 0;
 }
 
 /* A deck's title and its pencil, or the field it turns into. */
@@ -76,6 +91,9 @@
   gap: 2px;
   min-width: 0;
   min-height: 32px;
+}
+.deck-title--editing {
+  flex: 1 1 auto;
 }
 .deck-title__text {
   min-width: 0;
@@ -92,6 +110,7 @@
 }
 .deck-title .ui-icon-button {
   flex: none;
+  width: 28px;
   color: var(--muted);
 }
 .deck-title .deck-title__field {
@@ -278,13 +297,6 @@ p.slide-plan-problem {
   fill: var(--brand-tint);
 }
 
-.slide-plan-details {
-  margin-top: 20px;
-}
-
-.slide-plan-details > summary {
-  font-weight: 600;
-}
 /* Folded under a deck, the plan ends in its own buttons; the card's footer is the deck's. */
 .slide-plan-details .slide-plan {
   margin-top: 0;

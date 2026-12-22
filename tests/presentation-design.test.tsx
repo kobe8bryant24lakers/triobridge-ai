@@ -55,7 +55,7 @@ describe('post-generation editing', () => {
         onApply={apply}
       />,
     );
-    await user.click(screen.getByRole('button', { name: '快速换主题' }));
+    await user.click(screen.getByRole('button', { name: '换主题' }));
     expect(screen.getAllByRole('radio')).toHaveLength(3);
     await user.type(screen.getByLabelText('风格要求'), '夏季发布');
     await user.click(screen.getByRole('button', { name: '按描述生成三套' }));
@@ -90,7 +90,7 @@ describe('post-generation editing', () => {
         onApply={applyDraft}
       />,
     );
-    await user.click(screen.getByRole('button', { name: '快速换主题' }));
+    await user.click(screen.getByRole('button', { name: '换主题' }));
     await user.click(screen.getByRole('button', { name: '应用到现有演示稿…' }));
     await user.click(screen.getByRole('radio', { name: '夜间讲堂' }));
     expect(apply).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe('post-generation editing', () => {
     await u.click(screen.getByRole('checkbox', { name: /要点/ }));
     await u.click(screen.getByRole('button', { name: '采用所选 1 处修改' }));
     expect(apply).toHaveBeenCalledWith({ ...deck.slides[0], title: '新标题' });
-    await u.click(screen.getByRole('button', { name: '检查成稿' }));
+    await u.click(screen.getByRole('button', { name: '检查' }));
     await u.click(screen.getByRole('button', { name: '1. 已有标题' }));
     expect(select).toHaveBeenCalledWith(0);
   });
@@ -148,7 +148,7 @@ describe('post-generation editing', () => {
         onApply={apply}
       />,
     );
-    await u.click(screen.getByRole('button', { name: '优化布局' }));
+    await u.click(screen.getByRole('button', { name: '布局' }));
     expect(screen.getByLabelText('重排效果预览')).toBeInTheDocument();
     expect(apply).not.toHaveBeenCalled();
     await u.click(screen.getByRole('button', { name: '应用所选 1 页布局' }));
@@ -171,7 +171,7 @@ describe('post-generation editing', () => {
           onApply={vi.fn()}
         />,
       );
-      await u.click(screen.getByRole('button', { name: 'Optimize layout' }));
+      await u.click(screen.getByRole('button', { name: 'Layout' }));
       expect(
         screen.getByRole('button', { name: 'Apply the layout to 1 slide' }),
       ).toBeInTheDocument();
@@ -185,7 +185,7 @@ describe('post-generation editing', () => {
           onApply={vi.fn()}
         />,
       );
-      await u.click(screen.getByRole('button', { name: 'Optimize layout' }));
+      await u.click(screen.getByRole('button', { name: 'Layout' }));
       await u.click(screen.getByRole('button', { name: 'Select all eligible slides' }));
       expect(screen.getByRole('button', { name: 'Apply layouts to 2 slides' })).toBeInTheDocument();
     } finally {

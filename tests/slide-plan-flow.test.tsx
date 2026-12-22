@@ -120,8 +120,7 @@ describe('planning slides before building the deck', () => {
     setup([planJson(), deckJson()]);
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
     await userEvent.click(build());
-    const summary = screen.getByText('页面规划（3 页）');
-    expect(summary.tagName).toBe('SUMMARY');
-    expect(summary.closest('details')).not.toHaveAttribute('open');
+    const summary = screen.getByText('页面规划（3 页）').closest('summary')!;
+    expect(summary.parentElement).not.toHaveAttribute('open');
   });
 });

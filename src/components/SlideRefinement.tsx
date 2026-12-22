@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ToolSheet } from './presentation/ToolSheet';
 import { PencilLine } from '../ui/icons';
 import { t } from '../i18n';
 import { json, list, object, text } from '../presentation/validation';
@@ -188,7 +189,7 @@ export function SlideRefinement({
         {t('优化本页内容', 'Refine slide content')}
       </button>
       {open && (
-        <div className="theme-sheet">
+        <ToolSheet>
           <label>
             {t('第 ' + (index + 1) + ' 页的修改要求', 'Instructions for slide ' + (index + 1))}
             <textarea
@@ -296,7 +297,7 @@ export function SlideRefinement({
               )}
             </>
           )}
-        </div>
+        </ToolSheet>
       )}
     </div>
   );
