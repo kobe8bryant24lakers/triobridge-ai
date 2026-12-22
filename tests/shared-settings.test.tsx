@@ -214,7 +214,10 @@ describe('shared model settings', () => {
     await openAdvanced(user);
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     expect(actions.upsert).not.toHaveBeenCalled();
-    expect(await screen.findByRole('alert')).toHaveTextContent('请填写新密钥');
+    // It names a choice that is there to be made.
+    const [, choice] = /「(.+)」/.exec((await screen.findByRole('alert')).textContent!)!;
+    expect(screen.getByRole('alert')).toHaveTextContent('请填写新密钥');
+    expect(screen.getByRole('option', { name: choice })).toBeInTheDocument();
   });
 
   it('keeps unsaved edits and their revision when another application updates the catalog', async () => {

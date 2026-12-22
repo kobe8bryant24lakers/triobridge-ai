@@ -704,7 +704,11 @@ function SharedModelSettings({
         throw new Error('服务地址或接口格式已更改，请填写新密钥或选择不使用密钥。');
       if (hasKey && keyChoice === 'replace' && !value) {
         setStatus({
-          message: () => uiMessage('请填写新密钥；无需密钥的服务请选择「不使用密钥」。'),
+          message: () =>
+            t(
+              '请填写新密钥；服务不需要密钥时，请选择「删除已保存的密钥」。',
+              'Enter the new key. If the service needs none, choose “Remove saved key”.',
+            ),
           error: true,
         });
         setAttention({ field: 'key' });

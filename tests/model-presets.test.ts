@@ -102,7 +102,9 @@ describe('what a model starts from', () => {
     });
   });
 
-  it('is named after its address when no name is given', () => {
+  it('is named after its service, or its address, when no name is given', () => {
+    for (const { name, baseUrl, apiFormat } of MODEL_PRESETS)
+      expect(automaticName(saved(baseUrl, apiFormat))).toBe(name);
     expect(LOCAL_SERVERS.map((server) => automaticName(saved(server.baseUrl)))).toEqual([
       'Ollama',
       'LM Studio',

@@ -329,6 +329,20 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* What keeps a plan from being built, over its buttons: a link to the field, when it is in one.
+   Named with its element so that it wins over the plain .text-button, which comes later. */
+:is(button, p).plan-problem {
+  justify-self: start;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  text-align: start;
+  white-space: normal;
+}
+p.plan-problem {
+  color: var(--danger);
+}
 /* What was written, where its button was, and how to undo it. The second part goes under the
    first when they don't fit side by side. */
 .written {

@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { complete } from '../src/core/model-client';
+import { emptyProfile } from '../src/core/profile-store';
 import { parseReport, parseTable } from '../src/core/structured-output';
 import { translateModelMessage } from '../src/core/model-ui-messages';
 
@@ -24,6 +26,17 @@ describe('model diagnostic translations', () => {
     expect(translated).toContain('[::1]:8041 refused');
     expect(translated).toContain('ECONNREFUSED');
     expect(translated).toContain('Loopback');
+  });
+
+  it.each([400, 401, 402, 403, 404, 429, 500])('has English for HTTP %s', async (status) => {
+    const model = { ...emptyProfile(), name: 'M', model: 'm', baseUrl: 'https://x.test/v1' };
+    const fetcher = async () => new Response('{}', { status });
+    const error = await complete(model, [{ role: 'user', content: 'x' }], undefined, fetcher).catch(
+      (reason: Error) => reason,
+    );
+    const translated = translateModelMessage((error as Error).message);
+    expect(translated).toMatch(/^[A-Z]/);
+    if (status === 402) expect(translated).toContain('No credit left');
   });
 
   it('retains report validation field names and Excel cell positions', () => {

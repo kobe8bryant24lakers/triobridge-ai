@@ -63,6 +63,15 @@ export function describeFailure(error: unknown): FailureView {
       fix: 'settings',
       retryLeads: false,
     };
+  if (status === 402)
+    return {
+      title: t('模型服务的余额不足', 'No credit left with the model service'),
+      detail: t(
+        '到模型服务充值后回到这里，点“重试”会按原来的要求再发一次。',
+        'Add credit there, then come back and choose Try again to send the same request.',
+      ),
+      retryLeads: true,
+    };
   if (code === 'rate')
     return {
       title: t('请求太频繁，或额度已用完', 'Too many requests, or no credit left'),

@@ -442,7 +442,14 @@ describe('OpenAI-compatible model client', () => {
       message: expect.stringContaining('当前加载项正在直连本地 API'),
     });
   });
-  it.each([401, 403, 404, 429, 500])(
+  it('says that an account out of credit needs topping up, not another try', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 402 }));
+    await expect(complete(profile(), messages, undefined, fetcher)).rejects.toMatchObject({
+      message: '模型服务的余额不足，请充值后重试。',
+      status: 402,
+    });
+  });
+  it.each([401, 402, 403, 404, 429, 500])(
     'handles HTTP %s without exposing provider body',
     async (status) => {
       const fetcher = vi

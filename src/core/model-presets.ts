@@ -102,6 +102,17 @@ function urlOf(baseUrl: string): URL | undefined {
 const isLoopback = (url?: URL) =>
   Boolean(url && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname));
 
+/** The known service at an address, in its own format. */
+function presetAt(profile: Pick<ProfileDetails, 'baseUrl' | 'apiFormat'>) {
+  const endpoint = endpointOf(profile);
+  return (
+    endpoint &&
+    MODEL_PRESETS.find(
+      (item) => item.apiFormat === (profile.apiFormat ?? 'openai') && endpointOf(item) === endpoint,
+    )
+  );
+}
+
 /**
  * The service a model is on: a preset's id when its requests go where that preset's do, in the
  * same format, whatever the model; 'local' for this computer; 'custom' for anywhere else; and
@@ -109,12 +120,7 @@ const isLoopback = (url?: URL) =>
  */
 export function serviceOf(profile: ProfileDetails): string {
   if (!profile.name && !profile.model) return '';
-  const endpoint = endpointOf(profile);
-  const preset =
-    endpoint &&
-    MODEL_PRESETS.find(
-      (item) => item.apiFormat === (profile.apiFormat ?? 'openai') && endpointOf(item) === endpoint,
-    );
+  const preset = presetAt(profile);
   if (preset) return preset.id;
   return isLoopback(urlOf(profile.baseUrl)) ? 'local' : 'custom';
 }
@@ -136,9 +142,11 @@ export function serviceDefaults(
   };
 }
 
-/** The name a model gets when none is typed: its local server's, or its address's host. */
-export function automaticName({ baseUrl }: Pick<ProfileDetails, 'baseUrl'>): string {
-  const url = urlOf(baseUrl);
+/** The name a model gets when none is typed: its service's, or its address's host. */
+export function automaticName(profile: Pick<ProfileDetails, 'baseUrl' | 'apiFormat'>): string {
+  const preset = presetAt(profile);
+  if (preset) return preset.name;
+  const url = urlOf(profile.baseUrl);
   if (!url) return '';
   if (!isLoopback(url)) return url.hostname;
   const server = LOCAL_SERVERS.find((item) => new URL(item.baseUrl).port === url.port);

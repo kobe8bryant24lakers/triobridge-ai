@@ -133,6 +133,26 @@ const CASES: Case[] = [
     ['重试'],
   ],
   [
+    'no credit left',
+    () => thrownFor(new Response('{}', { status: 402 }), profile),
+    ['模型服务的余额不足', 'No credit left with the model service'],
+    [
+      '到模型服务充值后回到这里，点“重试”会按原来的要求再发一次。',
+      'Add credit there, then come back and choose Try again to send the same request.',
+    ],
+    ['重试'],
+  ],
+  [
+    'no credit left, in the shared edition',
+    () => thrownFor(local(402, 'upstream', '模型服务的余额不足，请充值后重试。'), shared),
+    ['模型服务的余额不足', 'No credit left with the model service'],
+    [
+      '到模型服务充值后回到这里，点“重试”会按原来的要求再发一次。',
+      'Add credit there, then come back and choose Try again to send the same request.',
+    ],
+    ['重试'],
+  ],
+  [
     'no answer in time',
     async () => new ModelError('请求超过 60 秒，请重试或增加超时时间。', 'timeout'),
     ['模型没有及时回复', 'The model took too long'],

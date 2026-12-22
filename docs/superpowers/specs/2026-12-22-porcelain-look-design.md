@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 detailed here · phase 4 gets its detail in this file before it is built
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 built on it, detailed here · phase 4 gets its detail in this file before it is built
 
 ## Why
 
@@ -239,6 +239,7 @@ A card is doing one of four things: waiting, showing a result, written, or stuck
 | The key can't use the model (403) | 这个密钥不能使用该模型 | 模型设置, 重试 |
 | No model, wrong address or model ID (400, 404) | 模型设置需要检查 | 模型设置, 重试 |
 | Too many requests or no credit (429) | 请求太频繁，或额度已用完 | 重试 |
+| No credit left (402: DeepSeek, OpenRouter, Claude) | 模型服务的余额不足 | 重试 |
 | No reply in time | 模型没有及时回复 | 重试, 模型设置 |
 | Can't connect | 连不上模型服务 | 重试, 模型设置 |
 | A reply that can't be used | 模型的回复不能用 | 重试 |

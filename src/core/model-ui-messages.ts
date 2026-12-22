@@ -55,6 +55,8 @@ export const modelUiMessages: Readonly<Record<string, string>> = {
     'The service rejected the request. Check the model ID and API parameters.',
   'API Key 无效或已过期，请在模型设置中更新。':
     'The API key is invalid or expired. Update it in Model Settings.',
+  '模型服务的余额不足，请充值后重试。':
+    'No credit left with the model service. Add credit there, then try again.',
   '当前 API Key 没有访问权限，请检查模型权限。':
     'The API key does not have access to this model. Check its permissions.',
   '找不到接口或模型，请检查 Base URL、接口格式和模型 ID。':

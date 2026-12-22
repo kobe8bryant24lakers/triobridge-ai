@@ -276,6 +276,7 @@ async function requestCompletion(profile, secret, messages, signal, fetcher, pur
       const errors = {
         400: '模型服务拒绝了请求，请检查接口格式和模型 ID。',
         401: 'API Key 无效或已过期。',
+        402: '模型服务的余额不足，请充值后重试。',
         403: 'API Key 没有此模型的访问权限。',
         404: '找不到模型接口或模型，请检查地址、接口格式和模型 ID。',
         429: '请求过于频繁或额度不足，请稍后重试。',

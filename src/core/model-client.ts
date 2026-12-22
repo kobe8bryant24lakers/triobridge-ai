@@ -71,6 +71,7 @@ export function validateProfile(profile: RuntimeModelProfile): void {
 const HTTP_ERRORS: Record<number, string> = {
   400: '服务拒绝了请求，请检查模型 ID 和接口参数。',
   401: 'API Key 无效或已过期，请在模型设置中更新。',
+  402: '模型服务的余额不足，请充值后重试。',
   403: '当前 API Key 没有访问权限，请检查模型权限。',
   404: '找不到接口或模型，请检查 Base URL、接口格式和模型 ID。',
   429: '请求过于频繁或额度不足，请稍后重试并检查服务额度。',
