@@ -10,11 +10,17 @@ import {
 import { t } from '../../i18n';
 import { Button, IconButton } from '../../ui/Button';
 import { focusIsLost } from '../../ui/focus';
-import { Copy } from '../../ui/icons';
-import type { MenuEntry } from '../../ui/MenuButton';
+import { CheckCheck, Copy, MoreHorizontal } from '../../ui/icons';
+import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
 import { SplitButton } from '../../ui/SplitButton';
 import { useKeepFocusClear } from '../../ui/useKeepFocusClear';
 import { Waiting, type WaitingInfo } from './Waiting';
+
+/** What a write did, and how to undo it. */
+export interface Written {
+  text: string;
+  undo: string;
+}
 
 export interface ActionFooterProps {
   /** Names the actions, such as 使用这份草稿; 写入 unless given. */
@@ -43,6 +49,9 @@ export interface ActionFooterProps {
   discardDisabled: boolean;
   /** Short lines on what a write does and what gets sent, one per line. */
   notes?: ReactNode[];
+  /** What was written, in place of the main action and 放弃. The other ways to use the result
+      that still work go behind ⋯. */
+  written?: Written;
   /** What is under way: after a moment it takes the place of the buttons and notes. */
   waiting?: WaitingInfo;
   /** Why the last request on the card failed, or that it was stopped: a FailureNote. */
@@ -109,6 +118,7 @@ export function ActionFooter({
   onDiscard,
   discardDisabled,
   notes = [],
+  written,
   waiting,
   failure,
   notice,
@@ -133,7 +143,16 @@ export function ActionFooter({
       ) : (
         <>
           <div className="action-footer__row">
-            {primary && (
+            {written && (
+              <p role="status" className="written">
+                <CheckCheck size={16} />
+                <span>
+                  <strong className="written__text">{written.text}</strong>{' '}
+                  <span className="written__undo">{written.undo}</span>
+                </span>
+              </p>
+            )}
+            {!written && primary && (
               <SplitButton
                 label={primary.label}
                 variant={primary.quiet ? 'secondary' : 'primary'}
@@ -165,20 +184,34 @@ export function ActionFooter({
                 {secondary.label}
               </Button>
             )}
-            <Button
-              variant="subtle"
-              className="action-footer__discard"
-              onClick={onDiscard}
-              disabled={discardDisabled}
-            >
-              {t('放弃', 'Discard')}
-            </Button>
+            {written && alternatives.length > 0 && (
+              <MenuButton
+                className="action-footer__more"
+                label={null}
+                icon={<MoreHorizontal size={16} />}
+                accessibleLabel={t('更多操作', 'More actions')}
+                title={t('更多操作', 'More actions')}
+                align="end"
+                entries={alternatives}
+              />
+            )}
+            {!written && (
+              <Button
+                variant="subtle"
+                className="action-footer__discard"
+                onClick={onDiscard}
+                disabled={discardDisabled}
+              >
+                {t('放弃', 'Discard')}
+              </Button>
+            )}
           </div>
-          {notes.map((note, index) => (
-            <p key={index} className="action-footer__note">
-              {note}
-            </p>
-          ))}
+          {!written &&
+            notes.map((note, index) => (
+              <p key={index} className="action-footer__note">
+                {note}
+              </p>
+            ))}
         </>
       )}
     </div>

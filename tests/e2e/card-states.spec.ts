@@ -282,3 +282,56 @@ test.describe('waiting', () => {
       });
     });
 });
+
+test.describe('written', () => {
+  // The longest name Excel takes for a sheet.
+  const NAME = {
+    'zh-CN': '区域运营演示数据汇总表二〇二六年第四季度最终修订确认归档版',
+    en: 'Regional operations summary 2026',
+  };
+  const table = (name: string) =>
+    JSON.stringify({ name, headers: ['A', 'B'], formats: ['text', 'number'], rows: [['a', 1]] });
+
+  for (const language of LANGUAGES)
+    test(`${language} 320px: what was written fits, however long its name`, async ({ page }) => {
+      await useLanguage(page, language);
+      const name = NAME[language].slice(0, 31);
+      await useTestModel(page, table(name));
+      await page.setViewportSize({ width: 320, height: 640 });
+      await page.goto('/?demo-host=excel');
+      await useOfficeWidths(page);
+      await chooseAction(page, /^(新建表格|Create a table)$/);
+      await send(page, say(language, '汇总表', 'A summary table'));
+      const sheet = card(page, /^(新工作表|New sheet)$/);
+      await sheet.getByRole('button', { name: /^(创建新工作表|Create sheet)$/ }).click();
+      const line = sheet.locator('.written');
+      await expect(line).toContainText(name);
+      const footer = sheet.locator('.action-footer');
+      expect(await cutOff(footer)).toEqual([]);
+      expect(await noSideways(page)).toBe(true);
+      for (const button of await footer.getByRole('button').all()) {
+        await expect(button).toBeEnabled();
+        expect(await inReach(button)).toBe(true);
+      }
+      // The buttons keep their column beside the words.
+      const words = (await line.boundingBox())!;
+      const copy = (await footer.getByRole('button').first().boundingBox())!;
+      expect(copy.x).toBeGreaterThanOrEqual(words.x + words.width);
+    });
+
+  for (const colorScheme of ['light', 'dark'] as const)
+    test.describe(`${colorScheme} theme`, () => {
+      test.use({ colorScheme });
+      test('passes AA contrast, and is one line in a 360px pane', async ({ page }) => {
+        await page.setViewportSize({ width: 360, height: 640 });
+        await page.goto('/?demo-host=word');
+        await startWith(page, '改写润色');
+        const draft = card(page, DRAFT);
+        await draft.getByRole('button', { name: '替换选区' }).click();
+        const line = draft.locator('.written');
+        await expect(line).toBeVisible();
+        expect((await draft.locator('.action-footer__row').boundingBox())!.height).toBe(36);
+        expect(await lowContrast(page)).toEqual([]);
+      });
+    });
+});

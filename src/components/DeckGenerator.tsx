@@ -299,7 +299,9 @@ export function DeckGenerator({
     [stamp, setStamp] = useState(''),
     [page, setPage] = useState(0),
     [confirmAppend, setConfirmAppend] = useState<false | 'end' | PresentationInsertTarget>(false),
-    [appended, setAppended] = useState<false | 'done' | 'check'>(false);
+    [appended, setAppended] = useState<false | 'done' | 'check'>(false),
+    // The slide a deck went in after, counted before it did; 0 at the end.
+    [insertedAfter, setInsertedAfter] = useState(0);
   const [plan, setPlan] = useState<DeckPlan>(),
     [planStamp, setPlanStamp] = useState(''),
     [previousPlan, setPreviousPlan] = useState<DeckPlan>(),
@@ -756,6 +758,9 @@ export function DeckGenerator({
             throw error;
           }
           setAppended('done');
+          setInsertedAfter(anchor);
+          // A card's footer says so itself.
+          if (card) return;
           notify(
             anchor
               ? t(
@@ -1013,6 +1018,18 @@ export function DeckGenerator({
   // Using the draft: the page's pinned bar, or the card's footer.
   const bar: InsertBarProps | undefined = draft && {
     label: t('使用这份草稿', 'Use this draft'),
+    written:
+      card && appended === 'done'
+        ? insertedAfter
+          ? t(
+              `已在原第 ${insertedAfter} 页后插入 ${draft.slides.length} 页`,
+              `Inserted ${englishCount(draft.slides.length, 'slide')} after slide ${insertedAfter}`,
+            )
+          : t(
+              `已在末尾插入 ${draft.slides.length} 页`,
+              `Inserted ${englishCount(draft.slides.length, 'slide')} at the end`,
+            )
+        : undefined,
     // The note describes the main action; an open confirmation says what it will do.
     note: confirmAppend && !outdated ? undefined : insertNote,
     // In the pane a card has 下载完整 PPT in its header, where there is room.
@@ -1032,7 +1049,11 @@ export function DeckGenerator({
       onClick: (event) => mainAction.run(event.currentTarget),
     },
     alternatives: otherActions
-      .filter((action) => !card || action.id !== 'download')
+      .filter(
+        ({ id }) =>
+          !card ||
+          (id !== 'download' && !(appended === 'done' && ['append', 'selected'].includes(id))),
+      )
       .map((action) => ({
         kind: 'item' as const,
         id: action.id,

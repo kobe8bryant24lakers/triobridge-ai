@@ -177,6 +177,10 @@ export function createDemoBridge(
                 : text;
           content = `${documentContent()}\n\n${display}`;
           onWrite(content);
+          if (tableName)
+            return {
+              done: () => t(`已新建工作表「${tableName}」。`, `Created the sheet “${tableName}”.`),
+            };
         },
       };
     },

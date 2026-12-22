@@ -168,14 +168,14 @@ test('the box stays pinned and a long answer starts in view, from its title', as
   expect(heading.y + heading.height).toBeLessThanOrEqual(composer.y);
 });
 
-test('a write notice shows in view above the pinned box in a narrow pane', async ({ page }) => {
+test('what was written shows in view above the pinned box in a narrow pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
   await page.goto('/');
   await startWith(page, '改写润色');
   await page.getByRole('button', { name: '替换选区' }).click();
-  // The notice sits in the card's write footer, above the box.
+  // It sits in the card's footer, where the button was, above the box.
   const notice = page.getByRole('group', { name: '写入' }).getByRole('status');
-  await expect(notice).toContainText('已写入模拟文档');
+  await expect(notice).toContainText('已替换选区');
   await expect
     .poll(async () => {
       const box = (await notice.boundingBox())!;

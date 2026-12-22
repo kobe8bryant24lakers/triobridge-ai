@@ -223,7 +223,7 @@ A card is doing one of four things: waiting, showing a result, written, or stuck
 | Formula | 已在 E2:E5 写入公式 (the range it filled) | 可用 Office 撤销 |
 | Outline, deck, chart | 已在末尾添加 5 页 · 已在第 3 页后插入 8 页 · 已插入图表 | 可用 Office 撤销 |
 | Slide changes | 已应用 3 项改动 | 可用 Office 撤销 |
-| Any, in the browser demo | the same words | 演示文档，真实文件没有改动 |
+| Any, in the browser demo | the same words | 演示文档，真实文件未动 |
 
 - A warning about the write stays above that line. The header keeps the result's size; the 已写入 chip goes.
 - Changing a written result, or refining it, brings the write button back, as now.

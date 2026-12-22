@@ -19,18 +19,12 @@
 }
 .result-status {
   padding: 0 6px;
+  color: var(--warning);
+  background: var(--warning-bg);
   border-radius: var(--radius-small);
   font-size: 12px;
   line-height: 20px;
   font-weight: 600;
-}
-.result-status--done {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-.result-status--warning {
-  background: var(--warning-bg);
-  color: var(--warning);
 }
 .result-header__spacer {
   flex: 1;
@@ -318,6 +312,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  min-height: 36px;
 }
 /* A long target, such as a sheet name, shortens the main label before anything wraps. */
 .action-footer__row .ui-split-button {
@@ -333,6 +328,45 @@
   padding-inline: 8px;
   color: var(--muted);
   font-size: 13px;
+}
+/* What was written, where its button was, and how to undo it. The second part goes under the
+   first when they don't fit side by side. */
+.written {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.written svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+.written > span {
+  min-width: 0;
+}
+.written__text {
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.written__undo {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.action-footer__more {
+  flex: none;
+  margin-inline-end: -8px;
+}
+.action-footer__more .ui-menu-button__trigger {
+  width: 32px;
+  padding: 0;
 }
 /* In the narrowest pane the main write keeps its words and gives up its icon. */
 @media (max-width: 345px) {

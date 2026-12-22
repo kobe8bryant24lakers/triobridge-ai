@@ -126,9 +126,13 @@ import {
   resultText,
   resultTitle,
   refineExample,
+  nextPlaceholder,
   taskPlaceholder,
+  undoHint,
   waitingLabel,
   writeOptions,
+  writtenText,
+  type Write,
 } from './result-meta';
 import {
   contextLabel,
@@ -291,7 +295,7 @@ export function Assistant({
   const [slideDraft, setSlideDraft] = useState<SlideContent[] | null>(null);
   // A table cell typed but not applied: refining or writing would miss it.
   const [pendingCell, setPendingCell] = useState(false);
-  const editOriginal = useRef({ text: '', written: false });
+  const editOriginal = useRef<{ text: string; written?: Write }>({ text: '' });
   // Accept/reject choices for a rewrite's changes; a new result starts with all accepted.
   const [decisions, setDecisions] = useState<{ result: string; rejected: ReadonlySet<number> }>({
     result: '',
@@ -301,7 +305,7 @@ export function Assistant({
   // Counts finished generations; each one brings the new result into view.
   const [revealed, setRevealed] = useState(0);
   // What became of the live result, for its summary once the run is frozen.
-  const [written, setWritten] = useState(false);
+  const [written, setWritten] = useState<Write>();
   const [copied, setCopied] = useState(false);
   // The card footer's message: what the last write or copy did, or why it failed.
   const [cardNotice, setCardNotice] = useState<{
@@ -389,7 +393,7 @@ export function Assistant({
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
   // An answer takes a follow-up instead: a new question sent with the earlier ones.
   const followable = refinable && !live?.card && Boolean(task && isAnswer(task));
-  const liveWritten = live?.card ? Boolean(cardStatus?.written) : written;
+  const liveWritten = live?.card ? Boolean(cardStatus?.written) : Boolean(written);
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
     ...(followable
@@ -416,7 +420,9 @@ export function Assistant({
         ? refineExample(live?.card?.kind)
         : action.id === 'followup'
           ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-          : taskPlaceholder(action.id, host);
+          : action.id === 'auto' && liveWritten
+            ? nextPlaceholder(host)
+            : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -673,7 +679,7 @@ export function Assistant({
     setResult('');
     setResultModel(undefined);
     setGenerationError(undefined);
-    setWritten(false);
+    setWritten(undefined);
     setCopied(false);
     setCardNotice(undefined);
     setEditingTurns([]);
@@ -1068,7 +1074,7 @@ export function Assistant({
           ? appendEditingTurn(editingTurns, finalText, refine, output)
           : [{ instruction: run.instruction || run.task.label, result: output }],
       );
-      setWritten(false);
+      setWritten(undefined);
       setEditing(false);
       setReportDraft(null);
       setTableDraft(null);
@@ -1213,7 +1219,7 @@ export function Assistant({
       direct = next;
       setBusy('writing');
       const outcome = await (choice ? next.commit(value, choice) : next.commit(value));
-      if (!disposed.current) finishWrite(outcome);
+      if (!disposed.current) finishWrite(kind, outcome);
     } catch (error) {
       // The card stays live, so the person can read the selection again and retry. New slides
       // may have been added before a failure: the person checks before trying again.
@@ -1249,7 +1255,7 @@ export function Assistant({
         : current.commit(writeValue));
       if (disposed.current) return;
       dismissPlan();
-      finishWrite(outcome);
+      finishWrite(writeKind, outcome);
     } catch (error) {
       if (!disposed.current) setWriteError(officeError(error));
     } finally {
@@ -1258,35 +1264,18 @@ export function Assistant({
     }
   }
 
-  /** After a write: the card says so, its write buttons disable, and the selection is let go. */
-  function finishWrite(outcome: { warning?: string; done?: string } | void) {
-    const output = live?.task.output;
-    setWritten(true);
+  /** After a write: the card's footer says what it did, and the selection is let go. */
+  function finishWrite(kind: WriteKind, outcome: { warning?: string; done?: () => string } | void) {
+    setWritten({ kind, done: outcome?.done });
     releaseSnapshot();
     setActionId('default');
-    setCardNotice({
-      intent: outcome?.warning ? 'warning' : 'success',
-      text: () =>
-        outcome?.warning ||
-        outcome?.done ||
-        (bridge.mode === 'demo'
-          ? t(
-              '已写入模拟文档，可展开下方文档查看。真实 Office 文件未被修改。',
-              'Written to the demo document. Expand the document below to review the result. Your Office files have not changed.',
-            )
-          : output === 'table'
-            ? t(
-                '已创建新工作表，请在 Excel 中查看表格与公式结果。需要恢复时，可删除本次新建的工作表。',
-                'New worksheet created. Check its data and formulas in Excel. To undo the change, delete the new worksheet.',
-              )
-            : t(
-                '已写入 Office。需要恢复时，请使用 Office 撤销。',
-                'Written to Office. Use Undo in Office to reverse the change.',
-              )),
-    });
-    // The write button is now disabled: keep focus on the card instead of losing it.
+    const warning = outcome?.warning;
+    setCardNotice(warning ? { intent: 'warning', text: () => warning } : undefined);
+    // The button pressed has gone: the keyboard goes on from the footer that had it.
     requestAnimationFrame(() => {
-      if (focusIsLost()) card.current?.focus({ preventScroll: true });
+      if (!focusIsLost()) return;
+      const footer = card.current?.querySelector<HTMLElement>('.action-footer');
+      (footer ?? card.current)?.focus({ preventScroll: true });
     });
   }
 
@@ -1807,11 +1796,8 @@ export function Assistant({
     Boolean(live) &&
     !live?.card &&
     (busy === 'generating' || hasResult || Boolean(generationError) || Boolean(outline));
-  // After a write the selection is let go: the written card keeps its button's name, and an
-  // edit after writing offers what still works without the selection.
-  const options =
-    live &&
-    writeOptions(live.task, bridge, written ? live.snapshot : snapshot.current, live.formulaTarget);
+  // After a write the selection is let go: an edit then offers what still works without it.
+  const options = live && writeOptions(live.task, bridge, snapshot.current, live.formulaTarget);
   const chips = task && hasResult ? chipsFor(task.id, bridge.host) : [];
   const denseSlides = slides?.flatMap((slide, index) =>
     slide.bullets.join('').length > DENSE_SLIDE ? [index + 1] : [],
@@ -1906,7 +1892,7 @@ export function Assistant({
         onChange={(next) => {
           setReportDraft(next);
           setResult(JSON.stringify(next, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : task.output === 'table' && tableDraft ? (
@@ -1917,7 +1903,7 @@ export function Assistant({
         onChange={(next) => {
           setTableDraft(next);
           setResult(JSON.stringify(next, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : task.output === 'outline' && slideDraft ? (
@@ -1927,7 +1913,7 @@ export function Assistant({
         onChange={(next) => {
           setSlideDraft(next);
           setResult(JSON.stringify({ slides: next }, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : (
@@ -1940,7 +1926,7 @@ export function Assistant({
           aria-invalid={Boolean(formatError)}
           onChange={(event) => {
             setResult(event.target.value);
-            setWritten(false);
+            setWritten(undefined);
           }}
         />
       </label>
@@ -1967,7 +1953,7 @@ export function Assistant({
         panelRef={card}
         title={cardStatus?.title ?? startTitle(live.card.kind)}
         count={cardStatus?.count}
-        status={cardStatus?.written ? { text: t('已写入', 'Written'), tone: 'done' } : undefined}
+        undo={undoHint(bridge.mode === 'demo')}
         waiting={
           ppt.state.label
             ? {
@@ -2179,13 +2165,7 @@ export function Assistant({
                     }
                     note={markupReason && <p className="markup-reason">{markupReason}</p>}
                     editControls={editControls}
-                    status={
-                      written
-                        ? { text: t('已写入', 'Written'), tone: 'done' }
-                        : formatError
-                          ? { text: t('待修正', 'Needs correction'), tone: 'warning' }
-                          : undefined
-                    }
+                    status={formatError ? t('待修正', 'Needs correction') : undefined}
                     provenance={
                       resultModel === 'demo'
                         ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
@@ -2215,9 +2195,12 @@ export function Assistant({
                     actions={
                       options && {
                         options,
+                        written: written && {
+                          text: writtenText(written, { target: live.formulaTarget, slides }),
+                          undo: undoHint(bridge.mode === 'demo', written.kind),
+                        },
                         structured: structured(task.output),
-                        writeDisabled:
-                          active || pendingCell || written || Boolean(formatError) || allRejected,
+                        writeDisabled: active || pendingCell || Boolean(formatError) || allRejected,
                         copyDisabled: active || pendingCell || Boolean(formatError),
                         discardDisabled: active,
                         onWrite: (kind, trigger, choice) => void apply(kind, trigger, choice),

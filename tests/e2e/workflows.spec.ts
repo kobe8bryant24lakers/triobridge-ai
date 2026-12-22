@@ -22,7 +22,7 @@ test('Word: 改写润色 and 替换选区 write the draft in two clicks', async 
   await expect(card.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
   await expect(page.getByText('查看模拟文档 · 已应用的内容')).not.toBeVisible();
   await card.getByRole('button', { name: '替换选区' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已替换选区', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('本季度，团队');
@@ -75,7 +75,7 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   const formula = page.getByRole('region', { name: '公式', exact: true });
   await expect(formula.locator('.formula-text')).toHaveText('=SUM(B2:B4)');
   await formula.getByRole('button', { name: '写入 销售汇总!B6' }).click();
-  await expect(formula.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(formula.getByText('已写入 销售汇总!B6', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // The earlier answer stays open in the thread.
   await expect(page.getByRole('group', { name: '回答', exact: true })).toContainText(
@@ -99,7 +99,7 @@ test('PowerPoint: an outline card, edit validation, and slide creation', async (
   await card.getByRole('button', { name: '完成编辑' }).click();
   // Creating slides happens on the click, as every write from the box does.
   await card.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^已在末尾添加 \d+ 页$/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -183,7 +183,7 @@ test('Word: a report from a file, outlined first, inserts with its sources', asy
     '来源：notes.md',
   );
   await card.getByRole('button', { name: '插入报告' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已插入报告', { exact: true })).toBeVisible();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document')).toContainText('来源：notes.md');
 });

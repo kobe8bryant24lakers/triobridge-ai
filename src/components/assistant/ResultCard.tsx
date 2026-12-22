@@ -14,7 +14,7 @@ import { ArrowDown, ArrowDownToLine, Copy, FileInput } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { ReportPreview, TablePreview } from '../StructuredPreview';
 import { WordTextPreview } from '../WordTextPreview';
-import { ActionFooter } from '../workbench/ActionFooter';
+import { ActionFooter, type Written } from '../workbench/ActionFooter';
 import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
 import type { WaitingInfo } from '../workbench/Waiting';
@@ -23,6 +23,8 @@ import { targetCell, type WriteOptions } from './result-meta';
 /** The ways to use a result: the main write, the others behind its chevron, and Discard. */
 export interface CardActions {
   options: WriteOptions;
+  /** What was written; the ways to write again come back once the result changes. */
+  written?: Written;
   /** Download saves a report, table or outline as JSON, anything else as text. */
   structured: boolean;
   writeDisabled: boolean;
@@ -62,12 +64,12 @@ export interface ResultCardProps extends Omit<ResultPanelProps, 'children' | 'la
 }
 
 function footer(actions: CardActions, failure?: FailureNoteProps, waiting?: WaitingInfo) {
-  const { options, writeDisabled, toggleRef, onWrite } = actions;
+  const { options, written, writeDisabled, toggleRef, onWrite } = actions;
   const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
     if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
   };
   const alternatives: MenuEntry[] = [
-    ...(options.insert
+    ...(options.insert && !written
       ? [
           {
             kind: 'item' as const,
@@ -79,7 +81,7 @@ function footer(actions: CardActions, failure?: FailureNoteProps, waiting?: Wait
           },
         ]
       : []),
-    ...(options.fill
+    ...(options.fill && !written
       ? [
           {
             kind: 'item' as const,
@@ -125,7 +127,8 @@ function footer(actions: CardActions, failure?: FailureNoteProps, waiting?: Wait
               quiet: true,
             }
       }
-      copy={write && { onCopy: actions.onCopy, disabled: actions.copyDisabled }}
+      copy={(written || write) && { onCopy: actions.onCopy, disabled: actions.copyDisabled }}
+      written={written}
       alternatives={alternatives}
       toggleRef={toggleRef}
       onDiscard={actions.onDiscard}

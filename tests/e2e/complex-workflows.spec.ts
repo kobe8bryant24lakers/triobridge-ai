@@ -18,11 +18,9 @@ test('Word structured report: inspect, edit paragraphs and tables, and write it 
     .fill('按相同口径复核，保留原始记录');
   await card.getByRole('button', { name: '完成编辑' }).click();
   await card.getByRole('button', { name: '插入报告' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
-  // The pressed button is now disabled; focus stays in the card.
-  await expect
-    .poll(() => card.evaluate((element) => element.contains(document.activeElement)))
-    .toBe(true);
+  await expect(card.getByText('已插入报告', { exact: true })).toBeVisible();
+  // The pressed button has gone; the keyboard goes on from the footer it was in.
+  await expect(card.getByRole('group', { name: '写入' })).toBeFocused();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   const written = page.locator('.demo-document');
   await expect(written).toContainText('验收报告修订版');
@@ -59,7 +57,7 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
   await expect(card.locator('.table-preview h3')).toHaveText('区域运营演示');
   await expect(card.locator('.table-preview')).toContainText('1500.25');
   await card.getByRole('button', { name: '创建新工作表' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已新建工作表「区域运营演示」', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document')).toContainText('1500.25');
@@ -88,7 +86,7 @@ test('PowerPoint twelve-page outline can be reordered and repaired without JSON'
   await expect(card.locator('.slide-outline > li').first()).toContainText('验收范围修订');
   // Creating slides happens on the click, as every write from the box does.
   await card.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^已在末尾添加 \d+ 页$/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.demo-document pre')).toContainText('验收范围修订');
   await expect(page.locator('.demo-document pre')).toContainText('验收确认与行动清单');

@@ -107,9 +107,9 @@ describe('applying a result', () => {
     await waitFor(() => expect(onWrite).toHaveBeenCalledTimes(1));
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('团队在客户服务'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(card).getByText('已写入')).toBeInTheDocument();
-    expect(within(card).getByText(/^已写入模拟文档/)).toBeInTheDocument();
-    expect(within(card).getByRole('button', { name: '替换选区' })).toBeDisabled();
+    expect(within(card).getByText('已替换选区')).toBeInTheDocument();
+    expect(within(card).getByText('演示文档，真实文件未动')).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: '替换选区' })).not.toBeInTheDocument();
   });
 
   it('writes the reviewed text and then lets go of the selection', async () => {
@@ -125,9 +125,7 @@ describe('applying a result', () => {
     await waitFor(() => expect(commit).toHaveBeenCalledWith('改好的文字'));
     expect(bridge.prepareWrite).toHaveBeenCalledWith('replace', snapshot, '改好的文字');
     expect(dispose).toHaveBeenCalledTimes(1);
-    expect(
-      within(card).getByText('已写入 Office。需要恢复时，请使用 Office 撤销。'),
-    ).toBeInTheDocument();
+    expect(within(card).getByText('可用 Office 撤销')).toBeInTheDocument();
   });
 
   it('writes a formula into an empty cell without asking', async () => {
@@ -139,7 +137,7 @@ describe('applying a result', () => {
     await user.click(within(card).getByRole('button', { name: '写入 销售汇总!B6' }));
     await waitFor(() => expect(onWrite).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(card).getByText('已写入')).toBeInTheDocument();
+    expect(within(card).getByText('已写入 销售汇总!B6')).toBeInTheDocument();
   });
 
   it('asks before a formula replaces what its cell holds', async () => {
@@ -155,7 +153,7 @@ describe('applying a result', () => {
     await user.click(within(dialog).getByRole('button', { name: '确认写入' }));
     await waitFor(() => expect(commit).toHaveBeenCalledWith('=SUM(A2:D2)'));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(card).getByText('已写入')).toBeInTheDocument();
+    expect(within(card).getByText('已写入 Sheet1!E2')).toBeInTheDocument();
   });
 
   it('the main button writes only the target cell, even where the column could be filled', async () => {
@@ -205,7 +203,7 @@ describe('applying a result', () => {
     await user.click(within(card).getByRole('button', { name: '创建新工作表' }));
     await waitFor(() => expect(onWrite).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(within(card).getByText('已写入')).toBeInTheDocument();
+    expect(within(card).getByText(/^已新建工作表「.+」$/)).toBeInTheDocument();
   });
 
   it('keeps the card live when the selection changed', async () => {
@@ -222,7 +220,7 @@ describe('applying a result', () => {
       '目标内容或选区在读取后已经变化',
     );
     expect(within(card).getByRole('button', { name: '替换选区' })).toBeEnabled();
-    expect(within(card).queryByText('已写入')).not.toBeInTheDocument();
+    expect(within(card).queryByText('已替换选区')).not.toBeInTheDocument();
   });
 });
 
@@ -262,7 +260,7 @@ describe('earlier runs stay in the thread', () => {
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
-    await within(card).findByText('已写入');
+    await within(card).findByText('已替换选区');
     say('再短一点');
     expect(await within(thread()).findByText('草稿 · 已写入')).toBeInTheDocument();
   });
@@ -291,13 +289,13 @@ describe('earlier runs stay in the thread', () => {
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
-    await within(card).findByText('已写入');
+    await within(card).findByText('已替换选区');
     await user.click(screen.getByRole('button', { name: '新对话' }));
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
     expect(box()).toHaveFocus();
     await user.click(screen.getByRole('button', { name: '提炼摘要' }));
     const next = await findCard('摘要');
-    expect(within(next).queryByText('已写入')).not.toBeInTheDocument();
+    expect(within(next).queryByText('已替换选区')).not.toBeInTheDocument();
     expect(within(next).getByRole('button', { name: '替换选区' })).toBeEnabled();
   });
 });
@@ -379,7 +377,7 @@ describe('the write menu, edits and late writes', () => {
   it('a fill goes to the target read on Send, and the card says where it went', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValue('=SUM(A2:D2)');
-    const commit = vi.fn(async () => ({ done: '已在 E2:E5 写入公式。' }));
+    const commit = vi.fn(async () => ({ done: () => '已在 E2:E5 写入公式。' }));
     const { bridge } = officeExcel({ ...fill, commit });
     renderAssistant(bridge, withModel);
     say('用公式计算合计');
@@ -392,7 +390,7 @@ describe('the write menu, edits and late writes', () => {
     expect(vi.mocked(bridge.prepareWrite).mock.calls[0][3]).toMatchObject({
       address: 'Sheet1!E2',
     });
-    expect(await within(card).findByText('已在 E2:E5 写入公式。')).toBeInTheDocument();
+    expect(await within(card).findByText('已在 E2:E5 写入公式')).toBeInTheDocument();
   });
 
   it('writes the formula as edited', async () => {

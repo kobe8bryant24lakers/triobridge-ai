@@ -135,11 +135,13 @@ export function DataChart({
       return { error: e instanceof Error ? e.message : t('数据无效。', 'Invalid data.') };
     }
   }, [source, pasted, context, start, length, category, series, kind, language]);
+  // What an inserted chart was made from. A pasted table's name is only a label in the
+  // interface language, so it doesn't make the chart another one.
   const fingerprint = JSON.stringify([
     source,
     pasted,
     after,
-    parsed.table,
+    parsed.table && { ...parsed.table, name: '' },
     category,
     series,
     kind,
@@ -320,6 +322,8 @@ export function DataChart({
           if (location) await access.insert(base64, 1, insertTarget, location.id);
           else await access.insert(base64, 1, insertTarget);
           setWritten(true);
+          // A card's footer says so itself.
+          if (card) return;
           notify(
             location
               ? t(
@@ -583,6 +587,11 @@ export function DataChart({
   const bar: InsertBarProps | undefined = parsed.table &&
     parsed.data && {
       label: t('使用这张图表', 'Use this chart'),
+      // Until the chart changes: then it can be inserted again.
+      written:
+        card && written && inserted === fingerprint
+          ? t('已在末尾插入图表', 'Chart inserted at the end')
+          : undefined,
       // A card keeps one row of buttons: the download is behind the main one's arrow.
       secondary: card ? undefined : download,
       primary: insert || (card ? download : undefined),

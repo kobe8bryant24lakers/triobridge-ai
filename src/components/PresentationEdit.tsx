@@ -555,12 +555,6 @@ export function PresentationEdit({
       if (card) {
         // The card is done; the next request in the box reads the slides again.
         setApplied({ count, summary });
-        notify(
-          t(
-            '改动已应用。可使用 Office 撤销；下一次请求会重新读取页面。',
-            'Changes applied. Use Office Undo to revert; the next request reads the slides again.',
-          ),
-        );
         return;
       }
       notify(
@@ -619,7 +613,7 @@ export function PresentationEdit({
         written: Boolean(applied),
         title: t('幻灯片修改', 'Slide changes'),
         count: applied
-          ? t(`已应用 ${applied.count} 项`, `${englishCount(applied.count, 'change')} applied`)
+          ? t(`${applied.count} 项改动`, englishCount(applied.count, 'change'))
           : proposal
             ? t(`${proposed} 项改动`, englishCount(proposed, 'change'))
             : undefined,
@@ -650,7 +644,7 @@ export function PresentationEdit({
           );
         }),
     };
-  const bar: InsertBarProps | undefined = proposal &&
+  const applying: InsertBarProps | undefined = proposal &&
     snapshot && {
       label: t('应用改动', 'Apply changes'),
       note:
@@ -724,6 +718,17 @@ export function PresentationEdit({
         </div>
       ),
     };
+  const bar: InsertBarProps | undefined =
+    applying ??
+    (card && applied
+      ? {
+          label: t('应用改动', 'Apply changes'),
+          written: t(
+            `已应用 ${applied.count} 项改动`,
+            `${englishCount(applied.count, 'change')} applied`,
+          ),
+        }
+      : undefined);
   const flow = (
     <div className="ppt-flow" ref={flowTop}>
       {!card && snapshot && (
@@ -1230,14 +1235,7 @@ export function PresentationEdit({
           )}
         </section>
       )}
-      {card && applied && !proposal && (
-        <p className="ppt-applied">
-          {t(
-            `已应用 ${applied.count} 项改动。${applied.summary}`,
-            `Applied ${englishCount(applied.count, 'change')}. ${applied.summary}`,
-          )}
-        </p>
-      )}
+      {card && applied && !proposal && <p className="ppt-applied">{applied.summary}</p>}
       {!card && !waiting && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(

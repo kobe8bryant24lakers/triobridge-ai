@@ -392,7 +392,10 @@ async function prepareExcelTable(raw: string): Promise<WritePlan> {
                   `Worksheet “${sheetName}” was created with ${errors.length} formula errors: ${errors.slice(0, 8).join(', ')}. Check the references and inputs in Excel.`,
                 ),
               }
-            : undefined;
+            : {
+                done: () =>
+                  t(`已新建工作表「${sheetName}」。`, `Created the sheet “${sheetName}”.`),
+              };
         });
       } catch (error) {
         if (creationStarted)
@@ -656,7 +659,7 @@ async function prepareExcelFormula(captured?: FormulaTarget): Promise<WritePlan>
             await ctx.sync();
           }
           const written = filling ? filling.range : cellAddress;
-          const done = t(`已在 ${written} 写入公式。`, `Wrote the formula to ${written}.`);
+          const done = () => t(`已在 ${written} 写入公式。`, `Wrote the formula to ${written}.`);
           if (!modern) return { done };
           // Check what Excel calculated.
           const results = filling ? sheet.getRange(filling.range) : target;

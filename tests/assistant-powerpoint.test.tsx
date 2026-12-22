@@ -145,7 +145,7 @@ describe('the PowerPoint box', () => {
     await waitFor(() => expect(written).toHaveBeenCalledTimes(1));
     expect(written.mock.calls[0][0]).toBe('slides');
     expect(JSON.parse(written.mock.calls[0][1]).slides).toHaveLength(5);
-    expect(within(card).getByText('已写入')).toBeInTheDocument();
+    expect(within(card).getByText('已在末尾添加 5 页')).toBeInTheDocument();
   });
 
   it('writes the demo outline into the demo presentation', async () => {

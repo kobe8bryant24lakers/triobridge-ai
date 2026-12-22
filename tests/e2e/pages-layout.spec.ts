@@ -108,11 +108,12 @@ test('a primary button that cannot be used yet is quiet, not a faded indigo', as
   await expect(propose).toBeDisabled();
   // The fill changes over 120ms.
   await expect.poll(() => look(propose)).toEqual(quiet);
-  // A write that has been made: its button and its arrow both step back.
+  // A result that can't be written as it stands: its button and its arrow both step back.
   await page.goto('/?demo-host=word');
   await startWith(page, '改写润色');
   const write = page.getByRole('button', { name: '替换选区' });
-  await write.click();
+  await page.getByRole('button', { name: '编辑', exact: true }).click();
+  await page.getByLabel('编辑结果').fill('');
   await expect(write).toBeDisabled();
   await expect.poll(() => look(write)).toEqual(quiet);
   await expect(page.getByRole('button', { name: '更多写入方式' })).toHaveClass(

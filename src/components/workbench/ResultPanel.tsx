@@ -13,7 +13,8 @@ export interface ResultPanelProps {
   title: string;
   /** What the result holds, such as 4 处修改 or 2 节 · 1 张表. */
   count?: string;
-  status?: { text: string; tone: 'done' | 'warning' };
+  /** What keeps the result from being used, such as 待修正. */
+  status?: string;
   provenance?: string;
   /** A request under way. Before there is a result, the card is the wait and nothing else;
       with one, or an outline, the footer waits. */
@@ -65,13 +66,8 @@ export function ResultPanel({
       {hasResult && (
         <div className="result-header">
           <h2 id="result-heading">{title}</h2>
-          {/* Once written, that is what matters, and it takes the size's place on the row. */}
-          {count && status?.tone !== 'done' && <span className="result-count">{count}</span>}
-          {status && (
-            <span className={cx('result-status', `result-status--${status.tone}`)}>
-              {status.text}
-            </span>
-          )}
+          {count && <span className="result-count">{count}</span>}
+          {status && <span className="result-status">{status}</span>}
           <span className="result-header__spacer" />
           {headerExtra}
           {editControls}
