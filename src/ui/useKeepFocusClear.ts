@@ -19,17 +19,15 @@ function scrollerOf(element: Element): Element {
  * scroll-margin-top, which clears the header), so a card focused as it comes into view
  * stays at its title. What scrolls is the container the bar sticks to, not one the field
  * sits in, such as the filmstrip. Only focus within the bar's parent counts, outside the bar.
+ * What a press focuses waits for its end: moved from under the pointer, it would miss the click.
  */
 export function useKeepFocusClear(bar: RefObject<HTMLElement | null>) {
   useEffect(() => {
     const area = bar.current?.parentElement;
     if (!area) return;
-    function keepClear(event: FocusEvent) {
-      const field = event.target;
-      if (!(field instanceof Element) || bar.current?.contains(field)) return;
-      // Menus already sit above the bar. Scrolling on focus can move a menu item
-      // out from under the pointer between mouse down and mouse up.
-      if (field.closest('[role="menu"]')) return;
+    let pressed = false;
+    let waiting: Element | undefined;
+    function clear(field: Element) {
       requestAnimationFrame(() => {
         if (!bar.current || document.activeElement !== field) return;
         const box = field.getBoundingClientRect();
@@ -44,7 +42,33 @@ export function useKeepFocusClear(bar: RefObject<HTMLElement | null>) {
         if (by > 0) scroller.scrollBy?.({ top: by });
       });
     }
+    function keepClear(event: FocusEvent) {
+      const field = event.target;
+      if (!(field instanceof Element) || bar.current?.contains(field)) return;
+      // Menus already sit above the bar.
+      if (field.closest('[role="menu"]')) return;
+      if (pressed) waiting = field;
+      else clear(field);
+    }
+    function press() {
+      pressed = true;
+      waiting = undefined;
+    }
+    // The click comes right after the release, and the frame that moves the page after both. A
+    // key means that a press is over whose end went to another window.
+    function release() {
+      pressed = false;
+      if (waiting) clear(waiting);
+      waiting = undefined;
+    }
+    const ends = ['pointerup', 'pointercancel', 'keydown'] as const;
     area.addEventListener('focusin', keepClear);
-    return () => area.removeEventListener('focusin', keepClear);
+    window.addEventListener('pointerdown', press, true);
+    for (const end of ends) window.addEventListener(end, release, true);
+    return () => {
+      area.removeEventListener('focusin', keepClear);
+      window.removeEventListener('pointerdown', press, true);
+      for (const end of ends) window.removeEventListener(end, release, true);
+    };
   }, [bar]);
 }

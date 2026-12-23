@@ -160,3 +160,32 @@ for (const language of ['zh-CN', 'en'] as const)
         expect(await cut()).toBe('');
       }
     });
+
+test('a starter partly under the request box takes a slow click', async ({ page }) => {
+  const frames = () =>
+    page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    );
+  await page.setViewportSize({ width: 360, height: 560 });
+  await page.goto('/?demo-host=word');
+  await openPlus(page, '粘贴文字');
+  await page.getByRole('textbox', { name: '参考内容' }).fill('九月收入 1840 万。');
+  await frames();
+  // Put its end under the box, as a list scrolled part of the way leaves one.
+  const starter = page.getByRole('button', { name: '写报告…', exact: true });
+  await starter.evaluate((element) => {
+    const edge = document.querySelector('.assistant-composer')!.getBoundingClientRect().top;
+    window.scrollBy(0, element.getBoundingClientRect().bottom - edge - 18);
+  });
+  const box = (await page.locator('.assistant-composer').boundingBox())!;
+  const { x, y, width, height } = (await starter.boundingBox())!;
+  expect(y + height).toBeGreaterThan(box.y + 8);
+  // Pressing gives it the focus in most browsers. Were it brought clear of the box at once, it
+  // would leave from under a pointer in its lower half.
+  expect(box.y - 2 - y).toBeGreaterThan(height / 2);
+  await page.mouse.move(x + width / 2, box.y - 2);
+  await page.mouse.down();
+  await frames();
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: '先列提纲' })).toBeVisible();
+});

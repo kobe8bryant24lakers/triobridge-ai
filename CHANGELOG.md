@@ -16,6 +16,7 @@
 - **When something fails, the card has the way out.** It says what went wrong and what to do, with the button that does it. For a refused key, **Update the key** opens that key in Settings, and once it connects you are back at **Try again**, which sends the same request. On a PowerPoint card, Try again used to keep the old key. An account out of credit is told so; it used to read “HTTP 402, try again later”.
 - **After a write, the card says what it did and how to undo it**, such as “Wrote the formula to E2:E5 · Undo in Office”. This replaces a disabled button and Discard. A new sheet goes by the name Excel gave it.
 - Word's report outline keeps its build button in reach, like every other card.
+- A slow click on a button partly under the request box works the first time. The page used to move while the button was still pressed, so the click could miss.
 - DESIGN.md describes the request box, this look, the states of a card and setting up a model.
 
 ### 简体中文
@@ -34,6 +35,7 @@
 - **出错时，卡片给出解决办法。** 卡片说明出了什么问题、该怎么做，并提供对应的按钮。密钥被拒绝时，“更新密钥”直接打开该密钥的设置；连接成功后回到“重试”，按原来的要求再发一次。以前 PowerPoint 卡片上的“重试”会一直使用旧密钥。模型服务余额不足时会直接说明；以前只提示“HTTP 402，请稍后重试”。
 - **写入后，卡片说明写了什么、如何撤销**，例如“已在 E2:E5 写入公式 · 可用 Office 撤销”，取代停用的按钮和“放弃”。新工作表按 Excel 中的实际名称显示。
 - Word 的报告提纲也把生成按钮留在手边，与其他卡片一致。
+- 按钮有一部分被输入框挡住时，慢一点点击也能一次点中；以前按住按钮时页面会先移动，可能点空。
 - DESIGN.md 已说明输入框、新的界面风格、卡片的各种状态和模型设置。
 
 ## 0.17.4 — 2026-12-17
