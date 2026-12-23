@@ -155,27 +155,32 @@ const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
 const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
 
 // A slide made again: the slide itself is what is done again. 重做图表 stays a chart, 重做这页的
-// 标题 a change, and 重做一份 PPT a new deck, each by what follows the verb.
-const AGAIN = '(?:重做|重新(?:做|设计|排版|布局|制作)|重排)';
+// 标题 and 重做页脚 a change, and 重做一份 PPT a new deck, each by what follows the verb.
+const AGAIN = '(?:重做|重新(?:做|设计|排版|布局|制作|生成)|重排)';
 const NUMBER_ZH = '(?:\\d{1,3}|[一二两三四五六七八九十]{1,3})';
 const NUMBERS_ZH = `第\\s*(${NUMBER_ZH}(?:\\s*[页张]?\\s*(?:[、，,和与及]|到|至|[-–—~～])\\s*第?\\s*${NUMBER_ZH})*)\\s*[页张]`;
-const SLIDE_ZH = '(?:页|张(?:幻灯片|PPT)?|幻灯片)(?!\\s*(?:的|PPT|演示|幻灯片|汇报|课件))';
+// After a slide: a part of it, their order, or the deck they are counted for.
+const NOT_PART_ZH =
+  '(?!面?(?:的|顺序|次序|标题|背景|配色|颜色|字体|动画|切换|备注|大小|尺寸|比例|图|表|照片|海报|卡片)|[脚眉码数]|\\s*(?:PPT|演示|幻灯片|汇报|课件))';
+const SLIDE_ZH = `(?:页面?|张(?:幻灯片|PPT)?|幻灯片)${NOT_PART_ZH}`;
 // Words that may stand between a slide and the verb: 把这页[帮我]重新排版, not 这页[标题]重新设计.
 const BETWEEN = '(?:的?内容|整体|全部|都|再|请|帮我|给我|也|直接|想|要|可以|能不能|[，,\\s])*';
 const REDESIGN_ZH = new RegExp(
   [
-    `${AGAIN}(?:一下|一遍)?\\s*(?:[这那该此]个?|选中的?|所选的?|当前的?)?\\s*(?:${NUMBERS_ZH}(?!的)|(?:[\\d一二两三四五六七八九十几]+\\s*)?${SLIDE_ZH})`,
-    `(?:页|幻灯片)${BETWEEN}${AGAIN}(?!\\S{0,3}(?:图|表|标题))`,
+    `${AGAIN}(?:一下|一遍)?\\s*(?:[这那该此]个?|选中的?|所选的?|当前的?)?\\s*(?:${NUMBERS_ZH}${NOT_PART_ZH}|(?:[\\d一二两三四五六七八九十几]+\\s*)?${SLIDE_ZH})`,
+    `(?:页面?|幻灯片)${BETWEEN}${AGAIN}(?!\\S{0,3}(?:图|表|标题))`,
     `^\\s*(?:请|帮我)?\\s*${AGAIN}(?:一下|一遍)?\\s*[。！!]?\\s*$`,
   ].join('|'),
   'i',
 );
 const THIS_EN = '(?:(?:this|these|that|those|the|my|our|selected|current|crowded)\\s+){0,3}';
-const AGAIN_EN = '(?:redesign|rebuild|redo|remake|rework)';
+const AGAIN_EN = '(?:redesign|rebuild|redo|remake|rework|regenerate)';
 const REDESIGN_EN = new RegExp(
   [
-    `\\b${AGAIN_EN}\\s+${THIS_EN}(?:\\w+\\s+)?(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|notes|order)\\b)`,
-    `\\b${AGAIN_EN}\\s+(?:this|it|these|them)\\b(?!\\s+(?:\\w+\\s+){0,2}(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|notes|order)\\b)`,
+    // Not all of them: that is the whole deck.
+    `\\b${AGAIN_EN}\\s+${THIS_EN}(?:(?!all\\b|every\\b|each\\b)\\w+\\s+)?(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|fonts?|notes|order|numbers?|headers?|footers?)\\b)`,
+    // This, and nothing that says it is a paragraph, a list or the deck.
+    `\\b${AGAIN_EN}\\s+(?:this|it|these|those|them)(?:\\s+ones?)?(?=\\s*(?:$|[.,;:!?()–—-])|\\s+(?:as|with|without|into|in|on|onto|using|so|to|for|and|but|please|again|from|keeping|like|better|now)\\b)(?!\\s+(?:as|into|to)\\s+(?:\\w+\\s+){0,3}(?:charts?|graphs?|tables?)\\b)`,
   ].join('|'),
   'i',
 );
@@ -186,11 +191,12 @@ const SPLIT = new RegExp(
   'i',
 );
 const NEW_LAYOUT =
-  /换(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另一种)?(?:版式|布局|排版|版面)|\b(?:use|try|give|with|need|want)\b[^.,;]{0,30}?\b(?:new|different|another)\s+layouts?\b/i;
+  /(?:换成?(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套])?|(?:用|试试?|试一?下)(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套]))(?:版式|布局|排版|版面)|(?:^|\b(?:use|try|give|with|need|want)\b[^.,;]{0,30}?\b)(?:an?\s+)?(?:new|different|another)\s+layouts?\b/i;
 const DASHBOARD =
   /(?:做成|改成|变成|换成|转成|改为|变为|做一?[个张])[^，。,；;]{0,8}(?:看板|仪表[盘板]|dashboard)|\b(?:make|build|create|turn|convert)\b[^.,;]{0,40}?\ban?\s+(?:[\w-]+\s+){0,2}dashboard\b/i;
+// Not a page about cards, nor a card of another kind.
 const CARDS =
-  /(?:加|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b[^.,;]{0,24}?\bcards?\b/i;
+  /(?:加(?!\s*\S{0,3}\s*页)|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b(?:(?!\b(?:about|slides?|business|credit|debit|gift|greeting|membership|thank[- ]you)\b)[^.,;]){0,24}?\bcards?\b/i;
 const CROWDED =
   /(?:页|幻灯片|内容|版面|排版)[^，。,；;]{0,4}(?:太|过于|有点|比较|这么|那么)(?:拥挤|挤|密集|密|满|乱)|\bless\s+(?:crowded|dense|busy|cluttered)\b|\bslides?\s+(?:is|are|looks?|feels?)\s+(?:too|very|so|a bit)\s+(?:crowded|dense|busy|cluttered|full|messy)\b/i;
 
@@ -295,7 +301,7 @@ export function slideCount(text: string): number {
 }
 
 const WHOLE_DECK =
-  /整份|整套|全部|所有页|所有幻灯片|每一页|每页|整个演示|第\s*[\d一二两三四五六七八九十]+\s*页|\bwhole (?:deck|presentation)|\bentire (?:deck|presentation)|\ball (?:the )?slides|\bevery slide|\bslides?\s+\d/i;
+  /整份|整套|全部|所有页|所有幻灯片|每一页|每页|整个\s*(?:演示|PPT|文稿)|第\s*[\d一二两三四五六七八九十]+\s*页|\bwhole (?:deck|presentation)|\bentire (?:deck|presentation)|\ball (?:the )?slides|\bevery slide|\bslides?\s+\d/i;
 
 /** Which slides a slide change reads: the selected ones, unless the words name others. */
 export function slideScope(text: string): 'selected' | 'all' {
