@@ -159,7 +159,7 @@ function plainColumn(cells: Cell[], unit = ''): { cells: Cell[]; unit: string } 
 }
 
 /** A table with its value columns as plain numbers; the unit a column carried joins its name. */
-function plainTable(table: MaterialTable): MaterialTable {
+export function plainTable(table: MaterialTable): MaterialTable {
   const columns = table.headers.map((header, index) => {
     const cells = table.rows.map((row) => row[index]);
     const plain = index ? plainColumn(cells, /[%％]/.test(header) ? '%' : '') : undefined;

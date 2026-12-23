@@ -179,6 +179,12 @@ export interface PresentationSnapshot {
   size: PageSize | null;
   skipped: number;
 }
+/** What a read leaves out, for slides that are made again: their tables' cells, and the
+    presentation's own colours. */
+export interface SlideDetails {
+  tables: { slideId: string; shapeId: string; rows: string[][] }[];
+  colors?: ThemeColors;
+}
 export interface PresentationInsertTarget {
   slideIds: string[];
   size: PageSize | null;
