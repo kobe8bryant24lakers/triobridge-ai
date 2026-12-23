@@ -76,6 +76,15 @@ describe('the look of a slide', () => {
     expect(slideLook([slide(black)], DEFAULT_THEME).accent).toBe(DEFAULT_THEME.accent);
   });
 
+  it('takes only colours it can use from the theme', () => {
+    const odd = { accents: ['', 'orange', '#a5a5a5', 'x'], light: 'white', dark: '' };
+    const black = [title('#262626'), ...body];
+    const look = slideLook([slide(black, { background: { kind: 'master' } })], DEFAULT_THEME, odd);
+    expect(look).toMatchObject({ accent: DEFAULT_THEME.accent, background: '#FFFFFF' });
+    expect(look.secondary).toBeUndefined();
+    expect(look.palette).toEqual(['#A5A5A5']);
+  });
+
   it("goes by a TrioBridge slide's own colours: its file keeps Office's theme", () => {
     const own = [
       { ...title('#25362D', 'Aptos'), name: 'TrioBridge Title' },

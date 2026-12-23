@@ -669,7 +669,55 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
     snapshot: { scope, slides, slideIds, selectedShapeIds, skipped, size: pptPageSize(doc) },
   };
 }
+// What the snapshot leaves out, for slides that are made again: their tables' cells and the theme's
+// colours. What PowerPoint won't say is left out, and nothing is changed.
+function pptTable(shape) {
+  const rows = shape.tableObject.rows,
+    count = rows.length,
+    table = [];
+  if (!count || count > 40) return null;
+  let found = false;
+  for (let r = 0; r < count; r++) {
+    const cells = rows[r].cells,
+      texts = [];
+    if (cells.length > 12) return null;
+    for (let c = 0; c < cells.length; c++) {
+      // One cell of a merged pair has no text of its own.
+      const text = optional(() => String(cells[c].shape.textFrame.textRange.content()), null);
+      if (text !== null) found = true;
+      texts.push(text || '');
+    }
+    table.push(texts);
+  }
+  return found ? table : null;
+}
+// In the order of the color scheme: two darks and lights by turns, then the six accents.
+function pptThemeColors(slide) {
+  const colors = slide.slideMaster.theme.themeColorScheme.themeColors,
+    at = (i) => pptHex(colors[i].rgb()),
+    accents = [4, 5, 6, 7, 8, 9].map(at);
+  return { accents, light: at(1), dark: at(0) };
+}
+function pptDetails(a, q) {
+  const doc = a.activePresentation,
+    tables = [];
+  same(q.guard, documentKey(doc));
+  const slideIds = pptSlideIds(doc);
+  if (q.ids.some((id) => !slideIds.includes(id))) fail(SLIDE_DELETED);
+  for (const id of q.ids) {
+    const { shapes } = doc.slides[slideIds.indexOf(id)];
+    for (let k = 0; k < shapes.length; k++) {
+      const shape = shapes[k];
+      if (optional(() => shape.hasTable(), false) !== true) continue;
+      const rows = optional(() => pptTable(shape), null);
+      if (rows) tables.push({ slideId: id, shapeId: String(k + 1), rows });
+    }
+  }
+  const colors = optional(() => pptThemeColors(doc.slides[slideIds.indexOf(q.ids[0])]), undefined);
+  return { tables, ...(colors && { colors }) };
+}
 function powerpoint(a, q) {
+  if (q.op === 'presentationDetails') return pptDetails(a, q);
   if (q.op === 'presentationTarget') return pptInsertTarget(a, q.position === 'selected');
   if (q.op === 'append') return pastePowerPointSlides(a, q);
   if (q.op === 'openDeck') {

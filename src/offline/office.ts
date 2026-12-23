@@ -5,7 +5,11 @@ import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { bytes64 } from '../presentation/package-xml';
 import { validateEdit } from '../presentation/editing';
-import type { PresentationInsertTarget, PresentationSnapshot } from '../presentation/types';
+import type {
+  PresentationInsertTarget,
+  PresentationSnapshot,
+  SlideDetails,
+} from '../presentation/types';
 import type { NativeWorkbench } from './transport';
 
 interface BoundSlides {
@@ -135,6 +139,12 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             const result = await call<BoundSlides>('presentation', { scope });
             slideTokens.set(result.snapshot, result);
             return result.snapshot;
+          },
+          details(snapshot, ids) {
+            return call<SlideDetails>('presentationDetails', {
+              token: slideTokens.get(snapshot)?.token,
+              ids,
+            });
           },
           sameDocument(first, second) {
             const id = slideTokens.get(first)?.documentId;

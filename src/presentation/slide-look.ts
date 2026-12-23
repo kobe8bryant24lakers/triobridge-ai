@@ -4,7 +4,9 @@ import type { PageSize, PresentationTheme, ShapeState, SlideState, ThemeColors }
 // What new slides need to look like the ones they join: the fonts and colours the words of
 // those slides use, their background, and their footer's words. Nothing is read here.
 
-const HEX = /^#[0-9A-F]{6}$/i;
+/** A colour as this app writes them, or nothing for one it can't use. */
+const hex = (value?: string | null) =>
+  value && /^#[0-9A-F]{6}$/i.test(value) ? value.toUpperCase() : undefined;
 const PAGE = '#FFFFFF';
 const NIGHT = '#17212E';
 
@@ -45,8 +47,7 @@ const fontOf = ({ font }: ShapeState) => {
   const name = font?.name?.trim();
   return name && !name.startsWith('+') && name.length <= 80 ? name : undefined;
 };
-const colourOf = ({ font }: ShapeState) =>
-  font?.color && HEX.test(font.color) ? font.color.toUpperCase() : undefined;
+const colourOf = ({ font }: ShapeState) => hex(font?.color);
 /** Neither grey nor nearly so: a colour someone chose. */
 const colourful = (value: string) => {
   const channels = [1, 3, 5].map((i) => parseInt(value.slice(i, i + 2), 16));
@@ -95,9 +96,7 @@ export function slideLook(
   const own = slides.map(({ background }) => background).find((fill) => fill?.kind !== 'master');
   const fill = own?.kind === 'gradient' ? own : undefined;
   const background =
-    (own?.kind === 'solid' && HEX.test(own.color) && own.color.toUpperCase()) ||
-    fill?.from ||
-    pageFor(ink, colors);
+    (own?.kind === 'solid' && hex(own.color)) || fill?.from || pageFor(ink, colors);
 
   const made = slides.some(({ shapes }) =>
     shapes.some(({ name }) => /^TrioBridge (?:Title|Content|Footer)$/.test(name)),
@@ -110,13 +109,13 @@ export function slideLook(
     }),
   );
   // The file of a slide made here keeps Office's own theme, so its colours say nothing.
-  const theme = made ? undefined : colors;
+  const [first, second, ...rest] = made ? [] : (colors?.accents ?? []).map(hex);
   const accent =
-    [titleInk, theme?.accents[0], emphasis].find(
-      (colour) =>
-        colour && HEX.test(colour) && colourful(colour) && contrast(background, colour) >= 1.5,
+    [titleInk, first, emphasis].find(
+      (colour) => colour && colourful(colour) && contrast(background, colour) >= 1.5,
     ) ?? base.accent;
-  const [, secondary = made ? base.secondary : undefined, ...palette] = theme?.accents ?? [];
+  const secondary = second ?? (made ? base.secondary : undefined);
+  const palette = rest.filter((colour): colour is string => Boolean(colour));
   return {
     font,
     headingFont: headingFont ?? font,
@@ -133,7 +132,8 @@ export function slideLook(
 
 /** The page a master gives, by the words on it: light words need a dark one. */
 function pageFor(ink: string | undefined, colors?: ThemeColors): string {
-  const { light = PAGE, dark = NIGHT } = colors ?? {};
+  const light = hex(colors?.light) ?? PAGE,
+    dark = hex(colors?.dark) ?? NIGHT;
   if (!ink) return light;
   return contrast(light, ink) >= contrast(dark, ink) ? light : dark;
 }

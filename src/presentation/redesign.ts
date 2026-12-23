@@ -108,7 +108,10 @@ function oldObject(shape: ShapeState): OldObject {
   };
 }
 
-/** A table on a slide, its first row as the headers and its numbers as a chart takes them. */
+/**
+ * A table on a slide, its first row as the headers and its numbers as a chart takes them. One too
+ * big for a slide's worth of data is left behind.
+ */
 function oldTable(rows: string[][], number: number, index: number): MaterialTable | undefined {
   const [headers, ...rest] = rows.map((row) =>
     row.map((cell) =>
@@ -117,7 +120,8 @@ function oldTable(rows: string[][], number: number, index: number): MaterialTabl
         .trim(),
     ),
   );
-  if (!headers?.length || ![headers, ...rest].flat().some(Boolean)) return undefined;
+  if (!headers?.length || rows.length > 40 || headers.length > 12) return undefined;
+  if (![headers, ...rest].flat().some(Boolean)) return undefined;
   const name = t(`第 ${number} 页的表格`, `Table on slide ${number}`);
   return plainTable({
     id: `slide-${number}-table-${index}`,

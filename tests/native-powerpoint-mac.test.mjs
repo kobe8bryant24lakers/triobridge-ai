@@ -231,3 +231,120 @@ test('Mac PowerPoint outline slides refuse a changed deck and ask for Send again
     { message: BOX_CHANGED },
   );
 });
+
+// Slides with tables, over a presentation with colours of its own.
+function richDeck({ broken = [], theme = true } = {}) {
+  const table = (rows, name) => ({
+    hasTable: () => true,
+    tableObject: {
+      rows: rows.map((row, r) => ({
+        cells: row.map((text, c) => ({
+          shape: {
+            textFrame: {
+              textRange: {
+                content: () => {
+                  if (broken.includes(`${name}/${r}/${c}`)) throw Error('merged');
+                  if (broken.includes(name)) throw Error('unavailable');
+                  return text;
+                },
+              },
+            },
+          },
+        })),
+      })),
+    },
+  });
+  const colours = [
+    [0, 0, 0],
+    [65535, 65535, 65535],
+    [11822, 21074, 32382],
+    [59110, 59110, 59110],
+    [17476, 29298, 50372],
+    [60909, 32125, 12593],
+    [42405, 42405, 42405],
+    [65535, 49344, 0],
+    [23387, 39835, 54741],
+    [28784, 44461, 18247],
+  ];
+  const slide = (id, shapes) => ({
+    slideID: () => id,
+    shapes,
+    slideMaster: theme
+      ? {
+          theme: {
+            themeColorScheme: { themeColors: colours.map((rgb) => ({ rgb: () => rgb })) },
+          },
+        }
+      : {},
+  });
+  const slides = [
+    slide(256, [{ hasTable: () => false }]),
+    slide(257, [
+      { hasTable: () => false },
+      table(
+        [
+          ['季度', '营收'],
+          ['Q1', '10 万元'],
+        ],
+        'first',
+      ),
+      table([['口径', '含外卖']], 'second'),
+    ]),
+  ];
+  slides.slideID = () => slides.map((one) => one.slideID());
+  const doc = { name: () => 'deck.pptx', fullName: () => '/qa/deck.pptx', slides };
+  return { activePresentation: doc };
+}
+const DECK = ['deck.pptx', '/qa/deck.pptx'];
+const detailsOf = (app, ids = ['257'], guard = DECK) =>
+  JSON.parse(JSON.stringify(powerpoint(app, { op: 'presentationDetails', guard, ids })));
+
+test("Mac details are the tables' cells and the theme's colours", () => {
+  assert.deepEqual(detailsOf(richDeck()), {
+    tables: [
+      {
+        slideId: '257',
+        shapeId: '2',
+        rows: [
+          ['季度', '营收'],
+          ['Q1', '10 万元'],
+        ],
+      },
+      { slideId: '257', shapeId: '3', rows: [['口径', '含外卖']] },
+    ],
+    colors: {
+      accents: ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'],
+      light: '#FFFFFF',
+      dark: '#000000',
+    },
+  });
+  assert.deepEqual(detailsOf(richDeck(), ['256']).tables, []);
+});
+
+test('Mac details leave out what PowerPoint will not say', () => {
+  // One cell of a merged pair is empty; a table that can't be read at all isn't guessed at.
+  const { tables, ...rest } = detailsOf(
+    richDeck({ broken: ['first/1/1', 'second'], theme: false }),
+  );
+  assert.deepEqual(
+    tables.map(({ shapeId, rows }) => [shapeId, rows]),
+    [
+      [
+        '2',
+        [
+          ['季度', '营收'],
+          ['Q1', ''],
+        ],
+      ],
+    ],
+  );
+  assert.deepEqual(rest, {});
+});
+
+test('Mac details are refused for another presentation or a slide that is gone', () => {
+  assert.throws(
+    () => detailsOf(richDeck(), ['257'], ['other.pptx', '/qa/other.pptx']),
+    /已发生变化/,
+  );
+  assert.throws(() => detailsOf(richDeck(), ['300']), new RegExp(DELETED));
+});

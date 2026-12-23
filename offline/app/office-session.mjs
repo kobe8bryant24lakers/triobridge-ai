@@ -166,6 +166,18 @@ export function createOfficeSession(
         targets.delete(data.token);
         return value;
       }
+      if (
+        host === 'powerpoint' &&
+        action === 'presentationDetails' &&
+        entry.kind === 'presentation'
+      ) {
+        // What the read left out, for its own slides. It changes nothing, so the token stays good.
+        const { ids } = data;
+        const read = new Set(entry.snapshot.slides.map((slide) => slide.id));
+        if (!Array.isArray(ids) || !ids.length || ids.length > 5 || ids.some((id) => !read.has(id)))
+          throw Error('要读取的页面无效。');
+        return await office('presentationDetails', { guard: entry.guard, ids });
+      }
       if (host === 'powerpoint' && action === 'edit' && entry.kind === 'presentation') {
         const { proposal } = data;
         if (!proposal || !Array.isArray(proposal.changes) || proposal.changes.length > 600)

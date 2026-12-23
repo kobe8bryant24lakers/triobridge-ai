@@ -159,8 +159,12 @@ describe('what a redesign takes from the slides', () => {
     expect(leftNote(of().left)).toBe(
       '原页的 2 张图片、1 个图表和 1 个组合没有带过来，需要时从原页复制。',
     );
-    // A table PowerPoint didn't hand over.
+    // A table PowerPoint didn't hand over, or one too long to send whole.
     expect(of('', { tables: [] }).left).toMatchObject({ table: 1 });
+    const long = [
+      { slideId: 's4', shapeId: 'tb', rows: Array.from({ length: 41 }, () => ['a', '1']) },
+    ];
+    expect(of('', { tables: long }).left).toMatchObject({ table: 1 });
     expect(leftNote({})).toBeUndefined();
     setUiLanguage('en');
     expect(leftNote({ picture: 1 })).toBe(

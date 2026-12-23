@@ -187,8 +187,10 @@ describe('the card for slides made again', () => {
     expect(screen.queryByText(/页面规划/)).toBeNull();
     // One slide needs no thumbnails to choose from.
     expect(shown.queryByRole('list', { name: '幻灯片缩略图' })).toBeNull();
-    expect(onStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: '重做的页', count: '1 页', ready: true, written: false }),
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: '重做的页', count: '1 页', ready: true, written: false }),
+      ),
     );
   });
 
@@ -211,7 +213,9 @@ describe('the card for slides made again', () => {
       footer: '来源：收银系统',
     });
     expect(size).toEqual({ width: 720, height: 405 });
-    expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ written: true }));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ written: true })),
+    );
   });
 
   it('offers other places behind the main button', async () => {
@@ -293,7 +297,9 @@ describe('the card for slides made again', () => {
     expect(systemOf(request.mock.calls[1][0])).toContain('恰好 1 页');
     expect(screen.getByRole('figure', { name: '第 1 页预览' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: '合并后' })).toBeInTheDocument();
-    expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ count: '1 页' }));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(expect.objectContaining({ count: '1 页' })),
+    );
   });
 
   it('asks for the number of slides the words name', async () => {
@@ -349,8 +355,10 @@ describe('the card for slides made again', () => {
     await waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
     expect(errors.mock.calls[0][0]).toContain('最多 3 页');
     expect(screen.queryByRole('region', { name: '重做的页' })).toBeNull();
-    expect(onStatus).toHaveBeenLastCalledWith(
-      expect.objectContaining({ title: '重做的页', ready: false }),
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: '重做的页', ready: false }),
+      ),
     );
   });
 });

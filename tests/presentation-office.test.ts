@@ -468,3 +468,103 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(f.slides.map((s) => s.id)).toEqual(['c', 'a', 'b']);
   });
 });
+
+describe('what the task pane adds for slides made again', () => {
+  const rows = [
+    ['季度', '营收'],
+    ['Q1', '10 万元'],
+  ];
+  const THEME: Record<string, string> = {
+    Accent1: '#4472C4',
+    Accent2: '#ED7D31',
+    Accent3: '#A5A5A5',
+    Accent4: '#FFC000',
+    Accent5: '#5B9BD5',
+    Accent6: '#70AD47',
+    Light1: '#FFFFFF',
+    Dark1: '#000000',
+  };
+  function stub({ broken = '', noTheme = false } = {}) {
+    let queue: (() => void)[] = [];
+    const table = (id: string) => ({
+      id,
+      type: 'Table',
+      getTable: () => {
+        const result = { values: undefined as string[][] | undefined, load: () => {} };
+        queue.push(() => {
+          if (id === broken) throw new Error('合并单元格无法读取');
+          result.values = rows;
+        });
+        return result;
+      },
+    });
+    const slide = {
+      id: 'b',
+      shapes: { items: [{ id: 'x', type: 'TextBox' }, table('t1'), table('t2')], load: () => {} },
+      themeColorScheme: {
+        getThemeColor: (name: string) => {
+          const result = { value: '' };
+          queue.push(() => {
+            if (noTheme) throw new Error('GeneralException');
+            result.value = THEME[name];
+          });
+          return result;
+        },
+      },
+    };
+    const getItem = vi.fn((id: string) => ({ ...slide, id }));
+    const ctx = {
+      presentation: { slides: { getItem } },
+      sync: async () => {
+        const work = queue;
+        queue = [];
+        work.forEach((run) => run());
+      },
+    };
+    vi.stubGlobal('Office', {
+      context: {
+        requirements: {
+          isSetSupported: () => true,
+        },
+      },
+    });
+    vi.stubGlobal('PowerPoint', {
+      run: async (work: (c: typeof ctx) => unknown) => work(ctx),
+      InsertSlideFormatting: {},
+    });
+    return { access: createPresentationAccess(), getItem };
+  }
+  const read = {} as never;
+
+  it('reads the cells of each table and the colours of the theme', async () => {
+    const { access, getItem } = stub();
+    expect(await access.details!(read, ['b'])).toEqual({
+      tables: [
+        { slideId: 'b', shapeId: 't1', rows },
+        { slideId: 'b', shapeId: 't2', rows },
+      ],
+      colors: {
+        accents: ['#4472C4', '#ED7D31', '#A5A5A5', '#FFC000', '#5B9BD5', '#70AD47'],
+        light: '#FFFFFF',
+        dark: '#000000',
+      },
+    });
+    expect(getItem).toHaveBeenCalledWith('b');
+  });
+
+  it('leaves out a table it can’t read, and colours it can’t name', async () => {
+    const { access } = stub({ broken: 't1', noTheme: true });
+    expect(await access.details!(read, ['b'])).toEqual({
+      tables: [{ slideId: 'b', shapeId: 't2', rows }],
+    });
+  });
+
+  it('is not offered by a PowerPoint that can’t read tables', () => {
+    vi.stubGlobal('Office', {
+      context: {
+        requirements: { isSetSupported: (_set: string, wanted: string) => wanted < '1.8' },
+      },
+    });
+    expect(createPresentationAccess().details).toBeUndefined();
+  });
+});
