@@ -102,6 +102,17 @@ export default function App({ officeBridge }: Props) {
     if (page === 'work') scrollRoot().scrollTop = 0;
     else navigate('work');
   }
+  // The browser demo's document, once something has been written to it.
+  const demo = demoDocument && (
+    <details className="demo-document">
+      <summary>{t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}</summary>
+      {host === 'word' ? (
+        <WordTextPreview text={demoDocument} data-theme="light" />
+      ) : (
+        <pre data-theme="light">{demoDocument}</pre>
+      )}
+    </details>
+  );
   // The work page: the assistant, for every app.
   const workProps = {
     bridge,
@@ -148,7 +159,7 @@ export default function App({ officeBridge }: Props) {
           )}
         </div>
       )}
-      <main id="main" className="main-content">
+      <main id="main" className="main-content" data-page={page}>
         {page === 'settings' ? (
           <>
             <ModelSettings
@@ -164,20 +175,8 @@ export default function App({ officeBridge }: Props) {
         ) : page === 'help' ? (
           <GuidePage />
         ) : null}
-        <div hidden={page !== 'work'}>
-          <Assistant key={`${host}-${demoScenario}`} {...workProps} />
-          {demoDocument && (
-            <details className="demo-document">
-              <summary>
-                {t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}
-              </summary>
-              {host === 'word' ? (
-                <WordTextPreview text={demoDocument} data-theme="light" />
-              ) : (
-                <pre data-theme="light">{demoDocument}</pre>
-              )}
-            </details>
-          )}
+        <div className="work-page" hidden={page !== 'work'}>
+          <Assistant key={`${host}-${demoScenario}`} {...workProps} after={demo} />
         </div>
       </main>
     </div>

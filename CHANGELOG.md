@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **A calmer look, in porcelain indigo.** White cards sit on a softly tinted ground, in a slightly brighter indigo with softer corners. Results lost the box inside their card, so text gets 85% of a 360-pixel pane instead of 74%. Fields are as tall as the buttons beside them, in one type size. The app's icon takes the same indigo.
+- **The request box is always in view.** It stays whole at the bottom of the pane from the first screen on. In a pane 600 pixels tall, it used to start below the window in English Word. Suggestions are a compact list with icons, and in a very short pane they scroll instead of the box.
+- **One name per action.** The suggestions, the action menu and your messages now agree: Report, Formula, Analyze data, Create a table and Translate. English names are in sentence case. What each action asks the model hasn't changed.
+- **Dark mode is dark throughout.** Rewrites, answers, formulas, reports and new sheets follow the theme. Slides and charts keep their own colors.
+- **Results.** Copy is a button beside the main one. A formula reads as in Excel's formula bar, with its cell. A request shows your words, with what was read on a quiet line beneath. **Discard** reads 放弃 in Chinese, on answers as well as drafts.
+- DESIGN.md describes the request box and this look.
+
+### 简体中文
+
+- **更沉静的瓷青界面。** 白色卡片置于浅色底面上，靛蓝略为明亮，圆角更柔和。结果不再在卡片里另加边框，360 像素宽的窗格中，正文宽度由 74% 增至 85%。输入框、下拉框与旁边的按钮等高，字号统一。应用图标同步使用新的靛蓝。
+- **输入框始终可见。** 从打开窗格开始，输入框就完整显示在底部。以前在 600 像素高的窗格中，英文版 Word 的输入框会落在窗口之外。快捷建议改为带图标的紧凑列表，窗格很矮时滚动的是建议，不是输入框。
+- **每个操作只有一个名称。** 建议、操作菜单和已发送的消息使用同一名称：写报告、写公式、分析数据、新建表格、翻译。英文名称统一为句首大写。各操作发给模型的要求没有变化。
+- **深色模式全程深色。** 改写、回答、公式、报告和新工作表都跟随主题；幻灯片和图表保留自身颜色。
+- **结果卡片。** 复制按钮就在主按钮旁边。公式按 Excel 编辑栏的样式显示所在单元格。消息显示你输入的要求，下方一行说明读取了什么。“放弃草稿”改为“放弃”，也适用于回答。
+- DESIGN.md 已说明输入框和新的界面风格。
+
 ## 0.17.4 — 2026-12-17
 
 - PowerPoint’s task pane can now apply a two-color gradient to selected slides, including on a second request after a layout edit. The preview explains that the gradient is saved as a background picture. For editable gradient stops, use the desktop window or a PPTX working copy.

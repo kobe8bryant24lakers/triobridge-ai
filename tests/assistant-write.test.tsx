@@ -232,7 +232,7 @@ describe('earlier runs stay in the thread', () => {
     renderAssistant(createDemoBridge('word', vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
-    await user.click(within(card).getByRole('button', { name: '放弃草稿' }));
+    await user.click(within(card).getByRole('button', { name: '放弃' }));
     expect(screen.queryByRole('region', { name: '草稿' })).not.toBeInTheDocument();
     expect(within(thread()).getByText('改写润色')).toBeInTheDocument();
     expect(within(thread()).getByText('草稿 · 未使用')).toBeInTheDocument();
@@ -347,7 +347,7 @@ describe('the write menu, edits and late writes', () => {
     const card = await findCard('草稿');
     expect(within(card).getByRole('button', { name: '替换选区' })).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
-    expect(menuItems()).toEqual(['插入到光标处', '复制', '下载文本']);
+    expect(menuItems()).toEqual(['插入到光标处', '下载文本']);
   });
 
   it('an answer offers Copy first, and the download behind the arrow', async () => {

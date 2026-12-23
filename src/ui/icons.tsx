@@ -66,6 +66,10 @@ import {
 } from '@fluentui/react-icons/headless/svg/chevron-right';
 import { Color16Regular, Color20Regular } from '@fluentui/react-icons/headless/svg/color';
 import { Copy16Regular, Copy20Regular } from '@fluentui/react-icons/headless/svg/copy';
+import {
+  DataTrending16Regular,
+  DataTrending20Regular,
+} from '@fluentui/react-icons/headless/svg/data-trending';
 import { Delete16Regular, Delete20Regular } from '@fluentui/react-icons/headless/svg/delete';
 import { Dismiss16Regular, Dismiss20Regular } from '@fluentui/react-icons/headless/svg/dismiss';
 import {
@@ -84,6 +88,10 @@ import {
   DocumentEdit16Regular,
   DocumentEdit20Regular,
 } from '@fluentui/react-icons/headless/svg/document-edit';
+import {
+  DocumentTable16Regular,
+  DocumentTable20Regular,
+} from '@fluentui/react-icons/headless/svg/document-table';
 import {
   DocumentText16Regular,
   DocumentText20Regular,
@@ -106,6 +114,10 @@ import {
   LocalLanguage20Regular,
 } from '@fluentui/react-icons/headless/svg/local-language';
 import {
+  MathFormula16Regular,
+  MathFormula20Regular,
+} from '@fluentui/react-icons/headless/svg/math-formula';
+import {
   MoreHorizontal16Regular,
   MoreHorizontal20Regular,
 } from '@fluentui/react-icons/headless/svg/more-horizontal';
@@ -114,6 +126,7 @@ import {
   PlugConnected20Regular,
 } from '@fluentui/react-icons/headless/svg/plug-connected';
 import { ScanText16Regular, ScanText20Regular } from '@fluentui/react-icons/headless/svg/scan-text';
+import { Search16Regular, Search20Regular } from '@fluentui/react-icons/headless/svg/search';
 import { Send16Regular, Send20Regular } from '@fluentui/react-icons/headless/svg/send';
 import { Settings16Regular, Settings20Regular } from '@fluentui/react-icons/headless/svg/settings';
 import {
@@ -129,6 +142,10 @@ import {
   SlideText16Regular,
   SlideText20Regular,
 } from '@fluentui/react-icons/headless/svg/slide-text';
+import {
+  SlideTextEdit16Regular,
+  SlideTextEdit20Regular,
+} from '@fluentui/react-icons/headless/svg/slide-text-edit';
 import { Sparkle16Regular, Sparkle20Regular } from '@fluentui/react-icons/headless/svg/sparkle';
 import {
   SpinnerIos16Regular,
@@ -136,15 +153,24 @@ import {
 } from '@fluentui/react-icons/headless/svg/spinner-ios';
 import { Stop16Regular, Stop20Regular } from '@fluentui/react-icons/headless/svg/stop';
 import { Table16Regular, Table20Regular } from '@fluentui/react-icons/headless/svg/table';
+import { TableAdd16Regular, TableAdd20Regular } from '@fluentui/react-icons/headless/svg/table-add';
 import {
   TaskListSquareLtr16Regular,
   TaskListSquareLtr20Regular,
 } from '@fluentui/react-icons/headless/svg/task-list-square-ltr';
+import {
+  TextBulletListLtr16Regular,
+  TextBulletListLtr20Regular,
+} from '@fluentui/react-icons/headless/svg/text-bullet-list-ltr';
 import { TextFont16Regular, TextFont20Regular } from '@fluentui/react-icons/headless/svg/text-font';
 import {
   TextNumberListLtr16Regular,
   TextNumberListLtr20Regular,
 } from '@fluentui/react-icons/headless/svg/text-number-list-ltr';
+import {
+  Translate16Regular,
+  Translate20Regular,
+} from '@fluentui/react-icons/headless/svg/translate';
 import { Warning16Regular, Warning20Regular } from '@fluentui/react-icons/headless/svg/warning';
 
 export type IconProps = Omit<SVGAttributes<SVGElement>, 'width' | 'height'> & { size?: number };
@@ -165,6 +191,7 @@ export const ArrowLeft = fluentIcon(ArrowLeft16Regular, ArrowLeft20Regular);
 export const ArrowRight = fluentIcon(ArrowRight16Regular, ArrowRight20Regular);
 export const ArrowUp = fluentIcon(ArrowUp16Regular, ArrowUp20Regular);
 export const BookOpen = fluentIcon(BookOpen16Regular, BookOpen20Regular);
+export const BulletList = fluentIcon(TextBulletListLtr16Regular, TextBulletListLtr20Regular);
 export const ChatAdd = fluentIcon(ChatAdd16Regular, ChatAdd20Regular);
 export const Check = fluentIcon(Checkmark16Regular, Checkmark20Regular);
 export const CheckCheck = fluentIcon(CheckmarkCircle16Regular, CheckmarkCircle20Regular);
@@ -179,8 +206,10 @@ export const FileCheck2 = fluentIcon(DocumentCheckmark16Regular, DocumentCheckma
 export const FileInput = fluentIcon(DocumentArrowLeft16Regular, DocumentArrowLeft20Regular);
 export const FilePenLine = fluentIcon(DocumentEdit16Regular, DocumentEdit20Regular);
 export const FilePlus2 = fluentIcon(DocumentAdd16Regular, DocumentAdd20Regular);
+export const FileTable = fluentIcon(DocumentTable16Regular, DocumentTable20Regular);
 export const FileText = fluentIcon(DocumentText16Regular, DocumentText20Regular);
 export const FolderOpen = fluentIcon(FolderOpen16Regular, FolderOpen20Regular);
+export const Formula = fluentIcon(MathFormula16Regular, MathFormula20Regular);
 export const Grid2X2 = fluentIcon(Table16Regular, Table20Regular);
 export const Info = fluentIcon(Info16Regular, Info20Regular);
 export const KeyRound = fluentIcon(Key16Regular, Key20Regular);
@@ -200,14 +229,19 @@ export const RefreshCw = fluentIcon(ArrowClockwise16Regular, ArrowClockwise20Reg
 export const Resize = fluentIcon(Resize16Regular, Resize20Regular);
 export const RotateCcw = fluentIcon(ArrowCounterclockwise16Regular, ArrowCounterclockwise20Regular);
 export const ScanText = fluentIcon(ScanText16Regular, ScanText20Regular);
+export const Search = fluentIcon(Search16Regular, Search20Regular);
 export const Send = fluentIcon(Send16Regular, Send20Regular);
 export const Settings2 = fluentIcon(Settings16Regular, Settings20Regular);
 export const ShieldCheck = fluentIcon(ShieldCheckmark16Regular, ShieldCheckmark20Regular);
+export const SlideEdit = fluentIcon(SlideTextEdit16Regular, SlideTextEdit20Regular);
 export const Slides = fluentIcon(SlideMultiple16Regular, SlideMultiple20Regular);
 export const Sparkles = fluentIcon(Sparkle16Regular, Sparkle20Regular);
 export const Square = fluentIcon(Stop16Regular, Stop20Regular);
+export const TableAdd = fluentIcon(TableAdd16Regular, TableAdd20Regular);
 export const TextFont = fluentIcon(TextFont16Regular, TextFont20Regular);
+export const Translate = fluentIcon(Translate16Regular, Translate20Regular);
 export const Trash2 = fluentIcon(Delete16Regular, Delete20Regular);
+export const Trending = fluentIcon(DataTrending16Regular, DataTrending20Regular);
 export const Undo2 = fluentIcon(ArrowUndo16Regular, ArrowUndo20Regular);
 export const Upload = fluentIcon(ArrowUpload16Regular, ArrowUpload20Regular);
 export const Warning = fluentIcon(Warning16Regular, Warning20Regular);

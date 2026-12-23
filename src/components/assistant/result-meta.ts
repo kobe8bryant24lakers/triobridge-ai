@@ -40,6 +40,11 @@ export function formulaSource(target: FormulaTarget, source: string) {
   return brief.length <= MAX_SOURCE_LENGTH ? brief : source;
 }
 
+/** The cell of a target's full address, such as E2 for Sheet1!E2. */
+export function targetCell(address: string): string {
+  return address.slice(address.lastIndexOf('!') + 1);
+}
+
 export async function copyText(text: string) {
   if (navigator.clipboard) {
     await navigator.clipboard.writeText(text);
@@ -182,19 +187,10 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
   switch (taskId) {
     case 'auto':
       return host === 'excel'
-        ? t(
-            '选中数据后提问，例如：哪个区域增长最快？',
-            'Select data and ask, e.g. which region grew fastest?',
-          )
+        ? t('例如：哪个区域增长最快？', 'e.g. which region leads?')
         : host === 'powerpoint'
-          ? t(
-              '例如：季度经营汇报，10 页，面向管理层',
-              'Example: a quarterly business review, 10 slides, for management',
-            )
-          : t(
-              '选中内容后输入要求，例如：更正式一些',
-              'Select something, then say what you want, e.g. make it more formal',
-            );
+          ? t('例如：季度经营汇报，10 页', 'e.g. a 10-slide review')
+          : t('例如：更正式一些', 'e.g. make it more formal');
     case 'deck':
       return t(
         '例如：季度经营汇报，10 页，面向管理层',

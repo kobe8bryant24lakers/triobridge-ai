@@ -6,7 +6,7 @@ test('Word structured report: inspect, edit paragraphs and tables, and write it 
 }) => {
   await page.goto('/');
   await page.getByLabel('示例文档').selectOption('complex');
-  await startWith(page, '写一份报告…');
+  await startWith(page, '写报告…');
   await send(page, '生成分节验收报告，保留所有指标和待办表格');
   const card = page.getByRole('region', { name: '报告', exact: true });
   await expect(card.locator('.report-preview section')).toHaveCount(6);

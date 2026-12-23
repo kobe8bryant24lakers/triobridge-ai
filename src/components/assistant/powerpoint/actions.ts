@@ -22,16 +22,16 @@ export function cardTask(kind: CardKind): TaskSpec {
     return {
       ...base,
       id: 'deck',
-      label: t('做一份 PPT', 'Make a Deck'),
-      description: t('从想法和资料生成整套演示', 'Build a whole deck from an idea and your files'),
+      label: t('做一份 PPT', 'Make a deck'),
+      description: t('先看规划，再生成整套', 'A plan first, then the deck'),
       needsInstruction: true,
     };
   if (kind === 'slides')
     return {
       ...base,
       id: 'slides',
-      label: t('修改选中的页', 'Change Selected Slides'),
-      description: t('改文字、版式、背景或顺序', 'Change text, layout, background or order'),
+      label: t('修改选中的页', 'Change selected slides'),
+      description: t('改文字、版式、背景或顺序', 'Text, layout, background, order'),
       needsInstruction: true,
     };
   return {

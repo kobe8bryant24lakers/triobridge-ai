@@ -74,13 +74,13 @@ describe('the PowerPoint box', () => {
   it('shows the PowerPoint starters and placeholder', () => {
     renderPpt();
     const starters = screen.getByRole('region', {
-      name: '选中幻灯片后从这里开始，或直接输入要求',
+      name: '选中幻灯片，或直接说要做什么',
     });
     const buttons = within(starters).getAllByRole('button');
     expect(buttons).toHaveLength(3);
     expect(
       within(starters).getByRole('button', { name: '做一份 PPT…' }),
-    ).toHaveAccessibleDescription('从想法和资料生成整套演示');
+    ).toHaveAccessibleDescription('先看规划，再生成整套');
     expect(
       within(starters).getByRole('button', { name: '修改选中的页' }),
     ).toHaveAccessibleDescription('改文字、版式、背景或顺序');
@@ -88,7 +88,7 @@ describe('the PowerPoint box', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'PowerPoint 工作台' })).toHaveClass(
       'sr-only',
     );
-    expect(box()).toHaveAttribute('placeholder', '例如：季度经营汇报，10 页，面向管理层');
+    expect(box()).toHaveAttribute('placeholder', '例如：季度经营汇报，10 页');
     expect(screen.queryByRole('button', { name: /PPT 工作模式/ })).toBeNull();
   });
 
@@ -344,27 +344,27 @@ describe('the PowerPoint box', () => {
     act(() => setUiLanguage('en'));
     renderPpt();
     const starters = screen.getByRole('region', {
-      name: 'Select slides and start here, or just type a request',
+      name: 'Select slides, or say what to make',
     });
     expect(within(starters).getByRole('button', { name: 'Make a deck…' })).toBeInTheDocument();
     expect(
       within(starters).getByRole('button', { name: 'Change selected slides' }),
     ).toBeInTheDocument();
     expect(within(starters).getByRole('button', { name: 'Chat…' })).toHaveAccessibleDescription(
-      'Answers without reading the document',
+      "Doesn't read the document",
     );
     expect(screen.getByRole('textbox', { name: 'Your request' })).toHaveAttribute(
       'placeholder',
-      'Example: a quarterly business review, 10 slides, for management',
+      'e.g. a 10-slide review',
     );
     await user.click(screen.getByRole('button', { name: 'Action: Auto' }));
     expect(screen.getAllByRole('menuitemradio').map((item) => item.textContent)).toEqual([
       'Auto',
-      'Make a Deck',
-      'Change Selected Slides',
-      'Presentation Outline',
-      'Rewrite Slide Text',
-      'Organize Key Points',
+      'Make a deck',
+      'Change selected slides',
+      'Presentation outline',
+      'Rewrite slide text',
+      'Organize key points',
       'Ask',
       'Chat',
       'Chart',

@@ -1,6 +1,7 @@
 import type { MouseEvent, ReactNode, RefObject } from 'react';
 import { t } from '../../i18n';
-import { Button } from '../../ui/Button';
+import { Button, IconButton } from '../../ui/Button';
+import { Copy } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { SplitButton } from '../../ui/SplitButton';
 
@@ -11,7 +12,11 @@ export interface ActionFooterProps {
     icon: ReactNode;
     onClick: (event: MouseEvent<HTMLButtonElement>) => void;
     disabled: boolean;
+    /** Copying changes nothing, so as a main action it leaves the brand colour to writes. */
+    quiet?: boolean;
   };
+  /** Copy beside a main write; absent when Copy is the main action. */
+  copy?: { onCopy: () => void; disabled: boolean };
   /** The other ways to use the result, behind the split button's chevron. */
   alternatives: MenuEntry[];
   toggleRef: RefObject<HTMLButtonElement | null>;
@@ -23,9 +28,10 @@ export interface ActionFooterProps {
   notice?: ReactNode;
 }
 
-/** The result's actions: one split button, Discard, and what writing and refining do. */
+/** The result's actions: one split button, Copy, 放弃, and what writing does. */
 export function ActionFooter({
   primary,
+  copy,
   alternatives,
   toggleRef,
   onDiscard,
@@ -40,6 +46,7 @@ export function ActionFooter({
         {primary && (
           <SplitButton
             label={primary.label}
+            variant={primary.quiet ? 'secondary' : 'primary'}
             icon={primary.icon}
             onClick={primary.onClick}
             disabled={primary.disabled}
@@ -48,13 +55,21 @@ export function ActionFooter({
             toggleRef={toggleRef}
           />
         )}
+        {copy && (
+          <IconButton
+            label={t('复制', 'Copy')}
+            icon={<Copy size={16} />}
+            onClick={copy.onCopy}
+            disabled={copy.disabled}
+          />
+        )}
         <Button
           variant="subtle"
           className="action-footer__discard"
           onClick={onDiscard}
           disabled={discardDisabled}
         >
-          {t('放弃草稿', 'Discard')}
+          {t('放弃', 'Discard')}
         </Button>
       </div>
       {notes.map((note) => (

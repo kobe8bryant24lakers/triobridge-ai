@@ -24,6 +24,8 @@ export interface ResultPanelProps {
   editControls?: ReactNode;
   /** The view switch and other header additions. */
   headerExtra?: ReactNode;
+  /** A line under the header, such as why the changes can't be marked. */
+  note?: ReactNode;
   /** Shown in place of a result before one exists, such as a report outline. */
   placeholder?: ReactNode;
   /** Figure checks and warnings, under the result. */
@@ -47,6 +49,7 @@ export function ResultPanel({
   emptyText,
   editControls,
   headerExtra,
+  note,
   placeholder,
   checks,
   after,
@@ -62,7 +65,10 @@ export function ResultPanel({
     >
       <div className="result-header">
         <h2 id="result-heading">{hasResult ? title : t('结果', 'Result')}</h2>
-        {hasResult && count && <span className="result-count">{count}</span>}
+        {/* Once written, that is what matters, and it takes the size's place on the row. */}
+        {hasResult && count && status?.tone !== 'done' && (
+          <span className="result-count">{count}</span>
+        )}
         {hasResult && status && (
           <span className={cx('result-status', `result-status--${status.tone}`)}>
             {status.text}
@@ -72,7 +78,7 @@ export function ResultPanel({
         {hasResult && headerExtra}
         {hasResult && editControls}
       </div>
-      {hasResult && provenance && <p className="result-model">{provenance}</p>}
+      {hasResult && note}
       {generating && (
         <p className="result-generating" role="status">
           {generating}
@@ -97,6 +103,7 @@ export function ResultPanel({
       )}
       {hasResult && children}
       {hasResult && checks.length > 0 && <div className="result-checks">{checks}</div>}
+      {hasResult && provenance && <p className="result-model">{provenance}</p>}
       {hasResult && after}
     </section>
   );

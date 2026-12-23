@@ -4,7 +4,7 @@ import { MAX_INSTRUCTION_LENGTH } from '../../core/tasks';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button } from '../../ui/Button';
 import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
-import { Plus, Send, Square } from '../../ui/icons';
+import { ArrowUp, Plus, Square } from '../../ui/icons';
 import { useKeepFocusClear } from '../../ui/useKeepFocusClear';
 
 /** What Send runs: `auto`, `refine`, or a task id. */
@@ -35,8 +35,8 @@ export interface ComposerProps {
   /** Shown in the button row after the action button, such as Outline first. */
   extra?: ReactNode;
   inputRef: Ref<HTMLTextAreaElement>;
-  /** Pinned to the bottom of the view once there is a conversation. */
-  pinned?: boolean;
+  /** A conversation has started: the box opens one line tall rather than two. */
+  started?: boolean;
 }
 
 /**
@@ -45,7 +45,7 @@ export interface ComposerProps {
  */
 const keepCaret = (event: MouseEvent) => event.preventDefault();
 
-/** The request box: the words, what Send runs, and Send. */
+/** The request box, always at the bottom of the window: the words, what Send runs, and Send. */
 export function Composer({
   value,
   onChange,
@@ -63,11 +63,11 @@ export function Composer({
   attachments,
   extra,
   inputRef,
-  pinned,
+  started,
 }: ComposerProps) {
   const id = useId();
   const composing = useRef(false);
-  // Pinned under the conversation, the box must not hide a field focused in a card above it.
+  // The box stays at the bottom, so it must not hide a field focused in a card above it.
   const form = useRef<HTMLFormElement>(null);
   useKeepFocusClear(form);
   const tooLong = value.length > MAX_INSTRUCTION_LENGTH;
@@ -78,13 +78,13 @@ export function Composer({
   return (
     <form
       ref={form}
-      className={`assistant-composer${pinned ? ' pinned' : ''}`}
+      className="assistant-composer"
       onSubmit={(event) => {
         event.preventDefault();
         send();
       }}
     >
-      {panels}
+      {panels && <div className="assistant-panels">{panels}</div>}
       <div className="assistant-composer-box">
         {attachments && <div className="assistant-attachments">{attachments}</div>}
         <label htmlFor={`${id}-input`} className="sr-only">
@@ -94,7 +94,7 @@ export function Composer({
           id={`${id}-input`}
           ref={inputRef}
           className="assistant-input"
-          minRows={2}
+          minRows={started ? 1 : 2}
           maxRows={8}
           value={value}
           placeholder={placeholder}
@@ -157,9 +157,9 @@ export function Composer({
           {extra}
           {generating ? (
             <Button
-              className="assistant-send"
+              className="assistant-stop"
               size="compact"
-              icon={<Square size={16} aria-hidden="true" />}
+              icon={<Square size={16} />}
               onMouseDown={keepCaret}
               onClick={onStop}
             >
@@ -171,12 +171,12 @@ export function Composer({
               type="submit"
               variant="primary"
               size="compact"
-              icon={<Send size={16} aria-hidden="true" />}
+              aria-label={t('发送', 'Send')}
+              title={t('发送', 'Send')}
+              icon={<ArrowUp size={20} />}
               onMouseDown={keepCaret}
               disabled={!sendable}
-            >
-              {t('发送', 'Send')}
-            </Button>
+            />
           )}
         </div>
       </div>

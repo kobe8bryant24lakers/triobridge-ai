@@ -3,8 +3,9 @@
 .app-shell {
   display: flex;
   flex-direction: column;
+  min-height: 100vh;
   min-height: 100dvh;
-  background: var(--bg);
+  background: var(--ground);
 }
 
 /* Pane header (below 960px): mark, task switcher, model, overflow. */
@@ -18,7 +19,7 @@
   height: var(--header-height);
   min-height: var(--header-height);
   padding: 0 8px 0 12px;
-  background: var(--bg);
+  background: var(--ground);
   border-bottom: 1px solid var(--line);
 }
 .app-header__mark {
@@ -199,6 +200,23 @@
   margin: 0 auto;
   padding: 16px;
 }
+/* The work page fills the window: what there is to read above, the request box at its bottom. */
+.main-content[data-page='work'] {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 0;
+}
+.work-page {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+@media (max-width: 479px) {
+  .main-content[data-page='work'] {
+    padding-inline: 12px;
+  }
+}
 @media (min-width: 960px) {
   .app-messages {
     padding: 8px 16px 0;
@@ -208,25 +226,11 @@
   }
 }
 
-.settings-about {
-  max-width: 620px;
-  margin: 32px auto 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
-}
 .settings-about h2 {
   margin: 0 0 4px;
-  font-size: 14px;
-  font-weight: 600;
 }
 .settings-about p {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
-}
-
-/* The model menu in the header. */
-.workbench-model-menu .ui-menu-button__trigger {
-  font-size: 13px;
-  font-weight: 400;
 }

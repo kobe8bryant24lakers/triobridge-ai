@@ -139,7 +139,7 @@ describe('sending reads the selection, routes the request and shows the result',
     renderAssistant(bridge);
     await user.click(screen.getByRole('button', { name: '写公式…' }));
     await say('计算季度合计');
-    expect(await within(await findLog()).findByText('生成公式')).toBeInTheDocument();
+    expect(await within(await findLog()).findByText('写公式')).toBeInTheDocument();
     expect(
       await within(log()).findByRole('button', { name: '目标 销售汇总!B6 · 表格 A1:D5' }),
     ).toBeInTheDocument();
@@ -161,7 +161,7 @@ describe('sending reads the selection, routes the request and shows the result',
     await say('用公式计算合计');
     const thread = await findLog();
     expect(await within(thread).findByText('请先选中一个要放公式的单元格。')).toBeInTheDocument();
-    expect(within(thread).getByText('生成公式')).toBeInTheDocument();
+    expect(within(thread).getByText('写公式')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '公式' })).not.toBeInTheDocument();
     expect(reply).not.toHaveBeenCalled();
     expect(bridge.readSelection).not.toHaveBeenCalled();

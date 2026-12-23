@@ -6,8 +6,9 @@ const root = join(__dirname, '..');
 const read = (path: string) => readFileSync(join(root, path), 'utf8');
 const TOKEN_FILE = 'src/ui/tokens.css';
 
-// The theme tokens: the spec's twelve, then the twelve the builder added.
+// The colour tokens of each theme: the ground, what sits on it, text, actions and states.
 const THEME_TOKENS = [
+  'ground',
   'bg',
   'surface',
   'surface-strong',
@@ -24,6 +25,7 @@ const THEME_TOKENS = [
   'danger-tint',
   'control-stroke',
   'overlay',
+  'shadow-lift',
   'shadow-menu',
   'shadow-dialog',
   'mark-1',
@@ -112,26 +114,34 @@ describe('design tokens', () => {
 
   it('draws the select chevron in the muted colour of each theme', () => {
     expect(light().get('select-chevron')).toMatch(/^url\("data:image\/svg\+xml,.*%23586178/);
-    expect(dark().get('select-chevron')).toMatch(/^url\("data:image\/svg\+xml,.*%239aa4bc/i);
+    expect(dark().get('select-chevron')).toMatch(/^url\("data:image\/svg\+xml,.*%23a3adc4/i);
   });
 
   it('meets WCAG AA contrast in both themes', () => {
     const text: [string, string][] = [
+      ['ink', 'ground'],
       ['ink', 'bg'],
       ['ink', 'surface'],
       ['ink', 'surface-strong'],
+      ['ink', 'brand-tint'],
+      ['muted', 'ground'],
       ['muted', 'bg'],
       ['muted', 'surface'],
+      ['muted', 'surface-strong'],
+      ['muted', 'brand-tint'],
+      ['brand', 'ground'],
       ['brand', 'bg'],
       ['brand', 'surface'],
       ['brand', 'brand-tint'],
       ['on-brand', 'brand'],
       ['on-brand', 'brand-hover'],
+      ['danger', 'ground'],
       ['danger', 'bg'],
       ['danger', 'danger-tint'],
       ['warning', 'warning-bg'],
     ];
     const strokes: [string, string][] = [
+      ['control-stroke', 'ground'],
       ['control-stroke', 'bg'],
       ['control-stroke', 'surface'],
     ];
@@ -163,7 +173,21 @@ describe('design tokens', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('uses one corner radius and two weights', () => {
+  it('sets three corners: controls, cards and what sits inside a control', () => {
+    expect(light().get('radius')).toBe('6px');
+    expect(light().get('radius-card')).toBe('10px');
+    expect(light().get('radius-small')).toBe('4px');
+  });
+
+  it('uses the three corners and two weights', () => {
+    const corners = [
+      'var(--radius)',
+      'var(--radius-card)',
+      'var(--radius-small)',
+      '0',
+      '50%',
+      'inherit',
+    ];
     const offenders = uiStylesheets()
       .flatMap(lines)
       .filter(({ exempt, text }) => {
@@ -173,14 +197,32 @@ describe('design tokens', () => {
         const [, property, raw] = declaration;
         const value = raw.replace(/;\s*$/, '').trim();
         if (/^border(-[a-z]+)*-radius$/.test(property))
-          return value
-            .split(/\s+(?![^(]*\))/)
-            .some((part) => !['var(--radius)', '0', '50%', 'inherit'].includes(part));
+          return value.split(/\s+(?![^(]*\))/).some((part) => !corners.includes(part));
         if (property === 'font-weight') return !['400', '600', 'normal', 'inherit'].includes(value);
         return false;
       })
       .map(({ file, line, text }) => `${file}:${line} ${text.trim()}`);
     expect(offenders).toEqual([]);
+  });
+
+  it('keeps text at 12px or more', () => {
+    // A drawing of a slide (a theme sample, a thumbnail) is token-exempt: its text is a picture.
+    const offenders = uiStylesheets()
+      .flatMap(lines)
+      .filter(({ exempt, text }) => {
+        const declaration = exempt ? null : DECLARATION.exec(text);
+        if (!declaration || !['font', 'font-size'].includes(declaration[1])) return false;
+        const size = /(\d+(?:\.\d+)?)px/.exec(declaration[2]);
+        return size !== null && Number(size[1]) < 12;
+      })
+      .map(({ file, line, text }) => `${file}:${line} ${text.trim()}`);
+    expect(offenders).toEqual([]);
+  });
+
+  it("draws the icon and the browser's colour in the brand", () => {
+    const brand = light().get('brand')!.toLowerCase();
+    expect(read('public/icon.svg').toLowerCase()).toContain(`fill="${brand}"`);
+    expect(read('index.html').toLowerCase()).toContain(`name="theme-color" content="${brand}"`);
   });
 
   it('leaves no teal in the app', () => {

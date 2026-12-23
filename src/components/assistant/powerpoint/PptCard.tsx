@@ -116,7 +116,7 @@ export function PptCard({
           onClick={onDiscard}
           disabled={discardDisabled}
         >
-          {t('放弃草稿', 'Discard')}
+          {t('放弃', 'Discard')}
         </Button>
       </div>
     </section>

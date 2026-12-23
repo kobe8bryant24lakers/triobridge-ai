@@ -1,4 +1,4 @@
-/* Word and Excel's pane: starters, the conversation, and the request box. */
+/* The work page: starters or the conversation, and the request box. Tokens only. */
 .assistant-title {
   font-weight: 600;
   white-space: nowrap;
@@ -14,53 +14,117 @@
 .assistant-header-inline .assistant-title {
   margin-inline-end: auto;
 }
-/* One column; from 960px it stays centred and at most 760px wide. */
+/* One column as tall as the window; from 960px it stays centred and at most 760px wide. */
 .assistant {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 12px;
+  width: 100%;
   max-width: 760px;
   margin-inline: auto;
 }
-.assistant .demo-note,
-.assistant .demo-scenario {
+
+/* The browser demo's note and its sample document, in one strip. */
+.demo-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.demo-note {
+  display: flex;
+  flex: 1 1 280px;
+  gap: 6px;
   margin: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.demo-note--sample {
+  flex-basis: 100%;
+}
+.demo-scenario {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.demo-scenario select {
+  width: auto;
+  height: 32px;
+  min-height: 32px;
+  margin: 0;
+  padding-block: 0;
+  font-size: 13px;
 }
 
+/* The starters: one card, a row each. */
 .assistant-starters-title {
-  margin: 4px 0 8px;
-  color: var(--muted);
-}
-.assistant-starters ul {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.assistant-starter {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  width: 100%;
-  padding: 10px 12px;
-  text-align: start;
-  color: var(--ink);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.assistant-starter:hover:not(:disabled) {
-  background: var(--brand-tint);
-  border-color: var(--brand);
-}
-.assistant-starter-label {
+  margin: 0 4px 10px;
+  font-size: 16px;
   font-weight: 600;
 }
+.assistant-starters ul {
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  list-style: none;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+.assistant-starters li + li {
+  border-top: 1px solid var(--line);
+}
+/* A row wraps and shows only its first line, so a note that doesn't fit beside its name leaves
+   whole instead of being cut. The name never wraps: it is always on that line. */
+.assistant-starter {
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  justify-content: flex-start;
+  gap: 0 10px;
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  overflow: hidden;
+  text-align: start;
+  color: var(--ink);
+  background: transparent;
+}
+.assistant-starter > span {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  white-space: nowrap;
+}
+.assistant-starter:hover:not(:disabled) {
+  background: var(--surface);
+}
+.assistant-starter:focus-visible {
+  outline-offset: -2px;
+  border-radius: var(--radius-card);
+}
+.assistant-starter > .assistant-starter-icon {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-block: 8px;
+  color: var(--brand);
+  background: var(--brand-tint);
+  border-radius: var(--radius);
+}
+.assistant-starter-label {
+  font-size: 14px;
+}
 .assistant-starter-description {
-  font-size: 12px;
+  flex: 1 0 auto;
+  justify-content: flex-end;
   color: var(--muted);
+  font-size: 12px;
 }
 
 .assistant-connect {
@@ -68,39 +132,47 @@
   justify-items: start;
   gap: 12px;
   padding: 16px;
-  background: var(--surface);
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-connect p {
   margin: 0;
 }
 
-/* The request box follows the starters until there is a conversation, then stays pinned. */
+/* The request box stays at the bottom of the window. What scrolls behind it fades out just
+   above; its own card is the one thing on the page that casts a shadow. */
 .assistant-composer {
-  padding: 4px 0 12px;
-  background: var(--bg);
-}
-.assistant-composer.pinned {
   position: sticky;
   bottom: 0;
   z-index: 3;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
+  margin-top: auto;
+  padding: 4px 0 12px;
+  background: var(--ground);
+}
+.assistant-composer::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 12px;
+  background: linear-gradient(to top, var(--ground), transparent);
+  content: '';
+  pointer-events: none;
 }
 .assistant-composer-box {
-  padding: 6px 8px 8px;
+  padding: 8px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-bottom-color: var(--control-stroke);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-lift);
 }
 .assistant-composer-box:focus-within {
   border-color: var(--brand);
 }
 textarea.assistant-input {
   min-height: 0;
-  padding: 4px;
+  padding: 2px 4px;
   line-height: 1.6;
   resize: none;
   background: transparent;
@@ -116,10 +188,19 @@ textarea.assistant-input:disabled {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   margin-top: 4px;
 }
+/* Send is quiet until there is something to send. */
 .assistant-send {
+  width: 32px;
+  padding: 0;
+  margin-inline-start: auto;
+}
+.assistant-send:disabled {
+  background: var(--surface);
+}
+.assistant-stop {
   margin-inline-start: auto;
 }
 .assistant-composer .field-error {
@@ -136,41 +217,65 @@ textarea.assistant-input:disabled {
 .assistant-thread {
   gap: 16px;
 }
+/* A sent message: its words in a tinted bubble, and one quiet line on what went with them. It
+   takes the thread's width, so the bubble's share is of that and not of its own words. */
 .assistant-message {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  align-self: flex-end;
-  max-width: 85%;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-radius: var(--radius);
-}
-.assistant-message-head {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  align-self: stretch;
-}
-.assistant-message-tag {
-  margin: 0 auto 0 0;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--brand);
-}
-/* 换成…: a small ⋯ in the message's corner that doesn't make the bubble taller. */
-.assistant-redo {
-  margin: -6px -8px -6px 0;
+  align-items: flex-end;
+  gap: 2px;
+  min-width: 0;
 }
 .assistant-message-text {
+  max-width: 88%;
   margin: 0;
+  padding: 8px 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+  background: var(--brand-tint);
+  border-radius: var(--radius-card);
+}
+.assistant-message-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.assistant-message-meta > .assistant-message-tag {
+  padding-inline: 4px;
+}
+/* What was read, files and settings, as words on that line rather than boxes. */
+.assistant-message-meta .assistant-chip {
+  min-height: 24px;
+  padding: 0 4px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+}
+.assistant-message-meta button.assistant-chip:hover {
+  color: var(--ink);
+  background: var(--surface);
+}
+.assistant-message-meta .assistant-chip svg {
+  transition: transform var(--motion);
+}
+.assistant-message-meta .assistant-chip[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+/* 换成…: a small ⋯ at the end of the line. */
+.assistant-redo .ui-menu-button__trigger {
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  color: var(--muted);
 }
 .assistant-chip {
   justify-content: flex-start;
-  gap: 4px;
+  gap: 2px;
   max-width: 100%;
   min-height: 28px;
   padding: 2px 8px;
@@ -202,10 +307,10 @@ textarea.assistant-input:disabled {
 /* A result card in the thread: bordered, with its write buttons kept inside it rather than
    pinned, since the box is what stays at the bottom. */
 .assistant-run .result-area {
-  padding: 12px;
+  padding: 10px 14px 12px;
   background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-run :is(.action-footer, .ppt-insert-bar) {
   position: static;
@@ -214,7 +319,7 @@ textarea.assistant-input:disabled {
   padding-bottom: 0;
 }
 /* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
-   no second rule. 放弃草稿 and the last notice end the card. */
+   no second rule. 放弃 and the last notice end the card. */
 .ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
   margin-top: 0;
   padding-top: 0;
@@ -293,10 +398,9 @@ textarea.assistant-input:disabled {
   flex-direction: column;
   gap: 4px;
   min-width: 0;
-  padding: 2px 4px 8px 12px;
-  background: var(--surface);
+  padding: 4px 6px 10px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-answer-text {
   min-width: 0;
@@ -314,15 +418,15 @@ textarea.assistant-input:disabled {
   margin: 0;
 }
 
-/* A finished run's result: one line, what became of it, Show and Copy. */
+/* A finished run's result: one line, what became of it, Show and Copy. Like an earlier answer
+   it is flat on the ground, so the live card is the one that stands out. */
 .assistant-summary {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 2px 4px 2px 12px;
-  background: var(--surface);
+  padding: 4px 6px 4px 14px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
 }
 .assistant-summary-row {
   display: flex;
@@ -332,7 +436,8 @@ textarea.assistant-input:disabled {
 }
 .assistant-summary-text {
   margin-inline-end: auto;
-  font-weight: 600;
+  color: var(--muted);
+  font-size: 13px;
   overflow-wrap: anywhere;
 }
 .assistant-summary-result {
@@ -352,13 +457,22 @@ textarea.assistant-input:disabled {
   margin: 0 0 6px;
 }
 
-/* Panels above the request box: pasted text, reference files. */
-.assistant-panel {
+/* Panels above the request box: pasted text, reference files. They scroll among themselves, so
+   the box below them always has its room. */
+.assistant-panels {
+  max-height: calc(100vh - var(--header-height) - 140px);
+  max-height: calc(100dvh - var(--header-height) - 140px);
   margin-bottom: 8px;
-  padding: 8px;
-  background: var(--surface);
+  overflow: auto;
+}
+.assistant-panel {
+  padding: 8px 12px 12px;
+  background: var(--bg);
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-card);
+}
+.assistant-panel + .assistant-panel {
+  margin-top: 8px;
 }
 .assistant-panel-header {
   display: flex;
@@ -399,6 +513,9 @@ textarea.assistant-paste {
 }
 
 /* PowerPoint's More tools: its pages, with the way back to the conversation. */
+.more-tools {
+  padding-bottom: 16px;
+}
 .more-tools-header {
   display: flex;
   align-items: center;
@@ -411,5 +528,13 @@ textarea.assistant-paste {
   font-weight: 600;
 }
 .more-tools > .ui-segmented {
-  margin-bottom: 16px;
+  max-width: 480px;
+  margin-bottom: 12px;
+}
+/* The open tool sits on a card, as a result does. */
+.more-tools > .presentation-workspace {
+  padding: 14px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
 }

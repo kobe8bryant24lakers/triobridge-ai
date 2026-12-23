@@ -4,7 +4,10 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   buildDeck,
   chooseAction,
+  lowContrast,
+  openMoreTools,
   openPage,
+  planDeck,
   send,
   startWith,
   useLanguage,
@@ -45,6 +48,71 @@ test('buttons on every page are Office-sized', async ({ page }) => {
   await page.getByRole('button', { name: '返回工作台', exact: true }).click();
   // The box's buttons are compact, as in Office's own panes.
   expect(await height(page.getByRole('button', { name: '发送', exact: true }))).toBe(32);
+});
+
+/** The heights and type sizes of the visible text fields and selects in `root`. */
+const fieldSizes = (root: Locator) =>
+  root.locator('input, select, textarea').evaluateAll((fields) => {
+    const boxless = ['checkbox', 'radio', 'color', 'file'];
+    const shown = fields.filter(
+      (field) =>
+        (field as HTMLElement).offsetParent !== null &&
+        !boxless.includes((field as HTMLInputElement).type),
+    );
+    const of = (values: (string | number)[]) => [...new Set(values)].sort();
+    return {
+      count: shown.length > 3,
+      heights: of(
+        shown
+          .filter((field) => field.tagName !== 'TEXTAREA')
+          .map((field) => (field as HTMLElement).offsetHeight),
+      ),
+      type: of(shown.map((field) => getComputedStyle(field).fontSize)),
+    };
+  });
+
+for (const width of [360, 1280])
+  test(`${width}px: fields are as tall as the buttons beside them, in one type size`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 860 });
+    await page.goto('/?demo-host=powerpoint');
+    const plan = await planDeck(page, '做一份季度经营汇报');
+    expect(await fieldSizes(plan)).toEqual({ count: true, heights: [36], type: ['14px'] });
+    await openPage(page, '模型设置');
+    await page.getByRole('combobox', { name: '模型服务' }).selectOption('custom');
+    expect(await fieldSizes(page.locator('.settings-page'))).toEqual({
+      count: true,
+      heights: [36],
+      type: ['14px'],
+    });
+  });
+
+test('a primary button that cannot be used yet is quiet, not a faded indigo', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await page.goto('/?demo-host=powerpoint');
+  const look = (button: Locator) =>
+    button.evaluate((element) => {
+      const { opacity, backgroundColor } = getComputedStyle(element);
+      return { opacity, backgroundColor };
+    });
+  const quiet = { opacity: '1', backgroundColor: 'rgb(225, 230, 241)' };
+  await openMoreTools(page, '页面工具');
+  await page.getByRole('button', { name: '读取页面与对象' }).click();
+  const propose = page.getByRole('button', { name: '生成局部修改方案' });
+  await expect(propose).toBeDisabled();
+  // The fill changes over 120ms.
+  await expect.poll(() => look(propose)).toEqual(quiet);
+  // A write that has been made: its button and its arrow both step back.
+  await page.goto('/?demo-host=word');
+  await startWith(page, '改写润色');
+  const write = page.getByRole('button', { name: '替换选区' });
+  await write.click();
+  await expect(write).toBeDisabled();
+  await expect.poll(() => look(write)).toEqual(quiet);
+  await expect(page.getByRole('button', { name: '更多写入方式' })).toHaveClass(
+    /ui-button--secondary/,
+  );
 });
 
 test('labelled fields read in regular weight', async ({ page }) => {
@@ -165,60 +233,6 @@ for (const width of [1280, 360])
     await page.getByRole('button', { name: '返回工作台' }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Word 工作台' })).toBeFocused();
   });
-
-/** Visible text whose contrast against its nearest opaque background is below AA. */
-function lowContrast(page: Page) {
-  return page.evaluate(() => {
-    const parse = (value: string) => {
-      const match = /rgba?\(([^)]+)\)/.exec(value);
-      if (!match) return null;
-      const [r, g, b, a = 1] = match[1]
-        .split(/[\s,/]+/)
-        .filter(Boolean)
-        .map(Number);
-      return { r, g, b, a };
-    };
-    const luminance = ({ r, g, b }: { r: number; g: number; b: number }) => {
-      const f = (v: number) => {
-        const c = v / 255;
-        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-      };
-      return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
-    };
-    const background = (element: Element) => {
-      for (let node: Element | null = element; node; node = node.parentElement) {
-        const colour = parse(getComputedStyle(node).backgroundColor);
-        if (colour && colour.a > 0.9) return colour;
-      }
-      return { r: 255, g: 255, b: 255, a: 1 };
-    };
-    const skipped =
-      '[aria-hidden="true"], .sr-only, .visually-hidden, .slide-canvas, .ppt-slide-map, svg, :disabled, [aria-disabled="true"], fieldset:disabled';
-    const failures: string[] = [];
-    for (const element of document.querySelectorAll('body *')) {
-      const text = [...element.childNodes]
-        .filter((node) => node.nodeType === Node.TEXT_NODE)
-        .map((node) => node.textContent!.trim())
-        .join('');
-      if (!text || element.closest(skipped)) continue;
-      const style = getComputedStyle(element);
-      const box = element.getBoundingClientRect();
-      if (!box.width || !box.height || style.visibility === 'hidden' || Number(style.opacity) < 1)
-        continue;
-      const fg = parse(style.color);
-      if (!fg) continue;
-      const [hi, lo] = [luminance(fg), luminance(background(element))].sort((x, y) => y - x);
-      const ratio = (hi + 0.05) / (lo + 0.05);
-      const size = parseFloat(style.fontSize);
-      const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 600);
-      if (ratio < (large ? 3 : 4.5))
-        failures.push(
-          `${ratio.toFixed(2)} "${text.slice(0, 24)}" ${style.color} <${element.tagName}>`,
-        );
-    }
-    return failures;
-  });
-}
 
 for (const colorScheme of ['light', 'dark'] as const)
   test.describe(`${colorScheme} theme`, () => {

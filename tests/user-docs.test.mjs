@@ -271,9 +271,66 @@ test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   }
 });
 
+test('DESIGN.md describes the request box, not the screens it replaced', () => {
+  const doc = read('DESIGN.md');
+  for (const term of [
+    // Word and Excel's task switcher, its form and its stale-preview label
+    'task switcher',
+    'task tabs',
+    'pivot tabs',
+    'Ctrl+Enter',
+    '旧预览',
+    // PowerPoint's four modes
+    '素材生成',
+    '编辑现有',
+    '文案与大纲',
+    // The Chat page
+    'Chat page',
+    '清空对话',
+    // A confirmation before every write: only a formula over a filled cell or Fill down asks
+    '替换选区？',
+    '插入报告？',
+  ]) {
+    assert.ok(!doc.includes(term), `DESIGN.md names "${term}"`);
+  }
+  assert.doesNotMatch(doc, /\bGenerate\b/, 'DESIGN.md names the old Generate button');
+  for (const term of ['发送', '自动', '修改结果', '追问', '换成…', '新对话', '更多工具']) {
+    assert.ok(doc.includes(term), `DESIGN.md should name "${term}"`);
+  }
+});
+
 test('POWERPOINT.md quotes the quick-theme button as the app labels it', () => {
   assert.ok(read('src/components/ThemeDesigner.tsx').includes("t('更新整稿预览', "));
   assert.ok(read('docs/POWERPOINT.md').includes('「更新整稿预览」'));
+});
+
+// DESIGN.md's frontmatter states the light theme's values; the app takes them from tokens.css.
+test('DESIGN.md states the colours and corners the app uses', () => {
+  const css = read('src/ui/tokens.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const light = css.slice(css.indexOf(':root,'), css.indexOf(":root[data-theme='dark']"));
+  const token = (name) => new RegExp(`--${name}:\\s*([^;]+);`).exec(light)?.[1].toLowerCase();
+  const design = read('DESIGN.md').split('\n---\n')[0];
+  const block = (name) => {
+    const lines = design.slice(design.indexOf(`\n${name}:\n`) + name.length + 3).split('\n');
+    const end = lines.findIndex((line) => !line.startsWith('  '));
+    return lines
+      .slice(0, end < 0 ? undefined : end)
+      .map((line) => /^ {2}"?([a-z0-9-]+)"?: "([^"]+)"$/.exec(line))
+      .filter(Boolean)
+      .map(([, key, value]) => [key, value.toLowerCase()]);
+  };
+  const named = [...block('colors'), ...block('rounded')].filter(([key]) => token(key));
+  for (const key of ['ground', 'bg', 'surface', 'line', 'muted', 'brand', 'brand-tint', 'danger'])
+    assert.ok(
+      named.some(([name]) => name === key),
+      `DESIGN.md should state ${key}`,
+    );
+  for (const key of ['radius', 'radius-card', 'radius-small'])
+    assert.ok(
+      named.some(([name]) => name === key),
+      `DESIGN.md should state ${key}`,
+    );
+  for (const [key, value] of named) assert.equal(value, token(key), `DESIGN.md's ${key}`);
 });
 
 test("the add-in's description in Office has no Generate preview or Confirm write", () => {

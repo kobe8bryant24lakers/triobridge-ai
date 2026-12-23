@@ -1,6 +1,8 @@
 /*
  * Porcelain indigo design tokens: the one place colours are written down.
  * Every other stylesheet reads these custom properties (tests/design-tokens.test.ts).
+ * Three layers: --ground lies behind everything, --bg fills what sits on it (cards, the
+ * request box, fields), and only what floats (the request box, menus, dialogs) casts a shadow.
  * Dark values apply under :root[data-theme='dark'] (src/shell/theme.ts sets it). A preview
  * marked data-theme="light" keeps the light values inside a dark page, as its output looks;
  * it also sets its own text colour, since an inherited colour arrives already resolved.
@@ -9,27 +11,29 @@
 [data-theme='light'] {
   color: var(--ink);
   color-scheme: light;
+  --ground: #f4f6fb;
   --bg: #ffffff;
-  --surface: #f3f5fa;
-  --surface-strong: #e9edf4;
-  --line: #dde3ee;
+  --surface: #edf0f7;
+  --surface-strong: #e1e6f1;
+  --line: #e1e6f0;
   --ink: #18202f;
   --muted: #586178;
-  --brand: #23408e;
-  --brand-hover: #1b3373;
-  --brand-tint: #e8edf8;
-  --danger: #c2412d;
+  --brand: #2447a8;
+  --brand-hover: #1b3786;
+  --brand-tint: #e9eefb;
+  --danger: #b83a27;
   --warning: #8a5a00;
   --warning-bg: #fff4e0;
   --on-brand: #ffffff;
   --danger-tint: #fdf1ee;
   --control-stroke: #7a8399;
   --overlay: rgb(15 21 36 / 0.4);
-  --shadow-menu: 0 2px 4px rgb(24 32 47 / 0.14), 0 8px 16px rgb(24 32 47 / 0.14);
+  --shadow-lift: 0 1px 2px rgb(24 32 47 / 0.05), 0 6px 18px rgb(24 32 47 / 0.08);
+  --shadow-menu: 0 2px 4px rgb(24 32 47 / 0.1), 0 8px 20px rgb(24 32 47 / 0.14);
   --shadow-dialog: 0 8px 16px rgb(24 32 47 / 0.14), 0 32px 64px rgb(24 32 47 / 0.2);
   --mark-1: #8fa8f0;
   --mark-2: #4a66b5;
-  --mark-3: #23408e;
+  --mark-3: #2447a8;
   --host-word: #185abd;
   --host-excel: #107c41;
   --host-powerpoint: #c43e1c;
@@ -37,37 +41,42 @@
   --font-ui:
     'Segoe UI Variable Text', 'Segoe UI', -apple-system, BlinkMacSystemFont, 'PingFang SC',
     'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
-  --radius: 4px;
+  /* Controls; cards, menus and dialogs; and what sits inside a control. */
+  --radius: 6px;
+  --radius-card: 10px;
+  --radius-small: 4px;
   --motion: 120ms ease;
   --header-height: 48px;
 }
 
 :root[data-theme='dark'] {
-  --bg: #0f1524;
-  --surface: #18213a;
-  --surface-strong: #22305a;
-  --line: #2a3554;
+  --ground: #131825;
+  --bg: #1b2233;
+  --surface: #252e45;
+  --surface-strong: #303b58;
+  --line: #2b3550;
   --ink: #e8ecf5;
-  --muted: #9aa4bc;
-  --brand: #8fa8f0;
-  --brand-hover: #a9bcf4;
-  --brand-tint: #22305a;
-  --danger: #f07a63;
+  --muted: #a3adc4;
+  --brand: #9fb4f7;
+  --brand-hover: #b6c6fa;
+  --brand-tint: #29345a;
+  --danger: #f28a74;
   --warning: #e0b25c;
   --warning-bg: #3a2e12;
-  --on-brand: #0f1524;
-  --danger-tint: #3a1d17;
+  --on-brand: #131825;
+  --danger-tint: #3a221f;
   --control-stroke: #7d88a3;
   --overlay: rgb(0 0 0 / 0.6);
-  --shadow-menu: 0 2px 4px rgb(0 0 0 / 0.5), 0 8px 16px rgb(0 0 0 / 0.5);
+  --shadow-lift: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 20px rgb(0 0 0 / 0.35);
+  --shadow-menu: 0 2px 4px rgb(0 0 0 / 0.5), 0 8px 20px rgb(0 0 0 / 0.5);
   --shadow-dialog: 0 8px 16px rgb(0 0 0 / 0.6), 0 32px 64px rgb(0 0 0 / 0.6);
-  --mark-1: #4a66b5;
-  --mark-2: #8fa8f0;
-  --mark-3: #c5d3f7;
+  --mark-1: #5a76c8;
+  --mark-2: #9fb4f7;
+  --mark-3: #cbd7fb;
   --host-word: #5b9bea;
   --host-excel: #4cb07a;
   --host-powerpoint: #f07a57;
-  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%239aa4bc' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  --select-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23a3adc4' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   color-scheme: dark;
 }
 
@@ -83,7 +92,7 @@ html {
   line-height: 1.45;
   font-synthesis: none;
   color: var(--ink);
-  background: var(--bg);
+  background: var(--ground);
   color-scheme: light;
   accent-color: var(--brand);
   scrollbar-color: var(--control-stroke) transparent;

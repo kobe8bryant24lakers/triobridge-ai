@@ -6,6 +6,8 @@ import { MenuButton, type MenuEntry } from './MenuButton';
 
 export interface SplitButtonProps {
   label: string;
+  /** The brand fill for a write; a quiet outline where the main action changes nothing. */
+  variant?: 'primary' | 'secondary';
   icon?: ReactNode;
   onClick: (event: MouseEvent<HTMLButtonElement>) => void;
   disabled?: boolean;
@@ -20,6 +22,7 @@ export interface SplitButtonProps {
 /** The main action, with the alternatives behind a chevron. Without alternatives, a button. */
 export function SplitButton({
   label,
+  variant = 'primary',
   icon,
   onClick,
   disabled,
@@ -30,9 +33,15 @@ export function SplitButton({
 }: SplitButtonProps) {
   const split = entries.length > 0;
   return (
-    <div className={cx('ui-split-button', split && 'ui-split-button--split')}>
+    <div
+      className={cx(
+        'ui-split-button',
+        `ui-split-button--${variant}`,
+        split && 'ui-split-button--split',
+      )}
+    >
       <Button
-        variant="primary"
+        variant={variant}
         icon={icon}
         onClick={onClick}
         disabled={disabled}
@@ -44,7 +53,8 @@ export function SplitButton({
       {split && (
         <MenuButton
           className="ui-split-button__menu"
-          variant="primary"
+          // With nothing to write, the arrow steps back with the main action it sits beside.
+          variant={disabled ? 'secondary' : variant}
           label={<ChevronDown size={16} />}
           accessibleLabel={menuLabel}
           title={menuLabel}

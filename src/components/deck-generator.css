@@ -60,7 +60,7 @@
   border-radius: var(--radius);
   background: var(--bg);
   color: var(--ink);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
 }
@@ -126,9 +126,7 @@
   font-weight: 400;
 }
 
-/* Fields read as body text, not as their bold labels. */
 .slide-plan-row :is(input, select, textarea) {
-  min-height: 36px;
   margin: 0;
 }
 
@@ -154,12 +152,6 @@
 .slide-plan-actions {
   display: flex;
   gap: 0;
-}
-
-.slide-plan-actions .icon-button {
-  width: 32px;
-  height: 32px;
-  flex-basis: 32px;
 }
 
 @container plan (min-width: 760px) {

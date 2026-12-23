@@ -10,11 +10,11 @@
   padding: 0;
 }
 
-/* Icon buttons inside the workflows take the Office size. */
-.presentation-workspace .icon-button {
-  width: 32px;
-  height: 32px;
-  flex-basis: 32px;
+/* What to do next, before there is anything to show. */
+.ppt-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* From 960px each workflow page is two columns under its toolbar: its inputs, then its

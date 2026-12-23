@@ -62,8 +62,8 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   await expect(page.getByRole('region', { name: '回答', exact: true })).toContainText(
     '华东季度合计 468',
   );
-  // Typing after an answer asks a follow-up; 生成公式 makes it a new request.
-  await chooseAction(page, '生成公式');
+  // Typing after an answer asks a follow-up; 写公式 makes it a new request.
+  await chooseAction(page, '写公式');
   await send(page, '计算 B2:B4 合计');
   const formula = page.getByRole('region', { name: '公式', exact: true });
   await expect(formula.locator('.formula-text')).toHaveText('=SUM(B2:B4)');
@@ -140,7 +140,7 @@ test('360px Office pane has no horizontal overflow on the work page or in settin
 
 test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {
   await page.goto('/?demo-host=word');
-  await startWith(page, '写一份报告…');
+  await startWith(page, '写报告…');
   await page.getByRole('button', { name: '添加内容' }).click();
   await page.getByRole('menuitem', { name: '参考文件…' }).click();
   await page.getByLabel('选择素材文件', { exact: true }).setInputFiles({

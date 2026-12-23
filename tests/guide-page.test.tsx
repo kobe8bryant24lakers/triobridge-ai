@@ -90,7 +90,7 @@ describe('the guide', () => {
     setUiLanguage('en');
     render(<GuidePage />);
     const text = document.body.textContent ?? '';
-    for (const name of ['Make a Deck', 'Change Selected Slides', 'More tools…'])
+    for (const name of ['Make a deck', 'Change selected slides', 'More tools…'])
       expect(text).toContain(name);
     expect(text).not.toMatch(/choose a task and generate a preview/);
   });

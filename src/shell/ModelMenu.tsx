@@ -40,7 +40,6 @@ export function ModelMenu({
   return (
     <MenuButton
       className="workbench-model-menu"
-      variant="secondary"
       size="compact"
       align="end"
       label={short}

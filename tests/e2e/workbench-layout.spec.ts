@@ -16,13 +16,13 @@ const COPY = {
     shorter: '更简短',
     footer: '写入',
     toggle: '更多写入方式',
-    discard: '放弃草稿',
+    discard: '放弃',
   },
   en: {
     rewrite: 'Rewrite',
     formula: 'Sum B2:B4',
     card: { word: 'Draft', excel: 'Formula', powerpoint: 'Draft' },
-    slideRewrite: 'Rewrite Slide Text',
+    slideRewrite: 'Rewrite slide text',
     shorter: 'Shorter',
     footer: 'Write',
     toggle: 'More ways to write',
@@ -118,7 +118,7 @@ test('keyboard path through the split button and the fill-down dialog', async ({
   const { result } = await sampleResult(page, 'excel', 'zh-CN');
   const toggle = result.getByRole('button', { name: '更多写入方式' });
   await expect(toggle).toBeVisible();
-  // Back from the box, past the refine chips and 放弃草稿, to the write menu.
+  // Back from the box, past the refine chips, 放弃 and 复制, to the write menu.
   for (let i = 0; i < 40 && !(await toggle.evaluate((el) => el === document.activeElement)); i++)
     await page.keyboard.press('Shift+Tab');
   await expect(toggle).toBeFocused();
@@ -156,32 +156,46 @@ test("the last change's menu shows in full, not cut off by the preview", async (
 });
 
 /**
- * Opens a card's menu from just above the pinned box, where a new result's footer sits, and
- * returns the items that something else covers where they are drawn.
+ * Opens a card's menu where it crosses the request box, and returns the items that something
+ * else covers where they are drawn. A short result ends well above the box, so the window
+ * shrinks until the box is near; then the button moves up a little at a time, because a menu
+ * with no room below opens above its button, clear of the box.
  */
 async function coveredMenuItems(page: Page, toggle: Locator) {
-  await toggle.evaluate((el) => {
+  const height = await toggle.evaluate((el) => {
     const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
-    window.scrollBy(0, el.getBoundingClientRect().bottom - box.top + 8);
+    return Math.round(el.getBoundingClientRect().bottom + scrollY + box.height + 8);
   });
-  await toggle.click();
+  const { width, height: full } = page.viewportSize()!;
+  await page.setViewportSize({ width, height: Math.min(height, full) });
   const menu = page.getByRole('menu');
-  await expect(menu).toBeVisible();
-  return menu.evaluate((list) => {
-    const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
-    // A menu that opens clear of the box would make this check pass without testing anything.
-    if (list.getBoundingClientRect().bottom <= box.top) return ['(the menu missed the box)'];
-    return [...list.querySelectorAll('[role^="menuitem"]')]
-      .filter((item) => {
-        const where = item.getBoundingClientRect();
-        const hit = document.elementFromPoint(
-          where.left + where.width / 2,
-          where.top + where.height / 2,
-        );
-        return !item.contains(hit);
-      })
-      .map((item) => item.textContent?.trim());
-  });
+  for (let gap = 8; gap <= 72; gap += 8) {
+    await toggle.evaluate((el, above) => {
+      const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
+      window.scrollBy(0, el.getBoundingClientRect().bottom - box.top + above);
+    }, gap);
+    await toggle.click();
+    await expect(menu).toBeVisible();
+    const covered = await menu.evaluate((list) => {
+      const box = document.querySelector('.assistant-composer')!.getBoundingClientRect();
+      if (list.getBoundingClientRect().bottom <= box.top) return undefined;
+      return [...list.querySelectorAll('[role^="menuitem"]')]
+        .filter((item) => {
+          const where = item.getBoundingClientRect();
+          const hit = document.elementFromPoint(
+            where.left + where.width / 2,
+            where.top + where.height / 2,
+          );
+          return !item.contains(hit);
+        })
+        .map((item) => item.textContent?.trim());
+    });
+    if (covered) return covered;
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+  }
+  // A menu that never crosses the box would make this check pass without testing anything.
+  return ['(the menu missed the box)'];
 }
 
 for (const host of ['word', 'excel', 'powerpoint'] as const)
