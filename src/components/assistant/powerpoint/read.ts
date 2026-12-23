@@ -1,12 +1,14 @@
-import { slideScope } from '../../../core/intent';
+import { slideScope, slidesToRedesign } from '../../../core/intent';
 import { t } from '../../../i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../../../office/bridge';
 import { tableFromText } from '../../../presentation/charts';
 import { allTables } from '../../../presentation/content';
+import { REDESIGN_LIMITS, redesignOf, type Redesign } from '../../../presentation/redesign';
 import type {
   MaterialContext,
   PresentationAccess,
   PresentationSnapshot,
+  PresentationTheme,
 } from '../../../presentation/types';
 import { englishCount } from '../../presentation-runtime';
 import { pastedSource } from './actions';
@@ -43,6 +45,50 @@ export function slidesLabel(snapshot: PresentationSnapshot): string {
         `选中的 ${slides} 页 · ${objects} 个对象`,
         `${englishCount(slides, 'selected slide')} · ${englishCount(objects, 'object')}`,
       );
+}
+
+/** A slide the words name that isn't there; the interface language translates it. */
+export const NO_SUCH_SLIDE = '演示稿里没有这一页。请选中要重做的页后再发送。';
+
+/**
+ * Reads the slides to make again: the ones the words name (重做第 4 页), else the selected ones.
+ * What the read leaves out, their tables and the theme's colours, comes from PowerPoint where it
+ * can say; the slides are made again without it where it can't.
+ */
+export async function readRedesign(
+  access: PresentationAccess | undefined,
+  words: string,
+  base: PresentationTheme,
+): Promise<{ redesign: Redesign; label: () => string }> {
+  if (!access?.capabilities.read) throw new Error(CANNOT_READ_SLIDES);
+  const named = slidesToRedesign(words);
+  const read = await access.read(named.length ? 'all' : 'selected');
+  const slides = named.length
+    ? read.slides.filter(({ index }) => named.includes(index + 1))
+    : read.slides;
+  if (slides.length < named.length) throw new Error(NO_SUCH_SLIDE);
+  if (!slides.length) throw new Error(NO_SLIDES);
+  const chosen = named.length ? { ...read, slides } : read;
+  const details =
+    slides.length > REDESIGN_LIMITS.slides
+      ? undefined
+      : await access
+          .details?.(
+            read,
+            slides.map(({ id }) => id),
+          )
+          .catch(() => undefined);
+  const objects = slides.reduce((total, slide) => total + slide.shapes.length, 0);
+  return {
+    redesign: { ...redesignOf(chosen, words, base, details), read },
+    label: () =>
+      named.length
+        ? t(
+            `第 ${named.join('、')} 页 · ${objects} 个对象`,
+            `${named.length === 1 ? 'Slide' : 'Slides'} ${named.join(', ')} · ${englishCount(objects, 'object')}`,
+          )
+        : slidesLabel(read),
+  };
 }
 
 /**

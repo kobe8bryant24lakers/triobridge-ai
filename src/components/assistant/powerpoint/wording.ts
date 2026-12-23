@@ -87,6 +87,7 @@ export function boxPresentation(access: PresentationAccess): PresentationAccess 
     }
   }
   type SameDocument = NonNullable<PresentationAccess['sameDocument']>;
+  type Details = NonNullable<PresentationAccess['details']>;
   type Focus = NonNullable<PresentationAccess['focus']>;
   return {
     capabilities: access.capabilities,
@@ -100,6 +101,9 @@ export function boxPresentation(access: PresentationAccess): PresentationAccess 
     // What PowerPoint can't do here, the box can't either.
     ...(access.sameDocument && {
       sameDocument: (...args: Parameters<SameDocument>) => access.sameDocument!(...args),
+    }),
+    ...(access.details && {
+      details: (...args: Parameters<Details>) => access.details!(...args),
     }),
     ...(access.focus && { focus: (...args: Parameters<Focus>) => access.focus!(...args) }),
   };

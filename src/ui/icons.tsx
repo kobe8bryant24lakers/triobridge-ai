@@ -71,6 +71,10 @@ import {
   DataTrending20Regular,
 } from '@fluentui/react-icons/headless/svg/data-trending';
 import { Delete16Regular, Delete20Regular } from '@fluentui/react-icons/headless/svg/delete';
+import {
+  DesignIdeas16Regular,
+  DesignIdeas20Regular,
+} from '@fluentui/react-icons/headless/svg/design-ideas';
 import { Dismiss16Regular, Dismiss20Regular } from '@fluentui/react-icons/headless/svg/dismiss';
 import {
   DocumentAdd16Regular,
@@ -221,6 +225,7 @@ export const MessageCircle = fluentIcon(Chat16Regular, Chat20Regular);
 export const MoreHorizontal = fluentIcon(MoreHorizontal16Regular, MoreHorizontal20Regular);
 export const Palette = fluentIcon(Color16Regular, Color20Regular);
 export const PanelsTopLeft = fluentIcon(BoardSplit16Regular, BoardSplit20Regular);
+export const DesignIdeas = fluentIcon(DesignIdeas16Regular, DesignIdeas20Regular);
 export const Pencil = fluentIcon(Edit16Regular, Edit20Regular);
 export const PencilLine = fluentIcon(Edit16Regular, Edit20Regular);
 export const Plus = fluentIcon(Add16Regular, Add20Regular);

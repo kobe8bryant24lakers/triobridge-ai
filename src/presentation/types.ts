@@ -229,6 +229,8 @@ export interface PresentationAccess {
     charts?: boolean;
   };
   read: (scope: 'selected' | 'all') => Promise<PresentationSnapshot>;
+  /** What the read of these slides left out, where this PowerPoint can say. */
+  details?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<SlideDetails>;
   /** For a desktop workbench that can switch between open presentations. */
   sameDocument?: (first: PresentationSnapshot, second: PresentationSnapshot) => boolean;
   /** A successful write may return a refreshed snapshot bound to the same target. */

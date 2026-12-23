@@ -4,9 +4,9 @@ import type { TaskSpec } from '../../../core/types';
 import type { Material } from '../../../presentation/types';
 
 /** PowerPoint's actions whose result is a card of its own, not a text result. */
-export type CardKind = 'deck' | 'slides' | 'chart';
+export type CardKind = 'deck' | 'slides' | 'redesign' | 'chart';
 
-const CARD_KINDS: readonly string[] = ['deck', 'slides', 'chart'];
+const CARD_KINDS: readonly string[] = ['deck', 'slides', 'redesign', 'chart'];
 
 export function isCardKind(id: string): id is CardKind {
   return CARD_KINDS.includes(id);
@@ -31,8 +31,15 @@ export function cardTask(kind: CardKind): TaskSpec {
       ...base,
       id: 'slides',
       label: t('修改选中的页', 'Change selected slides'),
-      description: t('改文字、版式、背景或顺序', 'Text, layout, background, order'),
+      description: t('改文字、位置、背景或顺序', 'Text, position, background, order'),
       needsInstruction: true,
+    };
+  if (kind === 'redesign')
+    return {
+      ...base,
+      id: 'redesign',
+      label: t('重做选中的页', 'Redesign selected slides'),
+      description: t('换成新版式，原页保留', 'New layouts; the original stays'),
     };
   return {
     ...base,
@@ -43,11 +50,17 @@ export function cardTask(kind: CardKind): TaskSpec {
 }
 
 /**
- * The pill's PowerPoint actions, in order: deck, slides, outline, rewrite, organize, ask, chat,
- * chart.
+ * The pill's PowerPoint actions, in order: deck, slides, redesign, outline, rewrite, organize,
+ * ask, chat, chart.
  */
 export function pptActions(): TaskSpec[] {
-  return [cardTask('deck'), cardTask('slides'), ...assistantTasks('powerpoint'), cardTask('chart')];
+  return [
+    cardTask('deck'),
+    cardTask('slides'),
+    cardTask('redesign'),
+    ...assistantTasks('powerpoint'),
+    cardTask('chart'),
+  ];
 }
 
 /** Text pasted above the box, sent with a deck as one more source, like a file. */

@@ -12,6 +12,7 @@ const TITLES: [string, string][] = [
   ['页面规划', 'Slide plan'],
   ['演示稿', 'Deck'],
   ['幻灯片修改', 'Slide changes'],
+  ['重做的页', 'Redesigned slides'],
   ['图表', 'Chart'],
 ];
 
@@ -19,6 +20,7 @@ const TITLES: [string, string][] = [
 export function startTitle(kind: CardKind): string {
   if (kind === 'deck') return t('页面规划', 'Slide plan');
   if (kind === 'slides') return t('幻灯片修改', 'Slide changes');
+  if (kind === 'redesign') return t('重做的页', 'Redesigned slides');
   return t('图表', 'Chart');
 }
 

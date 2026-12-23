@@ -35,6 +35,7 @@ const NAMES: Record<HostKind, Record<string, [string, string]>> = {
   powerpoint: {
     deck: ['做一份 PPT', 'Make a deck'],
     slides: ['修改选中的页', 'Change selected slides'],
+    redesign: ['重做选中的页', 'Redesign selected slides'],
     outline: ['演示大纲', 'Presentation outline'],
     rewrite: ['改写文案', 'Rewrite slide text'],
     organize: ['整理要点', 'Organize key points'],
@@ -94,11 +95,11 @@ describe.each(LANGUAGES)('actions in %s', (language) => {
       act(() => button.click());
       const { taskId, send } = onStart.mock.calls[0][0] as { taskId: string; send: boolean };
       const name = NAMES[host][taskId][at];
-      // The translation says which way it goes; 修改选中的页 already says what it works on.
+      // The translation says which way it goes; 修改 and 重做选中的页 already say what they work on.
       const expected =
         taskId === 'translate'
           ? { 'zh-CN': '翻译成英文', en: 'Translate to Chinese' }[language]
-          : send || taskId === 'slides'
+          : send || ['slides', 'redesign'].includes(taskId)
             ? name
             : `${name}…`;
       expect(button).toHaveAccessibleName(expected);

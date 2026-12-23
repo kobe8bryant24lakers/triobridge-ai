@@ -9,6 +9,13 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '当前版本无法读取选中页，请改为整稿范围。':
     'This version cannot read selected slides. Choose the entire deck.',
   '请在左侧缩略图中选中至少一页。': 'Select at least one slide thumbnail on the left.',
+  // A slide to make again that isn't there, too many at once, or nothing on it to read.
+  '演示稿里没有这一页。请选中要重做的页后再发送。':
+    'There is no such slide. Select the slides to redesign and send again.',
+  '一次最多重做 5 页。请少选几页后再发送。':
+    'Redesign up to 5 slides at a time. Select fewer and send again.',
+  '选中的页没有可读取的文字，图片和图表里的内容无法读取。请选中有文字的页后再发送。':
+    'There is no text to read on the selected slides. Text in pictures and charts can’t be read. Select slides with text and send again.',
   '一次最多读取 60 页，演示稿最多 500 页。请缩小选区或拆分演示稿。':
     'Read up to 60 slides at a time from a deck of up to 500 slides. Select fewer slides or split the deck.',
   '目标页面已经删除，请重新读取。': 'The target slide was deleted. Read the slides again.',
