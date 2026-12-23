@@ -52,6 +52,8 @@ type LeftBehind = Partial<Record<Kind, number>>;
 
 /** What slides made again start from. */
 export interface Redesign {
+  /** The read itself: a desktop window knows by it which presentation it was. */
+  read: PresentationSnapshot;
   /** The slides as one source: their words, to check figures against, and their tables. */
   source: Material;
   slides: OldSlide[];
@@ -168,6 +170,7 @@ export function redesignOf(
   const last = slides.reduce((a, b) => (b.index > a.index ? b : a));
   const asked = redesignCount(words);
   return {
+    read: snapshot,
     source: {
       id: SLIDES_SOURCE,
       name: t('原页', 'The original slides'),
