@@ -7,6 +7,7 @@ remove_owned() {
     /bin/rm -rf "$1"
   fi
 }
+/usr/bin/pkill -f '/TrioBridge AI.service/Contents/MacOS/TrioBridgeService$' || true
 remove_owned "$HOME/Library/Services/TrioBridge AI.service" ai.triobridge.workbench.service
 remove_owned "$HOME/Applications/TrioBridge AI.app" ai.triobridge.workbench
 /System/Library/CoreServices/pbs -update

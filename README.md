@@ -21,6 +21,8 @@ The workbench opens in Simplified Chinese by default. To switch to **English**, 
 
 **Mac** Check your processor in About This Mac, extract the ZIP, and double-click **Install.command**. In Word, Excel, or PowerPoint, choose the application menu → **Services → 打开三桥 AI**. macOS may ask for Automation or Keychain access.
 
+The Mac package isn't notarized by Apple, so on first use macOS may stop the Services entry, and then the workbench. Each time, open **System Settings → Privacy & Security**, choose **Open Anyway**, and try the menu again. You can also open TrioBridge AI from the Applications folder in your home folder and pick the Office app you are using.
+
 Close the workbench and Office before installing an upgrade. Upgrading or uninstalling the desktop workbench preserves saved model profiles and keys.
 
 The Mac package uses an ad hoc signature. The Windows package has no Authenticode signature. Your system may show an unverified-publisher prompt. Managed machines follow your organization's installation policy.

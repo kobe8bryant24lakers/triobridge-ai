@@ -2,10 +2,12 @@ import assert from 'node:assert/strict';
 import { _electron as electron } from '@playwright/test';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 
 const mac = process.platform === 'darwin';
 const extracted = resolve(
@@ -214,6 +216,21 @@ try {
             (await window.trioWorkbench.model(crypto.randomUUID(), 'state', '{}')).body.uiLanguage,
         );
         assert.equal(language, 'en');
+      }
+      if (host === 'powerpoint') {
+        // An entry used while the workspace is open: the second start ends, and the window for
+        // that app opens in this one.
+        const [excel] = await Promise.all([
+          application.waitForEvent('window', { timeout: 30000 }),
+          promisify(execFile)(
+            executablePath,
+            ['--office=excel', '--user-data-dir=' + join(directory, host)],
+            { timeout: 30000 },
+          ),
+        ]);
+        await excel
+          .getByRole('heading', { name: 'Excel 工作台', exact: true })
+          .waitFor({ timeout: 20000 });
       }
       console.log(host + ': packaged file page, host, model catalog, and settings verified');
     } finally {

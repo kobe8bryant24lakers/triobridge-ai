@@ -30,6 +30,8 @@ rollback() {
   [ "$moved_service" = 0 ] || mv "$stage/old-service" "$provider"
 }
 trap 'rollback' ERR
+# The entry's helper stays open between uses: the menu would keep reaching the old one.
+/usr/bin/pkill -f '/TrioBridge AI.service/Contents/MacOS/TrioBridgeService$' || true
 if [ -e "$app" ]; then mv "$app" "$stage/old-app"; moved_app=1; fi
 if [ -e "$provider" ]; then mv "$provider" "$stage/old-service"; moved_service=1; fi
 mv "$stage/app" "$app"; installed_app=1
@@ -40,4 +42,6 @@ lsregister='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 /System/Library/CoreServices/pbs -update
 trap - ERR
 echo '安装完成。在 Word、Excel 或 PowerPoint 的应用菜单中选择“服务 → 打开三桥 AI”。'
+echo '安装包未经 Apple 公证。首次使用时，macOS 可能先后拦截服务入口和工作台：每次都打开“系统设置 → 隐私与安全性”，点“仍要打开”，再从服务菜单重试。'
+echo '也可以直接打开“应用程序”文件夹（个人目录下）中的 TrioBridge AI，再选择正在使用的 Office 应用。'
 echo '如需 Office 内嵌窗格，请另行运行 Enable-Embedded-Taskpane.command；该入口需要本机 HTTPS 证书和联网加载微软 Office.js。'

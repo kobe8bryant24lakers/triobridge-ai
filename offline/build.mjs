@@ -4,6 +4,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { packager } from './tooling/node_modules/@electron/packager/dist/index.js';
 import { addMacEmbeddedTaskpane } from './mac/embedded-taskpane.mjs';
+import { buildSwift, OLDEST_MACOS } from './mac/swift.mjs';
 import { addWindowsTaskPane } from './windows/build-taskpane.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   platform = process.platform,
@@ -178,17 +179,17 @@ if (platform === 'win32') {
       info.version +
       '</string><key>CFBundleShortVersionString</key><string>' +
       info.version +
+      '</string><key>LSMinimumSystemVersion</key><string>' +
+      OLDEST_MACOS +
       '</string><key>LSBackgroundOnly</key><true/><key>NSServices</key><array>' +
       services +
       '</array></dict></plist>',
   );
-  run('xcrun', [
-    'swiftc',
-    '-O',
-    join(root, 'offline/mac/Service.swift'),
-    '-o',
+  buildSwift(
+    ['main.swift', 'Opener.swift'].map((file) => join(root, 'offline/mac/service', file)),
     join(service, 'MacOS/TrioBridgeService'),
-  ]);
+    arch,
+  );
   run('/usr/bin/codesign', ['--force', '--sign', '-', dirname(service)]);
   for (const f of ['Install.command', 'Uninstall.command']) {
     await copy(join(root, 'offline/mac', f), join(payload, f));
