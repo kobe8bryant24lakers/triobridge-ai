@@ -315,12 +315,13 @@ test('a second slide edit requires a fresh token for the same document and selec
         }
         assert.equal(q.op, 'presentation');
         if (edits && change === 'closed') throw Error('Document closed');
+        const [id = edits && change === 'selection' ? '2' : '1'] = q.ids ?? [];
         return {
           guard: { doc: edits && change === 'document' ? 'private-b.pptx' : 'private-a.pptx' },
           snapshot: {
-            scope: 'selected',
+            scope: q.scope,
             slideIds: ['1', '2'],
-            slides: [{ id: edits && change === 'selection' ? '2' : '1', title: String(edits) }],
+            slides: [{ id, title: String(edits) }],
           },
         };
       },
@@ -339,7 +340,10 @@ test('a second slide edit requires a fresh token for the same document and selec
       assert.equal((await apply(second.value.token)).ok, true);
       assert.equal(edits, 2);
     } else {
-      assert.equal(second.value, null);
+      // Nothing to go on with: only, for the same document, what the slide is like now.
+      assert.equal(second.value.token, undefined);
+      assert.deepEqual(second.value.left, []);
+      assert.equal(second.value.after?.slides[0].id, change === 'selection' ? '1' : undefined);
       if (change === 'document') {
         const other = await session.invoke('presentation', { scope: 'selected' });
         assert.notEqual(other.value.documentId, first.documentId);
@@ -347,6 +351,65 @@ test('a second slide edit requires a fresh token for the same document and selec
       }
     }
   }
+});
+
+test('an edit says what the helper left out, and what the slides are like by then', async () => {
+  const left = [{ slideId: '1', shapeId: '4', why: 'refused' }];
+  for (const elsewhere of [false, true]) {
+    const calls = [];
+    const session = createOfficeSession('powerpoint', '.', {
+      run: async (_root, q) => {
+        calls.push(q);
+        if (q.op === 'edit') return { left };
+        const [id = elsewhere && calls.length > 1 ? '2' : '1'] = q.ids ?? [];
+        return {
+          guard: { doc: 'a.pptx' },
+          snapshot: { scope: q.scope, slideIds: ['1', '2'], slides: [{ id }] },
+        };
+      },
+    });
+    const { token } = (await session.invoke('presentation', { scope: 'selected' })).value;
+    const proposal = {
+      changes: [
+        { slideId: '1', shapeId: '3', bold: true },
+        { slideId: '1', shapeId: '4', bold: true },
+      ],
+    };
+    const { value } = await session.invoke('edit', { token, proposal, refresh: true });
+    assert.deepEqual(value.left, left);
+    if (elsewhere) {
+      // Another slide is selected: the edited one is read by ID, only to look at.
+      const { scope, ids } = calls.at(-1);
+      assert.deepEqual([scope, ids], ['all', ['1']]);
+      assert.equal(value.after.slides[0].id, '1');
+      assert.equal(value.token, undefined);
+    } else {
+      assert.equal(value.snapshot.slides[0].id, '1');
+      assert.equal((await session.invoke('edit', { token: value.token, proposal })).ok, true);
+    }
+  }
+});
+
+test('an edit of which PowerPoint took nothing can be tried again', async () => {
+  const changes = [{ slideId: '1', shapeId: '3', bold: true }];
+  let refuses = true;
+  const session = createOfficeSession('powerpoint', '.', {
+    run: async (_root, q) => {
+      if (q.op !== 'edit')
+        return {
+          guard: { doc: 'a.pptx' },
+          snapshot: { scope: 'selected', slideIds: ['1'], slides: [{ id: '1' }] },
+        };
+      return { left: refuses ? [{ slideId: '1', shapeId: '3', why: 'refused' }] : [] };
+    },
+  });
+  const { token } = (await session.invoke('presentation', { scope: 'selected' })).value;
+  const edit = () => session.invoke('edit', { token, proposal: { changes }, refresh: true });
+  const { value } = await edit();
+  assert.deepEqual(value, { left: [{ slideId: '1', shapeId: '3', why: 'refused' }] });
+  refuses = false;
+  assert.equal((await edit()).ok, true);
+  assert.equal((await edit()).ok, false);
 });
 
 test('a presentation is known again after another was in front', async () => {

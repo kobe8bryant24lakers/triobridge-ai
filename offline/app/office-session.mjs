@@ -194,30 +194,43 @@ export function createOfficeSession(
         const { proposal } = data;
         if (!proposal || !Array.isArray(proposal.changes) || proposal.changes.length > 600)
           throw Error('幻灯片改动无效。');
-        const value = await office('edit', {
-          guard: entry.guard,
-          snapshot: entry.snapshot,
-          proposal,
-        });
+        const { left = [] } =
+          (await office('edit', {
+            guard: entry.guard,
+            snapshot: entry.snapshot,
+            proposal,
+          })) ?? {};
+        const asked =
+          proposal.changes.length + (proposal.actions?.length ?? 0) + (proposal.slideOrder ? 1 : 0);
+        // PowerPoint took nothing, so the slides are still the ones this token was given for.
+        if (asked && left.length === asked) return { left };
         targets.delete(data.token);
-        if (!data.refresh) return value;
+        if (!data.refresh) return { left };
+        const { scope, slides, slideIds } = entry.snapshot;
+        const ids = slides.map((slide) => slide.id);
+        const sameIds = (a, b) => isDeepStrictEqual([...a].sort(), [...b].sort());
+        const reread = async (view) => {
+          // The write succeeded even if the user closed the deck before readback.
+          const now = await office('presentation', view).catch(() => undefined);
+          return now && isDeepStrictEqual(now.guard, entry.guard) ? now : undefined;
+        };
         // A successful edit consumes the old token. Bind the next one only to the
         // same document and slides, even when a second deck has identical IDs.
-        try {
-          const { guard, snapshot } = await office('presentation', { scope: entry.snapshot.scope });
-          const ids = (view) => view.slides.map((slide) => slide.id).sort();
-          if (
-            !isDeepStrictEqual(guard, entry.guard) ||
-            snapshot.scope !== entry.snapshot.scope ||
-            !isDeepStrictEqual(ids(snapshot), ids(entry.snapshot)) ||
-            !isDeepStrictEqual([...snapshot.slideIds].sort(), [...entry.snapshot.slideIds].sort())
-          )
-            return null;
-          return bindPresentation(guard, snapshot);
-        } catch {
-          // The write succeeded even if the user closed the deck before readback.
-          return null;
-        }
+        const now = await reread({ scope });
+        if (
+          now &&
+          now.snapshot.scope === scope &&
+          sameIds(
+            now.snapshot.slides.map((slide) => slide.id),
+            ids,
+          ) &&
+          sameIds(now.snapshot.slideIds, slideIds)
+        )
+          return { ...bindPresentation(now.guard, now.snapshot), left };
+        // Something else is selected by now. The edited slides are read by ID, only to say what
+        // became of the changes.
+        const after = (await reread({ scope: 'all', ids }))?.snapshot;
+        return { left, ...(after && { after }) };
       }
       if (
         host === 'powerpoint' &&
