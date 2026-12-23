@@ -28,6 +28,11 @@ if (testModel)
     'github-hosted',
     'Use an ephemeral hosted runner for the loopback model fixture.',
   );
+const headings = {
+  word: 'Word 工作台',
+  excel: 'Excel 工作台',
+  powerpoint: 'PowerPoint 工作台',
+};
 const requests = [];
 const fixtureKey = randomUUID();
 let model;
@@ -63,11 +68,7 @@ try {
     model.listen(0, '127.0.0.1');
     await once(model, 'listening');
   }
-  for (const [host, heading] of [
-    ['word', 'Word 工作台'],
-    ['excel', 'Excel 工作台'],
-    ['powerpoint', 'PowerPoint 工作台'],
-  ]) {
+  for (const [host, heading] of Object.entries(headings)) {
     const application = await electron.launch({
       executablePath,
       args: ['--office=' + host, '--user-data-dir=' + join(directory, host)],
@@ -229,7 +230,7 @@ try {
           ),
         ]);
         await excel
-          .getByRole('heading', { name: 'Excel 工作台', exact: true })
+          .getByRole('heading', { name: headings.excel, exact: true })
           .waitFor({ timeout: 20000 });
       }
       console.log(host + ': packaged file page, host, model catalog, and settings verified');
