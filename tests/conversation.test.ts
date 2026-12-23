@@ -86,11 +86,16 @@ describe("the general path's guidance", () => {
 
   it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
     const zh = generalInstruction('powerpoint', 'zh-CN');
-    for (const name of ['「做一份 PPT」', '「修改选中的页」', '「更多工具…」'])
+    for (const name of ['「做一份 PPT」', '「修改选中的页」', '「重做选中的页」', '「更多工具…」'])
       expect(zh).toContain(name);
     expect(zh).not.toMatch(/PPT 工作模式|素材生成|「编辑对话」/);
     const en = generalInstruction('powerpoint', 'en');
-    for (const name of ['Make a deck', 'Change selected slides', 'More tools…'])
+    for (const name of [
+      'Make a deck',
+      'Change selected slides',
+      'Redesign selected slides',
+      'More tools…',
+    ])
       expect(en).toContain(name);
     expect(en).not.toMatch(/Create from Files|PPT work mode|Editing conversation/);
   });

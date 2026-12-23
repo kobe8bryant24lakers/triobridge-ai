@@ -238,7 +238,7 @@ In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each togg
 **Starters.** While the conversation is empty, a 16px heading says how to begin (选中文字，然后输入要求; Excel: 选中数据，然后提问或输入要求; PowerPoint: 选中幻灯片，或直接说要做什么). Under it, one card holds a 44px row per starter: a Fluent icon in `brand` on a 28px `brand-tint` tile, the action's name, and a few muted words on what it does at the far end. Words that don't fit beside the name leave the row whole rather than being cut; they still describe the button to a screen reader.
 - Word: 改写润色, 提炼摘要, 翻译成英文 (Translate to Chinese in the English interface), 起草内容… and 写报告….
 - Excel: 写公式…, 解释公式, 分析数据 and 新建表格….
-- PowerPoint: 做一份 PPT… and 修改选中的页.
+- PowerPoint: 做一份 PPT…, 修改选中的页 and 重做选中的页.
 - Every app ends with 对话… (Chat…), which answers without reading the document.
 
 **One name per action.** A starter, the action menu, the sent message and 换成… all use the task's `label` (`src/core/tasks.ts`), in sentence case in English; … marks a starter that waits for words. The tuned prompts were written with some older names, which stay in `promptName`: changing a label never changes a prompt, and `tests/task-names.test.tsx` holds both.
@@ -340,13 +340,20 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 - a slide-order change with its own checkbox, and structure actions;
 - the page previews.
 
-After applying, the card keeps the summary, its footer says 已应用 N 项改动, and the next request reads again.
+After applying, the card keeps the summary, its footer says 已应用 N 项改动, and the next request reads again. Under the card, for up to five selected slides, a chip offers what a change can't do: 用新版式重做 (Redesign with new layouts), with the same words.
+
+**The redesign card.** 重做选中的页 makes crowded slides again with the deck's layouts, next to the originals, which nothing ever changes. It reads the selected slides on Send, or the ones the words name (重做第 4 页), needs no words, and shows the slides at once: one to three of them need no plan to approve. The card, 重做的页, is the deck card with these differences:
+- the header has the card's name, since slides that join a presentation have no file title, and one slide has no filmstrip;
+- under the slide, one quiet line on the figures (原文中的 8 个数字都已保留, or 草稿缺少, 只在备注里 and 原文中没有 with the figures) and one on what wasn't carried over (原页的 1 张图片没有带过来，需要时从原页复制。);
+- the slides take the original's fonts, text and background colours, page size and footer words, and an accent from its title, its theme or its emphasis. They have no page number and no reminder to verify. 设计 starts from that look, has no 尺寸, and goes back with 改回原页的样式;
+- a reply may change how many slides there are.
 
 **The chart card.** 数据图表 makes a chart, or a table slide, from figures. A pasted table or a file's comes first, and the model only recommends how to show it. Otherwise it takes the figures from text: the request with any pasted text and documents, then the selected slides, which are read only when nothing else has figures. The card, 图表 or 表格, shows the chart with its data. Data from text is open under it, with one quiet line on where it came from and that its figures are all there, or in `ink` with a `warning` icon the ones to look at (请核对：0.8 没有在原文中找到). 修改数据 turns the rows into a field that the chart follows, and a reply can change them too. A chart from a selected slide goes in after it, and the note says so. Settings are under a 图表设置 disclosure; data that can't be drawn says why in the chart's place, and the settings stay. In a pane the preview's labels are twice the size a slide gives them, so they read.
 
 **The footer** is a text result's, on one row: the main action, its other ways behind the arrow, one more button at most, and 放弃. Its group is named for what it does.
 - 使用这份规划 (plan): 按规划生成 N 页, then 重新规划. 恢复上一版规划 is under the rows.
 - 使用这份草稿 (deck): the first way that PowerPoint allows, in this order: 插入当前演示稿末尾, 插入到选中页后, 在 PowerPoint 中打开, 下载完整 PPT, 在工作副本中继续编辑. The rest sit behind 更多使用方式. Where slides can't be inserted, a note says so.
+- 使用这份草稿 (redesign): 插入到第 N 页后, then 插入到选中页后, 插入当前演示稿末尾 and 在 PowerPoint 中打开 behind the arrow, with the note 原页保留，后面的页顺延。 It goes after the original wherever the selection is by then. If the original is gone or another presentation is in front, nothing is written and the card says where else it can go.
 - 应用改动 (slide changes): 应用所选 N 项改动, with a note naming the slides it changes. 下载原稿备份 is behind the arrow where PowerPoint can export a backup.
 - 使用这张图表 (chart): 插入可编辑图表, with 下载图表 PPT behind the arrow, or as the main action where a chart can't be inserted.
 
