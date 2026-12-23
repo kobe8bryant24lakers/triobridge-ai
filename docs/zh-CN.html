@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light" />
-    <meta name="theme-color" content="#126b61" />
+    <meta name="theme-color" content="#2447a8" />
     <meta
       name="description"
       content="TrioBridge AI 三桥 AI：让 Word、Excel、PowerPoint 连接自己的 AI 模型。了解功能、下载安装、永久版 Office 兼容范围与隐私设置。"
@@ -171,7 +171,8 @@
             <path
               d="m13.5 6.5 4 4M16 4l-3 3m7 1-3 3M6.5 12.5l5 5m-2.5-7.5 5.5 5.5-2 2a4 4 0 0 1-5.5-5.5l2-2ZM7.5 16.5 4 20"
             /></svg
-          ><strong>自己的模型</strong><span>连接你选用的兼容服务</span>
+          ><strong>自己的模型</strong
+          ><span>DeepSeek、通义千问、OpenAI、Claude、OpenRouter，或本机模型</span>
         </p>
         <p>
           <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
@@ -210,9 +211,9 @@
             <ul class="feature-list">
               <li><strong>改写润色</strong><span>说出要改成什么样，以修订形式核对</span></li>
               <li><strong>提炼摘要</strong><span>整理重点，或只要一句话、只列行动项</span></li>
-              <li><strong>翻译文本</strong><span>保留术语、数字与结构</span></li>
+              <li><strong>翻译</strong><span>保留术语、数字与结构</span></li>
               <li><strong>起草内容</strong><span>说明对象和场合，写出第一稿</span></li>
-              <li><strong>结构化报告</strong><span>添加参考文件，先列提纲，每节注明来源</span></li>
+              <li><strong>写报告</strong><span>添加参考文件，先列提纲，每节注明来源</span></li>
             </ul>
             <p class="writeback">
               <strong>先核对，再写入</strong
@@ -231,11 +232,11 @@
             </div>
             <p class="feature-intro">理解表格，让计算更有把握</p>
             <ul class="feature-list">
-              <li><strong>生成公式</strong><span>为选中的单元格写公式，可整列填充</span></li>
+              <li><strong>写公式</strong><span>为选中的单元格写公式，可整列填充</span></li>
               <li><strong>解释公式</strong><span>看懂函数、引用与计算过程</span></li>
-              <li><strong>分析建议</strong><span>查看趋势、异常与下一步方向</span></li>
+              <li><strong>分析数据</strong><span>查看趋势、异常与下一步方向</span></li>
               <li>
-                <strong>创建数据表</strong><span>描述一张表，列宽贴合内容，带合计行与下拉选项</span>
+                <strong>新建表格</strong><span>描述一张表，列宽贴合内容，带合计行与下拉选项</span>
               </li>
             </ul>
             <p class="writeback">
@@ -261,7 +262,8 @@
               </li>
               <li><strong>修改选中的页</strong><span>说明要改什么，逐项挑选要应用的改动</span></li>
               <li>
-                <strong>数据图表</strong><span>把表格做成可在 PowerPoint 中编辑的原生图表</span>
+                <strong>数据图表</strong
+                ><span>数字可以写在要求里，也可以来自页面、文件或表格，做成可编辑的原生图表</span>
               </li>
               <li>
                 <strong>更多工具</strong><span>页面工具、工作副本和图表工具，需要时再打开</span>
@@ -298,8 +300,8 @@
           <div class="section-heading">
             <h2 id="install-title">下载与安装</h2>
             <p>
-              按电脑的系统和芯片选择安装包。工作台默认使用简体中文，可从独立窗口或 Office
-              侧边栏中三桥 AI 标志旁的语言菜单切换为 English。
+              按电脑的系统和芯片选择安装包。工作台在你的电脑上运行，连接的模型可以在本机，也可以在云端。界面默认使用简体中文；要切换为
+              English，点顶栏右侧的语言按钮，或在侧边栏的 ⋯ 菜单中选择。
             </p>
           </div>
           <div class="platforms">
@@ -400,8 +402,13 @@
                 </summary>
                 <p>
                   解压 ZIP，双击 <code>Install.command</code>。在 Word、Excel 或 PowerPoint
-                  的应用菜单中选择“服务 → 打开三桥 AI”。首次读写时，macOS
-                  可能请求允许控制对应应用。要启用内嵌侧栏，退出 Office，运行
+                  的应用菜单中选择“服务 → 打开三桥 AI”。首次使用时，macOS
+                  可能先后拦截这个入口和工作台：每次都打开“系统设置 →
+                  隐私与安全性”，点“仍要打开”，再试一次。首次读写时，macOS
+                  还可能请求允许控制对应应用。
+                </p>
+                <p>
+                  要启用内嵌侧栏，退出 Office，运行
                   <code>Enable-Embedded-Taskpane.command</code> 并按提示信任本机证书。重开
                   Office，从“我的加载项”选择名称含“三桥 AI”和“本机共享”的加载项。
                   如果“开始”选项卡显示“打开三桥 AI”，点击它可重新打开已关闭的侧栏。
@@ -438,25 +445,22 @@
                 height="877"
                 loading="lazy"
                 decoding="async"
-                alt="三桥 AI 的 Word 工作台：输入框发出的要求标为“改写润色”，并标明读取了 109 字的选区；下方卡片以修订形式显示改写，附数字核对和“替换选区”按钮，输入框可接着提出修改。"
+                alt="三桥 AI 的 Word 窗口：要求把一段文字改得更简洁，消息标为“改写润色”，并标明读取了 72 字的选区；下方卡片以修订形式显示改写，数字核对指出被改动的数字，附“替换选区”按钮；输入框可接着提出修改。"
               />
               <span class="zoom-mark"
                 ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
                   <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" /></svg
               ></span>
             </a>
-            <figcaption>
-              <span>真实工作台界面</span><span>固定演示样例 · 未调用 AI</span>
-            </figcaption>
+            <figcaption><span>真实工作台界面</span><span>文字和回复为虚构示例</span></figcaption>
           </figure>
           <ol class="workflow-steps">
             <li>
               <h3>连接模型</h3>
               <p>
-                打开模型设置，选择云端服务或本机 API。使用本机 API
-                时，先启动自己的模型程序，填写它提供的地址（例如
-                <code>http://127.0.0.1:8001/v1</code>）和模型 ID。 按服务支持的接口选择 OpenAI（Chat
-                Completions）或 Claude（Anthropic Messages），再点击“连接并保存”。
+                打开“模型设置”，选择用哪家的模型，粘贴密钥，点“连接并开始”；地址和推荐的模型都已填好。使用本机模型时，先启动模型程序，再选“本机模型”：Ollama
+                和 LM Studio 会自动填好地址，其他程序请填写它的地址（例如
+                <code>http://127.0.0.1:8001/v1</code>）和模型 ID。
               </p>
             </li>
             <li>
@@ -469,13 +473,13 @@
             <li>
               <h3>检查卡片</h3>
               <p>
-                结果显示在消息下方的卡片里：改写带修订标记，公式写明目标单元格，演示稿可以逐页预览。直接输入要改的地方，或换一种操作重做。
+                结果显示在消息下方的卡片里：改写带修订标记，公式写明目标单元格，演示稿可以逐页预览。直接输入要改的地方，或换一种操作重做。出错时，卡片会说明原因和处理办法。
               </p>
             </li>
             <li>
               <h3>写入</h3>
               <p>
-                卡片上的按钮立即写入，Office
+                卡片上的按钮立即写入，并说明写了什么；Office
                 的撤销可以还原。在有内容的单元格写公式、向下填充，以及调整、新增或删除页面，会先请你确认。
               </p>
             </li>
@@ -506,8 +510,8 @@
           <div>
             <dt>同机复用</dt>
             <dd>
-              Word、Excel 和 PowerPoint 共用当前账户的多模型配置，密钥保存在系统凭据库。使用本机 API
-              时，请先确认原有模型程序正在运行。
+              Word、Excel 和 PowerPoint
+              共用当前账户的模型配置，密钥保存在系统凭据库。使用本机模型时，发送前请先启动模型程序。
             </dd>
           </div>
           <div>

@@ -48,6 +48,7 @@ test('site packaging copies only approved files for both languages and refuses s
       'office-excel.webp',
       'office-powerpoint.webp',
       'office-word.webp',
+      'workbench-en.png',
       'workbench.png',
     ]);
     await rm(join(root, 'docs/assets/icon.svg'));
@@ -71,38 +72,91 @@ test('the Pages preview port matches its Playwright config and stays below the p
 });
 
 // Each homepage walks through the request box in four steps, drops the terms of the screens the
-// box replaced, and says how to undo a write and which writes ask first.
+// box replaced and the names its actions had, and says how to connect a model, how to undo a
+// write and which writes ask first. It shows the workbench in its own language.
 const HOMEPAGES = {
   'docs/index.html': {
     steps: ['Connect a model', 'Select and send', 'Check the card', 'Write'],
-    retired: ['Review the preview', 'Confirm the destination', 'Material folders'],
+    retired: [
+      'Review the preview',
+      'Confirm the destination',
+      'Material folders',
+      'Connect and save',
+      'Chinese interface',
+    ],
+    connect: 'Connect and start',
     undo: 'Undo',
     asksFirst: 'ask first',
+    picture: 'workbench-en.png',
   },
   'docs/zh-CN.html': {
     steps: ['连接模型', '选中并发送', '检查卡片', '写入'],
-    retired: ['表格问答', '素材生成', '确认写入'],
+    retired: [
+      '表格问答',
+      '素材生成',
+      '确认写入',
+      '结构化报告',
+      '生成公式',
+      '分析建议',
+      '创建数据表',
+      '翻译文本',
+      '连接并保存',
+    ],
+    connect: '连接并开始',
     undo: '撤销',
     asksFirst: '先请你确认',
+    picture: 'workbench.png',
   },
 };
 
 for (const [page, want] of Object.entries(HOMEPAGES))
   test(`the homepages teach the request box: ${page}`, async () => {
-    const html = await readFile(new URL(`../${page}`, import.meta.url), 'utf8');
-    const guide = /<section id="guide"[\s\S]*?<\/section>/.exec(html)?.[0] ?? '';
+    // A sentence can break over two lines of the file; the browser shows a space there.
+    const html = (await readFile(new URL(`../${page}`, import.meta.url), 'utf8')).replace(
+      /\s+/g,
+      ' ',
+    );
+    const guide = /<section id="guide".*?<\/section>/.exec(html)?.[0] ?? '';
     const steps = [...guide.matchAll(/<h3>([^<]*)<\/h3>/g)].map(([, step]) => step);
     assert.deepEqual(steps, want.steps);
     for (const term of want.retired) assert.ok(!html.includes(term), `${page} names "${term}"`);
+    assert.ok(guide.includes(want.connect), `${page} should name the button that connects`);
     assert.ok(guide.includes(want.undo), `${page} should say how to undo a write`);
     assert.ok(guide.includes(want.asksFirst), `${page} should name the writes that ask first`);
   });
 
-test('the workbench screenshot keeps the size both homepages declare', async () => {
-  const png = await readFile(new URL('../docs/assets/workbench.png', import.meta.url));
-  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [1440, 877]);
-  for (const page of Object.keys(HOMEPAGES)) {
+for (const [page, { picture }] of Object.entries(HOMEPAGES))
+  test(`the workbench picture is in the page's language, at the size it declares: ${page}`, async () => {
+    const png = await readFile(new URL(`../docs/assets/${picture}`, import.meta.url));
+    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
+    assert.deepEqual([width, height], [1440, 877]);
     const html = await readFile(new URL(`../${page}`, import.meta.url), 'utf8');
-    assert.match(html, /src="\.\/assets\/workbench\.png"\s+width="1440"\s+height="877"/);
-  }
+    assert.ok(html.includes(`href="./assets/${picture}"`), 'the picture should open in full');
+    assert.match(
+      html,
+      new RegExp(`src="\\./assets/${picture}"\\s+width="${width}"\\s+height="${height}"`),
+    );
+    assert.equal(html.match(/assets\/workbench[^"]*/g).length, 2);
+  });
+
+// The site wears the app's indigo. Only the marks and drawings of Word, Excel and PowerPoint
+// keep their own colours.
+test("the homepages wear the app's colours and its icon", async () => {
+  const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
+  const tokens = await read('src/ui/tokens.css');
+  const brand = /--brand: (#[0-9a-f]{6});/.exec(tokens)[1];
+  assert.equal(await read('docs/assets/icon.svg'), await read('public/icon.svg'));
+  for (const page of Object.keys(HOMEPAGES))
+    assert.ok((await read(page)).includes(`name="theme-color" content="${brand}"`), page);
+  const css = await read('docs/site.css');
+  assert.ok(css.includes(`--brand: ${brand};`), 'site.css should take the brand colour');
+  const own = /--excel: #[0-9a-f]{6};|#excel \{[^}]*\}/g;
+  const greens = [...css.replace(own, '').matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)]
+    .map(([, hex]) => (hex.length === 3 ? hex.replace(/./g, '$&$&') : hex).toLowerCase())
+    .filter((hex) => {
+      const [r, g, b] = hex.match(/../g).map((part) => parseInt(part, 16));
+      return g > r && g > b;
+    });
+  assert.deepEqual(greens, []);
+  assert.doesNotMatch(css, /--green/);
 });
