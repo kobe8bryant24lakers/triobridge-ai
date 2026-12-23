@@ -464,6 +464,40 @@ describe('charts from plain text', () => {
     ]);
   });
 
+  it('gives a reply the columns the chart shows, not one left out in the settings', async () => {
+    const user = userEvent.setup();
+    const both = {
+      headers: ['季度', '直营', '加盟'],
+      rows: [
+        ['Q1', 10, 8],
+        ['Q2', 12, 9],
+      ],
+    };
+    reply.mockResolvedValueOnce(taken(both)).mockResolvedValueOnce(
+      taken({
+        type: 'bar',
+        headers: ['季度', '直营'],
+        rows: [
+          ['Q1', 10],
+          ['Q2', 12],
+        ],
+      }),
+    );
+    renderPpt();
+    say('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
+    const card = await chartCard();
+    await within(card).findByRole('heading', { name: '前三季度营收' });
+    await user.click(within(card).getByText('图表设置'));
+    await user.click(within(card).getByRole('checkbox', { name: '加盟' }));
+    say('换成条形图');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    const sent = JSON.stringify(reply.mock.calls[1][1]);
+    expect(sent).toContain('[\\\"Q1\\\",10]');
+    expect(sent).not.toContain('[\\\"Q1\\\",10,8]');
+    expect(await within(card).findByText('条形图', { selector: '.result-count' })).toBeVisible();
+    expect(rowsOf(card)[0]).toEqual(['季度', '直营']);
+  });
+
   it('makes a table slide instead', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(

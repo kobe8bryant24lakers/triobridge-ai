@@ -299,15 +299,19 @@ export function DataChart({
       reason: text(result.reason, 300, t('推荐理由', 'Recommendation')),
     };
   }
-  /** A chart's settings and data, as the model gives and gets them. */
-  const answer = (chart: Omit<TextChart, 'table'>, table: MaterialTable) =>
+  /** A chart's settings and data, as the model gives and gets them: the columns it shows. */
+  const answer = (
+    chart: Omit<TextChart, 'table'>,
+    table: MaterialTable,
+    columns = table.headers.map((_, i) => i),
+  ) =>
     JSON.stringify({
       type: chart.form,
       title: chart.title,
       reason: chart.reason,
       unit: chart.unit,
-      headers: table.headers,
-      rows: cellsOf(table),
+      headers: columns.map((i) => table.headers[i]),
+      rows: cellsOf(table).map((row) => columns.map((i) => row[i])),
     });
   /**
    * Puts a table taken from text where a pasted one would be: from there on it is one. Its
@@ -409,7 +413,12 @@ export function DataChart({
       t('根据对话调整图表建议', 'Refining the chart recommendation'),
       async (signal) => {
         if (prose) {
-          const current = answer({ form, title, reason, unit }, table);
+          // A column left out in the settings stays out.
+          const current = answer(
+            { form, title, reason, unit },
+            table,
+            form === 'table' ? undefined : [category, ...series],
+          );
           const raw = await request(
             buildEditingFollowUp(
               textChartMessages(prose.context, entry.words),
