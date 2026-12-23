@@ -188,3 +188,21 @@ test.describe('in dark mode', () => {
     expect(await lowContrast(page)).toEqual([]);
   });
 });
+
+test("a message's action and what was read sit on one line", async ({ page }) => {
+  await page.setViewportSize({ width: 460, height: 640 });
+  await page.goto('/?demo-host=excel');
+  await send(page, '求和 B2:B4');
+  const meta = page.locator('.assistant-message-meta');
+  await expect(meta.getByRole('button', { name: /^目标 / })).toBeVisible();
+  const bottoms = await meta.evaluate((line) =>
+    [line.querySelector('.assistant-message-tag')!, line.querySelector('.assistant-chip')!].map(
+      (part) => {
+        const text = document.createRange();
+        text.selectNodeContents(part.firstChild!);
+        return text.getBoundingClientRect().bottom;
+      },
+    ),
+  );
+  expect(Math.abs(bottoms[0] - bottoms[1])).toBeLessThan(0.3);
+});

@@ -248,6 +248,8 @@ textarea.assistant-input:disabled {
   min-height: 24px;
   color: var(--muted);
   font-size: 12px;
+  /* The buttons' own, so the plain words beside them sit on the same line. */
+  line-height: 1.4;
 }
 .assistant-message-meta > .assistant-message-tag {
   padding-inline: 4px;
