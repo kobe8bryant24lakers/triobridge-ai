@@ -1,7 +1,7 @@
 import { t } from '../i18n';
 import { allTables } from './content';
 import { chartData } from './charts';
-import { readableOn } from './design-themes';
+import { contrast, readableOn } from './design-themes';
 import { onePoint, textUnits } from './text-width';
 import type {
   ChartData,
@@ -182,6 +182,14 @@ export function tint(a: string, b: string, amount: number) {
     )
     .join('')
     .toUpperCase();
+}
+
+/** A chart's grid and axis lines, RRGGBB: quiet on the slide's background, light or dark. */
+export function chartLines({ ink, background }: Pick<PresentationTheme, 'ink' | 'background'>) {
+  const dark = contrast(background, '#FFFFFF') > contrast(background, '#111111');
+  return dark
+    ? { grid: tint(ink, background, 0.16), axis: tint(ink, background, 0.32) }
+    : { grid: 'E2E8E1', axis: 'CFD9D1' };
 }
 
 /** The bullets of a list: one per point, whatever lines it came in. Blank ones are dropped. */

@@ -122,7 +122,13 @@ function Element({
     case 'chart':
       return (
         <div className="slide-canvas-chart" style={box}>
-          <ChartPreview data={e.data} kind={e.type} unit={e.unit} theme={theme} />
+          <ChartPreview
+            data={e.data}
+            kind={e.type}
+            unit={e.unit}
+            theme={theme}
+            box={{ width: px(e.box.w), height: px(e.box.h) }}
+          />
         </div>
       );
     case 'table':

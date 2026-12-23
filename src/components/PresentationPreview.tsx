@@ -1,9 +1,58 @@
+import { Fragment } from 'react';
 import { chartPalette } from '../presentation/design-themes';
 import { englishCount } from './presentation-runtime';
 import { t, getUiLanguage } from '../i18n';
 import type { ChartData, ChartKind, PresentationTheme } from '../presentation/types';
 import { CHART_LABELS } from '../presentation/charts';
+import { chartLines } from '../presentation/slide-scene';
 import { clipToWidth, textUnits } from '../presentation/text-width';
+
+/** Where a chart's parts go, in the drawing's own units. */
+function measures(
+  names: string[],
+  large: boolean,
+  box: { width: number; height: number } | undefined,
+) {
+  if (!box)
+    return {
+      width: 560,
+      height: 290,
+      right: 505,
+      // The plot starts after its longest label: the values of columns and lines, bars' names.
+      left: large ? 92 : 55,
+      barLeft: large ? 170 : 105,
+      barRight: 505,
+      top: large ? 36 : 30,
+      bottom: 220,
+      barTop: 25,
+      barBottom: 238,
+      names: large ? 252 : 243,
+      barValues: large ? 266 : 258,
+      radius: 104,
+      centre: 140,
+      hole: 58,
+    };
+  const { width, height } = box;
+  const radius = Math.max(10, Math.min(width, height) / 2 - 6);
+  return {
+    width,
+    height,
+    right: width - 10,
+    left: 46,
+    // Bars start after their longest name.
+    barLeft: Math.min(110, width * 0.28, 14 + 11 * Math.max(...names.map(textUnits))),
+    barRight: width - 46,
+    top: 18,
+    bottom: height - 20,
+    barTop: 4,
+    barBottom: height - 20,
+    names: height - 5,
+    barValues: height - 5,
+    radius,
+    centre: height / 2,
+    hole: radius * 0.56,
+  };
+}
 
 export function ChartPreview({
   data,
@@ -11,6 +60,7 @@ export function ChartPreview({
   unit = '',
   theme,
   large = false,
+  box,
 }: {
   data: ChartData;
   kind: ChartKind;
@@ -19,27 +69,49 @@ export function ChartPreview({
   /** On a card in the pane, about half as wide as the drawing: labels twice the size a slide
       has, fewer of them, and each cut to the room it has. */
   large?: boolean;
+  /** On a slide: the space the exported chart fills, in points, so words keep their size. */
+  box?: { width: number; height: number };
 }) {
   const palette = chartPalette(theme),
     labelColor = theme?.ink || '#526359';
+  const pie = kind === 'pie' || kind === 'doughnut';
+  // The exported chart has a legend only where colours need one.
+  const legend = !box || pie || data.series.length > 1;
+  const at = measures(
+    data.categories,
+    large,
+    box && { ...box, height: box.height - (legend ? 22 : 0) },
+  );
+  const quiet = box && theme && chartLines(theme);
+  const grid = quiet ? `#${quiet.grid}` : '#DDE5DE',
+    axis = quiet ? `#${quiet.axis}` : '#738579';
   const values = data.series.flatMap((s) => s.values).filter((v): v is number => v !== null),
     low = Math.min(0, ...values),
     high = Math.max(0, ...values),
     span = high - low || 1;
-  // The plot starts after its longest label: the values of columns and lines, the names of bars.
-  const left = large ? 92 : 55,
-    barLeft = large ? 170 : 105,
-    top = large ? 36 : 30;
-  const y = (v: number) => 220 - ((v - low) / span) * (220 - top),
-    n = data.categories.length,
-    x = (i: number) => left + ((i + 0.5) * (505 - left)) / n;
-  const horizontalX = (v: number) => barLeft + ((v - low) / span) * (505 - barLeft);
-  const fontSize = large ? 22 : undefined;
+  const { left, right, barLeft, barTop } = at,
+    barHeight = at.barBottom - barTop;
+  const n = data.categories.length,
+    slot = (right - left) / n;
+  const y = (v: number) => at.bottom - ((v - low) / span) * (at.bottom - at.top),
+    x = (i: number) => left + (i + 0.5) * slot;
+  const horizontalX = (v: number) => barLeft + ((v - low) / span) * (at.barRight - barLeft);
+  const fontSize = large ? 22 : box ? 11 : undefined;
   // Every how many categories one is named, and the name in the room that leaves.
-  const step = Math.ceil(n / (large ? (kind === 'bar' ? 8 : 5) : 12));
+  const fits = large
+    ? kind === 'bar'
+      ? 8
+      : 5
+    : box
+      ? kind === 'bar'
+        ? barHeight / 15
+        : (right - left) / 48
+      : 12;
+  const step = Math.ceil(n / Math.max(1, Math.floor(fits)));
   const named = (category: string, most: number) => {
-    if (!large) return category.length > most ? `${category.slice(0, most - 1)}…` : category;
-    const room = (kind === 'bar' ? barLeft - 12 : ((505 - left) / n) * Math.min(step, n) - 10) / 22;
+    if (!fontSize) return category.length > most ? `${category.slice(0, most - 1)}…` : category;
+    const room =
+      (kind === 'bar' ? barLeft - 12 : slot * Math.min(step, n) - (large ? 10 : 6)) / fontSize;
     return textUnits(category) <= room ? category : `${clipToWidth(category, room - 1)}…`;
   };
   const label = (v: number) =>
@@ -49,12 +121,33 @@ export function ChartPreview({
           maximumFractionDigits: 2,
           notation: 'compact',
         }).format(v);
+  // The export labels its values while there are few; on a slide the preview does too.
+  const labelled = Boolean(box) && n <= 8;
+  const digits = values.every(Number.isInteger) ? 0 : 2;
+  const exact = (v: number) =>
+    unit === '%'
+      ? label(v)
+      : v.toLocaleString(getUiLanguage(), {
+          minimumFractionDigits: digits,
+          maximumFractionDigits: digits,
+        });
+  const value = (v: number, across: number, down: number, anchor: 'start' | 'middle' | 'end') => (
+    <text
+      className="chart-value"
+      x={across}
+      y={down}
+      textAnchor={anchor}
+      fontSize={fontSize}
+      fill={labelColor}
+    >
+      {exact(v)}
+    </text>
+  );
   let angle = -Math.PI / 2;
-  const pie = kind === 'pie' || kind === 'doughnut';
   return (
     <figure className="chart-preview" data-theme="light">
       <svg
-        viewBox="0 0 560 290"
+        viewBox={`0 0 ${at.width} ${at.height}`}
         role="img"
         aria-label={t(
           `${data.categories.length} 个分类、${data.series.length} 个系列的${kind === 'line' ? '折线' : pie ? '占比' : '条形'}图预览`,
@@ -68,14 +161,24 @@ export function ChartPreview({
             angle += share * Math.PI * 2;
             const end = angle,
               large = share > 0.5 ? 1 : 0;
+            const { radius, centre } = at,
+              middle = at.width / 2;
+            const edge = (a: number) =>
+              `${middle + Math.cos(a) * radius},${centre + Math.sin(a) * radius}`;
             if (share === 1)
               return (
-                <circle key={i} cx="280" cy="140" r="104" fill={palette[i % palette.length]} />
+                <circle
+                  key={i}
+                  cx={middle}
+                  cy={centre}
+                  r={radius}
+                  fill={palette[i % palette.length]}
+                />
               );
             return (
               <path
                 key={i}
-                d={`M280,140 L${280 + Math.cos(start) * 104},${140 + Math.sin(start) * 104} A104,104 0 ${large} 1 ${280 + Math.cos(end) * 104},${140 + Math.sin(end) * 104} Z`}
+                d={`M${middle},${centre} L${edge(start)} A${radius},${radius} 0 ${large} 1 ${edge(end)} Z`}
                 fill={palette[i % palette.length]}
               >
                 <title>
@@ -93,13 +196,13 @@ export function ChartPreview({
                 <line
                   x1={horizontalX(low + t * span)}
                   x2={horizontalX(low + t * span)}
-                  y1="25"
-                  y2="238"
-                  stroke="#DDE5DE"
+                  y1={barTop}
+                  y2={at.barBottom}
+                  stroke={grid}
                 />
                 <text
                   x={horizontalX(low + t * span)}
-                  y={large ? 266 : 258}
+                  y={at.barValues}
                   textAnchor="middle"
                   fontSize={fontSize ?? 11}
                   fill={labelColor}
@@ -108,13 +211,19 @@ export function ChartPreview({
                 </text>
               </g>
             ))}
-            <line x1={horizontalX(0)} x2={horizontalX(0)} y1="25" y2="238" stroke="#738579" />
+            <line
+              x1={horizontalX(0)}
+              x2={horizontalX(0)}
+              y1={barTop}
+              y2={at.barBottom}
+              stroke={axis}
+            />
             {data.categories.map((category, i) => (
               <g key={i}>
                 {i % step === 0 && (
                   <text
                     x={barLeft - 7}
-                    y={25 + ((i + 0.5) * 213) / n + (large ? 8 : 3)}
+                    y={barTop + ((i + 0.5) * barHeight) / n + (large ? 8 : 3)}
                     textAnchor="end"
                     fontSize={fontSize ?? 10}
                     fill={labelColor}
@@ -124,21 +233,33 @@ export function ChartPreview({
                 )}
                 {data.series.map((series, j) => {
                   const v = series.values[i];
-                  return v === null ? null : (
-                    <rect
-                      key={j}
-                      x={Math.min(horizontalX(0), horizontalX(v))}
-                      y={25 + (i * 213 + 22 + (j * 169) / data.series.length) / n}
-                      width={Math.abs(horizontalX(v) - horizontalX(0))}
-                      height={Math.max(0.5, 155 / n / data.series.length)}
-                      fill={palette[j]}
-                    >
-                      <title>
-                        {category} · {series.name}
-                        {t('：', ': ')}
-                        {label(v)}
-                      </title>
-                    </rect>
+                  if (v === null) return null;
+                  const start =
+                    barTop + (barHeight / n) * (i + 0.103 + (j * 0.793) / data.series.length);
+                  const thick = Math.max(0.5, (0.728 * barHeight) / n / data.series.length);
+                  return (
+                    <g key={j}>
+                      <rect
+                        x={Math.min(horizontalX(0), horizontalX(v))}
+                        y={start}
+                        width={Math.abs(horizontalX(v) - horizontalX(0))}
+                        height={thick}
+                        fill={palette[j]}
+                      >
+                        <title>
+                          {category} · {series.name}
+                          {t('：', ': ')}
+                          {label(v)}
+                        </title>
+                      </rect>
+                      {labelled &&
+                        value(
+                          v,
+                          horizontalX(v) + (v < 0 ? -4 : 4),
+                          start + thick / 2 + 4,
+                          v < 0 ? 'end' : 'start',
+                        )}
+                    </g>
                   );
                 })}
               </g>
@@ -150,10 +271,10 @@ export function ChartPreview({
               <g key={t}>
                 <line
                   x1={left}
-                  x2="505"
+                  x2={right}
                   y1={y(low + t * span)}
                   y2={y(low + t * span)}
-                  stroke="#DDE5DE"
+                  stroke={grid}
                 />
                 <text
                   x={left - 6}
@@ -166,7 +287,7 @@ export function ChartPreview({
                 </text>
               </g>
             ))}
-            <line x1={left} x2="505" y1={y(0)} y2={y(0)} stroke="#738579" />
+            <line x1={left} x2={right} y1={y(0)} y2={y(0)} stroke={axis} />
             {data.series.map((series, s) => (
               <g key={s}>
                 {kind === 'line' ? (
@@ -201,9 +322,9 @@ export function ChartPreview({
                     v === null ? null : (
                       <rect
                         key={i}
-                        x={x(i) - 170 / n + (s * 340) / n / data.series.length}
+                        x={x(i) + slot * ((s * 0.756) / data.series.length - 0.378)}
                         y={Math.min(y(v), y(0))}
-                        width={Math.max(1, 320 / n / data.series.length)}
+                        width={Math.max(1, (0.711 * slot) / data.series.length)}
                         height={Math.max(0.6, Math.abs(y(v) - y(0)))}
                         fill={palette[s]}
                       >
@@ -216,6 +337,21 @@ export function ChartPreview({
                     ),
                   )
                 )}
+                {labelled &&
+                  series.values.map((v, i) =>
+                    v === null ? null : (
+                      <Fragment key={i}>
+                        {value(
+                          v,
+                          kind === 'line'
+                            ? x(i)
+                            : x(i) + slot * (((s + 0.47) * 0.756) / data.series.length - 0.378),
+                          y(v) + (v < 0 ? 13 : -5),
+                          'middle',
+                        )}
+                      </Fragment>
+                    ),
+                  )}
               </g>
             ))}
             {data.categories.map(
@@ -224,7 +360,7 @@ export function ChartPreview({
                   <text
                     key={i}
                     x={x(i)}
-                    y={large ? 252 : 243}
+                    y={at.names}
                     fontSize={fontSize ?? 10}
                     textAnchor="middle"
                     fill={labelColor}
@@ -235,28 +371,37 @@ export function ChartPreview({
             )}
           </>
         )}
-        {kind === 'doughnut' && <circle cx="280" cy="140" r="58" fill="#FAFCF9" />}
+        {kind === 'doughnut' && (
+          <circle
+            cx={at.width / 2}
+            cy={at.centre}
+            r={at.hole}
+            fill={(box && theme?.background) || '#FAFCF9'}
+          />
+        )}
       </svg>
-      <figcaption>
-        {pie
-          ? data.categories.map((c, i) => (
-              <span key={i}>
-                <i style={{ backgroundColor: palette[i % palette.length] }} />
-                {c} ·{' '}
-                {(
-                  ((data.series[0].values[i] || 0) / values.reduce((a, b) => a + b, 0)) *
-                  100
-                ).toFixed(1)}
-                %
-              </span>
-            ))
-          : data.series.map((s, i) => (
-              <span key={i}>
-                <i style={{ backgroundColor: palette[i] }} />
-                {s.name}
-              </span>
-            ))}
-      </figcaption>
+      {legend && (
+        <figcaption style={box && { color: labelColor, fontSize }}>
+          {pie
+            ? data.categories.map((c, i) => (
+                <span key={i}>
+                  <i style={{ backgroundColor: palette[i % palette.length] }} />
+                  {c} ·{' '}
+                  {(
+                    ((data.series[0].values[i] || 0) / values.reduce((a, b) => a + b, 0)) *
+                    100
+                  ).toFixed(1)}
+                  %
+                </span>
+              ))
+            : data.series.map((s, i) => (
+                <span key={i}>
+                  <i style={{ backgroundColor: palette[i] }} />
+                  {s.name}
+                </span>
+              ))}
+        </figcaption>
+      )}
     </figure>
   );
 }
