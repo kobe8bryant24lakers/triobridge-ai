@@ -117,6 +117,8 @@ describe('setting up the first model', () => {
     const radio = screen.getByRole('radio', { name: 'DeepSeek' });
     fireEvent.mouseDown(radio);
     fireEvent.click(radio);
+    // At once, so that nothing typed right after the click is lost.
+    expect(key()).toHaveFocus();
     // WebKit on Linux does this for a click on the row's words, once the click is handled.
     act(() => radio.focus());
     await waitFor(() => expect(key()).toHaveFocus());

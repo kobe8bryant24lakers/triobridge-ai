@@ -212,8 +212,11 @@ export function ConnectionForm({
   useEffect(() => {
     if (!pointed) return;
     const first = keyless(service) ? (service === 'local' ? 'model' : 'address') : 'key';
-    // Once the click is over: some browsers end one on a row's words by focusing its button.
-    const frame = requestAnimationFrame(() => fields[first].current?.focus());
+    fields[first].current?.focus();
+    // Some browsers end a click on a row's words by focusing its button: back again after it.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement?.matches('.service-row input')) fields[first].current?.focus();
+    });
     return () => cancelAnimationFrame(frame);
   }, [pointed]);
   useEffect(() => {
