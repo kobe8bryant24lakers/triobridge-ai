@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.0 — 2026-12-23
+
 - **A calmer look, in porcelain indigo.** White cards sit on a softly tinted ground, in a slightly brighter indigo with softer corners. Results lost the box inside their card, so text gets 85% of a 360-pixel pane instead of 74%. Fields are as tall as the buttons beside them, in one type size. The app's icon takes the same indigo.
 - **The request box is always in view.** It stays whole at the bottom of the pane from the first screen on. In a pane 600 pixels tall, it used to start below the window in English Word. Suggestions are a compact list with icons, and in a very short pane they scroll instead of the box.
 - **One name per action.** The suggestions, the action menu and your messages now agree: Report, Formula, Analyze data, Create a table and Translate. English names are in sentence case. What each action asks the model hasn't changed.
@@ -18,7 +20,7 @@
 - **PowerPoint: charts and tables from plain text.** Write the figures in the request, such as “chart Q1–Q3 revenue: 10, 12, 15”, select a slide that has some, or add text or a document. A table still works and comes first. The card shows the data and checks every figure against the text on your computer, so a converted or made-up one is named. Correct the data on the card or by a reply. A chart from a slide goes in right after it.
 - **PowerPoint: a deck can chart the figures in its request.** It used to say that a data source was needed. The plan shows the figures and checks them before you build, and the build can't change them.
 - **PowerPoint: make a crowded slide again.** **Redesign selected slides** turns a slide that holds too much into one to three clean ones: key figures on cards, a native chart for the numbers, and a new dashboard layout that has both. Say “redesign this slide” or “split slide 4 into two”, or choose **Redesign with new layouts** under a slide change. The new slides take the original's fonts, colors, page size and footer, go in right after it and leave it alone. Every figure is checked on your computer, and the card names any that moved to the notes, are missing or are new, as well as pictures and charts that weren't carried over.
-- **PowerPoint: applying many slide changes at once works.** With about thirty changes to a crowded slide, one box moved since you sent the request was enough to refuse them all. One text that PowerPoint shrank to fit its box was enough for the task pane to call them failed, though the slide had changed. Now every change that can be made is made. Words you edited since are kept, a change PowerPoint refuses is left out, and the card names both. It also lists the values PowerPoint set itself, with what was proposed. The desktop windows used to take back every change when one was refused.
+- **PowerPoint: applying many slide changes at once works.** Any edit to the slide after you sent the request, even moving one box by a point, used to refuse every change. The task pane also reported a failure when PowerPoint set one value its own way. Now every change that can be made is made. Words you edited since are kept, a change PowerPoint refuses is left out, and the card names both. It also lists the values PowerPoint set itself, with what was proposed. The desktop windows used to take back every change when one was refused.
 - **Mac desktop window: slides are read in about a third of the time, and applying takes half.** On a slide of 30 objects, reading took 6.3 seconds and now takes 2.4.
 - Mac desktop window: rewriting text of several paragraphs keeps them. PowerPoint used to run them together into one line.
 - Mac desktop window: text colors are read as they are. They used to read as black, so a redesigned slide couldn't take the original's colors, and the model was told that all text was black.
@@ -51,7 +53,7 @@
 - **PowerPoint：用文字就能做图表和表格。** 在要求里直接写出数字，例如“把 Q1–Q3 营收 10、12、15 万元做成柱形图”，或选中有数字的页，也可以添加文字或文档。表格照常可用，并优先使用。卡片列出数据，并在本机逐个与原文核对，经过换算或原文没有的数字会标出。数据可以在卡片上直接改，也可以继续用文字修改。来自某一页的图表会插在这一页之后。
 - **PowerPoint：整套演示稿也能用要求里的数字做图表。** 以前会提示需要数据来源。规划中先列出并核对这些数字，生成时不再改动。
 - **PowerPoint：把拥挤的页面重做一遍。**“重做选中的页”把内容太多的一页变成一到三页清楚的页面：关键数字放在卡片上，可以比较的数字画成原生图表，新增的“数据看板”版式把两者放在一页。可以说“重做这一页”“把第 4 页拆成两页”，也可以在页面改动的卡片下方点“用新版式重做”。新页沿用原页的字体、颜色、页面尺寸和页脚，插在原页后面，不改动原页。所有数字在本机逐个核对，移到备注、缺少或新增的数字都会列出，没有带过来的图片和图表也会说明。
-- **PowerPoint：一次应用多项改动不再失败。** 以前对拥挤的页面应用约 30 项改动时，只要发送后有一个文本框移动过，所有改动都会被拒绝；只要 PowerPoint 为放下文字自动缩小了一处字号，任务窗格就会提示失败，而页面其实已经改了。现在能改的都会改。发送后改过的文字会保留，PowerPoint 没有接受的改动会略过，卡片会逐一列出，并列出 PowerPoint 自行调整的数值和方案的值。桌面独立窗口以前遇到一项不能改，就会还原全部改动，现在也只略过那一项。
+- **PowerPoint：一次应用多项改动不再失败。** 以前只要发送后页面有任何改动，哪怕只把一个文本框移动 1 磅，所有改动都会被拒绝；只要 PowerPoint 按自己的规则调整了一个数值，任务窗格也会提示失败。现在能改的都会改。发送后改过的文字会保留，PowerPoint 没有接受的改动会略过，卡片会逐一列出，并列出 PowerPoint 自行调整的数值和方案的值。桌面独立窗口以前遇到一项不能改，就会还原全部改动，现在也只略过那一项。
 - **Mac 独立窗口：读取页面的时间减到约三分之一，应用改动的时间减半。** 有 30 个对象的页面，读取由 6.3 秒减到 2.4 秒。
 - Mac 独立窗口：改写多段文字时保留分段。以前 PowerPoint 会把几段文字连成一行。
 - Mac 独立窗口：按实际颜色读取文字。以前读出来都是黑色，重做的页面因此用不上原页的颜色，模型也会以为文字全是黑色。

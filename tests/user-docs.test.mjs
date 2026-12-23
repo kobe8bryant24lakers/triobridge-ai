@@ -542,3 +542,20 @@ test("the changelog's 0.17.4 notes explain PowerPoint task pane edits in both la
   assert.match(zh, /渐变将作为背景图片写入/);
   assert.match(zh, /即使无法读取选区，已核对成功的改动也不会误报失败/);
 });
+
+test("the changelog's 0.18.0 notes cover the look, setup and PowerPoint in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.18.0 — 2026-12-23').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/A calmer look, in porcelain indigo/, /更沉静的瓷青界面/],
+    [/The request box is always in view/, /输入框始终可见/],
+    [/Setting up a model starts from a list/, /设置模型从列表开始/],
+    [/charts and tables from plain text/, /用文字就能做图表和表格/],
+    [/make a crowded slide again/, /把拥挤的页面重做一遍/],
+    [/applying many slide changes at once works/, /一次应用多项改动不再失败/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
