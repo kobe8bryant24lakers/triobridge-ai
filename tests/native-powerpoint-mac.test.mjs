@@ -330,6 +330,136 @@ test('Mac Apply never takes one object for another when the pile changed', async
   });
 });
 
+// What PowerPoint 16.115 for Mac answered on 2026-12-23: a whole range's colour is black when its
+// last paragraph mark has none of its own, or when it has several. Its runs say one colour, or
+// black for several. Values that belong to an object itself can be asked for all at once.
+test('Mac PowerPoint reads the colours words have, not the last paragraph mark’s', () => {
+  const colours = [
+    [[31, 78, 121]],
+    [
+      [200, 30, 30],
+      [31, 78, 121],
+    ],
+    [[0, 0, 0]],
+    [
+      [0, 0, 0],
+      [0, 0, 0],
+    ],
+  ];
+  const f = deck();
+  Object.defineProperty(f.slides[0], 'shapes', {
+    get: () =>
+      colours.map((runs, i) => {
+        const flows = runs.map((colour) => ({ font: { fontColor: () => colour } }));
+        flows.font = { fontColor: () => (runs.length > 1 ? [0, 0, 0] : runs[0]) };
+        return {
+          name: () => `Text ${i}`,
+          shapeType: () => 'shape type auto',
+          leftPosition: () => 40,
+          top: () => 20,
+          width: () => 400,
+          height: () => 30,
+          textFrame: {
+            textRange: {
+              content: () => '文字',
+              textFlows: flows,
+              font: { fontColor: () => [0, 0, 0], fontName: () => 'Arial', fontSize: () => 14 },
+              paragraphFormat: { alignment: () => 'paragraph align left' },
+            },
+          },
+        };
+      }),
+  });
+  const { snapshot } = powerpoint(f.app, { op: 'presentation', scope: 'selected' });
+  assert.equal(
+    JSON.stringify(snapshot.slides[0].shapes.map((shape) => shape.font.color)),
+    '["#1F4E79",null,"#000000","#000000"]',
+  );
+});
+
+test('Mac PowerPoint asks once for what it can answer for every object', () => {
+  const f = deck();
+  let asked = 0;
+  const once = (value) => () => {
+    asked++;
+    return value;
+  };
+  const never = () => {
+    throw Error('Asked of one object at a time.');
+  };
+  const texts = ['标题', '正文', null];
+  const shapes = texts.map((text) => ({
+    name: never,
+    shapeType: never,
+    leftPosition: never,
+    top: never,
+    width: never,
+    height: never,
+    textFrame: {
+      textRange: {
+        content: once(text),
+        textFlows: Object.assign([], { font: { fontColor: once([31, 78, 121]) } }),
+        font: {
+          properties: once({ fontName: 'Arial', fontSize: 14, bold: true }),
+          fontName: never,
+          fontSize: never,
+          bold: never,
+        },
+        paragraphFormat: { alignment: once('paragraph align center') },
+      },
+    },
+  }));
+  Object.defineProperties(shapes, {
+    name: { value: once(['Title 1', 'Content 2', 'Picture 3']) },
+    shapeType: { value: once(['shape type auto', 'shape type auto', 'shape type picture']) },
+    leftPosition: { value: once([40, 41, 42]) },
+    top: { value: once([20, 80, 200]) },
+    width: { value: once([400, 401, 402]) },
+    height: { value: once([30, 31, 32]) },
+  });
+  f.slides[0].shapes = shapes;
+  const { snapshot } = powerpoint(f.app, { op: 'presentation', scope: 'selected' });
+  assert.deepEqual(JSON.parse(JSON.stringify(snapshot.slides[0].shapes)), [
+    {
+      id: '1',
+      name: 'Title 1',
+      type: 'shape type auto',
+      left: 40,
+      top: 20,
+      width: 400,
+      height: 30,
+      text: '标题',
+      role: 'title',
+      font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
+      alignment: 'Center',
+    },
+    {
+      id: '2',
+      name: 'Content 2',
+      type: 'shape type auto',
+      left: 41,
+      top: 80,
+      width: 401,
+      height: 31,
+      text: '正文',
+      role: 'body',
+      font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
+      alignment: 'Center',
+    },
+    {
+      id: '3',
+      name: 'Picture 3',
+      type: 'shape type picture',
+      left: 42,
+      top: 200,
+      width: 402,
+      height: 32,
+    },
+  ]);
+  // Six for all of them, four for each text, and one that found no text.
+  assert.equal(asked, 6 + 2 * 4 + 1);
+});
+
 test('Mac PowerPoint reads slides by ID, whatever is selected', () => {
   const f = deck();
   nothing(f);
