@@ -131,6 +131,50 @@
 .result-check--warning svg {
   color: var(--warning);
 }
+/* Values PowerPoint set its own way: how many, and which when opened. */
+.edit-adjusted {
+  color: var(--muted);
+  font-size: 12px;
+}
+.edit-adjusted > summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  cursor: pointer;
+  list-style: none;
+}
+.edit-adjusted > summary::-webkit-details-marker {
+  display: none;
+}
+.edit-adjusted > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin: -3px 2px 0;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.edit-adjusted[open] > summary::after {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+.edit-adjusted > summary svg {
+  flex: none;
+  color: var(--brand);
+}
+.edit-adjusted > ul {
+  margin: 2px 0 0;
+  padding-inline-start: 38px;
+}
+.edit-adjusted > p {
+  margin: 4px 0 0;
+  padding-inline-start: 22px;
+}
+.edit-adjusted > :is(ul, p) {
+  overflow-wrap: anywhere;
+}
 .result-model {
   margin: 4px 0 0;
   color: var(--muted);

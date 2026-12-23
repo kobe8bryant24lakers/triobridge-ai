@@ -212,6 +212,27 @@ export interface EditProposal {
   /** A permutation of the scoped slide IDs. Unselected slide positions stay fixed. */
   slideOrder?: string[];
 }
+/** A change that wasn't made: to an object or, without one, to a slide's background. */
+export interface LeftChange {
+  slideId: string;
+  shapeId?: string;
+  /** It was changed or deleted since the slides were read, or PowerPoint refused. */
+  why: 'changed' | 'deleted' | 'refused';
+}
+/** A value that came out differently from the one asked for, as PowerPoint set it. */
+export interface DifferentValue {
+  slideId: string;
+  shapeId: string;
+  key: string;
+  now: unknown;
+}
+/** What became of a proposal. */
+export interface AppliedEdit {
+  /** The slides as they are now, when the next change can start from them. */
+  snapshot?: PresentationSnapshot;
+  left: LeftChange[];
+  differs: DifferentValue[];
+}
 export interface PresentationAccess {
   capabilities: {
     read: boolean;
@@ -237,12 +258,12 @@ export interface PresentationAccess {
     read: PresentationSnapshot,
     other: PresentationSnapshot | PresentationInsertTarget,
   ) => boolean;
-  /** A successful write may return a refreshed snapshot bound to the same target. */
+  /** Makes the changes that can be made, and says which couldn't. It rejects when none could. */
   apply: (
     snapshot: PresentationSnapshot,
     proposal: EditProposal,
     images?: Record<string, string>,
-  ) => Promise<PresentationSnapshot | void>;
+  ) => Promise<AppliedEdit>;
   focus?: (slideId: string, shapeId?: string) => Promise<void>;
   prepareInsert: (position?: 'selected') => Promise<PresentationInsertTarget>;
   insert: (

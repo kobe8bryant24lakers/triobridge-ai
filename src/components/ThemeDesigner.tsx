@@ -131,10 +131,11 @@ export function ThemeDesigner({
   async function applyTheme(style: DeckTheme) {
     await runtime.run(t('应用主题', 'Applying theme'), async () => {
       const theme = validatedTheme(style);
+      let missed = 0;
       if (liveFromDraft) {
         if (!host || !hostSnapshot) return;
         setHostSnapshot(undefined);
-        await host.apply(hostSnapshot, slideThemeEdits(hostSnapshot, theme));
+        missed = (await host.apply(hostSnapshot, slideThemeEdits(hostSnapshot, theme))).left.length;
       } else if (destination === 'one' && snapshot) {
         await onApply(theme, snapshot.slides[localPage].id);
       } else {
@@ -154,8 +155,8 @@ export function ThemeDesigner({
           : t('工作副本', 'working copy');
         runtime.notify(
           t(
-            `已将主题「${theme.name}」应用到${deck}的 ${count} 页。`,
-            `Applied “${theme.name}” to ${englishCount(count, 'slide')} in the ${deck}.`,
+            `已将主题「${theme.name}」应用到${deck}的 ${count} 页。${missed ? `有 ${missed} 个对象没有应用。` : ''}`,
+            `Applied “${theme.name}” to ${englishCount(count, 'slide')} in the ${deck}.${missed ? ` ${englishCount(missed, 'object')} couldn’t be changed.` : ''}`,
           ),
         );
       }

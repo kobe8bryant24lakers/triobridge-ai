@@ -11,6 +11,7 @@ import type {
   PresentationRuntime,
 } from '../src/components/presentation-runtime';
 import type { ChatMessage } from '../src/core/types';
+import { setUiLanguage } from '../src/i18n';
 import { createDemoPresentation } from '../src/office/presentation-demo';
 import { planMessages } from '../src/presentation/plan';
 import type { PresentationAccess, PresentationInsertTarget } from '../src/presentation/types';
@@ -101,7 +102,10 @@ function runtime(responses: string[], access: PresentationAccess = hostAccess())
   return { props, request, notify, errors, access };
 }
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  setUiLanguage('zh-CN');
+});
 
 describe('the deck card', () => {
   it('starts a deck card with a plan from the entry', async () => {
@@ -356,6 +360,102 @@ describe('the slide-change card', () => {
     await userEvent.click(button);
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('button', { name: '确认应用改动' })).toBeNull();
+  });
+
+  it('counts what was made, names what wasn’t, and lists what PowerPoint set itself', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const snapshot = await access.read('all');
+    vi.spyOn(access, 'apply').mockResolvedValue({
+      left: [
+        { slideId: 'demo-2', shapeId: 'title', why: 'changed' },
+        { slideId: 'demo-3', why: 'refused' },
+      ],
+      differs: [{ slideId: 'demo-1', shapeId: 'title', key: 'fontSize', now: 12.6 }],
+    });
+    const plan = JSON.parse(twoTitles);
+    Object.assign(plan.changes[0], { fontSize: 14 });
+    plan.actions = [
+      { kind: 'background', slideId: 'demo-3', fill: { kind: 'solid', color: '#FAF8F2' } },
+    ];
+    const { props } = runtime([JSON.stringify(plan)], access);
+    const onStatus = vi.fn<(status: CardStatus) => void>();
+    const card = () => (
+      <PresentationEdit
+        {...props}
+        variant="card"
+        entry={{ words: '改短', snapshot }}
+        onStatus={onStatus}
+      />
+    );
+    const { rerender } = render(card());
+    await userEvent.click(await screen.findByRole('button', { name: '应用所选 3 项改动' }));
+    await waitFor(() =>
+      expect(onStatus).toHaveBeenLastCalledWith(
+        expect.objectContaining({ written: true, count: '1 项改动' }),
+      ),
+    );
+    expect(
+      screen
+        .getByText(
+          '没有应用 2 项：第 2 页 · 标题（发送后改过）、第 3 页 · 页面背景（PowerPoint 没有接受）',
+        )
+        .closest('[role="status"]'),
+    ).toHaveClass('result-check--warning');
+    // A size PowerPoint fitted is worth a look, not an alarm.
+    const adjusted = screen.getByText('PowerPoint 调整了 1 处');
+    const list = adjusted.closest('details')!;
+    expect(list).not.toHaveAttribute('open');
+    await userEvent.click(adjusted);
+    expect(within(list).getByText('第 1 页 · 标题：字号 12.6 磅，方案为 14 磅')).toBeVisible();
+    expect(within(list).getByText('文字框放不下时，PowerPoint 会自动缩小字号。')).toBeVisible();
+    act(() => setUiLanguage('en'));
+    rerender(card());
+    expect(
+      screen.getByText(
+        '2 not applied: Slide 2 · 标题 (changed after you sent), Slide 3 · Background (PowerPoint didn’t accept it)',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText('PowerPoint adjusted 1 value')).toBeInTheDocument();
+    expect(screen.getByText('Slide 1 · 标题: font size 12.6 pt, not 14 pt')).toBeInTheDocument();
+  });
+
+  it('opens the list when words came out differently', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const snapshot = await access.read('all');
+    vi.spyOn(access, 'apply').mockResolvedValue({
+      left: [],
+      differs: [{ slideId: 'demo-1', shapeId: 'title', key: 'text', now: '回' }],
+    });
+    const { props } = runtime([twoTitles], access);
+    render(<PresentationEdit {...props} variant="card" entry={{ words: '改短', snapshot }} />);
+    await userEvent.click(await screen.findByRole('button', { name: '应用所选 2 项改动' }));
+    const line = await screen.findByText('第 1 页 · 标题：文字与方案不同，请检查');
+    expect(screen.queryByText(/没有应用/)).toBeNull();
+    expect(line.closest('details')).toHaveAttribute('open');
+  });
+
+  it('shows no more than five that weren’t applied, and counts the rest', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const snapshot = await access.read('all');
+    const slide = snapshot.slides[0];
+    slide.shapes = Array.from({ length: 8 }, (_, i) => ({
+      ...slide.shapes[0],
+      id: `box-${i}`,
+      name: `文本框 ${i + 1}`,
+    }));
+    const changes = slide.shapes.map(({ id }) => ({ slideId: slide.id, shapeId: id, text: '短' }));
+    vi.spyOn(access, 'apply').mockResolvedValue({
+      left: changes
+        .slice(0, 7)
+        .map(({ slideId, shapeId }) => ({ slideId, shapeId, why: 'deleted' })),
+      differs: [],
+    });
+    const { props } = runtime([JSON.stringify({ summary: '改短', changes })], access);
+    render(<PresentationEdit {...props} variant="card" entry={{ words: '改短', snapshot }} />);
+    await userEvent.click(await screen.findByRole('button', { name: '应用所选 8 项改动' }));
+    expect(await screen.findByText(/^没有应用 7 项：/)).toHaveTextContent(
+      /文本框 5（已删除） 等 7 项$/,
+    );
   });
 
   // The card has no Read button: Send reads the slides, so its refusals send you back there.

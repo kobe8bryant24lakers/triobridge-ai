@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeBridge } from '../src/offline/office';
 import type { NativeWorkbench } from '../src/offline/transport';
-import type { PresentationInsertTarget, PresentationSnapshot } from '../src/presentation/types';
+import { UnsupportedEditError } from '../src/presentation/editing';
+import type {
+  PresentationInsertTarget,
+  PresentationSnapshot,
+  ShapeState,
+} from '../src/presentation/types';
 
 describe('native PowerPoint insertion targets', () => {
   it('binds each prepared target to its own append token without reading the selection', async () => {
@@ -117,7 +122,10 @@ describe('native PowerPoint insertion targets', () => {
     const access = createNativeBridge(native).presentation!;
     const editing = await access.read('selected');
     const insertion = await access.prepareInsert();
-    const next = await access.apply(editing, { summary: '保留现有内容', changes: [] });
+    const { snapshot: next } = await access.apply(editing, {
+      summary: '保留现有内容',
+      changes: [],
+    });
     expect(next).toBeDefined();
     expect(access.sameDocument?.(editing, next!)).toBe(true);
     await access.apply(next!, { summary: '下一轮', changes: [] });
@@ -136,6 +144,105 @@ describe('native PowerPoint insertion targets', () => {
       token: 'append-token',
       base64: 'new-slides',
       count: 2,
+    });
+  });
+
+  describe('a change to many objects', () => {
+    const box = (id: string, change: Partial<ShapeState> = {}): ShapeState => ({
+      id,
+      name: `TextBox ${id}`,
+      type: 'TextBox',
+      left: 40,
+      top: 20,
+      width: 400,
+      height: 30,
+      text: '第一段\r第二段',
+      font: { name: 'Arial', size: 16, color: '#404040', bold: false },
+      ...change,
+    });
+    const slides = (...shapes: ShapeState[]): PresentationSnapshot => ({
+      scope: 'selected',
+      slideIds: ['s1'],
+      size: { width: 960, height: 540 },
+      selectedShapeIds: [],
+      skipped: 0,
+      slides: [{ id: 's1', index: 0, title: '原页', shapes }],
+    });
+    const read = slides(box('1'), box('2'), box('3'));
+    const proposal = {
+      summary: '改字号和文字',
+      changes: ['1', '2', '3'].map((shapeId) => ({
+        slideId: 's1',
+        shapeId,
+        text: '第一段\n改过的第二段',
+        fontSize: 14,
+      })),
+    };
+    async function applied(edit: unknown) {
+      const native: NativeWorkbench = {
+        host: 'powerpoint',
+        model: vi.fn(),
+        cancel: vi.fn(),
+        office: vi.fn(async (action) => ({
+          ok: true,
+          value:
+            action === 'presentation'
+              ? { token: 'read', documentId: 'deck', snapshot: read }
+              : edit,
+        })),
+      };
+      const access = createNativeBridge(native).presentation!;
+      const result = access.apply(await access.read('selected'), proposal);
+      return { result, native, access };
+    }
+    const made = { text: '第一段\r改过的第二段', font: { ...box('1').font!, size: 14 } };
+
+    it('writes paragraphs as PowerPoint has them, and says what the helper left out', async () => {
+      const left = [{ slideId: 's1', shapeId: '2', why: 'refused' }];
+      const after = slides(
+        box('1', made),
+        box('2'),
+        box('3', { ...made, font: { ...made.font, size: 12.6 } }),
+      );
+      const { result, native, access } = await applied({
+        token: 'next',
+        documentId: 'deck',
+        snapshot: after,
+        left,
+      });
+      expect(await result).toEqual({
+        snapshot: after,
+        left,
+        differs: [{ slideId: 's1', shapeId: '3', key: 'fontSize', now: 12.6 }],
+      });
+      const [, sent] = vi.mocked(native.office).mock.calls[1] as [
+        string,
+        { proposal: typeof proposal },
+      ];
+      expect(sent.proposal.changes[0].text).toBe('第一段\r改过的第二段');
+      // The next change starts from what is there now.
+      await access.apply(after, { summary: '再改', changes: [] });
+      expect(native.office).toHaveBeenLastCalledWith(
+        'edit',
+        expect.objectContaining({ token: 'next' }),
+      );
+    });
+
+    it('still says what became of the changes when something else is selected by then', async () => {
+      const after = slides(box('1', made), box('2', made), box('3', { ...made, text: '别的' }));
+      const { result } = await applied({ left: [], after });
+      expect(await result).toEqual({
+        snapshot: undefined,
+        left: [],
+        differs: [{ slideId: 's1', shapeId: '3', key: 'text', now: '别的' }],
+      });
+    });
+
+    it('keeps the proposal when nothing was taken', async () => {
+      const left = ['1', '2', '3'].map((shapeId) => ({ slideId: 's1', shapeId, why: 'refused' }));
+      const { result } = await applied({ left });
+      await expect(result).rejects.toThrow('PowerPoint 没有接受这些改动，页面没有变化。');
+      await expect(result).rejects.toBeInstanceOf(UnsupportedEditError);
     });
   });
 });

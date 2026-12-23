@@ -10,8 +10,18 @@ import { fields, json, list, object, text } from './validation';
 import { parseActions } from './page-edits';
 import { materialMessages } from './materials';
 
-/** The host rejected the requested operation before starting a write. The draft is still usable. */
+/** The host wrote nothing: it can't do this, or took none of it. The draft is still usable. */
 export class UnsupportedEditError extends Error {}
+
+/** Refuses a proposal whose slides are no longer the ones it was made from. */
+export function slidesChanged() {
+  return new Error(
+    t(
+      '页面或内容已变化，尚未应用改动。请重新读取并生成方案。',
+      'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
+    ),
+  );
+}
 
 export const PATCH_LABELS: Record<string, string> = {
   get text() {
@@ -211,12 +221,7 @@ export function assertSnapshotUnchanged(before: PresentationSnapshot, now: Prese
     JSON.stringify(before.size) !== JSON.stringify(now.size) ||
     JSON.stringify(before.slides) !== JSON.stringify(now.slides)
   )
-    throw new Error(
-      t(
-        '页面或内容已变化，尚未应用改动。请重新读取并生成方案。',
-        'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
-      ),
-    );
+    throw slidesChanged();
 }
 export function editMessages(
   context: MaterialContext,
