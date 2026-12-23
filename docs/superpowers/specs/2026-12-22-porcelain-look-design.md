@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 built on it, detailed here · phase 4 gets its detail in this file before it is built
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 as PR #64 · phase 4 detailed here
 
 ## Why
 
@@ -292,6 +292,29 @@ A card is doing one of four things: waiting, showing a result, written, or stuck
 
 ## Phase 4: one brand
 
-- The homepage and its icon in indigo.
-- Both illustrated guides, the READMEs and POWERPOINT.md retaken for the new screens and names.
-- v0.18.0 only on the user's word.
+The app, its icon, its homepage and its guides look and speak as one. No app code changes.
+
+### The homepage
+
+- **Colours.** The green palette of `docs/site.css` becomes the app's: `ink`, `muted`, `line`, `brand` and its deeper shade, the porcelain ground in place of the olive paper, and a deep indigo for the download section. The marks and drawings of Word, Excel and PowerPoint keep their own colours. Text stays at AA.
+- **The icon** is the app's. A test keeps `docs/assets/icon.svg` and `public/icon.svg` the same file.
+- **The workbench picture** is retaken in the new look, in each page's own language: `workbench-en.png` and `workbench.png`, at 1440 by 877.
+- **What it says** follows the app: a model is set up from a list of services; PowerPoint makes charts and tables from the figures in your words, a slide, a file or a table; the first use on a Mac needs two approvals.
+
+### The illustrated guides
+
+- Same slides, sections and links: 34 in English, 38 in Chinese. The cover names v0.18.0, the version these screens ship in.
+- Every screenshot is retaken: the same scenes and fictional workshop, a 460px pane at twice its size, light theme, each deck in its own language, with no demo notice in view.
+- Text and notes use today's names and describe today's screens. What changed: setting up a model (slides 7–9), the names of actions (11, 16–18, 20–21), Copy beside the write button, what a card says after a write and when it is stuck, the plan's outline and the deck's tools (22–23), charts from text (25), and the Mac approvals (5).
+
+### The other documents
+
+- `README.md`, `README.zh-CN.md`, `docs/POWERPOINT.md`, `docs/LOCAL-MODELS.md` and `PRODUCT.md` use today's names. The dated records in `docs/TESTING.md` stay as they were written; only its checklist follows.
+
+### Acceptance
+
+1. No green of the old brand is left in `docs/site.css`, the icon or the pages.
+2. Every control named in the guides, the READMEs and the PowerPoint guide exists in the app, in that language. Names retired in phases 1–3 join the list that the guides' test rejects.
+3. In both decks nothing overflows its box and no picture is stretched, checked on a render of every slide.
+4. The homepage reads at 320, 390, 768 and 1280px in both languages, and its own tests pass.
+5. v0.18.0 itself waits for the user's word. Until then the homepage's downloads are v0.17.4, which has the old screens, so this pull request is best merged with the release.

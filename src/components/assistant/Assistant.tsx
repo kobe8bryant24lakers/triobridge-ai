@@ -418,7 +418,7 @@ export function Assistant({
     busy === 'generating'
       ? t('可以先输入下一条要求', 'You can type your next request')
       : action.id === 'refine'
-        ? refineExample(live?.card?.kind)
+        ? refineExample(live?.card?.kind ?? task?.output)
         : action.id === 'followup'
           ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
           : action.id === 'auto' && liveWritten
