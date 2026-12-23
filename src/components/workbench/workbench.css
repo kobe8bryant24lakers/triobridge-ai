@@ -265,7 +265,7 @@
   z-index: 2;
   display: grid;
   gap: 8px;
-  margin: 4px calc(-1 * var(--card-inset, 0px)) -12px;
+  margin: 8px calc(-1 * var(--card-inset, 0px)) -12px;
   padding: 8px var(--card-inset, 0px) 12px;
   background: var(--bg);
   border-radius: 0 0 var(--radius-card) var(--radius-card);
@@ -280,12 +280,13 @@
 .action-footer .waiting__row {
   min-height: 36px;
 }
+/* As tall as the space over it, so a card that ends here keeps its last line clear. */
 .action-footer::before {
   position: absolute;
   right: 0;
   bottom: 100%;
   left: 0;
-  height: 12px;
+  height: 8px;
   background: linear-gradient(to top, var(--bg), transparent);
   content: '';
   pointer-events: none;

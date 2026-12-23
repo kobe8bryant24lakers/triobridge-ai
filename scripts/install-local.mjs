@@ -324,7 +324,7 @@ async function install(root, driver) {
     }
     console.log('安装完成。请保存文档并完全退出、重开 Office，选择“三桥 AI（本机共享）”。');
     console.log(
-      '模型设置页应显示“本机共享”。本地 API 可填写 http://127.0.0.1:8001/v1；无需密钥时选择“不使用密钥”。',
+      '模型设置页应显示“本机共享”。本地 API 可填写 http://127.0.0.1:8001/v1；无需密钥时留空。',
     );
     console.log('本机服务会随当前账号登录启动，无需保持此窗口打开。');
   } catch (error) {

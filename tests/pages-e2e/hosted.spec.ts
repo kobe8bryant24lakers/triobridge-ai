@@ -19,7 +19,7 @@ for (const [path, lang] of [
     await expect(install).toContainText('Install.command');
     for (const platform of ['Windows', 'Mac']) {
       const card = install.getByRole('article', { name: platform, exact: true });
-      const instructions = card.locator('details p');
+      const instructions = card.locator('details p').first();
       await expect(instructions).toBeHidden();
       await card.locator('summary').press('Enter');
       await expect(instructions).toBeVisible();
@@ -64,7 +64,14 @@ for (const [path, lang] of [
 test('publishes only the public site, with no hosted application, manifest, installer or private docs', async ({
   request,
 }) => {
-  for (const path of ['', 'zh-CN.html', 'site.css', 'assets/icon.svg', 'assets/workbench.png'])
+  for (const path of [
+    '',
+    'zh-CN.html',
+    'site.css',
+    'assets/icon.svg',
+    'assets/workbench.png',
+    'assets/workbench-en.png',
+  ])
     expect((await request.get(path)).status()).toBe(200);
   for (const path of [
     'app/',

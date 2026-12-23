@@ -15,6 +15,7 @@ export const SITE_FILES = [
   ['docs/assets/office-excel.webp', 'assets/office-excel.webp'],
   ['docs/assets/office-powerpoint.webp', 'assets/office-powerpoint.webp'],
   ['docs/assets/workbench.png', 'assets/workbench.png'],
+  ['docs/assets/workbench-en.png', 'assets/workbench-en.png'],
   ['docs/assets/TrioBridge-AI-User-Guide-en.pptx', 'assets/TrioBridge-AI-User-Guide-en.pptx'],
   ['docs/assets/TrioBridge-AI-User-Guide-zh-CN.pptx', 'assets/TrioBridge-AI-User-Guide-zh-CN.pptx'],
 ];

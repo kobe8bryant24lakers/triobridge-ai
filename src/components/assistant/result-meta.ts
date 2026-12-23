@@ -259,9 +259,17 @@ export function writeOptions(
   };
 }
 
-/** An example of a change to ask for: of a text result, or of what a PowerPoint card shows. */
-export function refineExample(kind?: CardKind): string {
+/** An example of a change to ask for, of what a card shows: its result, or PowerPoint's own. */
+export function refineExample(kind: CardKind | TaskSpec['output'] = 'text'): string {
   switch (kind) {
+    case 'formula':
+      return t('要怎么改？例如：改成求平均', 'e.g. average them instead');
+    case 'table':
+      return t('要怎么改？例如：加一列负责人', 'e.g. add an owner column');
+    case 'document':
+      return t('要怎么改？例如：加一节风险', 'e.g. add a section on risks');
+    case 'outline':
+      return t('要怎么改？例如：加一页下一步', 'e.g. add a slide on next steps');
     case 'deck':
       return t('要怎么改？例如：第 3 页换成对比', 'e.g. make slide 3 a comparison');
     case 'slides':

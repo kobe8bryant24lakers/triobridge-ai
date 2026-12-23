@@ -1,12 +1,14 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   formulaSource,
+  refineExample,
   resultCount,
   resultText,
   resultTitle,
   writeOptions,
 } from '../src/components/assistant/result-meta';
 import { assistantTasks } from '../src/core/tasks';
+import { setUiLanguage } from '../src/i18n';
 import type { FormulaTarget, HostBridge, HostKind, SelectionSnapshot } from '../src/core/types';
 
 const task = (host: 'word' | 'excel', id: string) =>
@@ -105,6 +107,22 @@ describe('resultCount', () => {
         '',
       ),
     ).toBe('2 行 · 3 列 · 2 个公式');
+  });
+});
+
+describe('refineExample: a change that fits what is on screen', () => {
+  afterEach(() => setUiLanguage('zh-CN'));
+  it.each([
+    ['text', '要怎么改？例如：再短一点', 'e.g. make it shorter'],
+    ['formula', '要怎么改？例如：改成求平均', 'e.g. average them instead'],
+    ['table', '要怎么改？例如：加一列负责人', 'e.g. add an owner column'],
+    ['document', '要怎么改？例如：加一节风险', 'e.g. add a section on risks'],
+    ['outline', '要怎么改？例如：加一页下一步', 'e.g. add a slide on next steps'],
+    ['deck', '要怎么改？例如：第 3 页换成对比', 'e.g. make slide 3 a comparison'],
+  ] as const)('%s', (kind, zh, en) => {
+    expect(refineExample(kind)).toBe(zh);
+    setUiLanguage('en');
+    expect(refineExample(kind)).toBe(en);
   });
 });
 

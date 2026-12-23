@@ -252,7 +252,7 @@ Rewrite, summarize, translate, explain and analyze send at once with the selecti
 - 修改结果 (Refine) while a result card is live and not yet written;
 - 追问 (Follow up) after an answer.
 
-Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it, such as 要怎么改？例如：再短一点 for Refine. After a write it asks for the next thing, such as 选中下一段，继续输入要求 in Word.
+Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it: for Refine, an example that fits the result, such as 要怎么改？例如：再短一点 for text and 要怎么改？例如：改成求平均 for a formula. After a write it asks for the next thing, such as 选中下一段，继续输入要求 in Word.
 
 **"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as cards above the box, with a 600 label and a remove button; together they scroll within the room above the box, so it stays whole. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
 

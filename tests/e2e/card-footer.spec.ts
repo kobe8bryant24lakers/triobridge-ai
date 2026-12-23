@@ -131,6 +131,23 @@ test('a short card ends in its footer, with no gap under it', async ({ page }) =
   expect(menu.y + menu.height).toBeLessThanOrEqual(760);
 });
 
+test("the footer's fade leaves a short card's last line clear", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 760 });
+  await useTestModel(page, '=SUM(B2:B4)');
+  await page.goto('/?demo-host=excel');
+  await send(page, '求和 B2:B4');
+  const card = page.getByRole('region', { name: '公式', exact: true });
+  const footer = card.getByRole('group', { name: '写入', exact: true });
+  await expect(footer).toBeVisible();
+  const clear = await footer.evaluate((bar) => {
+    const fade = parseFloat(getComputedStyle(bar, '::before').height);
+    const text = document.createRange();
+    text.selectNodeContents(bar.previousElementSibling!);
+    return bar.getBoundingClientRect().top - fade - text.getBoundingClientRect().bottom;
+  });
+  expect(clear).toBeGreaterThanOrEqual(0);
+});
+
 test('a focused field is clear of the footer and the box', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 640 });
   await page.goto('/?demo-host=powerpoint');

@@ -576,7 +576,10 @@ export function createSharedModelStore({
   function candidate(profile, credential, old) {
     const endpoint = sharedCompletionUrl(profile.baseUrl, proxyTarget, profile.apiFormat);
     if (credential.action === 'keep' && old?.credentialRef && endpoint !== old.endpoint)
-      fail('credential', '更换服务地址或接口格式后，请重新填写密钥或选择不使用密钥。');
+      fail(
+        'credential',
+        '更换服务地址或接口格式后，请重新填写密钥；服务不需要密钥时，请选择「删除已保存的密钥」。',
+      );
     return {
       ...profile,
       endpoint,

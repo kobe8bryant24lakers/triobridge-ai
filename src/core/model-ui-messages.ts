@@ -206,8 +206,8 @@ export const modelUiMessages: Readonly<Record<string, string>> = {
     'The system credential store is unavailable or locked. No key was saved to a file.',
   '此模型的系统密钥已缺失，请重新填写 API Key。':
     'The key for this model is missing from the system credential store. Enter the API key again.',
-  '更换服务地址或接口格式后，请重新填写密钥或选择不使用密钥。':
-    'After changing the service address or API format, enter the key again or choose No Key.',
+  '更换服务地址或接口格式后，请重新填写密钥；服务不需要密钥时，请选择「删除已保存的密钥」。':
+    'After a change of address or API format, enter the key again. If the service needs none, choose “Remove saved key”.',
   '已取消保存。': 'Save canceled.',
   '无法保存到系统安全存储，本次配置未生效。':
     'The system credential store could not save the change. These settings were not applied.',
