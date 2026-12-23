@@ -16,11 +16,16 @@ export function displayValue(value: unknown, empty: string) {
   return value === null || value === undefined || value === '' ? empty : String(value);
 }
 
+/** Where a change was: the slide, when several were read, and the object, unless it is the slide's
+    background. */
+interface Place {
+  slide?: number;
+  object?: string;
+}
 /** What an Apply didn't do as asked, with the names the list of changes gave each object. */
 export interface EditOutcome {
-  /** Without an object, it is the slide's background. */
-  left: { slide: number; object?: string; why: LeftChange['why'] }[];
-  differs: { slide: number; object: string; key: string; asked: unknown; now: unknown }[];
+  left: (Place & { why: LeftChange['why'] })[];
+  differs: (Place & { key: string; asked: unknown; now: unknown })[];
 }
 
 export function editOutcome(
@@ -28,8 +33,11 @@ export function editOutcome(
   proposal: EditProposal,
   { left, differs }: AppliedEdit,
 ): EditOutcome {
-  const named = (at: { slideId: string; shapeId?: string }) => ({
-    slide: snapshot.slides.find(({ id }) => id === at.slideId)!.index + 1,
+  const named = (at: { slideId: string; shapeId?: string }): Place => ({
+    slide:
+      snapshot.slides.length > 1
+        ? snapshot.slides.find(({ id }) => id === at.slideId)!.index + 1
+        : undefined,
     object: at.shapeId && (shapeOf(snapshot, at)?.name || at.shapeId),
   });
   return {
@@ -40,7 +48,6 @@ export function editOutcome(
       )!;
       return {
         ...named(at),
-        object: named(at).object!,
         key,
         asked: Object.fromEntries(askedOf(patch))[key],
         now,
@@ -54,8 +61,8 @@ const MOST = 5;
 /** Under an applied change: what was left out and why, then what PowerPoint set its own way. */
 export function OutcomeNotes({ outcome: { left, differs } }: { outcome: EditOutcome }) {
   if (!left.length && !differs.length) return null;
-  const at = (slide: number, object = t('页面背景', 'Background')) =>
-    t(`第 ${slide} 页 · ${object}`, `Slide ${slide} · ${object}`);
+  const at = ({ slide, object = t('页面背景', 'Background') }: Place) =>
+    slide ? t(`第 ${slide} 页 · ${object}`, `Slide ${slide} · ${object}`) : object;
   const why = {
     changed: t('发送后改过', 'changed after you sent'),
     deleted: t('已删除', 'deleted'),
@@ -63,12 +70,7 @@ export function OutcomeNotes({ outcome: { left, differs } }: { outcome: EditOutc
   };
   const names = left
     .slice(0, MOST)
-    .map((change) =>
-      t(
-        `${at(change.slide, change.object)}（${why[change.why]}）`,
-        `${at(change.slide, change.object)} (${why[change.why]})`,
-      ),
-    )
+    .map((change) => t(`${at(change)}（${why[change.why]}）`, `${at(change)} (${why[change.why]})`))
     .join(t('、', ', '));
   const mixed = t('混合样式', 'mixed');
   return (
@@ -94,16 +96,16 @@ export function OutcomeNotes({ outcome: { left, differs } }: { outcome: EditOutc
             )}
           </summary>
           <ul>
-            {differs.map(({ slide, object, key, asked, now }) => (
-              <li key={`${slide}/${object}/${key}`}>
+            {differs.map(({ key, asked, now, ...place }, i) => (
+              <li key={i}>
                 {key === 'text'
                   ? t(
-                      `${at(slide, object)}：文字与方案不同，请检查`,
-                      `${at(slide, object)}: the text isn’t as proposed. Check it.`,
+                      `${at(place)}：文字与方案不同，请检查`,
+                      `${at(place)}: the text isn’t as proposed. Check it.`,
                     )
                   : t(
-                      `${at(slide, object)}：${PATCH_LABELS[key]} ${displayValue(now, mixed)}，方案为 ${displayValue(asked, mixed)}`,
-                      `${at(slide, object)}: ${PATCH_LABELS[key].toLowerCase()} ${displayValue(now, mixed)}, not ${displayValue(asked, mixed)}`,
+                      `${at(place)}：${PATCH_LABELS[key]} ${displayValue(now, mixed)}，方案为 ${displayValue(asked, mixed)}`,
+                      `${at(place)}: ${PATCH_LABELS[key].toLowerCase()} ${displayValue(now, mixed)}, not ${displayValue(asked, mixed)}`,
                     )}
               </li>
             ))}

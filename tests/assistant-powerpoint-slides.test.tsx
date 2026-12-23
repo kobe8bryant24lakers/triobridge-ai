@@ -117,7 +117,8 @@ describe('slide changes from the PowerPoint box', () => {
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 2 项改动' }));
     expect(await within(card).findByText('已应用 1 项改动')).toBeInTheDocument();
-    expect(within(card).getByText('没有应用 1 项：第 1 页 · 要点 1（发送后改过）')).toBeVisible();
+    // One slide was read, so its objects need no number.
+    expect(within(card).getByText('没有应用 1 项：要点 1（发送后改过）')).toBeVisible();
     // It is done: the next request reads the slides again.
     expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
   });

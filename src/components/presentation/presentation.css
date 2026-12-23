@@ -10,6 +10,17 @@
   padding: 0;
 }
 
+/* What a card applied, with what came out differently close under it. */
+.ppt-applied {
+  margin: 0;
+}
+.ppt-flow > .result-checks {
+  margin-top: 0;
+}
+.ppt-applied + .result-checks {
+  margin-top: -8px;
+}
+
 /* What to do next, before there is anything to show. */
 .ppt-empty {
   margin: 0;
