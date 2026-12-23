@@ -56,17 +56,21 @@ export const LAYOUT_LABELS: Record<SlideLayout, string> = {
   get comparison() {
     return t('方案对比', 'Comparison');
   },
+  get dashboard() {
+    return t('数据看板', 'Dashboard');
+  },
 };
 /**
- * How many list items a slide holds and how long each may be, in characters. Agenda items and
- * comparison headings and points must also fit a width budget (`width`, in em: a CJK character is
- * one, a Latin letter about half), so six rows or three cards fit at a readable size under a
- * two-line title in either language. Parsing, the slide editor and refinement share these.
+ * How many list items a slide holds and how long each may be, in characters. Agenda items,
+ * comparison headings and points, and a dashboard's takeaways must also fit a width budget
+ * (`width`, in em: a CJK character is one, a Latin letter about half), so six rows, three cards or
+ * a narrow column fit at a readable size under a two-line title in either language. Parsing, the
+ * slide editor and refinement share these.
  */
 export function fieldLimits(layout: SlideLayout) {
   return {
-    bullet: layout === 'agenda' ? 60 : 130,
-    bullets: layout === 'agenda' ? 6 : 5,
+    bullet: layout === 'agenda' ? 60 : layout === 'dashboard' ? 80 : 130,
+    bullets: layout === 'agenda' ? 6 : layout === 'dashboard' ? 3 : 5,
     heading: layout === 'comparison' ? 40 : 32,
     columnBullet: layout === 'comparison' ? 60 : 100,
     columnBullets: layout === 'comparison' ? 3 : 4,
@@ -76,7 +80,9 @@ export function fieldLimits(layout: SlideLayout) {
         ? { bullet: 30 }
         : layout === 'comparison'
           ? { heading: 20, columnBullet: 30 }
-          : ({} as { bullet?: number; heading?: number; columnBullet?: number }),
+          : layout === 'dashboard'
+            ? { bullet: 40 }
+            : ({} as { bullet?: number; heading?: number; columnBullet?: number }),
   };
 }
 /** Refuses text wider than `units` em, naming the field and its limit in both scripts. */
@@ -175,6 +181,7 @@ export function parseDeck(
         agenda: ['bullets'],
         section: ['subtitle'],
         comparison: ['columns', 'recommended'],
+        dashboard: ['metrics', 'chart', 'bullets'],
       };
       const limits = fieldLimits(s.layout as SlideLayout);
       fields(
@@ -344,6 +351,7 @@ export function parseDeck(
         section: true,
         agenda: (result.bullets?.length ?? 0) >= 2,
         comparison: (result.columns?.length ?? 0) >= 2,
+        dashboard: result.chart && (result.metrics?.length || result.bullets?.length),
       };
       if (!required[result.layout])
         throw new Error(

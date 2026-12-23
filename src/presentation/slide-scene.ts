@@ -8,6 +8,7 @@ import type {
   ChartKind,
   DeckSlide,
   MaterialContext,
+  MaterialTable,
   PageSize,
   PresentationTheme,
 } from './types';
@@ -423,6 +424,30 @@ function layoutOnPage(
   const problem = (text: string, box: SceneBox) => {
     problems.push(text);
     elements.push({ kind: 'placeholder', box, text });
+  };
+  /** Draws the slide's chart in `box` and returns its table, or says there why it can't. */
+  const drawChart = (box: SceneBox): MaterialTable | undefined => {
+    const c = page.chart;
+    const table = c && tables.find((x) => x.id === c.tableId);
+    if (!c || !table) {
+      problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), box);
+      return;
+    }
+    let data: ChartData;
+    try {
+      data = chartData(table, c.category, c.series, c.type);
+    } catch (error) {
+      problem(
+        t(
+          `${name}的图表数据无法绘制：${(error as Error).message}`,
+          `${name}’s chart can’t be drawn: ${(error as Error).message}`,
+        ),
+        box,
+      );
+      return;
+    }
+    elements.push({ kind: 'chart', box, data, type: c.type, unit: c.unit });
+    return table;
   };
   /**
    * Estimated height, as a fraction of the page, of `value` at `design` points in a box `width`
@@ -1003,31 +1028,133 @@ function layoutOnPage(
         break;
       }
       case 'chart': {
-        const c = page.chart,
-          area = { x: 0.065 * w, y: (0.25 + shift) * h, w: 0.87 * w, h: (0.59 - shift) * h };
-        const table = c && tables.find((x) => x.id === c.tableId);
-        if (!c || !table) {
-          problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), area);
-          break;
-        }
-        let data: ChartData;
-        try {
-          data = chartData(table, c.category, c.series, c.type);
-        } catch (error) {
-          problem(
-            t(
-              `${name}的图表数据无法绘制：${(error as Error).message}`,
-              `${name}’s chart can’t be drawn: ${(error as Error).message}`,
-            ),
-            area,
-          );
-          break;
-        }
-        elements.push({ kind: 'chart', box: area, data, type: c.type, unit: c.unit });
-        if (c.unit)
-          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
+        const unit = page.chart?.unit;
+        const drawn = drawChart({
+          x: 0.065 * w,
+          y: (0.25 + shift) * h,
+          w: 0.87 * w,
+          h: (0.59 - shift) * h,
+        });
+        if (drawn && unit)
+          tx(t(`单位：${unit}`, `Unit: ${unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
             align: 'right',
           });
+        break;
+      }
+      case 'dashboard': {
+        // Key figures as cards in one row, then the chart under its name, with the takeaways in a
+        // tinted column beside it. What a slide leaves out leaves its room to the rest.
+        const items = page.metrics ?? [],
+          takeaways = points(page.bullets ?? []),
+          n = items.length;
+        const bottom = 0.85,
+          gapX = 0.02,
+          gapY = 0.03,
+          padX = 0.015,
+          padY = 0.022;
+        const panel = tint(theme.accent, theme.background, tints.card);
+        let y = 0.25 + shift;
+        if (n) {
+          const cw = (0.89 - (n - 1) * gapX) / n,
+            inner = cw - 2 * padX,
+            innerPt = 0.9 * inner * size.width;
+          /** The tallest of these texts at `design` points, as a fraction of the page. */
+          const rows = (texts: string[], design: number, factor: number) =>
+            Math.max(
+              0,
+              ...texts
+                .filter(Boolean)
+                .map(
+                  (value) => lineCount(value, design * scale, innerPt) * design * scale * factor,
+                ),
+            ) / size.height;
+          // One size for the figures, so the row reads as a row. Bold digits run a little wide.
+          const valueSize = Math.min(
+            36,
+            ...items.map(({ value }) => innerPt / scale / Math.max(1, textUnits(value) * 1.05)),
+          );
+          const valueBox = (valueSize * scale * 1.25) / size.height;
+          const labels = items.map(({ label }) => label),
+            details = items.map(({ detail }) => detail);
+          const most = 0.27;
+          const {
+            pair: [labelSize, detailSize],
+            factor,
+          } = fitSizes(
+            [18, 14],
+            [14, 11],
+            ([label, detail], f) =>
+              2 * padY + valueBox + rows(labels, label, f) + rows(details, detail, f) <= most,
+          );
+          const room = most - 2 * padY - valueBox;
+          const labelBox = Math.min(rows(labels, labelSize, factor), 0.6 * room);
+          const detailBox = Math.min(rows(details, detailSize, factor), room - labelBox);
+          const card = 2 * padY + valueBox + labelBox + detailBox;
+          items.forEach((item, i) => {
+            const x = 0.055 + i * (cw + gapX);
+            rect(x, y, cw, card, panel);
+            const text = { heading: false, valign: 'top' as const };
+            tx(item.value, x + padX, y + padY, inner, valueBox, valueSize, {
+              ...text,
+              bold: true,
+              color: color(accentText),
+              wrap: false,
+            });
+            tx(item.label, x + padX, y + padY + valueBox, inner, labelBox, labelSize, {
+              ...text,
+              bold: true,
+            });
+            if (item.detail)
+              tx(
+                item.detail,
+                x + padX,
+                y + padY + valueBox + labelBox,
+                inner,
+                detailBox,
+                detailSize,
+                { ...text, color: mutedInk },
+              );
+          });
+          y += card + gapY;
+        }
+        const aside = takeaways.length ? 0.31 : 0;
+        const chartW = 0.89 - (aside ? aside + gapX : 0),
+          nameBox = 0.045;
+        const table = drawChart({
+          x: 0.055 * w,
+          y: (y + nameBox) * h,
+          w: chartW * w,
+          h: (bottom - y - nameBox) * h,
+        });
+        if (table) {
+          // The slide's title says the point, so the chart says what it measures.
+          const { series, unit } = page.chart!;
+          const shown = series.length === 1 ? table.headers[series[0]] : table.name;
+          tx(
+            !unit || shown.includes(unit) ? shown : t(`${shown}（${unit}）`, `${shown} (${unit})`),
+            0.055,
+            y,
+            chartW,
+            nameBox,
+            14,
+            { bold: true, heading: false, color: mutedInk },
+          );
+        }
+        if (aside) {
+          const x = 0.945 - aside,
+            inner = aside - 2 * padX,
+            height = bottom - y;
+          rect(x, y, aside, height, panel);
+          list(
+            takeaways,
+            x + padX,
+            y + padY,
+            inner,
+            height - 2 * padY,
+            listSize([[takeaways, inner, height - 2 * padY]], 14, 20),
+            'middle',
+          );
+        }
         break;
       }
       case 'table': {

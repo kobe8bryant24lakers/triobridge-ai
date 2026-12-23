@@ -66,7 +66,9 @@ export type SlideLayout =
   /** Opens a part of the deck: its number, the title and an optional subtitle. */
   | 'section'
   /** Two or three options as cards, from `columns`, one of them optionally `recommended`. */
-  | 'comparison';
+  | 'comparison'
+  /** Key figures as cards over a chart, with takeaways beside it. Only a redesign asks for it. */
+  | 'dashboard';
 export interface DeckSlide {
   arrangement?: Arrangement;
   background?: BackgroundFill;
