@@ -452,17 +452,21 @@ test('no message or installer points to a choice that settings no longer has', (
 });
 
 // TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old
-// "## 跨版本 Office 验收清单" at da1c638. Only the checklist after them changes.
+// "## 跨版本 Office 验收清单" at da1c638. Newer records go above the first of them, and the
+// checklist after them changes.
 const RECORDS_SHA256 = 'ea9d64184a525a8d47e143d8f4a37e330c0ce9e6aa83f851de435f38e831b75b';
+const FIRST_RECORD = '\n## 2026-11-29';
 
 const CHECKLIST = '\n## 输入框：真实 Office 验收清单\n';
 
-/** The SHA-256 of TESTING.md's dated records: its text up to the request box checklist. */
+/** The SHA-256 of TESTING.md's title and those records, up to the request box checklist. */
 function recordsDigest(doc) {
-  const at = doc.indexOf(CHECKLIST);
-  assert.ok(at > 0, 'TESTING.md should have the request box checklist');
+  const from = doc.indexOf(FIRST_RECORD),
+    at = doc.indexOf(CHECKLIST);
+  assert.ok(from > 0, 'TESTING.md should keep its record of 2026-11-29');
+  assert.ok(at > from, 'TESTING.md should have the request box checklist');
   return createHash('sha256')
-    .update(doc.slice(0, at + 1))
+    .update(doc.slice(0, doc.indexOf('\n## ') + 1) + doc.slice(from + 1, at + 1))
     .digest('hex');
 }
 

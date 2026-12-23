@@ -579,6 +579,19 @@ function pastePowerPointSlides(app, q) {
     }
   }
 }
+// The colour of a text: what its runs say, since the whole range counts its last paragraph mark,
+// which often has no colour of its own, and is then called black. Several colours are black too,
+// so black is looked into, and several are none.
+function pptTextColor(range) {
+  const runs = range.textFlows,
+    color = optional(() => runs.font.fontColor(), null);
+  if (!color || color.some(Boolean)) return pptHex(color);
+  const found = pptHex(color),
+    count = Math.min(optional(() => runs.length, 0), 20);
+  for (let i = 0; count > 1 && i < count; i++)
+    if (pptHex(optional(() => runs[i].font.fontColor(), null)) !== found) return null;
+  return found;
+}
 // What Apply says when the slides a proposal was made from changed or were deleted. Office.js
 // says the same, and neither names the selection: Apply does not read it.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
@@ -614,24 +627,33 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
       !reviewed && scope === 'selected' && ids.length === 1
         ? optional(() => window.selection.shapeRange.shapes.name(), [])
         : [];
+    // Every question takes PowerPoint about a sixtieth of a second. What belongs to the objects
+    // themselves is asked for all of them at once, and what belongs to a text's font together.
+    const asked = {},
+      of = (key, k) => {
+        if (!(key in asked)) asked[key] = optional(() => slide.shapes[key](), null);
+        const all = asked[key];
+        return Array.isArray(all) && all.length === n ? all[k] : slide.shapes[k][key]();
+      };
     const shapes = [];
     for (let k = 0; k < n; k++) {
       const s = slide.shapes[k],
-        name = String(s.name()),
+        name = String(of('name', k)),
         shape = {
           id: String(k + 1),
           name,
-          type: String(s.shapeType()),
-          left: s.leftPosition(),
-          top: s.top(),
-          width: s.width(),
-          height: s.height(),
+          type: String(of('shapeType', k)),
+          left: of('leftPosition', k),
+          top: of('top', k),
+          width: of('width', k),
+          height: of('height', k),
         };
       if (selectedNames.includes(name)) selectedShapeIds.push(shape.id);
       const value = optional(() => s.textFrame.textRange.content(), null);
       if (typeof value === 'string') {
         const r = s.textFrame.textRange,
-          colors = optional(() => r.font.fontColor(), null);
+          font = optional(() => r.font.properties(), {}),
+          fontValue = (key) => (key in font ? font[key] : optional(() => r.font[key](), null));
         shape.text = limited(value, tooLong);
         shape.role = /footer|页脚/i.test(name)
           ? 'footer'
@@ -639,10 +661,10 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
             ? 'title'
             : 'body';
         shape.font = {
-          name: optional(() => r.font.fontName(), null),
-          size: optional(() => r.font.fontSize(), null),
-          bold: optional(() => r.font.bold(), null),
-          color: pptHex(colors),
+          name: fontValue('fontName'),
+          size: fontValue('fontSize'),
+          bold: fontValue('bold'),
+          color: pptTextColor(r),
         };
         shape.alignment = optional(
           () =>

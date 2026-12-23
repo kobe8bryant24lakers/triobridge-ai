@@ -12,6 +12,15 @@ Reported on 2026-12-23, on v0.17.4: "It got failed to apply about 30 changes for
 
 With one change none of this is likely. With thirty on a crowded slide it is close to certain. Both messages are reproduced by `tests/presentation-apply.test.ts` with a stand-in that fits text to its box. The desktop window has no check after writing, and made five such changes to the same deck.
 
+### What real PowerPoint showed
+
+Tried the same day in PowerPoint 16.115.3 for Mac, through the desktop window's own code, on a scratch slide of thirty boxes.
+
+- The refusal before writing is what happens. With one box moved by a point after Send, v0.17.4 refused all thirty changes with the reported message.
+- It takes even less than that. Moving one box made PowerPoint fit two other, untouched texts to their boxes, from 14 pt to 12 and to 8. So any edit on a crowded slide changes values elsewhere on it.
+- Setting a text's size turns its fitting off, so a size that is asked for comes back as asked. Whether the task pane sees fitted sizes for changes it made isn't known; it couldn't be tried.
+- A line feed written from outside is dropped, and two paragraphs become one line. Paragraphs need `\r`.
+
 ## Acceptance
 
 1. Thirty changes are made although PowerPoint fits some values itself. The card says 已应用 30 项改动, and quietly lists the values that came out differently, with what was asked for.
