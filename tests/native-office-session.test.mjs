@@ -369,6 +369,27 @@ test('a presentation is known again after another was in front', async () => {
   assert.equal(await read('private-b.pptx'), other);
 });
 
+test('a place to insert says which presentation it is in', async () => {
+  let front = 'private-a.pptx';
+  const session = createOfficeSession('powerpoint', '.', {
+    run: async (_root, { op }) => ({
+      guard: { doc: front },
+      ...(op === 'presentation'
+        ? { snapshot: { scope: 'selected', slideIds: ['1'], slides: [{ id: '1' }] } }
+        : { target: { slideIds: ['1'], size: { width: 960, height: 540 } } }),
+    }),
+  });
+  const read = (await session.invoke('presentation', { scope: 'selected' })).value;
+  const place = async () => (await session.invoke('presentationTarget')).value;
+  assert.equal((await place()).documentId, read.documentId);
+  // Slides of another presentation can have the same numbers.
+  front = 'private-b.pptx';
+  const other = await place();
+  assert.deepEqual(other.target.slideIds, ['1']);
+  assert.notEqual(other.documentId, read.documentId);
+  assert.equal(JSON.stringify(other).includes('private-'), false);
+});
+
 test('a selected insertion token pins one page and can never become an end insertion', async () => {
   const target = {
     slideIds: ['1', '2', '3', '4', '5'],

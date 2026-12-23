@@ -67,6 +67,27 @@ describe('native PowerPoint insertion targets', () => {
     });
   });
 
+  it('tells whether a place to insert is in the presentation a read was of', async () => {
+    const places = ['deck-a', 'deck-b', undefined];
+    const native: NativeWorkbench = {
+      host: 'powerpoint',
+      model: vi.fn(),
+      cancel: vi.fn(),
+      office: vi.fn(async (action) => ({
+        ok: true,
+        value:
+          action === 'presentation'
+            ? { token: 'read-1', documentId: 'deck-a', snapshot: { slides: [], slideIds: ['s1'] } }
+            : { token: 'place', documentId: places.shift(), target: { slideIds: ['s1'] } },
+      })),
+    };
+    const access = createNativeBridge(native).presentation!;
+    const read = await access.read('selected');
+    const same = [];
+    while (places.length) same.push(access.sameDocument!(read, await access.prepareInsert()));
+    expect(same).toEqual([true, false, false]);
+  });
+
   it('keeps editing snapshot tokens separate from append targets', async () => {
     const snapshot: PresentationSnapshot = {
       scope: 'selected',

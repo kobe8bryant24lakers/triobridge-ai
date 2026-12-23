@@ -67,18 +67,21 @@ export function createOfficeSession(
     targets.set(token, entry);
     return token;
   }
-  // Each presentation read has an id of its own, and keeps it while others come to the front. The
-  // page can tell whether two reads were of the same one, and learns nothing else about it.
+  // Each presentation has an id of its own, and keeps it while others come to the front. The page
+  // can tell whether a read and a place to insert are in the same one, and learns nothing else.
   const presentations = [];
-  function bindPresentation(guard, snapshot) {
-    let read = presentations.find((one) => isDeepStrictEqual(one.guard, guard));
-    if (!read) {
-      read = { guard, id: randomUUID() };
-      if (presentations.push(read) > 32) presentations.shift();
+  function documentId(guard) {
+    let known = presentations.find((one) => isDeepStrictEqual(one.guard, guard));
+    if (!known) {
+      known = { guard, id: randomUUID() };
+      if (presentations.push(known) > 32) presentations.shift();
     }
+    return known.id;
+  }
+  function bindPresentation(guard, snapshot) {
     return {
       token: remember({ guard, snapshot, kind: 'presentation' }),
-      documentId: read.id,
+      documentId: documentId(guard),
       snapshot,
     };
   }
@@ -129,7 +132,11 @@ export function createOfficeSession(
           (!target.afterSlideId || !target.slideIds.includes(target.afterSlideId))
         )
           throw Error('请在 PowerPoint 的缩略图中只选中一页，再插入。');
-        return { token: remember({ guard, target, kind: 'presentation-insert' }), target };
+        return {
+          token: remember({ guard, target, kind: 'presentation-insert' }),
+          documentId: documentId(guard),
+          target,
+        };
       }
       const entry = targets.get(data.token);
       // PowerPoint's Apply and insert keep More tools' wording: it reads slides before writing,

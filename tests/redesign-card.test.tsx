@@ -250,10 +250,10 @@ describe('the card for slides made again', () => {
   });
 
   it('writes nothing into another presentation whose slides have the same numbers', async () => {
-    const other = { ...snapshot };
+    const elsewhere = { ...target };
     const access = hostAccess({
-      read: vi.fn().mockResolvedValue(other),
-      sameDocument: (a, b) => a === b,
+      prepareInsert: vi.fn().mockResolvedValueOnce(elsewhere).mockResolvedValue(target),
+      sameDocument: (read, place) => read === snapshot && place === target,
     });
     const { errors } = renderCard([reply(slide('一'))], { access });
     await card();
@@ -261,10 +261,10 @@ describe('the card for slides made again', () => {
     await waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
     expect(errors.mock.calls[0][0]).toContain('当前演示稿已切换或另存，没有插入');
     expect(access.insert).not.toHaveBeenCalled();
-    // Back in the first one, it goes in. A selection that can't be read doesn't stop it.
-    vi.mocked(access.read).mockResolvedValueOnce(snapshot);
+    // Back in the first one, it goes in. The place says where it is, so nothing is read again.
     await userEvent.click(screen.getByRole('button', { name: INSERT }));
     await waitFor(() => expect(access.insert).toHaveBeenCalledTimes(1));
+    expect(access.read).not.toHaveBeenCalled();
   });
 
   it('says what became of the figures, and what was left behind', async () => {

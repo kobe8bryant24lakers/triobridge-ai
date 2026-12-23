@@ -726,8 +726,7 @@ export function DeckGenerator({
   async function besideOriginal({ after, read }: Redesign, host: PresentationAccess) {
     const target = await host.prepareInsert();
     // Another presentation may be in front by now, and number its slides the same way.
-    const now = host.sameDocument && (await host.read('selected').catch(() => undefined));
-    if (now && !host.sameDocument!(read, now))
+    if (host.sameDocument?.(read, target) === false)
       throw new Error(
         t(
           '当前演示稿已切换或另存，没有插入。请回到原来的演示稿再试，或在按钮旁的菜单中选择其他位置。',
