@@ -1,6 +1,6 @@
 # Refined porcelain: a calmer look and an easier flow
 
-Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 as PR #64 · phase 4 detailed here
+Status: look A approved 2026-12-22 ("go with the refined porcelain look"), with the four-phase order below · phase 1 built as PR #62 · phase 2 as PR #63 · phase 3 as PR #64 · charts from text, in a design of its own, as PR #65 · the Mac Services entry as PR #66 · phase 4 built on it, detailed here
 
 ## Why
 
@@ -292,7 +292,7 @@ A card is doing one of four things: waiting, showing a result, written, or stuck
 
 ## Phase 4: one brand
 
-The app, its icon, its homepage and its guides look and speak as one. No app code changes.
+The app, its icon, its homepage and its guides look and speak as one. The app itself changes only where the new screenshots show a flaw in it.
 
 ### The homepage
 
@@ -305,6 +305,7 @@ The app, its icon, its homepage and its guides look and speak as one. No app cod
 
 - Same slides, sections and links: 34 in English, 38 in Chinese. The cover names v0.18.0, the version these screens ship in.
 - Every screenshot is retaken: the same scenes and fictional workshop, a 460px pane at twice its size, light theme, each deck in its own language, with no demo notice in view.
+- The decks take the app's colours too: indigo for the cover and the general sections, a porcelain ground, and their own colours for Word, Excel, PowerPoint, model settings and troubleshooting.
 - Text and notes use today's names and describe today's screens. What changed: setting up a model (slides 7–9), the names of actions (11, 16–18, 20–21), Copy beside the write button, what a card says after a write and when it is stuck, the plan's outline and the deck's tools (22–23), charts from text (25), and the Mac approvals (5).
 
 ### The other documents
@@ -314,7 +315,7 @@ The app, its icon, its homepage and its guides look and speak as one. No app cod
 ### Acceptance
 
 1. No green of the old brand is left in `docs/site.css`, the icon or the pages.
-2. Every control named in the guides, the READMEs and the PowerPoint guide exists in the app, in that language. Names retired in phases 1–3 join the list that the guides' test rejects.
+2. Every control named in the guides, the READMEs and the PowerPoint guide exists in the app, in that language. For both guides and the PowerPoint guide a test looks each name up in the app's source. Names retired in phases 1–3 join the list that the guides' test rejects.
 3. In both decks nothing overflows its box and no picture is stretched, checked on a render of every slide.
 4. The homepage reads at 320, 390, 768 and 1280px in both languages, and its own tests pass.
 5. v0.18.0 itself waits for the user's word. Until then the homepage's downloads are v0.17.4, which has the old screens, so this pull request is best merged with the release.
