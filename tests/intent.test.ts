@@ -64,6 +64,8 @@ describe('PowerPoint', () => {
     'build slides about our roadmap',
     'make me a deck on hiring',
     'make a deck with an agenda slide',
+    '做一份带图表的 5 页 PPT',
+    '做一份 5 页的汇报，把营收 10、12、15 做成表格',
   ])('routes deck requests to deck: %s', (text) => {
     expect(route(text)).toMatchObject({ taskId: 'deck', reason: 'deck' });
   });
@@ -80,6 +82,10 @@ describe('PowerPoint', () => {
     '请把标题改短一点？',
     '把标题改成“增长了多少”',
     '润色第 2 页的文字',
+    '把表格的字放大',
+    'make the table text bigger',
+    '把图片换成浅色背景',
+    '把图标做得小一点',
   ])('routes slide edits that mention slides to slides: %s', (text) => {
     expect(route(text)).toMatchObject({ taskId: 'slides', reason: 'default' });
   });
@@ -89,6 +95,15 @@ describe('PowerPoint', () => {
     // 柱形图 is what the chart builder and Office call a column chart.
     ['把这些数据做成柱形图', 'chart'],
     ['Plot revenue by month', 'chart'],
+    ['把 Q1 10、Q2 12、Q3 15 画成图', 'chart'],
+    ['给这组数字画个图', 'chart'],
+    ['把这一页的数字可视化', 'chart'],
+    ['Visualize these numbers', 'chart'],
+    // A table slide comes from the same card.
+    ['把三个方案的价格和周期做成表格', 'chart'],
+    ['整理成一张表格', 'chart'],
+    ['Make a table of the three plans', 'chart'],
+    ['Put these numbers in a table', 'chart'],
     ['生成一份项目复盘的演示大纲', 'outline'],
     ['写一个提纲', 'outline'],
     ['Outline a talk on onboarding', 'outline'],

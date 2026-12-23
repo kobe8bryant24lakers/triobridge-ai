@@ -5,6 +5,7 @@ import { t } from '../i18n';
 import { json, list, object, text } from '../presentation/validation';
 import { checkWidth, fieldLimits } from '../presentation/content';
 import { hasCjk } from '../presentation/slide-scene';
+import { onePoint } from '../presentation/text-width';
 import type { DeckSlide } from '../presentation/types';
 import type { PresentationRuntime } from './presentation-runtime';
 
@@ -48,7 +49,7 @@ function editableText(page: DeckSlide) {
       v,
       limits.bullet,
       (s, v) => {
-        s.bullets![i] = v;
+        s.bullets![i] = onePoint(v);
       },
       limits.width.bullet,
     ),
@@ -71,7 +72,7 @@ function editableText(page: DeckSlide) {
         v,
         limits.columnBullet,
         (s, v) => {
-          s.columns![i].bullets[j] = v;
+          s.columns![i].bullets[j] = onePoint(v);
         },
         limits.width.columnBullet,
       ),

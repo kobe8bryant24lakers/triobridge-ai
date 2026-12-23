@@ -38,7 +38,7 @@ export function cardTask(kind: CardKind): TaskSpec {
     ...base,
     id: 'chart',
     label: t('数据图表', 'Chart'),
-    description: t('用表格数据生成可编辑的图表', 'Make an editable chart from table data'),
+    description: t('用文字或表格里的数字做图表', 'A chart from figures in text or a table'),
   };
 }
 

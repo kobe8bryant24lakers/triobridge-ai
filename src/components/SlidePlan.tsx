@@ -9,6 +9,7 @@ import { DeckTitle } from './DeckTitle';
 import { LayoutDrawing } from './LayoutDrawing';
 import { englishCount } from './presentation-runtime';
 import type { InsertBarProps } from './presentation/InsertBar';
+import { figureList, TextDataNote } from './workbench/figure-notes';
 import { LAYOUT_LABELS } from '../presentation/content';
 import {
   cleanPlan,
@@ -20,6 +21,7 @@ import {
   type PlanProblem,
   type PlanSlide,
 } from '../presentation/plan';
+import { strayFigures, textTables } from '../presentation/text-data';
 import type { MaterialContext, SlideLayout } from '../presentation/types';
 
 const tableLabel = (context: MaterialContext, id: string) => {
@@ -120,7 +122,10 @@ export function planBar({
 
 interface Props {
   plan: DeckPlan;
+  /** The plan's sources: the files, and the tables it took from text. */
   context: MaterialContext;
+  /** What the figures of those tables are checked against. */
+  text?: string;
   busy: boolean;
   outdated: boolean;
   canRestore: boolean;
@@ -140,6 +145,7 @@ interface Props {
 export function SlidePlan({
   plan,
   context,
+  text = '',
   busy,
   outdated,
   canRestore,
@@ -158,6 +164,13 @@ export function SlidePlan({
   }, [open]);
   const support = layoutSupport(context);
   const layouts = supportedLayouts(support);
+  /** A slide's table when it came from text, and its figures that the text doesn't have. */
+  const fromText = (slide: PlanSlide) => {
+    const table =
+      ['chart', 'table'].includes(slide.layout) &&
+      textTables(context).find(({ id }) => id === slide.tableId);
+    return table ? { table, stray: strayFigures(table, text) } : undefined;
+  };
   const problems = planProblems(cleanPlan(plan), context);
   const count = plan.slides.length;
   const setSlides = (slides: PlanSlide[]) => onChange({ ...plan, slides });
@@ -201,6 +214,7 @@ export function SlidePlan({
 
   function fields(slide: PlanSlide, index: number) {
     const n = index + 1;
+    const written = fromText(slide);
     const tables =
       slide.layout === 'chart'
         ? support.chart
@@ -256,6 +270,31 @@ export function SlidePlan({
               ))}
             </select>
           </label>
+        )}
+        {written && (
+          <div className="slide-plan-data">
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    {written.table.headers.map((header, i) => (
+                      <th key={i}>{header}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {written.table.rows.map((row, i) => (
+                    <tr key={i}>
+                      {row.map((cell, j) => (
+                        <td key={j}>{String(cell ?? '')}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TextDataNote {...written} />
+          </div>
         )}
         {slide.layout === 'image' && (
           <label>
@@ -378,6 +417,7 @@ export function SlidePlan({
           const n = index + 1;
           const isOpen = index === open;
           const problem = problems.find((item) => item.index === index);
+          const stray = problem ? [] : (fromText(slide)?.stray ?? []);
           return (
             <li className="slide-plan-row" key={index}>
               <h3>
@@ -403,9 +443,17 @@ export function SlidePlan({
                       className={cx(
                         'slide-plan-row__note',
                         problem && 'slide-plan-row__note--problem',
+                        stray.length > 0 && 'slide-plan-row__note--check',
                       )}
                     >
-                      {problem ? problem.text : planNote(slide, context)}
+                      {problem
+                        ? problem.text
+                        : stray.length
+                          ? t(
+                              `请核对：${figureList(stray)} 没有在原文中找到`,
+                              `Check ${figureList(stray)}: not in the text`,
+                            )
+                          : planNote(slide, context)}
                     </span>
                   </span>
                   <ChevronDown size={16} />

@@ -15,6 +15,10 @@
 - **A wait says what is happening.** The card shows what it is doing, the model and the seconds, while the three-arch mark draws itself. It used to be one still line. A request sent while you are scrolled up brings its card into view.
 - **When something fails, the card has the way out.** It says what went wrong and what to do, with the button that does it. For a refused key, **Update the key** opens that key in Settings, and once it connects you are back at **Try again**, which sends the same request. On a PowerPoint card, Try again used to keep the old key. An account out of credit is told so; it used to read “HTTP 402, try again later”.
 - **After a write, the card says what it did and how to undo it**, such as “Wrote the formula to E2:E5 · Undo in Office”. This replaces a disabled button and Discard. A new sheet goes by the name Excel gave it.
+- **PowerPoint: charts and tables from plain text.** Write the figures in the request, such as “chart Q1–Q3 revenue: 10, 12, 15”, select a slide that has some, or add text or a document. A table still works and comes first. The card shows the data and checks every figure against the text on your computer, so a converted or made-up one is named. Correct the data on the card or by a reply. A chart from a slide goes in right after it.
+- **PowerPoint: a deck can chart the figures in its request.** It used to say that a data source was needed. The plan shows the figures and checks them before you build, and the build can't change them.
+- PowerPoint: a point that runs over two lines keeps one bullet. Its second line used to get a bullet of its own.
+- PowerPoint: on a chart card, clearing a number in **Chart settings** no longer takes the settings away, a reply works after you change a setting, and a table with words in its second column finds the numbers. Labels in the preview can be read in a narrow pane.
 - Word's report outline keeps its build button in reach, like every other card.
 - A slow click on a button partly under the request box works the first time. The page used to move while the button was still pressed, so the click could miss.
 - DESIGN.md describes the request box, this look, the states of a card and setting up a model.
@@ -34,6 +38,10 @@
 - **等待时会说明正在做什么。** 卡片显示正在进行的操作、所用模型和已用秒数，三拱标志同时逐笔绘出；以前只有一行静止的文字。向上翻看时发送的要求，对应的卡片会自动进入视野。
 - **出错时，卡片给出解决办法。** 卡片说明出了什么问题、该怎么做，并提供对应的按钮。密钥被拒绝时，“更新密钥”直接打开该密钥的设置；连接成功后回到“重试”，按原来的要求再发一次。以前 PowerPoint 卡片上的“重试”会一直使用旧密钥。模型服务余额不足时会直接说明；以前只提示“HTTP 402，请稍后重试”。
 - **写入后，卡片说明写了什么、如何撤销**，例如“已在 E2:E5 写入公式 · 可用 Office 撤销”，取代停用的按钮和“放弃”。新工作表按 Excel 中的实际名称显示。
+- **PowerPoint：用文字就能做图表和表格。** 在要求里直接写出数字，例如“把 Q1–Q3 营收 10、12、15 万元做成柱形图”，或选中有数字的页，也可以添加文字或文档。表格照常可用，并优先使用。卡片列出数据，并在本机逐个与原文核对，经过换算或原文没有的数字会标出。数据可以在卡片上直接改，也可以继续用文字修改。来自某一页的图表会插在这一页之后。
+- **PowerPoint：整套演示稿也能用要求里的数字做图表。** 以前会提示需要数据来源。规划中先列出并核对这些数字，生成时不再改动。
+- PowerPoint：一条要点分成两行时只有一个项目符号；以前第二行会多出一个。
+- PowerPoint：在图表卡片的“图表设置”中清空数字时，设置不再消失；手动改过设置后，仍可继续用文字修改；第二列是文字的表格也能找到数值列。窄窗格中，图表预览的文字清晰可读。
 - Word 的报告提纲也把生成按钮留在手边，与其他卡片一致。
 - 按钮有一部分被输入框挡住时，慢一点点击也能一次点中；以前按住按钮时页面会先移动，可能点空。
 - DESIGN.md 已说明输入框、新的界面风格、卡片的各种状态和模型设置。

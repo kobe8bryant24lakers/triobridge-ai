@@ -401,19 +401,24 @@ describe('editing a result', () => {
     renderAssistant(createDemoBridge('excel', vi.fn()));
     say('新建一个项目跟踪表');
     const card = await findCard('新工作表');
-    await user.click(within(card).getByRole('button', { name: '编辑' }));
+    // The sheet is some 400 buttons, one per cell. Finding one by its role names them all, which
+    // takes half a second each time: enough for a busy machine to run out of time.
+    const button = (name: string) =>
+      card.querySelector<HTMLElement>(`button[aria-label="${name}"]`) ??
+      within(card).getByText(name).closest('button')!;
+    await user.click(button('编辑'));
     const cells = within(card).getByRole('region', { name: '选择要编辑的单元格' });
-    await user.click(within(cells).getAllByRole('button')[0]);
+    await user.click(cells.querySelector('button')!);
     fireEvent.change(within(card).getByLabelText('单元格内容'), {
       target: { value: '已核对的任务' },
     });
-    await user.click(within(card).getByRole('button', { name: '应用单元格修改' }));
-    await user.click(within(card).getByRole('button', { name: '编辑 JSON' }));
+    await user.click(button('应用单元格修改'));
+    await user.click(button('编辑 JSON'));
     expect((within(card).getByLabelText('编辑结果') as HTMLTextAreaElement).value).toContain(
       '已核对的任务',
     );
-    await user.click(within(card).getByRole('button', { name: '可视化编辑' }));
-    await user.click(within(card).getByRole('button', { name: '完成编辑' }));
+    await user.click(button('可视化编辑'));
+    await user.click(button('完成编辑'));
     expect(content(card)).toHaveTextContent('已核对的任务');
   });
 

@@ -61,7 +61,9 @@ import {
   fieldLimits,
   LAYOUT_LABELS,
   parseDeck,
+  type ParsedDeck,
 } from '../presentation/content';
+import { sourceText, strayFigures, textTables, withTextTables } from '../presentation/text-data';
 import { sectionNumber } from '../presentation/slide-scene';
 import { chartData } from '../presentation/charts';
 import {
@@ -93,6 +95,7 @@ import {
   demoDeckFromPlan,
   demoPlan,
   parsePlan,
+  planContext,
   planDeckMessages,
   planMessages,
   type DeckPlan,
@@ -479,14 +482,14 @@ export function DeckGenerator({
     setConfirmAppend(false);
   }
   // Shared by one-step generation and building from a plan.
-  function acceptDeck(result: DeckContent) {
+  function acceptDeck({ tables, ...result }: ParsedDeck, sources = context) {
     // A card leaves focus in the box; the deck shows in the thread.
     focusGeneratedPreview.current = !card;
     // A card's tools move under the slide; one left open on the plan would push it away.
     if (card) setDesignPanel(undefined);
     setPlanOpen(false);
     setDraft(result);
-    setUsedContext(context);
+    setUsedContext(withTextTables(sources, tables));
     setStamp(fingerprint);
     setPage(0);
     setAppended(false);
@@ -552,17 +555,19 @@ export function DeckGenerator({
   async function buildFromPlan() {
     if (!plan) return;
     const confirmed = plan;
+    const sources = planContext(confirmed, context);
     await run(
       t('按规划生成整套 PPT', 'Building the deck from the plan'),
       async (signal) => {
         const raw = await request(
           planDeckMessages(context, brief, confirmed),
           signal,
-          JSON.stringify(demoDeckFromPlan(confirmed, context)),
+          JSON.stringify(demoDeckFromPlan(confirmed, sources)),
           'presentation-deck',
         );
         if (signal.aborted) return;
-        acceptDeck(applyPlan(parseDeck(raw, context, confirmed.slides.length), confirmed));
+        const deck = parseDeck(raw, sources, confirmed.slides.length, true);
+        acceptDeck(applyPlan(deck, confirmed), sources);
       },
       true,
     );
@@ -578,7 +583,7 @@ export function DeckGenerator({
       async (signal) => {
         const raw = await request(
           buildEditingFollowUp(
-            planMessages(context, brief, pages),
+            planMessages(context, brief, pages, instruction),
             planTurns,
             current,
             instruction,
@@ -588,7 +593,8 @@ export function DeckGenerator({
           'presentation-deck',
         );
         if (signal.aborted) return;
-        const result = parsePlan(raw, context, pages);
+        // Data the reply leaves out stays as it is.
+        const result = parsePlan(raw, planContext(plan, context), pages);
         setPreviousPlan(plan);
         setPlan(result);
         setPlanStamp(fingerprint);
@@ -618,14 +624,19 @@ export function DeckGenerator({
       async (signal) => {
         const current = JSON.stringify(draft);
         const messages = buildEditingFollowUp(
-          deckMessages(usedContext, brief, draft.slides.length),
+          deckMessages(usedContext, brief, draft.slides.length, instruction),
           turns,
           current,
           instruction,
         );
         const raw = await request(messages, signal, current, 'presentation-deck');
         if (signal.aborted) return;
-        const result = parseDeck(raw, localPictures.withPictures(usedContext), draft.slides.length);
+        const { tables, ...result } = parseDeck(
+          raw,
+          localPictures.withPictures(usedContext),
+          draft.slides.length,
+        );
+        setUsedContext(withTextTables(usedContext, tables));
         setDraft(result);
         setTurns((previous) =>
           appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
@@ -829,6 +840,15 @@ export function DeckGenerator({
     if (strip && selected && strip.scrollWidth > strip.clientWidth)
       strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }, [page, draft]);
+  // Figures from text are looked for in the request, its replies and the text of the files.
+  const said = [...planTurns, ...turns].map(({ instruction }) => instruction);
+  const figureText = sourceText(context, brief, ...said);
+  const planSources = plan ? planContext(plan, context) : context;
+  const strayIn = (slide: DeckSlide) => {
+    const id = slide.chart?.tableId ?? slide.tableId;
+    const table = usedContext && textTables(usedContext).find((item) => item.id === id);
+    return table ? strayFigures(table, figureText) : [];
+  };
   const planActions =
     plan &&
     planBar({
@@ -842,7 +862,8 @@ export function DeckGenerator({
   const slidePlan = plan && (
     <SlidePlan
       plan={plan}
-      context={context}
+      context={planSources}
+      text={figureText}
       busy={busy}
       outdated={planStamp !== fingerprint}
       canRestore={Boolean(previousPlan)}
@@ -1116,7 +1137,7 @@ export function DeckGenerator({
   };
   // The slide's review findings; its refine tool and fields below are their fixes.
   const findings = draft
-    ? (deckFindings(draft).find((item) => item.index === page)?.reasons ?? [])
+    ? (deckFindings(draft, strayIn).find((item) => item.index === page)?.reasons ?? [])
     : [];
   // What planning and generating send, said once beside the buttons that send it.
   const checked = context.materials.length;
@@ -1423,6 +1444,7 @@ export function DeckGenerator({
           />
           <DeckReview
             deck={draft}
+            stray={strayIn}
             busy={busy}
             onSelect={(index) => {
               setPage(index);

@@ -319,8 +319,8 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 
 **The plan card.** 做一份 PPT sends for a slide plan, titled 页面规划 with its page count and, in the header, 设计 (Design). The plan is an outline that fits one screen:
 - The deck's title, with a pencil that turns it into a field. Enter or leaving it keeps the text; Escape puts back what was there.
-- A 44px row per slide: its number, a 32 by 20px drawing of its layout, its takeaway, and a muted note: the layout with its count (要点 · 2 条) or its data (数据图表 · 经营数据.xlsx · 收入). A takeaway that doesn't fit ends in an ellipsis. From 560px the note sits at the far end of the row.
-- A row opens in place to its takeaway, layout, data or picture, and points, then 上移, 下移, 加一页 and 删除. One row is open at a time. A moved slide stays open and keeps the focus, a new one opens at its takeaway, and removing one moves the focus to the row in its place.
+- A 44px row per slide: its number, a 32 by 20px drawing of its layout, its takeaway, and a muted note: the layout with its count (要点 · 2 条) or its data (数据图表 · 经营数据.xlsx · 收入), or in `warning` the figures its data has and the text it came from doesn't. A takeaway that doesn't fit ends in an ellipsis. From 560px the note sits at the far end of the row.
+- A row opens in place to its takeaway, layout, data or picture, and points, with the rows of data taken from text under its choice, then 上移, 下移, 加一页 and 删除. One row is open at a time. A moved slide stays open and keeps the focus, a new one opens at its takeaway, and removing one moves the focus to the row in its place.
 - A slide that stops the build says why in `danger` in place of its note. The footer repeats the first reason as a link to the field that holds it.
 
 设计 is one panel with three sections, 模板, 样式 and 尺寸. A change there redraws the preview and calls no model.
@@ -342,7 +342,7 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 
 After applying, the card keeps the summary, its footer says 已应用 N 项改动, and the next request reads again.
 
-**The chart card.** 数据图表 recommends a chart from the data in the files or pasted text. The card, 图表, shows the chart with its data checks, and its settings under a 图表设置 disclosure.
+**The chart card.** 数据图表 makes a chart, or a table slide, from figures. A pasted table or a file's comes first, and the model only recommends how to show it. Otherwise it takes the figures from text: the request with any pasted text and documents, then the selected slides, which are read only when nothing else has figures. The card, 图表 or 表格, shows the chart with its data. Data from text is open under it, with one quiet line on where it came from and that its figures are all there, or in `ink` with a `warning` icon the ones to look at (请核对：0.8 没有在原文中找到). 修改数据 turns the rows into a field that the chart follows, and a reply can change them too. A chart from a selected slide goes in after it, and the note says so. Settings are under a 图表设置 disclosure; data that can't be drawn says why in the chart's place, and the settings stay. In a pane the preview's labels are twice the size a slide gives them, so they read.
 
 **The footer** is a text result's, on one row: the main action, its other ways behind the arrow, one more button at most, and 放弃. Its group is named for what it does.
 - 使用这份规划 (plan): 按规划生成 N 页, then 重新规划. 恢复上一版规划 is under the rows.

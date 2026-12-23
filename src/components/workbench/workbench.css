@@ -124,6 +124,13 @@
   margin-top: 1px;
   color: var(--brand);
 }
+/* Figures to look at before the result is used. */
+.result-check--warning {
+  color: var(--ink);
+}
+.result-check--warning svg {
+  color: var(--warning);
+}
 .result-model {
   margin: 4px 0 0;
   color: var(--muted);

@@ -3,7 +3,8 @@ import type { ChatMessage } from '../core/types';
 import { allTables, deckSystem, fieldLimits, LAYOUT_LABELS, tableSlideFits } from './content';
 import { chartData } from './charts';
 import { materialMessages } from './materials';
-import { clipToWidth } from './text-width';
+import { joinTextTables, textTablesRuleFor, withTextTables } from './text-data';
+import { clipToWidth, onePoint } from './text-width';
 import { fields, json, list, object, text } from './validation';
 import type {
   DeckContent,
@@ -26,7 +27,13 @@ export interface PlanSlide {
 export interface DeckPlan {
   title: string;
   slides: PlanSlide[];
+  /** Tables taken from the request or the text of the sources, for its chart and table slides. */
+  tables?: MaterialTable[];
 }
+
+/** A plan's sources: the files, and the tables it took from text. */
+export const planContext = (plan: DeckPlan, context: MaterialContext): MaterialContext =>
+  withTextTables(context, plan.tables);
 export interface LayoutSupport {
   chart: MaterialTable[];
   table: MaterialTable[];
@@ -93,7 +100,8 @@ export function supportedLayouts(support: LayoutSupport): SlideLayout[] {
 export function parsePlan(raw: string, context: MaterialContext, count: number): DeckPlan {
   const data = json(raw);
   const label = t('页面规划', 'Slide plan');
-  fields(data, ['title', 'slides'], label);
+  fields(data, ['title', 'slides', 'tables'], label);
+  const fromText = joinTextTables(data.tables, context);
   const slides = list(data.slides, PLAN_LIMITS.maxSlides, label);
   if (slides.length !== count)
     throw new Error(
@@ -102,9 +110,9 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
         `Expected a plan for ${count} slides, but the model returned ${slides.length}. Plan again.`,
       ),
     );
-  const support = layoutSupport(context);
+  const support = layoutSupport(fromText.sources);
   const ids = new Set(context.materials.map((material) => material.id));
-  return {
+  const plan: DeckPlan = {
     title: text(data.title, PLAN_LIMITS.deckTitle, t('演示稿标题', 'Presentation title')),
     slides: slides.map((value, index): PlanSlide => {
       const name = slideName(index);
@@ -122,16 +130,20 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
         title: text(s.title, PLAN_LIMITS.title, t(`${name}结论`, `${name} takeaway`)),
         layout,
         points: list(s.points ?? [], PLAN_LIMITS.points, pointLabel)
+          .map((point) => (typeof point === 'string' ? onePoint(point) : point))
           .map((point) => text(point, PLAN_LIMITS.point, pointLabel, true))
           .filter((point) => point.trim()),
-        sources: list(s.sources ?? [], 40, sourceLabel).map((id) => text(id, 30, sourceLabel)),
+        sources: fromText.sourceIds(
+          list(s.sources ?? [], 40, sourceLabel).map((id) => text(id, 30, sourceLabel)),
+        ),
       };
       if (result.sources.some((id) => !ids.has(id)))
         throw new Error(t(`${name}引用了未知来源。`, `${name} references an unknown source.`));
       // Bindings matter only where the layout draws on a table or an image; others are dropped.
       if (layout === 'chart' || layout === 'table') {
         const options = layout === 'chart' ? support.chart : support.table;
-        if (!options.some((table) => table.id === s.tableId))
+        const shown = fromText.tableId(s.tableId);
+        if (!options.some((table) => table.id === shown))
           throw new Error(
             layout === 'chart'
               ? t(
@@ -143,7 +155,7 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
                   `${name} needs a source table with at most 6 columns and 10 rows.`,
                 ),
           );
-        result.tableId = s.tableId as string;
+        result.tableId = shown as string;
       }
       if (layout === 'image') {
         if (!support.image.some((material) => material.id === s.imageId))
@@ -153,6 +165,8 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
       return result;
     }),
   };
+  const tables = fromText.used(plan.slides.map((slide) => slide.tableId));
+  return tables.length ? { ...plan, tables } : plan;
 }
 
 function planSystem(count: number) {
@@ -164,14 +178,18 @@ Return only JSON: {"title":"Presentation title","slides":[{"title":"One-sentence
   );
 }
 
-/** Asks the model for a slide plan. Sends the brief, the count and the checked materials. */
+/**
+ * Asks the model for a slide plan. Sends the brief, the count and the checked materials. `said` is
+ * what a reply to the plan says, which may bring figures too.
+ */
 export function planMessages(
   context: MaterialContext,
   brief: string,
   count: number,
+  said = '',
 ): ChatMessage[] {
   const support = layoutSupport(context);
-  return materialMessages(context, planSystem(count), {
+  return materialMessages(context, planSystem(count) + textTablesRuleFor(context, brief, said), {
     brief: text(brief, 6000, t('生成要求', 'Presentation brief')),
     pages: count,
     layoutSupport: {
@@ -188,10 +206,11 @@ export function planDeckMessages(
   brief: string,
   plan: DeckPlan,
 ): ChatMessage[] {
-  const confirmed = cleanPlan(plan);
+  // Its data goes as a source, so the plan itself need not repeat it.
+  const { tables, ...confirmed } = cleanPlan(plan);
   const pages = confirmed.slides.length;
   return materialMessages(
-    context,
+    withTextTables(context, tables),
     deckSystem(pages) +
       '\n' +
       t(
@@ -238,7 +257,7 @@ export function planProblems(plan: DeckPlan, context: MaterialContext): PlanProb
         'Enter a presentation title of up to 100 characters.',
       ),
     });
-  const support = layoutSupport(context);
+  const support = layoutSupport(planContext(plan, context));
   const slideProblem = (slide: PlanSlide, name: string): Omit<PlanProblem, 'index'> | undefined => {
     const points = slide.points.filter((point) => point.trim());
     if (!slide.title.trim())

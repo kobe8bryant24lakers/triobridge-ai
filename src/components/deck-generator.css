@@ -207,6 +207,19 @@
 .slide-plan-row__note--problem {
   color: var(--danger);
 }
+.slide-plan-row__note--check {
+  color: var(--warning);
+}
+/* A slide's data from text, under its choice: the rows, then whether the text has them. */
+.slide-plan-data {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.slide-plan-data .table-scroll {
+  max-height: 240px;
+  margin: 0;
+}
 .slide-plan-row__fields {
   display: grid;
   gap: 10px;

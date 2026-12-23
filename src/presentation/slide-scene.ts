@@ -2,7 +2,7 @@ import { t } from '../i18n';
 import { allTables } from './content';
 import { chartData } from './charts';
 import { readableOn } from './design-themes';
-import { textUnits } from './text-width';
+import { onePoint, textUnits } from './text-width';
 import type {
   ChartData,
   ChartKind,
@@ -184,12 +184,8 @@ export function tint(a: string, b: string, amount: number) {
     .toUpperCase();
 }
 
-/**
- * The bullets of a list. A point with a line break becomes one bullet per line, as PowerPoint
- * shows it, so the preview and the export agree; blank lines are dropped.
- */
-const points = (values: string[]) =>
-  values.flatMap((value) => value.split(/\r?\n/)).filter((value) => value.trim());
+/** The bullets of a list: one per point, whatever lines it came in. Blank ones are dropped. */
+const points = (values: string[]) => values.map(onePoint).filter((value) => value.trim());
 
 type TextOptions = {
   /** Marks the slide title; otherwise text of 28 pt or more in the top half counts as one. */

@@ -3,17 +3,22 @@ import { englishCount } from './presentation-runtime';
 import { t, getUiLanguage } from '../i18n';
 import type { ChartData, ChartKind, PresentationTheme } from '../presentation/types';
 import { CHART_LABELS } from '../presentation/charts';
+import { clipToWidth, textUnits } from '../presentation/text-width';
 
 export function ChartPreview({
   data,
   kind,
   unit = '',
   theme,
+  large = false,
 }: {
   data: ChartData;
   kind: ChartKind;
   unit?: string;
   theme?: PresentationTheme;
+  /** On a card in the pane, about half as wide as the drawing: labels twice the size a slide
+      has, fewer of them, and each cut to the room it has. */
+  large?: boolean;
 }) {
   const palette = chartPalette(theme),
     labelColor = theme?.ink || '#526359';
@@ -21,10 +26,22 @@ export function ChartPreview({
     low = Math.min(0, ...values),
     high = Math.max(0, ...values),
     span = high - low || 1;
-  const y = (v: number) => 220 - ((v - low) / span) * 190,
+  // The plot starts after its longest label: the values of columns and lines, the names of bars.
+  const left = large ? 92 : 55,
+    barLeft = large ? 170 : 105,
+    top = large ? 36 : 30;
+  const y = (v: number) => 220 - ((v - low) / span) * (220 - top),
     n = data.categories.length,
-    x = (i: number) => 55 + ((i + 0.5) * 450) / n;
-  const horizontalX = (v: number) => 105 + ((v - low) / span) * 400;
+    x = (i: number) => left + ((i + 0.5) * (505 - left)) / n;
+  const horizontalX = (v: number) => barLeft + ((v - low) / span) * (505 - barLeft);
+  const fontSize = large ? 22 : undefined;
+  // Every how many categories one is named, and the name in the room that leaves.
+  const step = Math.ceil(n / (large ? (kind === 'bar' ? 8 : 5) : 12));
+  const named = (category: string, most: number) => {
+    if (!large) return category.length > most ? `${category.slice(0, most - 1)}…` : category;
+    const room = (kind === 'bar' ? barLeft - 12 : ((505 - left) / n) * Math.min(step, n) - 10) / 22;
+    return textUnits(category) <= room ? category : `${clipToWidth(category, room - 1)}…`;
+  };
   const label = (v: number) =>
     unit === '%'
       ? `${(v * 100).toFixed(1)}%`
@@ -82,9 +99,9 @@ export function ChartPreview({
                 />
                 <text
                   x={horizontalX(low + t * span)}
-                  y="258"
+                  y={large ? 266 : 258}
                   textAnchor="middle"
-                  fontSize="11"
+                  fontSize={fontSize ?? 11}
                   fill={labelColor}
                 >
                   {label(low + t * span)}
@@ -94,15 +111,15 @@ export function ChartPreview({
             <line x1={horizontalX(0)} x2={horizontalX(0)} y1="25" y2="238" stroke="#738579" />
             {data.categories.map((category, i) => (
               <g key={i}>
-                {(n <= 12 || i % Math.ceil(n / 12) === 0) && (
+                {i % step === 0 && (
                   <text
-                    x="98"
-                    y={25 + ((i + 0.5) * 213) / n + 3}
+                    x={barLeft - 7}
+                    y={25 + ((i + 0.5) * 213) / n + (large ? 8 : 3)}
                     textAnchor="end"
-                    fontSize="10"
+                    fontSize={fontSize ?? 10}
                     fill={labelColor}
                   >
-                    {category.length > 8 ? `${category.slice(0, 7)}…` : category}
+                    {named(category, 8)}
                   </text>
                 )}
                 {data.series.map((series, j) => {
@@ -132,24 +149,24 @@ export function ChartPreview({
             {[0, 0.5, 1].map((t) => (
               <g key={t}>
                 <line
-                  x1="55"
+                  x1={left}
                   x2="505"
                   y1={y(low + t * span)}
                   y2={y(low + t * span)}
                   stroke="#DDE5DE"
                 />
                 <text
-                  x="49"
-                  y={y(low + t * span) + 4}
+                  x={left - 6}
+                  y={y(low + t * span) + (large ? 8 : 4)}
                   textAnchor="end"
-                  fontSize="11"
+                  fontSize={fontSize ?? 11}
                   fill={labelColor}
                 >
                   {label(low + t * span)}
                 </text>
               </g>
             ))}
-            <line x1="55" x2="505" y1={y(0)} y2={y(0)} stroke="#738579" />
+            <line x1={left} x2="505" y1={y(0)} y2={y(0)} stroke="#738579" />
             {data.series.map((series, s) => (
               <g key={s}>
                 {kind === 'line' ? (
@@ -203,16 +220,16 @@ export function ChartPreview({
             ))}
             {data.categories.map(
               (c, i) =>
-                (n <= 12 || i % Math.ceil(n / 12) === 0) && (
+                i % step === 0 && (
                   <text
                     key={i}
                     x={x(i)}
-                    y="243"
-                    fontSize="10"
+                    y={large ? 252 : 243}
+                    fontSize={fontSize ?? 10}
                     textAnchor="middle"
                     fill={labelColor}
                   >
-                    {c.length > 7 ? `${c.slice(0, 6)}…` : c}
+                    {named(c, 7)}
                   </text>
                 ),
             )}

@@ -9,6 +9,7 @@ import type {
   PresentationSnapshot,
 } from '../../../presentation/types';
 import { englishCount } from '../../presentation-runtime';
+import { pastedSource } from './actions';
 
 /** The slide read's own errors, worded as Office's so the interface language translates them. */
 const CANNOT_READ_SLIDES =
@@ -71,24 +72,34 @@ export function isTextReadError(error: unknown): boolean {
 }
 
 /** A chart request with nothing to chart; the interface language translates it. */
-export const NO_CHART_DATA = '图表需要数据：用 + 粘贴文字 或 参考文件… 添加表格。';
+export const NO_CHART_DATA =
+  '图表需要数字：写在要求里，例如“Q1 10、Q2 12、Q3 15”；或选中有数字的页；也可以用 + 添加文字或文件。';
 
-/** What a chart card starts from: pasted data, or a file table's id, and its chip. */
+/** Plain text that a chart's figures are taken from. */
+export interface TextSource {
+  /** Its texts, as sources; empty when the figures are in the request itself. */
+  context: MaterialContext;
+  /** What the card calls it: 你的要求, 选中的第 4 页, 纪要.docx. */
+  name: () => string;
+  /** It can be named on the slide as a source: a file the audience could ask for. */
+  citable: boolean;
+  /** The selected slide it was read from, which the chart goes in after. */
+  slide?: { id: string; index: number };
+}
+
+/** What a chart card starts from: pasted data, a file table's id, or plain text. */
 export interface ChartSource {
   /** `'paste'`, or the id of a table in the reference files. */
   source: string;
   pasted: string;
-  /** 粘贴的数据 · 2 行, or the table's name; read when shown, so it follows the language. */
-  label: () => string;
+  text?: TextSource;
+  /** What was read, for the message: 粘贴的数据 · 2 行, or a table's or a slide's name; read when
+      shown, so it follows the language. Nothing for figures in the request itself. */
+  label?: () => string;
 }
 
-/**
- * The data a chart is made from: pasted text that is a table first, then the first table in
- * the reference files. Undefined when there is neither; pasted text that isn't a table, with
- * no file table to fall back on, throws why.
- */
+/** The table a chart is made from: a pasted one first, then the first in the reference files. */
 export function chartSource(pasted: string, files: MaterialContext): ChartSource | undefined {
-  let notATable: unknown;
   if (pasted.trim()) {
     try {
       const rows = tableFromText(pasted).rows.length;
@@ -97,12 +108,85 @@ export function chartSource(pasted: string, files: MaterialContext): ChartSource
         pasted,
         label: () => t(`粘贴的数据 · ${rows} 行`, `Pasted data · ${englishCount(rows, 'row')}`),
       };
-    } catch (error) {
-      notATable = error;
+    } catch {
+      // Not a table: its figures are taken from it as text.
     }
   }
   const table = allTables(files)[0];
-  if (table) return { source: table.id, pasted: '', label: () => table.name };
-  if (notATable) throw notATable;
-  return undefined;
+  return table && { source: table.id, pasted: '', label: () => table.name };
+}
+
+/**
+ * The request, with any pasted text and the files' text, as what a chart's figures are taken
+ * from: when `holds` finds figures in them.
+ */
+export function writtenSource(
+  words: string,
+  pasted: string,
+  files: MaterialContext,
+  holds: (text: string) => boolean,
+): ChartSource | undefined {
+  const paste = pasted.trim() ? pastedSource(pasted) : undefined;
+  const documents = files.materials.filter((material) => material.text.trim());
+  const materials = [...(paste ? [paste] : []), ...documents];
+  if (!holds([words, ...materials.map((material) => material.text)].join('\n'))) return undefined;
+  const names = () =>
+    [
+      ...(paste ? [t('粘贴的文字', 'the pasted text')] : []),
+      ...documents.map((material) => material.name),
+    ].join(t('、', ', '));
+  return {
+    source: 'paste',
+    pasted: '',
+    text: {
+      context: { materials, includeImages: false },
+      name: () => names() || t('你的要求', 'your request'),
+      citable: documents.length > 0 && !paste,
+    },
+    label: materials.length
+      ? () =>
+          [
+            ...(paste ? [t('粘贴的文字', 'Pasted text')] : []),
+            ...documents.map((m) => m.name),
+          ].join(' · ')
+      : undefined,
+  };
+}
+
+/** The slides just read as what a chart's figures are taken from, if they have any text. */
+export function slideSource(snapshot: PresentationSnapshot): ChartSource | undefined {
+  const { slides, scope } = snapshot;
+  if (!slides.some((slide) => slide.shapes.some((shape) => shape.text?.trim()))) return undefined;
+  const last = slides[slides.length - 1];
+  const name = (start: boolean) =>
+    scope === 'all'
+      ? t('整份演示稿', start ? 'Whole deck' : 'the whole deck')
+      : slides.length > 1
+        ? t(`选中的 ${slides.length} 页`, englishCount(slides.length, 'selected slide'))
+        : t(
+            `选中的第 ${last.index + 1} 页`,
+            `${start ? 'Selected' : 'selected'} slide ${last.index + 1}`,
+          );
+  return {
+    source: 'paste',
+    pasted: '',
+    text: {
+      context: {
+        materials: [
+          {
+            id: 'slides',
+            name: name(true),
+            kind: 'presentation',
+            text: slidesText(snapshot),
+            tables: [],
+          },
+        ],
+        includeImages: false,
+      },
+      name: () => name(false),
+      citable: false,
+      slide: scope === 'selected' ? { id: last.id, index: last.index } : undefined,
+    },
+    label: () => name(true),
+  };
 }

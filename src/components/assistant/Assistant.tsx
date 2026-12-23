@@ -60,6 +60,7 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
+import { hasFigures, mayHaveFigures } from '../../presentation/text-data';
 import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
 import { ModelMenu } from '../../shell/ModelMenu';
@@ -112,8 +113,10 @@ import {
   chartSource,
   isTextReadError,
   readSlides,
+  slideSource,
   slidesLabel,
   slidesText,
+  writtenSource,
   type ChartSource,
 } from './powerpoint/read';
 import { usePresentationRuntime } from './powerpoint/runtime';
@@ -190,11 +193,9 @@ interface SlidesEntry {
   snapshot: PresentationSnapshot;
   pasted?: Material;
 }
-/** A chart: its words, and its data, pasted or a file table's id. */
-interface ChartEntry {
+/** A chart: its words, and its data: pasted, a file table's id, or the text it is taken from. */
+interface ChartEntry extends Omit<ChartSource, 'label'> {
   words: string;
-  source: string;
-  pasted: string;
 }
 
 /** A refined result replaces the draft only if it is a usable result of the same kind. */
@@ -743,7 +744,7 @@ export function Assistant({
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
       if (routed.id === 'deck') startDeck(routed, words, typed);
       else if (routed.id === 'slides') await startSlides(routed, words, typed);
-      else startChart(routed, words, typed);
+      else await startChart(routed, words, typed);
       return;
     }
     operation.current = true;
@@ -1350,24 +1351,36 @@ export function Assistant({
   }
 
   /**
-   * 数据图表: a card where the model recommends a chart from the data (P2-3): pasted text
-   * first, then the first table in the reference files. Without data, the message says how
-   * to add some, and the model isn't asked. It may be sent without words.
+   * 数据图表: a card where the model recommends a chart from a table (P2-3), pasted or the first
+   * in the reference files, or takes the figures from text: the request with what was added to
+   * it, else the selected slides, which are read only then. Without figures, the message says
+   * how to give some, and the model isn't asked. It may be sent without words.
    */
-  function startChart(task: TaskSpec, words: string, typed: boolean) {
-    let data: ChartSource | undefined;
-    let error: string | undefined;
-    try {
-      data = chartSource(pasted, files);
-      if (!data) error = NO_CHART_DATA;
-    } catch (failure) {
-      error = officeError(failure);
+  async function startChart(task: TaskSpec, words: string, typed: boolean) {
+    const written = (holds: (text: string) => boolean) =>
+      writtenSource(words, pasted, files, holds);
+    let data = chartSource(pasted, files) ?? written(hasFigures);
+    if (!data) {
+      operation.current = true;
+      setBusy('reading');
+      setNotice(undefined);
+      try {
+        data = slideSource(await readSlides(presentation, words));
+      } catch {
+        // No slide to read. The message says what else gives a chart its figures.
+      } finally {
+        operation.current = false;
+        if (!disposed.current) setBusy('');
+      }
+      if (disposed.current) return;
+      data ??= written(mayHaveFigures);
     }
     const id = ++ids.current;
     const entry: ChartEntry | undefined = data && {
       words,
       source: data.source,
       pasted: data.pasted,
+      text: data.text,
     };
     freezeLive();
     setLive({
@@ -1385,7 +1398,7 @@ export function Assistant({
           text: words,
           tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
           detail: data?.label,
-          error,
+          error: data ? undefined : NO_CHART_DATA,
         },
       ],
     });

@@ -19,6 +19,33 @@ export const CHART_LABELS: Record<ChartKind, string> = {
     return t('圆环图', 'Doughnut');
   },
 };
+/** What a chart card can make: one of the charts, or a table slide. */
+export type ChartForm = ChartKind | 'table';
+export const CHART_FORMS: readonly ChartForm[] = [
+  ...(Object.keys(CHART_LABELS) as ChartKind[]),
+  'table',
+];
+export const formLabel = (form: ChartForm) =>
+  form === 'table' ? t('表格', 'Table') : CHART_LABELS[form];
+
+/** A table slide shows at most 6 columns and 10 rows, with short headers and cells. */
+export function tableSlideFits(table: MaterialTable): boolean {
+  return (
+    table.headers.length <= 6 &&
+    table.rows.length <= 10 &&
+    table.headers.every((h) => h.length <= 50) &&
+    table.rows.every((r) => r.every((c) => String(c ?? '').length <= 80))
+  );
+}
+
+/** A table as rows of text a person can edit; `tableFromText` reads it back as it was. */
+export function tableText(table: MaterialTable): string {
+  const cell = (value: MaterialTable['rows'][number][number]) => {
+    const text = String(value ?? '');
+    return /["\t\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  return [table.headers, ...table.rows].map((row) => row.map(cell).join('\t')).join('\n');
+}
 export function tableFromText(value: string): MaterialTable {
   const matrix = parseDelimited(value);
   if (matrix.length < 2 || matrix[0].length < 2)

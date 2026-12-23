@@ -252,6 +252,29 @@
   max-width: 200px;
   margin: 0;
 }
+/* A chart's data from text, as rows to put right. */
+.chart-data-editor {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+.chart-data-editor > label {
+  width: 100%;
+  margin: 0;
+}
+.chart-data-editor textarea {
+  tab-size: 12;
+  white-space: pre;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+.chart-data-editor .field-help {
+  margin: 0;
+}
+.chart-edit-data {
+  margin: 4px 0 0 -8px;
+}
 /* What gets focus in a result scrolls clear of the pinned bar. */
 :is(.draft-preview, .ppt-result) :is(input, select, textarea, button, summary, [tabindex]) {
   scroll-margin-bottom: 160px;

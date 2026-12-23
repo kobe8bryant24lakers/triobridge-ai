@@ -8,10 +8,13 @@ import type {
   ChartKind,
 } from './types';
 import { fields, json, list, object, text } from './validation';
-import { chartData } from './charts';
+import { chartData, tableSlideFits } from './charts';
 import { parseFill } from './page-edits';
 import { materialMessages } from './materials';
-import { textUnits } from './text-width';
+import { joinTextTables, TEXT_DATA, textTablesRuleFor } from './text-data';
+import { onePoint, textUnits } from './text-width';
+
+export { tableSlideFits };
 
 export const LAYOUT_LABELS: Record<SlideLayout, string> = {
   get cover() {
@@ -90,22 +93,34 @@ export function checkWidth(value: string, units: number | undefined, label: stri
 export function allTables(context: MaterialContext): MaterialTable[] {
   return context.materials.flatMap((m) => m.tables);
 }
-/** A table slide shows at most 6 columns and 10 rows, with short headers and cells. */
-export function tableSlideFits(table: MaterialTable): boolean {
-  return (
-    table.headers.length <= 6 &&
-    table.rows.length <= 10 &&
-    table.headers.every((h) => h.length <= 50) &&
-    table.rows.every((r) => r.every((c) => String(c ?? '').length <= 80))
-  );
-}
 const texts = (value: unknown, max: number, length: number, label: string) =>
   list(value, max, label).map((v) => text(v, length, label));
-export function parseDeck(raw: string, context: MaterialContext, count?: number): DeckContent {
+/** The points of a list, each on one line. */
+const points = (value: unknown, max: number, length: number, label: string) =>
+  list(value, max, label).map((v) => text(typeof v === 'string' ? onePoint(v) : v, length, label));
+/** A deck, and any tables it took from text: its sources need them from here on. */
+export type ParsedDeck = DeckContent & { tables?: MaterialTable[] };
+
+/**
+ * Reads a deck. With `settled`, its data was confirmed in a plan: tables the reply brings are
+ * dropped, so a figure can't change between the plan and the deck.
+ */
+export function parseDeck(
+  raw: string,
+  context: MaterialContext,
+  count?: number,
+  settled = false,
+): ParsedDeck {
   const data = json(raw);
-  fields(data, ['title', 'slides'], t('演示稿', 'Presentation'));
-  const tables = allTables(context),
+  fields(data, ['title', 'slides', 'tables'], t('演示稿', 'Presentation'));
+  const fromText = joinTextTables(settled ? undefined : data.tables, context);
+  const tables = allTables(fromText.sources),
     ids = new Set(context.materials.map((m) => m.id));
+  // A slide on a file's table names that file. Text is no source its audience could ask for.
+  const cite = (slide: DeckSlide, table: MaterialTable) => {
+    const id = fromText.sources.materials.find((m) => m.tables.some((t) => t.id === table.id))?.id;
+    if (id && id !== TEXT_DATA && !slide.sources.includes(id)) slide.sources.push(id);
+  };
   const slides = list(data.slides, 20, t('幻灯片', 'Slides'));
   if (!slides.length || (count !== undefined && slides.length !== count))
     throw new Error(
@@ -114,7 +129,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
         `Expected ${count ?? '1–20'} slides, but the model returned ${slides.length}. Generate again.`,
       ),
     );
-  return {
+  const deck: DeckContent = {
     title: text(data.title, 100, t('演示稿标题', 'Presentation title')),
     slides: slides.map((value, i): DeckSlide => {
       const s = object(value, t(`第 ${i + 1} 页`, `Slide ${i + 1}`));
@@ -179,7 +194,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
         title: text(s.title, 64, t('页面标题', 'Slide title')),
         layout: s.layout as SlideLayout,
         notes: text(s.notes ?? '', 2500, t('备注', 'Notes'), true),
-        sources: texts(s.sources ?? [], 40, 30, t('来源', 'Sources')),
+        sources: fromText.sourceIds(texts(s.sources ?? [], 40, 30, t('来源', 'Sources'))),
       };
       if (s.arrangement !== undefined) {
         if (
@@ -207,7 +222,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
       if (s.subtitle !== undefined)
         result.subtitle = text(s.subtitle, 180, t('副标题', 'Subtitle'), true);
       if (s.bullets !== undefined)
-        result.bullets = texts(s.bullets, limits.bullets, limits.bullet, t('要点', 'Bullets')).map(
+        result.bullets = points(s.bullets, limits.bullets, limits.bullet, t('要点', 'Bullets')).map(
           (v) =>
             checkWidth(
               v,
@@ -225,7 +240,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
               limits.width.heading,
               t('方案名', 'An option heading'),
             ),
-            bullets: texts(
+            bullets: points(
               c.bullets,
               limits.columnBullets,
               limits.columnBullet,
@@ -273,7 +288,8 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
       if (s.chart !== undefined) {
         const c = object(s.chart, t('图表', 'Chart'));
         fields(c, ['type', 'tableId', 'category', 'series', 'unit'], t('图表', 'Chart'));
-        const table = tables.find((t) => t.id === c.tableId);
+        const chartTable = fromText.tableId(c.tableId);
+        const table = tables.find((t) => t.id === chartTable);
         if (!table)
           throw new Error(
             t(
@@ -291,8 +307,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
           series: c.series,
           ...(c.unit !== undefined ? { unit: text(c.unit, 24, t('单位', 'Unit'), true) } : {}),
         };
-        const sourceId = context.materials.find((m) => m.tables.some((t) => t.id === table.id))?.id;
-        if (sourceId && !result.sources.includes(sourceId)) result.sources.push(sourceId);
+        cite(result, table);
       }
       if (s.imageId !== undefined) {
         if (!context.materials.some((m) => m.id === s.imageId && m.image))
@@ -303,7 +318,8 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
         if (!result.sources.includes(result.imageId)) result.sources.push(result.imageId);
       }
       if (s.tableId !== undefined) {
-        const table = tables.find((t) => t.id === s.tableId);
+        const shown = fromText.tableId(s.tableId);
+        const table = tables.find((t) => t.id === shown);
         if (!table || !tableSlideFits(table))
           throw new Error(
             t(
@@ -312,8 +328,7 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
             ),
           );
         result.tableId = table.id;
-        const id = context.materials.find((m) => m.tables.some((t) => t.id === table.id))?.id;
-        if (id && !result.sources.includes(id)) result.sources.push(id);
+        cite(result, table);
       }
       const required = {
         bullets: result.bullets?.length,
@@ -340,7 +355,10 @@ export function parseDeck(raw: string, context: MaterialContext, count?: number)
       return result;
     }),
   };
+  const brought = data.tables && !settled ? fromText.used(deck.slides.map(shownTable)) : [];
+  return brought.length ? { ...deck, tables: brought } : deck;
 }
+const shownTable = (slide: DeckSlide) => slide.chart?.tableId ?? slide.tableId;
 
 /** The deck-writing system prompt, shared by one-step generation and building from a plan. */
 export function deckSystem(count: number): string {
@@ -355,8 +373,9 @@ Use only these layouts and fields: cover/closing use subtitle; bullets uses bull
 Vary layouts to fit the content. Decks of 10 or more slides may put an agenda after the cover and open each part with a section slide whose title matches its agenda item. Use a statement only for the single most important message or a quote, at most twice per deck. Use comparison to weigh 2–3 options, and mark the recommended one with recommended.Character limits: title 64, subtitle 180, up to five bullets of 130 each, up to four bullets of 100 per column, metric label/value/detail 24/16/80 and step title/detail 24/80. Charts support 30 categories and 6 series. Pie and doughnut charts require one complete nonnegative series of up to 8 categories with a positive total. Tables fit 6 columns and 10 rows. Summarize oversized tables and cite the source without changing numbers. Only reference supplied imageId values. Without image understanding, select by filename and do not infer facts from images. Use the requested output language.`,
   );
 }
-export function deckMessages(context: MaterialContext, brief: string, count: number) {
-  return materialMessages(context, deckSystem(count), {
+/** Asks for a whole deck. `said` is what a reply to it says, which may bring figures too. */
+export function deckMessages(context: MaterialContext, brief: string, count: number, said = '') {
+  return materialMessages(context, deckSystem(count) + textTablesRuleFor(context, brief, said), {
     brief: text(brief, 6000, t('生成要求', 'Presentation brief')),
     pages: count,
   });
