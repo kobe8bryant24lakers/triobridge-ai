@@ -92,6 +92,19 @@ describe('Edit slides on the PowerPoint toolbar', () => {
     expect(screen.queryByText('PowerPoint 调整了 1 处')).toBeNull();
   });
 
+  it('drops what was left out when the slides are read again', async () => {
+    const { access } = setup();
+    vi.spyOn(access, 'apply').mockResolvedValue({
+      left: [{ slideId: 'demo-1', shapeId: 'title', why: 'refused' }],
+      differs: [],
+    });
+    const bar = await propose();
+    await userEvent.click(bar.getByRole('button', { name: '应用所选 1 项改动' }));
+    expect(await screen.findByText(/^没有应用 1 项：/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '重新读取页面' }));
+    await waitFor(() => expect(screen.queryByText(/没有应用/)).toBeNull());
+  });
+
   it('shows read warnings as message bars, pointing to 工作副本', () => {
     setup({ read: false });
     expect(screen.getByRole('status')).toHaveTextContent(

@@ -340,7 +340,11 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 - a slide-order change with its own checkbox, and structure actions;
 - the page previews.
 
-After applying, the card keeps the summary, its footer says 已应用 N 项改动, and the next request reads again. Under the card, for up to five selected slides, a chip offers what a change can't do: 用新版式重做 (Redesign with new layouts), with the same words.
+应用 makes every change it can. Work done on the slides since Send doesn't stop it, but words edited since are never overwritten. After applying, the card keeps the summary, its footer counts what was made (已应用 N 项改动), and the next request reads again. What didn't go as proposed is under the summary:
+- 没有应用 2 项, in `ink` with a `warning` icon: each object and why (发送后改过, 已删除, PowerPoint 没有接受), five at most and then how many;
+- PowerPoint 调整了 3 处, quiet and closed: each value as it is now beside the one proposed, such as a text size PowerPoint shrank to fit its box. It opens by itself when words came out differently.
+
+A card where nothing could be applied says so, and keeps its proposal when it was PowerPoint that refused. Under the card, for up to five selected slides, a chip offers what a change can't do: 用新版式重做 (Redesign with new layouts), with the same words.
 
 **The redesign card.** 重做选中的页 makes crowded slides again with the deck's layouts, next to the originals, which nothing ever changes. It reads the selected slides on Send, or the ones the words name (重做第 4 页), needs no words, and shows the slides at once: one to three of them need no plan to approve. The card, 重做的页, is the deck card with these differences:
 - the header has the card's name, since slides that join a presentation have no file title, and one slide has no filmstrip;

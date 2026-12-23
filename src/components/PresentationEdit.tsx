@@ -153,6 +153,7 @@ export function PresentationEdit({
     setNeedsRead(false);
     setConfirmed(false);
     setPlanStamp('');
+    setOutcome(undefined);
     setProposal(undefined);
     setThumbnail('');
     setTurns([]);
@@ -276,6 +277,7 @@ export function PresentationEdit({
         setLayoutTarget('all');
         setLayoutOpen(false);
         const objects = value.slides.reduce((total, slide) => total + slide.shapes.length, 0);
+        setOutcome(undefined);
         setProposal(undefined);
         setThumbnail('');
         setConfirmed(false);
@@ -310,6 +312,7 @@ export function PresentationEdit({
         setScope('all');
         explicitlyRead.current = snap;
         setSnapshot(snap);
+        setOutcome(undefined);
         setProposal(undefined);
         setNeedsRead(false);
         setConfirmed(false);
@@ -1120,8 +1123,8 @@ export function PresentationEdit({
                 </div>
                 <p className="field-help">
                   {t(
-                    '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，回读无法确认时会提示。',
-                    'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts and report unverified changes.',
+                    '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，应用后会列出。',
+                    'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts; they are listed after you apply.',
                   )}
                 </p>
                 <button
