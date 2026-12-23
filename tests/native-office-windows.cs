@@ -26,7 +26,8 @@ public class TestColor { public int RGB { get; set; } }
 public class TestThemeShape
 {
     public int Id, Type, HasTextFrame;
-    public double Left, Top, Width = 600, Height = 40;
+    // Single, as PowerPoint has them.
+    public float Left, Top, Width = 600, Height = 40;
     public string Name;
     public TestFrame TextFrame;
     public int[] ChartValues;
@@ -67,7 +68,13 @@ public class TestTextRange
 public class TestFont
 {
     public string Name = "Arial";
-    public double Size = 20;
+    public bool Locked;
+    float size = 20;
+    public float Size
+    {
+        get { return size; }
+        set { if (Locked) throw new Exception("PowerPoint refused the size."); size = value; }
+    }
     public int Bold;
     public TestColor Color = new TestColor();
 }
@@ -683,7 +690,8 @@ internal class WindowsOfficeTests
         Console.WriteLine("Windows PowerPoint existing-slide theme passed.");
     }
     // Apply re-reads the slides the proposal was made from, by ID. What PowerPoint has selected
-    // by then does not matter; a changed, moved or deleted slide still refuses, and nothing is written.
+    // by then does not matter, nor what else changed. An edited text, another page size or a deleted
+    // slide still refuses, and nothing is written.
     static void ReviewedSlideScenarios()
     {
         const string changed = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
@@ -713,7 +721,10 @@ internal class WindowsOfficeTests
         var applied = new Dictionary<string, Action<TestApplication>[]> {
             { "The thumbnail clicked after a shape", new Action<TestApplication>[] { heading, a => { a.ActiveWindow.Selected.Type = 1; a.ActiveWindow.Selected.ShapeRange = new TestThemeShape[0]; } } },
             { "Another slide selected", new Action<TestApplication>[] { thumbnail, a => { a.ActiveWindow.Selected.SlideRange = new[] { a.ActivePresentation.Slides[1] }; } } },
-            { "Nothing selected", new Action<TestApplication>[] { thumbnail, a => { a.ActiveWindow.Selected.Type = 0; } } }
+            { "Nothing selected", new Action<TestApplication>[] { thumbnail, a => { a.ActiveWindow.Selected.Type = 0; } } },
+            // What the proposal doesn't overwrite may have changed.
+            { "A heading moved by hand", new Action<TestApplication>[] { thumbnail, a => { title.Left = 90; title.TextFrame.TextRange.Font.Size = 18; } } },
+            { "Reordered slides", new Action<TestApplication>[] { thumbnail, a => { a.ActivePresentation.Slides.Items.Reverse(); } } }
         };
         foreach (var moment in applied)
         {
@@ -724,7 +735,6 @@ internal class WindowsOfficeTests
         }
         var refused = new Dictionary<string, Action<TestApplication>> {
             { "An edited title", a => { title.TextFrame.TextRange.Text = "Edited by hand"; } },
-            { "Reordered slides", a => { a.ActivePresentation.Slides.Items.Reverse(); } },
             { "A new slide size", a => { a.ActivePresentation.PageSetup.SlideWidth = 720; } }
         };
         foreach (var change in refused)
@@ -739,7 +749,47 @@ internal class WindowsOfficeTests
         });
         Check(gone == deleted, "A deleted slide must refuse with the deleted message, not: " + gone);
         Check(other.TextFrame.TextRange.Text == "Original heading", "A deleted slide must write nothing.");
-        Console.WriteLine("Windows PowerPoint edits on the reviewed slides: 7 scenarios passed.");
+        Console.WriteLine("Windows PowerPoint edits on the reviewed slides: 8 scenarios passed.");
+    }
+    // Thirty changes to one crowded slide: what PowerPoint takes is made, and the rest is named.
+    static void ManyChangeScenarios()
+    {
+        var app = App();
+        var slides = app.ActivePresentation.Slides;
+        var boxes = Enumerable.Range(1, 30).Select(i => new TestThemeShape {
+            Id = i, Type = 17, Name = "TextBox " + i, HasTextFrame = -1, Left = 40,
+            TextFrame = new TestFrame { TextRange = new TestTextRange { Text = "Point " + i + "\rDetail" } } }).ToArray();
+        slides[1].ThemeShapes = new object[0];
+        slides[2].ThemeShapes = boxes;
+        app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = new[] { slides[2] } };
+        var captured = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(app, "presentation",
+            new Dictionary<string, object> {{"scope","selected"}})));
+        captured["proposal"] = Json.DeserializeObject(Json.Serialize(new {
+            changes = boxes.Select(box => new { slideId = "257", shapeId = box.Id.ToString(),
+                                                text = "Short " + box.Id + "\rDetail", fontSize = 14, left = 60 }).ToArray() }));
+        // PowerPoint refuses one size; meanwhile one text is edited, one is already as asked for,
+        // and one box is deleted.
+        boxes[9].TextFrame.TextRange.Font.Locked = true;
+        boxes[1].TextFrame.TextRange.Text = "Edited by hand";
+        boxes[2].TextFrame.TextRange.Text = "Short 3\vDetail";
+        slides[2].ThemeShapes = boxes.Where(box => box.Id != 30).ToArray();
+        var result = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(app, "edit", captured)));
+        var left = ((object[])result["left"]).Cast<Dictionary<string, object>>()
+                       .Select(item => item["slideId"] + "/" + item["shapeId"] + " " + item["why"]).ToArray();
+        Check(left.SequenceEqual(new[] { "257/2 changed", "257/30 deleted", "257/10 refused" }),
+              "The changes left out must be named: " + string.Join(", ", left));
+        Check(boxes[1].TextFrame.TextRange.Text == "Edited by hand" && boxes[1].Left == 40, "Words edited since must be kept.");
+        Check(boxes[9].TextFrame.TextRange.Text == "Point 10\rDetail" && boxes[9].Left == 40, "A refused object must be put back.");
+        Check(boxes.Where(box => box.Id != 2 && box.Id != 10 && box.Id != 30).All(box => box.Left == 60 &&
+              box.TextFrame.TextRange.Text == "Short " + box.Id + "\rDetail" && box.TextFrame.TextRange.Font.Size == 14),
+              "The other twenty-seven must be made.");
+        // Afterwards they are read by ID, whatever is selected.
+        app.ActiveWindow.Selected.SlideRange = new[] { slides[1] };
+        var after = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(app, "presentation",
+            new Dictionary<string, object> {{"scope","all"},{"ids",new object[] {"257"}}})));
+        var read = (object[])((Dictionary<string, object>)after["snapshot"])["slides"];
+        Check(read.Length == 1 && (string)((Dictionary<string, object>)read[0])["id"] == "257", "Slides must be read by ID.");
+        Console.WriteLine("Windows PowerPoint thirty changes: 5 scenarios passed.");
     }
     static void DetailScenarios()
     {
@@ -842,6 +892,7 @@ internal class WindowsOfficeTests
         SelectedSlideScenarios();
         ExistingThemeScenario();
         ReviewedSlideScenarios();
+        ManyChangeScenarios();
         DetailScenarios();
         OutlineScenarios();
         WordScenarios();

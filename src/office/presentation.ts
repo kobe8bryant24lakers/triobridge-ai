@@ -1,22 +1,25 @@
 import { uiMessage } from '../i18n-errors';
 import { t } from '../i18n';
+import {
+  inBreaksOf,
+  missing,
+  nothingTaken,
+  outcome,
+  shapeOf,
+  stillApplies,
+} from '../presentation/apply-check';
 import type {
+  AppliedEdit,
   EditProposal,
   PresentationAccess,
   PresentationInsertTarget,
   PresentationSnapshot,
+  ShapePatch,
   ShapeState,
   SlideBackground,
   SlideDetails,
 } from '../presentation/types';
-import {
-  assertSnapshotUnchanged,
-  originalValue,
-  reorderedIds,
-  UnsupportedEditError,
-  validateEdit,
-  PATCH_LABELS,
-} from '../presentation/editing';
+import { reorderedIds, UnsupportedEditError, validateEdit } from '../presentation/editing';
 
 const supports = (version: string) =>
   Office.context.requirements.isSetSupported('PowerPointApi', version);
@@ -267,7 +270,7 @@ async function readDetails(ids: string[]): Promise<SlideDetails> {
 // selection means the next edit needs a new read, even when the write was verified.
 async function refreshSelection(
   verified: PresentationSnapshot,
-): Promise<PresentationSnapshot | void> {
+): Promise<PresentationSnapshot | undefined> {
   try {
     return await PowerPoint.run(async (ctx) => {
       const { slides, shapes } = loadSelection(ctx);
@@ -317,13 +320,72 @@ function gradientPicture(from: string, to: string) {
   );
 }
 
+/** Queues one object's changes. Its text is rewritten only where it differs from what is there. */
+function queueChange(ctx: PowerPoint.RequestContext, patch: ShapePatch, current: ShapeState) {
+  const shape = ctx.presentation.slides.getItem(patch.slideId).shapes.getItem(patch.shapeId);
+  const values = Object.fromEntries(missing(patch, current)) as Partial<ShapePatch>;
+  if (values.text !== undefined) {
+    const before = current.text ?? '',
+      text = inBreaksOf(before, values.text);
+    // Preserve unaffected runs where possible instead of resetting the whole text frame.
+    const most = Math.min(before.length, text.length);
+    let start = 0,
+      end = 0;
+    while (start < most && before[start] === text[start]) start++;
+    while (end < most - start && before[before.length - 1 - end] === text[text.length - 1 - end])
+      end++;
+    const replaced = before.length - start - end;
+    if (replaced > 0)
+      shape.textFrame.textRange.getSubstring(start, replaced).text = text.slice(
+        start,
+        text.length - end,
+      );
+    else shape.textFrame.textRange.text = text;
+  }
+  // Asked for only when needed: a picture has no text frame.
+  const range = () => shape.textFrame.textRange;
+  if (values.fontName !== undefined) range().font.name = values.fontName;
+  if (values.fontSize !== undefined) range().font.size = values.fontSize;
+  if (values.fontColor !== undefined) range().font.color = values.fontColor;
+  if (values.bold !== undefined) range().font.bold = values.bold;
+  if (values.alignment !== undefined)
+    range().paragraphFormat.horizontalAlignment = values.alignment;
+  for (const key of ['left', 'top', 'width', 'height'] as const)
+    if (values[key] !== undefined) shape[key] = values[key];
+}
+
+type WrittenFill =
+  | Extract<SlideBackground, { kind: 'master' | 'solid' }>
+  | { kind: 'image'; imageBase64: string; transparency: number };
+
+function queueFill(ctx: PowerPoint.RequestContext, id: string, fill: WrittenFill) {
+  const { background } = ctx.presentation.slides.getItem(id);
+  background.isMasterBackgroundFollowed = fill.kind === 'master';
+  if (fill.kind === 'solid') background.fill.setSolidFill({ color: fill.color, transparency: 0 });
+  if (fill.kind === 'image')
+    background.fill.setPictureOrTextureFill({
+      imageBase64: fill.imageBase64,
+      transparency: fill.transparency / 100,
+    });
+}
+
+const sameFill = (fill: WrittenFill, found: SlideBackground | undefined) =>
+  found?.kind === fill.kind &&
+  (fill.kind !== 'solid' || (found.kind === 'solid' && found.color === fill.color)) &&
+  (fill.kind !== 'image' || (found.kind === 'image' && found.transparency === fill.transparency));
+
+/**
+ * Makes the changes that can be made, and says which couldn't be. The slides are read again, by
+ * ID, before and after: by ID under the 'all' scope leaves out what PowerPoint has selected now,
+ * which may have moved since Send.
+ */
 async function applyEdits(
   snapshot: PresentationSnapshot,
   input: EditProposal,
   images: Record<string, string> = {},
-) {
+): Promise<AppliedEdit> {
   const proposal = validateEdit(input, snapshot);
-  const fills = (proposal.actions || []).map((a) => {
+  const fills = (proposal.actions || []).map((a): { id: string; fill: WrittenFill } => {
     if (a.kind !== 'background' || !supports('1.10'))
       throw new UnsupportedEditError(
         t('请在 PPTX 工作副本中应用这项编辑。', 'Open a PPTX working copy for this edit.'),
@@ -355,118 +417,57 @@ async function applyEdits(
   });
   if (proposal.slideOrder && !supports('1.8'))
     throw new UnsupportedEditError('当前 PowerPoint 不支持页面重排，请更新 Office。');
-  // Before any writes, re-read the slides the proposal was made from, by ID: every object with
-  // its style, geometry and text, and the deck's page order and size. Reading them by ID under
-  // the 'all' scope leaves out what PowerPoint has selected now, which may have moved since Send.
+  const order = proposal.slideOrder && reorderedIds(snapshot, proposal.slideOrder);
   const reviewed = snapshot.slides.map((s) => s.id);
-  assertSnapshotUnchanged(snapshot, await readPresentation('all', reviewed, snapshot));
-  let started = false;
-  try {
-    await PowerPoint.run(async (ctx) => {
-      for (const patch of proposal.changes) {
-        const shape = ctx.presentation.slides.getItem(patch.slideId).shapes.getItem(patch.shapeId);
-        if (patch.text !== undefined) {
-          const before = snapshot.slides
-            .find((s) => s.id === patch.slideId)!
-            .shapes.find((s) => s.id === patch.shapeId)!.text!;
-          // Preserve unaffected runs where possible instead of resetting the whole text frame.
-          let start = 0,
-            end = 0;
-          while (
-            start < Math.min(before.length, patch.text.length) &&
-            before[start] === patch.text[start]
-          )
-            start++;
-          while (
-            end < Math.min(before.length, patch.text.length) - start &&
-            before[before.length - 1 - end] === patch.text[patch.text.length - 1 - end]
-          )
-            end++;
-          if (before.length - start - end > 0)
-            shape.textFrame.textRange.getSubstring(start, before.length - start - end).text =
-              patch.text.slice(start, patch.text.length - end);
-          else shape.textFrame.textRange.text = patch.text;
-        }
-        if (patch.fontName !== undefined) shape.textFrame.textRange.font.name = patch.fontName;
-        if (patch.fontSize !== undefined) shape.textFrame.textRange.font.size = patch.fontSize;
-        if (patch.fontColor !== undefined) shape.textFrame.textRange.font.color = patch.fontColor;
-        if (patch.bold !== undefined) shape.textFrame.textRange.font.bold = patch.bold;
-        if (patch.alignment !== undefined)
-          shape.textFrame.textRange.paragraphFormat.horizontalAlignment = patch.alignment;
-        for (const key of ['left', 'top', 'width', 'height'] as const)
-          if (patch[key] !== undefined) shape[key] = patch[key]!;
-      }
-      for (const { id, fill } of fills) {
-        const bg = ctx.presentation.slides.getItem(id).background;
-        bg.isMasterBackgroundFollowed = fill.kind === 'master';
-        if (fill.kind === 'solid') bg.fill.setSolidFill({ color: fill.color, transparency: 0 });
-        if (fill.kind === 'image')
-          bg.fill.setPictureOrTextureFill({
-            imageBase64: fill.imageBase64,
-            transparency: fill.transparency / 100,
-          });
-      }
-      if (proposal.slideOrder)
-        reorderedIds(snapshot, proposal.slideOrder).forEach((id, index) =>
-          ctx.presentation.slides.getItem(id).moveTo(index),
-        );
-      started = true;
+  const before = await readPresentation('all', reviewed, snapshot);
+  const { changes, left } = stillApplies(snapshot, before, proposal);
+  const write = (
+    now: PresentationSnapshot,
+    part: { changes?: ShapePatch[]; fills?: typeof fills; order?: string[] },
+  ) =>
+    PowerPoint.run(async (ctx) => {
+      for (const patch of part.changes ?? []) queueChange(ctx, patch, shapeOf(now, patch)!);
+      for (const { id, fill } of part.fills ?? []) queueFill(ctx, id, fill);
+      part.order?.forEach((id, index) => ctx.presentation.slides.getItem(id).moveTo(index));
       await ctx.sync();
     });
-    const now = await readPresentation('all', reviewed);
-    if (
-      JSON.stringify(now.slideIds) !== JSON.stringify(reorderedIds(snapshot, proposal.slideOrder))
-    )
+  let now: PresentationSnapshot;
+  try {
+    try {
+      // All in one go, so that it is one step to undo.
+      await write(before, { changes, fills, order });
+    } catch {
+      // PowerPoint stops at the first change it refuses. What is still missing goes one by one,
+      // against what is there now, so that nothing is written twice.
+      const halfway = await readPresentation('all', reviewed, snapshot);
+      const attempt = (part: Parameters<typeof write>[1]) =>
+        write(halfway, part).catch(() => undefined);
+      for (const patch of changes) if (shapeOf(halfway, patch)) await attempt({ changes: [patch] });
+      for (const fill of fills) await attempt({ fills: [fill] });
+      if (order) await attempt({ order });
+    }
+    now = await readPresentation('all', reviewed);
+    if (order && JSON.stringify(now.slideIds) !== JSON.stringify(order))
       throw new Error('页面顺序核对未通过。');
-    for (const { id, fill } of fills) {
-      const actual = now.slides.find((s) => s.id === id)?.background;
-      if (
-        actual?.kind !== fill.kind ||
-        (fill.kind === 'solid' && actual.kind === 'solid' && actual.color !== fill.color) ||
-        (fill.kind === 'image' &&
-          actual.kind === 'image' &&
-          actual.transparency !== fill.transparency)
-      )
-        throw Error(
-          t('背景回读与预览不一致。', 'The background read back differs from the preview.'),
-        );
-    }
-    for (const patch of proposal.changes) {
-      const shape = now.slides
-        .find((s) => s.id === patch.slideId)
-        ?.shapes.find((s) => s.id === patch.shapeId);
-      if (!shape) throw new Error('修改后的对象未找到。');
-      for (const key of Object.keys(patch).filter((k) => !['slideId', 'shapeId'].includes(k))) {
-        // An empty frame reports hasText=false, so the read omits its text field.
-        const actual =
-            key === 'text' && textTypes.has(shape.type)
-              ? (shape.text ?? '')
-              : originalValue(shape, key),
-          expected = (patch as unknown as Record<string, unknown>)[key];
-        if (
-          typeof expected === 'number' && typeof actual === 'number'
-            ? Math.abs(expected - actual) > 0.15
-            : actual !== expected
-        )
-          throw new Error(
-            t(
-              `部分改动的回读结果与方案不一致（${shape.name} · ${PATCH_LABELS[key] || key}）。`,
-              `The value read back differs from the proposed change (${shape.name} · ${PATCH_LABELS[key] || key}).`,
-            ),
-          );
-      }
-    }
-    return snapshot.scope === 'selected' ? refreshSelection(now) : now;
   } catch (error) {
-    if (started)
-      throw new Error(
-        t(
-          `Office 可能已应用部分改动，尚未确认全部成功。请检查页面，使用 Office 撤销或打开原稿备份；重新读取后再操作。${error instanceof Error && error.name !== 'RichApi.Error' ? ` ${error.message}` : ''}`,
-          `Some changes may have been applied. Check the slides, use Undo or restore a backup, and read the presentation again before retrying.${error instanceof Error && error.name !== 'RichApi.Error' ? ` ${uiMessage(error.message)}` : ''}`,
-        ),
-      );
-    throw error;
+    throw new Error(
+      t(
+        `Office 可能已应用部分改动，尚未确认全部成功。请检查页面，使用 Office 撤销或打开原稿备份；重新读取后再操作。${error instanceof Error && error.name !== 'RichApi.Error' ? ` ${error.message}` : ''}`,
+        `Some changes may have been applied. Check the slides, use Undo or restore a backup, and read the presentation again before retrying.${error instanceof Error && error.name !== 'RichApi.Error' ? ` ${uiMessage(error.message)}` : ''}`,
+      ),
+    );
   }
+  const made = outcome(changes, before, now);
+  left.push(...made.left);
+  for (const { id, fill } of fills)
+    if (!sameFill(fill, now.slides.find((s) => s.id === id)?.background))
+      left.push({ slideId: id, why: 'refused' });
+  if (!order && left.length === proposal.changes.length + fills.length) throw nothingTaken();
+  return {
+    snapshot: snapshot.scope === 'selected' ? await refreshSelection(now) : now,
+    left,
+    differs: made.differs,
+  };
 }
 
 async function backupPresentation(): Promise<Blob> {

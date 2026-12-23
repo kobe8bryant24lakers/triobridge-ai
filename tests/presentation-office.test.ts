@@ -178,12 +178,12 @@ describe('PowerPoint task pane backgrounds', () => {
       imageBase64: 'cG5n',
       transparency: 0,
     });
-    expect(after?.slides[0].background).toEqual({
+    expect(after.snapshot?.slides[0].background).toEqual({
       kind: 'image',
       imageId: 'office:b',
       transparency: 0,
     });
-    expect(after?.slides[0].shapes).toEqual(next.slides[0].shapes);
+    expect(after.snapshot?.slides[0].shapes).toEqual(next.slides[0].shapes);
   });
 
   it('does not write any part of the proposal when a gradient cannot be rendered', async () => {
@@ -217,11 +217,14 @@ describe('PowerPoint task pane backgrounds', () => {
       imageBase64: 'dGVzdA==',
       transparency: 0.35,
     });
-    expect(result?.slides[0].background).toMatchObject({ kind: 'image', transparency: 35 });
+    expect(result.snapshot?.slides[0].background).toMatchObject({
+      kind: 'image',
+      transparency: 35,
+    });
     f.setPictureOrTextureFill.mockImplementationOnce(() => {});
     action.fill.transparency = 50;
     await expect(f.access.apply(await f.access.read('selected'), plan, images)).rejects.toThrow(
-      '背景回读与预览不一致',
+      'PowerPoint 没有接受这些改动，页面没有变化。',
     );
   });
 });
@@ -257,17 +260,18 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(snap.selectedShapeIds).toEqual(['title']);
     expect(f.writes).toEqual([]);
   });
-  it('refuses a moved object before applying edits', async () => {
+  it('changes the words of an object moved by hand since, and leaves it where it is', async () => {
     const f = office(),
       snap = await f.access.read('selected');
     f.heading.left += 1;
-    await expect(
-      f.access.apply(snap, {
-        summary: '改标题',
-        changes: [{ slideId: 'b', shapeId: 'title', text: '更新概览' }],
-      }),
-    ).rejects.toThrow('尚未应用');
-    expect(f.writes).toEqual([]);
+    const { left, differs } = await f.access.apply(snap, {
+      summary: '改标题',
+      changes: [{ slideId: 'b', shapeId: 'title', text: '更新概览' }],
+    });
+    expect([left, differs]).toEqual([[], []]);
+    expect(f.heading.textFrame.textRange.text).toBe('更新概览');
+    expect(f.heading.left).toBe(41);
+    expect(f.writes).toEqual(['text']);
   });
   it('appends without reading selection or objects, even after unrelated objects change', async () => {
     const f = office();
@@ -342,7 +346,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
       summary: '修改已确认的标题',
       changes: [{ slideId: 'b', shapeId: 'title', text: '已应用标题' }],
     });
-    expect(next).toBeUndefined();
+    expect(next).toEqual({ snapshot: undefined, left: [], differs: [] });
     expect((await f.access.read('all')).slides[1].shapes[0].text).toBe('已应用标题');
   });
   it.each(['getSelectedSlides', 'getSelectedShapes'] as const)(
@@ -358,7 +362,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
           summary: '更新标题',
           changes: [{ slideId: 'b', shapeId: 'title', text: '第一轮' }],
         }),
-      ).resolves.toBeUndefined();
+      ).resolves.toEqual({ snapshot: undefined, left: [], differs: [] });
       f.presentation.getSelectedSlides.mockReturnValue({ items: [f.slides[2]], load: () => {} });
       f.presentation.getSelectedShapes.mockReturnValue({ items: [], load: () => {} });
       const next = await f.access.read('selected');
@@ -379,7 +383,8 @@ describe('native PowerPoint bridge transaction boundaries', () => {
       changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
     });
     expect(f.footer.textFrame.hasText).toBe(false);
-    expect(result?.slides[0].shapes[1].text).toBeUndefined();
+    expect(result.differs).toEqual([]);
+    expect(result.snapshot?.slides[0].shapes[1].text).toBeUndefined();
     await f.access.apply(await f.access.read('selected'), {
       summary: '调整标题',
       changes: [{ slideId: 'b', shapeId: 'title', bold: true }],
@@ -398,7 +403,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
         summary: '清空页脚',
         changes: [{ slideId: 'b', shapeId: 'source', text: '' }],
       }),
-    ).rejects.toThrow('回读结果与方案不一致');
+    ).rejects.toThrow('PowerPoint 没有接受这些改动，页面没有变化。');
     expect(f.footer.textFrame.hasText).toBe(true);
   });
   it.each(['another slide', 'nothing'] as const)(
@@ -418,7 +423,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
           summary: '修改已确认的标题',
           changes: [{ slideId: 'b', shapeId: 'title', text: '已应用标题' }],
         }),
-      ).resolves.toBeUndefined();
+      ).resolves.toEqual({ snapshot: undefined, left: [], differs: [] });
       const after = await f.access.read('all');
       expect(after.slides[1].shapes[0].text).toBe('已应用标题');
       expect(after.slides[0].shapes[0].text).toBe('页 a');

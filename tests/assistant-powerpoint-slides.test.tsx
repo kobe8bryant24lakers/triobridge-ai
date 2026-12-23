@@ -97,6 +97,32 @@ describe('slide changes from the PowerPoint box', () => {
     expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
   });
 
+  it('counts the changes that were made, and says beside them what wasn’t', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(
+      JSON.stringify({
+        summary: '标题和正文更短',
+        changes: [
+          { slideId: 'demo-1', shapeId: 'title', text: '回顾' },
+          { slideId: 'demo-1', shapeId: 'body-1', text: '响应缩短到 8 小时' },
+        ],
+      }),
+    );
+    const { apply } = renderPpt();
+    apply.mockResolvedValueOnce({
+      left: [{ slideId: 'demo-1', shapeId: 'body-1', why: 'changed' }],
+      differs: [],
+    });
+    say('更简洁');
+    const card = await changesCard();
+    await user.click(await within(card).findByRole('button', { name: '应用所选 2 项改动' }));
+    expect(await within(card).findByText('已应用 1 项改动')).toBeInTheDocument();
+    // One slide was read, so its objects need no number.
+    expect(within(card).getByText('没有应用 1 项：要点 1（发送后改过）')).toBeVisible();
+    // It is done: the next request reads the slides again.
+    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+  });
+
   it('applies a second request for a gradient after a successful first write', async () => {
     const user = userEvent.setup();
     const { access, apply, read } = renderPpt();

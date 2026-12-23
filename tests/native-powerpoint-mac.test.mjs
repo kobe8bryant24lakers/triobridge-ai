@@ -145,16 +145,36 @@ test('Mac Apply writes the slide the proposal was made from, whatever is selecte
     });
 });
 
-test('Mac Apply still refuses a changed, deleted or moved slide, and writes nothing', async (t) => {
-  for (const [change, message, edit] of [
+test('Mac Apply goes on when something else on the slides changed', async (t) => {
+  for (const [change, edit] of [
     [
-      'its text was edited',
-      CHANGED,
+      'another text on it was edited',
       (f) => {
         f.texts[256]['Content 2'] = '手动改过的正文';
       },
     ],
-    ['the slides were reordered', CHANGED, (f) => f.slides.reverse()],
+    ['the slides were reordered', (f) => f.slides.reverse()],
+  ])
+    await t.test(change, () => {
+      const f = deck();
+      const apply = send(f);
+      edit(f);
+      // The helper runs in a context of its own, so its lists aren't this one's.
+      assert.equal(JSON.stringify(apply()), '{"left":[]}');
+      assert.equal(f.texts[256]['Title 1'], '精简后的标题');
+      assert.equal(f.texts[257]['Title 1'], '第 257 页标题');
+    });
+});
+
+test('Mac Apply still refuses an edited text, another page size or a deleted slide, and writes nothing', async (t) => {
+  for (const [change, message, edit] of [
+    [
+      'the text it rewrites was edited',
+      CHANGED,
+      (f) => {
+        f.texts[256]['Title 1'] = '手动改过的标题';
+      },
+    ],
     [
       'the slide size changed',
       CHANGED,
@@ -175,9 +195,146 @@ test('Mac Apply still refuses a changed, deleted or moved slide, and writes noth
       const f = deck();
       const apply = send(f);
       edit(f);
+      const before = f.texts[256]['Title 1'];
       assert.throws(apply, { message });
-      assert.equal(f.texts[256]['Title 1'], '第 256 页标题');
+      assert.equal(f.texts[256]['Title 1'], before);
     });
+});
+
+// A crowded slide: text boxes that all have the same name, as in a deck made here, each of whose
+// values can be set, or refuses to be.
+function crowded(count) {
+  const boxes = Array.from({ length: count }, (_, i) => ({
+    name: 'TrioBridge Content',
+    text: `第 ${i + 1} 条\r说明`,
+    size: 16,
+    left: 40,
+    top: 20 + 15 * i,
+    width: 400,
+    height: 14,
+  }));
+  const refused = [];
+  const property = (target, key, box, field) =>
+    Object.defineProperty(target, key, {
+      get: () => () => box[field],
+      set: (value) => {
+        if (box.refuses === field) {
+          refused.push(box);
+          throw Error('PowerPoint got an error: Can’t set it.');
+        }
+        box[field] = value;
+      },
+    });
+  const shape = (box) => {
+    const font = { fontColor: () => [64, 64, 64], fontName: () => 'Arial', bold: () => false };
+    property(font, 'fontSize', box, 'size');
+    const range = { font, paragraphFormat: { alignment: () => 'paragraph align left' } };
+    property(range, 'content', box, 'text');
+    const object = {
+      name: () => box.name,
+      shapeType: () => 'shape type text box',
+      textFrame: { textRange: range },
+    };
+    property(object, 'leftPosition', box, 'left');
+    for (const key of ['top', 'width', 'height']) property(object, key, box, key);
+    return object;
+  };
+  const f = deck();
+  Object.defineProperty(f.slides[0], 'shapes', { get: () => boxes.map(shape) });
+  const read = JSON.parse(
+    JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'selected' })),
+  );
+  const apply = (changes) =>
+    JSON.parse(
+      JSON.stringify(
+        powerpoint(f.app, {
+          op: 'edit',
+          guard: read.guard,
+          snapshot: read.snapshot,
+          proposal: {
+            summary: '',
+            changes: changes.map((change, i) => ({
+              slideId: '256',
+              shapeId: String(i + 1),
+              ...change,
+            })),
+          },
+        }),
+      ),
+    );
+  return { ...f, boxes, refused, apply };
+}
+const all = (count, change) => Array.from({ length: count }, (_, i) => change(i));
+
+test('Mac Apply makes the changes PowerPoint takes and puts back the object it refuses', () => {
+  const f = crowded(30);
+  f.boxes[9].refuses = 'size';
+  const { left } = f.apply(all(30, (i) => ({ text: `精简 ${i + 1}`, fontSize: 14, left: 60 })));
+  assert.deepEqual(left, [{ slideId: '256', shapeId: '10', why: 'refused' }]);
+  assert.equal(f.refused.length, 1);
+  assert.deepEqual([f.boxes[9].text, f.boxes[9].size, f.boxes[9].left], ['第 10 条\r说明', 16, 40]);
+  for (const [i, box] of f.boxes.entries())
+    if (i !== 9) assert.deepEqual([box.text, box.size, box.left], [`精简 ${i + 1}`, 14, 60]);
+});
+
+test('Mac Apply keeps words edited since, and doesn’t mind a box moved or a size fitted', () => {
+  const f = crowded(5);
+  f.boxes[1].text = '我刚改过的话';
+  f.boxes[2].left = 300;
+  f.boxes[3].size = 12.6;
+  // It was changed to what is asked for already.
+  f.boxes[4].text = '精简 5';
+  const { left } = f.apply(all(5, (i) => ({ text: `精简 ${i + 1}`, fontSize: 14 })));
+  assert.deepEqual(left, [{ slideId: '256', shapeId: '2', why: 'changed' }]);
+  assert.deepEqual(
+    f.boxes.map((box) => box.text),
+    ['精简 1', '我刚改过的话', '精简 3', '精简 4', '精简 5'],
+  );
+  assert.deepEqual([f.boxes[1].size, f.boxes[2].left], [16, 300]);
+});
+
+test('Mac Apply never takes one object for another when the pile changed', async (t) => {
+  await t.test('one was deleted from under the others', () => {
+    const f = crowded(5);
+    f.boxes.splice(1, 1);
+    const { left } = f.apply(all(5, () => ({ left: 60 })));
+    assert.deepEqual(
+      left.map(({ shapeId, why }) => [shapeId, why]),
+      [
+        ['2', 'changed'],
+        ['3', 'changed'],
+        ['4', 'changed'],
+        ['5', 'deleted'],
+      ],
+    );
+    assert.deepEqual(
+      f.boxes.map((box) => box.left),
+      [60, 40, 40, 40],
+    );
+  });
+  await t.test('two changed places', () => {
+    const f = crowded(5);
+    f.boxes.push(...f.boxes.splice(0, 1));
+    // Each number now stands for the next box: other words in another place.
+    assert.throws(() => f.apply(all(5, () => ({ left: 60 }))), { message: CHANGED });
+    assert.ok(f.boxes.every((box) => box.left === 40));
+  });
+  await t.test('one was added on top', () => {
+    const f = crowded(5);
+    f.boxes.push({ ...f.boxes[0], text: '新加的', top: 500 });
+    assert.deepEqual(f.apply(all(5, () => ({ left: 60 }))).left, []);
+    assert.deepEqual(
+      f.boxes.map((box) => box.left),
+      [60, 60, 60, 60, 60, 40],
+    );
+  });
+});
+
+test('Mac PowerPoint reads slides by ID, whatever is selected', () => {
+  const f = deck();
+  nothing(f);
+  const { snapshot } = powerpoint(f.app, { op: 'presentation', scope: 'all', ids: ['257'] });
+  assert.equal(JSON.stringify(snapshot.slides.map((s) => s.id)), '["257"]');
 });
 
 test('Mac Apply checks the presentation before its slides', () => {

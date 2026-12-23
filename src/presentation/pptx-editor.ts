@@ -593,6 +593,6 @@ export class PptxWorkingCopy implements PresentationAccess {
     this.pkg = reopened;
     this.version++;
     this.revisions.set(now, this.version);
-    return now;
+    return { snapshot: now, left: [], differs: [] };
   };
 }

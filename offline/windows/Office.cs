@@ -552,7 +552,10 @@ internal class Office
         if (op == "presentationTarget")
             return new { guard, target = PresentationTarget(app, doc, S(Get(q, "position")) == "selected") };
         if (op == "presentation")
-            return new { guard, snapshot = Snapshot(app, S(q["scope"])) };
+        {
+            List<string> only = q.ContainsKey("ids") ? A(q["ids"]).Select(S).ToList() : null;
+            return new { guard, snapshot = Snapshot(app, S(q["scope"]), only) };
+        }
         if (op == "selection")
         {
             Dictionary<string, object> snap = Snapshot(app, "selected");
@@ -627,158 +630,200 @@ internal class Office
         }
         Check(op == "edit", "未知 PowerPoint 操作。");
         var snapshot = D(q["snapshot"]);
-        // The guard above checked the presentation. The slides the proposal was made from, read by
-        // ID, with the deck's slide order and size, must be as they were; the selection does not matter.
-        var reviewedIds = A(snapshot["slides"]).Select(slide => S(D(slide)["id"])).ToList();
+        // The guard above checked the presentation. The slides the proposal was made from are read by
+        // ID. What is selected now does not matter, nor does anything else that changed since, except
+        // the words the proposal would overwrite.
+        var reviewed = A(snapshot["slides"]).Select(D).ToList();
+        var reviewedIds = reviewed.Select(slide => S(slide["id"])).ToList();
         Dictionary<string, object> now = Snapshot(app, S(snapshot["scope"]), reviewedIds);
-        Same(new object[] { snapshot["slideIds"], snapshot["size"], snapshot["slides"] },
-             new object[] { now["slideIds"], now["size"], now["slides"] }, SlidesChanged);
+        Same(snapshot["size"], now["size"], SlidesChanged);
         var proposal = D(q["proposal"]);
-        var changes = A(proposal["changes"]);
-        var undo = new Stack<Action>();
-        var previousOrder = A(snapshot["slideIds"]).Select(S).ToArray();
+        bool reorders = proposal.ContainsKey("slideOrder");
+        if (reorders)
+            Same(snapshot["slideIds"], now["slideIds"], SlidesChanged);
+        var fills = new List<KeyValuePair<string, Dictionary<string, object>>>();
+        foreach (object item in A(Get(proposal, "actions") ?? new object[0]))
+        {
+            var a = D(item);
+            Check(S(a["kind"]) == "background", "在 PPTX 工作副本中使用此操作。");
+            Check(reviewedIds.Contains(S(a["slideId"])), "目标页不在选区内。");
+            var fill = D(a["fill"]);
+            if (S(fill["kind"]) == "reference")
+            {
+                string source = S(fill["sourceId"]);
+                var reference = reviewed.FirstOrDefault(slide => S(slide["id"]) == source);
+                Check(reference != null, "参考页不在选区内。");
+                fill = D(reference["background"]);
+            }
+            Dictionary<string, object> old = Background(doc.Slides.FindBySlideID(I(a["slideId"])));
+            Check(S(old["kind"]) != "other" && new[] { "master", "solid", "gradient" }.Contains(S(fill["kind"])), "请在 PPTX 工作副本中处理模板或图片背景。");
+            fills.Add(new KeyValuePair<string, Dictionary<string, object>>(S(a["slideId"]), fill));
+        }
+        var left = new List<object>();
+        var ready = new List<KeyValuePair<object, Dictionary<string, object>>>();
+        foreach (object item in A(proposal["changes"]))
+        {
+            var change = D(item);
+            object shape = FindShape(doc, change);
+            string why = shape == null ? "deleted" : Overwrites(shape, reviewed, change) ? "changed" : null;
+            if (why == null)
+                ready.Add(new KeyValuePair<object, Dictionary<string, object>>(shape, change));
+            else
+                left.Add(LeftOut(change, why));
+        }
+        Check(left.Count == 0 || ready.Count > 0 || fills.Count > 0 || reorders, SlidesChanged);
         app.StartNewUndoEntry();
-        try
+        // The order goes first: if it can't be changed, nothing else has been written.
+        if (reorders)
         {
-            foreach (object item in A(Get(proposal, "actions") ?? new object[0]))
+            var previous = A(snapshot["slideIds"]).Select(S).ToArray();
+            var scoped = A(proposal["slideOrder"]).Select(S).ToList();
+            int at = 0;
+            var order = previous.Select(id => scoped.Contains(id) ? scoped[at++] : id).ToArray();
+            try
             {
-                var a = D(item);
-                Check(S(a["kind"]) == "background", "在 PPTX 工作副本中使用此操作。");
-                var reviewed = A(snapshot["slides"]).Select(D).FirstOrDefault(x => S(x["id"]) == S(a["slideId"]));
-                Check(reviewed != null, "目标页不在选区内。");
-                dynamic target = doc.Slides.FindBySlideID(I(a["slideId"]));
-                var old = D(reviewed["background"]);
-                var fill = D(a["fill"]);
-                if (S(fill["kind"]) == "reference")
-                {
-                    var reference = A(snapshot["slides"]).Select(D).FirstOrDefault(x => S(x["id"]) == S(fill["sourceId"]));
-                    Check(reference != null, "参考页不在选区内。");
-                    fill = D(reference["background"]);
-                }
-                Check(S(old["kind"]) != "other" && new[] { "master", "solid", "gradient" }.Contains(S(fill["kind"])), "请在 PPTX 工作副本中处理模板或图片背景。");
-                undo.Push(() => { SetBackground(target, old); });
-                SetBackground(target, fill);
-                Same(fill, Background(target));
+                Reorder(doc, order);
             }
-            foreach (object obj in changes)
+            catch (Exception)
             {
-                var p = D(obj);
-                dynamic sl = doc.Slides.FindBySlideID(I(p["slideId"]));
-                dynamic shape = null;
-                foreach (dynamic candidate in sl.Shapes)
-                    if (S(candidate.Id) == S(p["shapeId"]))
-                    {
-                        shape = candidate;
-                        break;
-                    }
-                Check(shape != null, "对象已移动。");
-                dynamic r = shape.HasTextFrame == -1 ? shape.TextFrame.TextRange : null;
-                if (p.ContainsKey("text"))
-                {
-                    string old = S(r.Text);
-                    r.Text = S(p["text"]);
-                    undo.Push(() =>
-                              { r.Text = old; });
-                }
-                if (p.ContainsKey("fontName"))
-                {
-                    string old = S(r.Font.Name);
-                    r.Font.Name = S(p["fontName"]);
-                    undo.Push(() =>
-                              { r.Font.Name = old; });
-                }
-                if (p.ContainsKey("fontSize"))
-                {
-                    float old = r.Font.Size;
-                    r.Font.Size = Convert.ToSingle(p["fontSize"]);
-                    undo.Push(() =>
-                              { r.Font.Size = old; });
-                }
-                if (p.ContainsKey("fontColor"))
-                {
-                    int old = r.Font.Color.RGB;
-                    r.Font.Color.RGB = Rgb(S(p["fontColor"]));
-                    undo.Push(() =>
-                              { r.Font.Color.RGB = old; });
-                }
-                if (p.ContainsKey("bold"))
-                {
-                    int old = r.Font.Bold;
-                    r.Font.Bold = (bool)p["bold"] ? -1 : 0;
-                    undo.Push(() =>
-                              { r.Font.Bold = old; });
-                }
-                if (p.ContainsKey("alignment"))
-                {
-                    int old = r.ParagraphFormat.Alignment;
-                    string v = S(p["alignment"]);
-                    r.ParagraphFormat.Alignment = v == "Left" ? 1 : v == "Center" ? 2 : 3;
-                    undo.Push(() =>
-                              { r.ParagraphFormat.Alignment = old; });
-                }
-                if (p.ContainsKey("left"))
-                {
-                    float old = shape.Left;
-                    shape.Left = Convert.ToSingle(p["left"]);
-                    undo.Push(() =>
-                              { shape.Left = old; });
-                }
-                if (p.ContainsKey("top"))
-                {
-                    float old = shape.Top;
-                    shape.Top = Convert.ToSingle(p["top"]);
-                    undo.Push(() =>
-                              { shape.Top = old; });
-                }
-                if (p.ContainsKey("width"))
-                {
-                    float old = shape.Width;
-                    shape.Width = Convert.ToSingle(p["width"]);
-                    undo.Push(() =>
-                              { shape.Width = old; });
-                }
-                if (p.ContainsKey("height"))
-                {
-                    float old = shape.Height;
-                    shape.Height = Convert.ToSingle(p["height"]);
-                    undo.Push(() =>
-                              { shape.Height = old; });
-                }
-            }
-            if (proposal.ContainsKey("slideOrder"))
-            {
-                var scoped = A(proposal["slideOrder"]).Select(S).ToList();
-                var ids = new HashSet<string>(scoped);
-                int pos = 0;
-                var order = previousOrder.Select(id => ids.Contains(id) ? scoped[pos++] : id).ToArray();
-                undo.Push(() =>
-                          {
-                              for (int i = 0; i < previousOrder.Length; i++)
-                                  doc.Slides.FindBySlideID(I(previousOrder[i])).MoveTo(i + 1);
-                          });
-                for (int i = 0; i < order.Length; i++)
-                    doc.Slides.FindBySlideID(I(order[i])).MoveTo(i + 1);
+                try { Reorder(doc, previous); }
+                catch (Exception) { throw new InvalidOperationException("请在 PowerPoint 中撤销部分改动并检查目标页面。"); }
+                throw;
             }
         }
-        catch
+        foreach (var task in fills)
         {
-            bool failed = false;
-            while (undo.Count > 0)
+            dynamic target = doc.Slides.FindBySlideID(I(task.Key));
+            Dictionary<string, object> old = Background(target);
+            try
             {
-                try
-                {
-                    undo.Pop()();
-                }
-                catch
-                {
-                    failed = true;
-                }
+                SetBackground(target, task.Value);
+                Same(task.Value, Background(target));
             }
-            if (failed)
-                throw new InvalidOperationException("请在 PowerPoint 中撤销部分改动并检查目标页面。");
-            throw;
+            catch (Exception)
+            {
+                try { SetBackground(target, old); }
+                catch (Exception) { }
+                left.Add(new { slideId = task.Key, why = "refused" });
+            }
         }
+        foreach (var task in ready)
+        {
+            var undo = new Stack<Action>();
+            try
+            {
+                ChangeShape(task.Key, task.Value, undo);
+            }
+            catch (Exception)
+            {
+                // This object is put back and left out. The others go on.
+                while (undo.Count > 0)
+                {
+                    try { undo.Pop()(); }
+                    catch (Exception) { }
+                }
+                left.Add(LeftOut(task.Value, "refused"));
+            }
+        }
+        return new { left };
+    }
+    static void Reorder(dynamic doc, string[] ids)
+    {
+        for (int i = 0; i < ids.Length; i++)
+            doc.Slides.FindBySlideID(I(ids[i])).MoveTo(i + 1);
+    }
+    static object LeftOut(Dictionary<string, object> change, string why)
+    {
+        return new { slideId = S(change["slideId"]), shapeId = S(change["shapeId"]), why };
+    }
+    static object FindShape(dynamic doc, Dictionary<string, object> change)
+    {
+        string id = S(change["shapeId"]);
+        foreach (dynamic candidate in doc.Slides.FindBySlideID(I(change["slideId"])).Shapes)
+            if (S(candidate.Id) == id)
+                return candidate;
         return null;
+    }
+    // A model writes \n. PowerPoint has \r between paragraphs and \v within one.
+    static string Lines(object text)
+    {
+        return S(text).Replace("\r\n", "\n").Replace('\r', '\n').Replace('\v', '\n');
+    }
+    // Words edited since are never overwritten, unless they are the ones asked for.
+    static bool Overwrites(dynamic shape, List<Dictionary<string, object>> reviewed, Dictionary<string, object> change)
+    {
+        if (!change.ContainsKey("text") || shape.HasTextFrame != -1)
+            return false;
+        string slideId = S(change["slideId"]), shapeId = S(change["shapeId"]);
+        var before = A(reviewed.First(slide => S(slide["id"]) == slideId)["shapes"]).Select(D)
+                         .First(known => S(known["id"]) == shapeId);
+        string words = Lines(shape.TextFrame.TextRange.Text);
+        return words != Lines(Get(before, "text")) && words != Lines(change["text"]);
+    }
+    static void ChangeShape(dynamic shape, Dictionary<string, object> p, Stack<Action> undo)
+    {
+        dynamic r = shape.HasTextFrame == -1 ? shape.TextFrame.TextRange : null;
+        if (p.ContainsKey("text"))
+        {
+            string old = S(r.Text);
+            r.Text = S(p["text"]);
+            undo.Push(() => { r.Text = old; });
+        }
+        if (p.ContainsKey("fontName"))
+        {
+            string old = S(r.Font.Name);
+            r.Font.Name = S(p["fontName"]);
+            undo.Push(() => { r.Font.Name = old; });
+        }
+        if (p.ContainsKey("fontSize"))
+        {
+            float old = r.Font.Size;
+            r.Font.Size = Convert.ToSingle(p["fontSize"]);
+            undo.Push(() => { r.Font.Size = old; });
+        }
+        if (p.ContainsKey("fontColor"))
+        {
+            int old = r.Font.Color.RGB;
+            r.Font.Color.RGB = Rgb(S(p["fontColor"]));
+            undo.Push(() => { r.Font.Color.RGB = old; });
+        }
+        if (p.ContainsKey("bold"))
+        {
+            int old = r.Font.Bold;
+            r.Font.Bold = (bool)p["bold"] ? -1 : 0;
+            undo.Push(() => { r.Font.Bold = old; });
+        }
+        if (p.ContainsKey("alignment"))
+        {
+            int old = r.ParagraphFormat.Alignment;
+            string v = S(p["alignment"]);
+            r.ParagraphFormat.Alignment = v == "Left" ? 1 : v == "Center" ? 2 : 3;
+            undo.Push(() => { r.ParagraphFormat.Alignment = old; });
+        }
+        if (p.ContainsKey("left"))
+        {
+            float old = shape.Left;
+            shape.Left = Convert.ToSingle(p["left"]);
+            undo.Push(() => { shape.Left = old; });
+        }
+        if (p.ContainsKey("top"))
+        {
+            float old = shape.Top;
+            shape.Top = Convert.ToSingle(p["top"]);
+            undo.Push(() => { shape.Top = old; });
+        }
+        if (p.ContainsKey("width"))
+        {
+            float old = shape.Width;
+            shape.Width = Convert.ToSingle(p["width"]);
+            undo.Push(() => { shape.Width = old; });
+        }
+        if (p.ContainsKey("height"))
+        {
+            float old = shape.Height;
+            shape.Height = Convert.ToSingle(p["height"]);
+            undo.Push(() => { shape.Height = old; });
+        }
     }
     internal static bool SameInstance(object left, object right)
     {

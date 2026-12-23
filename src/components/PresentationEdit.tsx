@@ -16,7 +16,12 @@ import {
   type Ref,
 } from 'react';
 import { ArrowDown, ArrowUp, Download, RefreshCw, Sparkles } from '../ui/icons';
-import type { EditProposal, PresentationAccess, PresentationSnapshot } from '../presentation/types';
+import type {
+  AppliedEdit,
+  EditProposal,
+  PresentationAccess,
+  PresentationSnapshot,
+} from '../presentation/types';
 import {
   alignProposal,
   editMessages,
@@ -39,6 +44,7 @@ import { PptxWorkingCopy } from '../presentation/pptx-editor';
 import { base64 } from '../presentation/package-xml';
 import { useBackgroundPictures } from './SlideBackground';
 import { GeometryComparison, PageChange, SlideTools } from './SlideTools';
+import { displayValue, editOutcome, OutcomeNotes, type EditOutcome } from './EditOutcome';
 import { downloadBlob } from '../presentation/render';
 import type { PresentationRuntime } from './presentation-runtime';
 import {
@@ -55,12 +61,6 @@ import { MessageBar } from '../ui/MessageBar';
 import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
 import { plainFrame, type CardFrame } from './presentation/card-frame';
 import { ToolSheet } from './presentation/ToolSheet';
-
-function displayChange(value: unknown, empty: string) {
-  if (typeof value === 'number')
-    return t(`${Number(value.toFixed(2))} 磅`, `${Number(value.toFixed(2))} pt`);
-  return value === null || value === undefined || value === '' ? empty : String(value);
-}
 
 export interface WorkingPresentation {
   file: PptxWorkingCopy;
@@ -153,6 +153,7 @@ export function PresentationEdit({
     setNeedsRead(false);
     setConfirmed(false);
     setPlanStamp('');
+    setOutcome(undefined);
     setProposal(undefined);
     setThumbnail('');
     setTurns([]);
@@ -189,8 +190,9 @@ export function PresentationEdit({
   const [turns, setTurns] = useState<EditingTurn[]>([]),
     [followUp, setFollowUp] = useState(''),
     [initialInstruction, setInitialInstruction] = useState('');
-  // What a card applied, for its summary.
-  const [applied, setApplied] = useState<{ count: number; summary: string }>();
+  // What a card applied, for its summary, and what the last Apply didn't do as asked.
+  const [applied, setApplied] = useState<{ count: number; summary: string }>(),
+    [outcome, setOutcome] = useState<EditOutcome>();
   const fingerprint = JSON.stringify([
     brief,
     context.materials.map((m) => [m.id, m.name, m.text, m.tables, m.image?.modelData]),
@@ -226,6 +228,7 @@ export function PresentationEdit({
   }, [proposal]);
   function preview(plan: EditProposal, stamp = '', combined = false) {
     setCombined(combined);
+    setOutcome(undefined);
     setProposal(plan);
     setChosen(new Set(plan.changes.map((_, i) => i)));
     setActionSelection(new Set(plan.actions?.map((_, i) => i) || []));
@@ -274,6 +277,7 @@ export function PresentationEdit({
         setLayoutTarget('all');
         setLayoutOpen(false);
         const objects = value.slides.reduce((total, slide) => total + slide.shapes.length, 0);
+        setOutcome(undefined);
         setProposal(undefined);
         setThumbnail('');
         setConfirmed(false);
@@ -308,6 +312,7 @@ export function PresentationEdit({
         setScope('all');
         explicitlyRead.current = snap;
         setSnapshot(snap);
+        setOutcome(undefined);
         setProposal(undefined);
         setNeedsRead(false);
         setConfirmed(false);
@@ -516,7 +521,9 @@ export function PresentationEdit({
       true,
     );
   }
-  function finishWrite(fresh: PresentationSnapshot | void) {
+  function finishWrite(plan: EditProposal, result: AppliedEdit) {
+    const fresh = result.snapshot;
+    setOutcome(editOutcome(snapshot!, plan, result));
     // Only an explicit read authorizes sending this scope to the model. A local
     // cross-slide command may have read a wider range solely for its preview.
     const ready = !!fresh && fresh.scope === explicitlyRead.current?.scope;
@@ -542,19 +549,19 @@ export function PresentationEdit({
       const images = Object.fromEntries(
         visualContext.materials.filter((m) => m.image).map((m) => [m.id, m.image!.data]),
       );
-      let fresh: PresentationSnapshot | void;
+      let result: AppliedEdit;
       try {
-        fresh = await access.apply(snapshot, selected, images);
+        result = await access.apply(snapshot, selected, images);
       } catch (error) {
-        // Keep unsupported edits selectable so they can be omitted or refined. A stale
-        // snapshot or a possibly partial write still requires a fresh read.
+        // Keep a proposal of which nothing was written, so that edits can be omitted or refined.
+        // A stale snapshot or a possibly partial write still requires a fresh read.
         if (!(error instanceof UnsupportedEditError)) setNeedsRead(true);
         throw error;
       }
-      const ready = finishWrite(fresh);
+      const ready = finishWrite(selected, result);
       if (card) {
         // The card is done; the next request in the box reads the slides again.
-        setApplied({ count, summary });
+        setApplied({ count: count - result.left.length, summary });
         return;
       }
       notify(
@@ -759,7 +766,8 @@ export function PresentationEdit({
                 if (!working) {
                   if (!access) return;
                   setNeedsRead(true);
-                  finishWrite(await access.apply(snapshot, slideThemeEdits(snapshot, style)));
+                  const edits = slideThemeEdits(snapshot, style);
+                  finishWrite(edits, await access.apply(snapshot, edits));
                   return;
                 }
                 const previous = working;
@@ -1115,8 +1123,8 @@ export function PresentationEdit({
                 </div>
                 <p className="field-help">
                   {t(
-                    '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，回读无法确认时会提示。',
-                    'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts and report unverified changes.',
+                    '标题 30 磅，正文 20 磅；保留页脚与原字体。选择新字体时，混合字体会统一；中文或缺失字体可能由 Office 替换，应用后会列出。',
+                    'Titles use 30 pt and body text 20 pt. Footers and original fonts are preserved unless you select a font. Mixed fonts will then be unified. Office may substitute missing fonts; they are listed after you apply.',
                   )}
                 </p>
                 <button
@@ -1236,6 +1244,7 @@ export function PresentationEdit({
         </section>
       )}
       {card && applied && !proposal && <p className="ppt-applied">{applied.summary}</p>}
+      {!proposal && outcome && <OutcomeNotes outcome={outcome} />}
       {!card && !waiting && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(
@@ -1428,13 +1437,13 @@ export function PresentationEdit({
                           <dt>{PATCH_LABELS[key]}</dt>
                           <dd>
                             <span className="change-before">
-                              {displayChange(
+                              {displayValue(
                                 originalValue(shape, key),
                                 t('混合样式', 'Mixed formatting'),
                               )}
                             </span>
                             <span className="change-after">
-                              {displayChange(
+                              {displayValue(
                                 (patch as unknown as Record<string, unknown>)[key],
                                 t('（清空）', '(clear)'),
                               )}

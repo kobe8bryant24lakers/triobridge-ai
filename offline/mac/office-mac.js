@@ -669,6 +669,50 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
     snapshot: { scope, slides, slideIds, selectedShapeIds, skipped, size: pptPageSize(doc) },
   };
 }
+// A model writes \n. PowerPoint has \r between paragraphs and \v within one.
+function pptLines(text) {
+  return String(text == null ? '' : text).replace(/\r\n?|\v/g, '\n');
+}
+// Why a change can't be made any more. An object is only a number in the pile here, and one taken
+// out from under it changes that. So it has to be recognisable: by its words and its place, or by
+// either one while the pile is as it was.
+function pptConflict(p, before, pile, shapes) {
+  const found = shapes[Number(p.shapeId) - 1];
+  if (!found) return 'deleted';
+  const kinds = (list) => JSON.stringify(list.slice(0, pile.length).map((s) => [s.name, s.type])),
+    words = pptLines(found.text) === pptLines(before.text),
+    place = found.left === before.left && found.top === before.top;
+  if (found.name !== before.name || found.type !== before.type) return 'changed';
+  if (kinds(shapes) === kinds(pile) ? !words && !place : !words || !place) return 'changed';
+  // Words edited since are never overwritten, unless they are the ones asked for.
+  return p.text === undefined || words || pptLines(found.text) === pptLines(p.text)
+    ? undefined
+    : 'changed';
+}
+function pptChange(obj, p, undo) {
+  const r = obj.textFrame.textRange;
+  function set(target, key, v) {
+    const old = target[key]();
+    target[key] = v;
+    undo.push(() => {
+      target[key] = old;
+    });
+  }
+  if (p.text !== undefined) set(r, 'content', p.text);
+  if (p.fontName !== undefined) set(r.font, 'fontName', p.fontName);
+  if (p.fontSize !== undefined) set(r.font, 'fontSize', p.fontSize);
+  if (p.bold !== undefined) set(r.font, 'bold', p.bold);
+  if (p.fontColor !== undefined)
+    set(
+      r.font,
+      'fontColor',
+      [1, 3, 5].map((i) => parseInt(p.fontColor.slice(i, i + 2), 16)),
+    );
+  if (p.alignment !== undefined)
+    set(r.paragraphFormat, 'alignment', 'paragraph align ' + p.alignment.toLowerCase());
+  for (const key of ['left', 'top', 'width', 'height'])
+    if (p[key] !== undefined) set(obj, key === 'left' ? 'leftPosition' : key, p[key]);
+}
 // What the snapshot leaves out, for slides that are made again: their tables' cells and the theme's
 // colours. What PowerPoint won't say is left out, and nothing is changed.
 function pptTable(shape) {
@@ -725,7 +769,7 @@ function powerpoint(a, q) {
     a.activate();
     return;
   }
-  if (q.op === 'presentation') return pptSnapshot(a, q.scope);
+  if (q.op === 'presentation') return pptSnapshot(a, q.scope, q.ids);
   if (q.op === 'presentationCopy') {
     const current = a.activePresentation,
       path = String(current.fullName());
@@ -779,15 +823,16 @@ function powerpoint(a, q) {
     return;
   }
   if (q.op !== 'edit') fail('该操作不适用于此 PowerPoint 入口。');
-  // The presentation, then the slides the proposal was made from, read by ID with the deck's
-  // slide order and size, must be as they were. What is selected now does not matter.
-  const now = pptSnapshot(a, q.snapshot.scope, q.snapshot.slides.map((s) => s.id), q.guard);
-  same(q.guard, now.guard);
-  same(
-    [q.snapshot.slideIds, q.snapshot.size, q.snapshot.slides],
-    [now.snapshot.slideIds, now.snapshot.size, now.snapshot.slides],
-    SLIDES_CHANGED,
-  );
+  // The slides the proposal was made from, read by ID. What is selected now does not matter, nor
+  // does anything else that changed since, except the words the proposal would overwrite.
+  const reviewed = q.snapshot.slides,
+    now = pptSnapshot(
+      a,
+      q.snapshot.scope,
+      reviewed.map((s) => s.id),
+      q.guard,
+    );
+  same(q.snapshot.size, now.snapshot.size, SLIDES_CHANGED);
   if (q.proposal.slideOrder) fail('请在 PowerPoint 中调整页面顺序。');
   const namedDoc = a.presentations.byName(q.guard[0]);
   same(q.guard, documentKey(namedDoc));
@@ -808,54 +853,38 @@ function powerpoint(a, q) {
       fail('请通过 PPTX 工作副本处理图片或模板背景。');
     return { target, fill };
   });
-  const rollback = [];
-  function set(obj, key, v) {
-    const old = obj[key]();
-    obj[key] = v;
-    rollback.push(() => {
-      obj[key] = old;
-    });
+  const left = [],
+    changes = [];
+  for (const p of q.proposal.changes) {
+    const slideOf = (view) => view.find((s) => s.id === p.slideId),
+      before = slideOf(reviewed).shapes.find((s) => s.id === p.shapeId),
+      why = pptConflict(p, before, slideOf(reviewed).shapes, slideOf(now.snapshot.slides).shapes);
+    if (why) left.push({ slideId: p.slideId, shapeId: p.shapeId, why });
+    else changes.push(p);
   }
-  try {
-    for (const task of backgrounds) {
-      const slide = namedDoc.slides[task.target.index];
-      rollback.push(() => pptSetBackground(a, slide, task.target.background));
+  if (left.length && !changes.length && !backgrounds.length) fail(SLIDES_CHANGED);
+  for (const task of backgrounds) {
+    const slide = namedDoc.slides[task.target.index];
+    try {
       pptSetBackground(a, slide, task.fill);
       same(task.fill, pptBackground(slide));
+    } catch (_) {
+      optional(() => pptSetBackground(a, slide, task.target.background), null);
+      left.push({ slideId: task.target.id, why: 'refused' });
     }
-    for (const p of q.proposal.changes) {
-      const slide = now.snapshot.slides.find((s) => s.id === p.slideId),
-        shape = slide && slide.shapes.find((s) => s.id === p.shapeId);
-      if (!shape) fail('页面对象已变化。');
-      const obj = namedDoc.slides[slide.index].shapes[Number(shape.id) - 1],
-        r = obj.textFrame.textRange;
-      if (p.text !== undefined) set(r, 'content', p.text);
-      if (p.fontName !== undefined) set(r.font, 'fontName', p.fontName);
-      if (p.fontSize !== undefined) set(r.font, 'fontSize', p.fontSize);
-      if (p.bold !== undefined) set(r.font, 'bold', p.bold);
-      if (p.fontColor !== undefined)
-        set(
-          r.font,
-          'fontColor',
-          [1, 3, 5].map((i) => parseInt(p.fontColor.slice(i, i + 2), 16)),
-        );
-      if (p.alignment !== undefined)
-        set(r.paragraphFormat, 'alignment', 'paragraph align ' + p.alignment.toLowerCase());
-      for (const key of ['left', 'top', 'width', 'height'])
-        if (p[key] !== undefined) set(obj, key === 'left' ? 'leftPosition' : key, p[key]);
-    }
-  } catch (e) {
-    let failed = false;
-    for (const undo of rollback.reverse()) {
-      try {
-        undo();
-      } catch (_) {
-        failed = true;
-      }
-    }
-    if (failed) fail('部分改动需要在 PowerPoint 中撤销，请检查目标页面。');
-    throw e;
   }
+  for (const p of changes) {
+    const { index } = now.snapshot.slides.find((s) => s.id === p.slideId),
+      undo = [];
+    try {
+      pptChange(namedDoc.slides[index].shapes[Number(p.shapeId) - 1], p, undo);
+    } catch (_) {
+      // This object is put back and left out. The others go on.
+      for (const back of undo.reverse()) optional(back, null);
+      left.push({ slideId: p.slideId, shapeId: p.shapeId, why: 'refused' });
+    }
+  }
+  return { left };
 }
 function run() {
   try {

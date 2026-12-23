@@ -109,6 +109,27 @@ describe('post-generation editing', () => {
     expect(applyDraft).not.toHaveBeenCalled();
     expect(insert).not.toHaveBeenCalled();
   });
+  it('says how many objects a theme didn’t reach', async () => {
+    const user = userEvent.setup(),
+      host = createDemoPresentation(vi.fn()),
+      r = runtime('');
+    vi.spyOn(host, 'apply').mockResolvedValue({
+      left: [
+        { slideId: 'demo-1', shapeId: 'title', why: 'refused' },
+        { slideId: 'demo-1', shapeId: 'body', why: 'refused' },
+      ],
+      differs: [],
+    });
+    render(
+      <ThemeDesigner runtime={r} samples={[{ title: '生成页' }]} host={host} onApply={vi.fn()} />,
+    );
+    await user.click(screen.getByRole('button', { name: '换主题' }));
+    await user.click(screen.getByRole('button', { name: '应用到现有演示稿…' }));
+    await user.click(screen.getByRole('button', { name: '应用主题' }));
+    expect(r.notify).toHaveBeenCalledWith(
+      expect.stringMatching(/^已将主题「.+」应用到当前演示稿的 1 页。有 2 个对象没有应用。$/),
+    );
+  });
   it('applies only approved edits on one slide, and surfaces missing evidence', async () => {
     const u = userEvent.setup(),
       apply = vi.fn(),

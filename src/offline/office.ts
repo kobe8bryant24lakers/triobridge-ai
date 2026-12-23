@@ -3,9 +3,11 @@ import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
 import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
+import { inBreaksOf, nothingTaken, outcome, shapeOf } from '../presentation/apply-check';
 import { bytes64 } from '../presentation/package-xml';
 import { validateEdit } from '../presentation/editing';
 import type {
+  LeftChange,
   PresentationInsertTarget,
   PresentationSnapshot,
   SlideDetails,
@@ -16,6 +18,12 @@ interface BoundSlides {
   token: string;
   documentId: string;
   snapshot: PresentationSnapshot;
+}
+/** What the helper left out, and the slides afterwards: with a token while they are still the ones
+    selected, and only to look at otherwise. */
+interface EditResult extends Partial<BoundSlides> {
+  left?: LeftChange[];
+  after?: PresentationSnapshot;
 }
 interface BoundPlace {
   token: string;
@@ -158,15 +166,31 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
           },
           async apply(snapshot, proposal) {
             const checked = validateEdit(proposal, snapshot);
-            const next = await call<BoundSlides | null>('edit', {
+            // Here PowerPoint's paragraphs end in \r.
+            const changes = checked.changes.map((patch) =>
+              patch.text === undefined
+                ? patch
+                : {
+                    ...patch,
+                    text: inBreaksOf(shapeOf(snapshot, patch)?.text ?? '', patch.text, '\r'),
+                  },
+            );
+            const next = await call<EditResult | null>('edit', {
               token: slideTokens.get(snapshot)?.token,
-              proposal: checked,
+              proposal: { ...checked, changes },
               refresh: true,
             });
-            if (next?.snapshot) {
-              slideTokens.set(next.snapshot, next);
-              return next.snapshot;
-            }
+            if (next?.snapshot) slideTokens.set(next.snapshot, next as BoundSlides);
+            const left = [...(next?.left ?? [])];
+            const after = next?.snapshot ?? next?.after;
+            const out = new Set(left.map(({ slideId, shapeId }) => `${slideId}/${shapeId}`));
+            const written = changes.filter((p) => !out.has(`${p.slideId}/${p.shapeId}`));
+            const made = after && outcome(written, snapshot, after);
+            if (made) left.push(...made.left);
+            const asked =
+              changes.length + (checked.actions?.length ?? 0) + (checked.slideOrder ? 1 : 0);
+            if (asked && left.length === asked) throw nothingTaken();
+            return { snapshot: next?.snapshot, left, differs: made?.differs ?? [] };
           },
           async prepareInsert(position) {
             const result = await call<BoundPlace>(
