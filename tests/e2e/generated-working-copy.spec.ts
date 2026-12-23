@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { buildDeck, chooseApp, expectMoreTools, openMoreTools } from './shell-helpers';
+import { buildDeck, chooseApp, expectMoreTools, openMoreTools, thumbnail } from './shell-helpers';
 
 test('edit a generated working copy twice, keep other sessions, and download the reviewed slides', async ({
   page,
@@ -17,7 +17,7 @@ test('edit a generated working copy twice, keep other sessions, and download the
   await page.getByLabel('修改后的文字').fill('宿主中等待预览的文字');
   await button('返回对话').click();
   const deck = await buildDeck(page, '做一份 3 页的季度项目复盘');
-  await deck.getByRole('button', { name: '下一页', exact: true }).click();
+  await thumbnail(deck, 2).click();
   // Editing a working copy sits behind the deck's split button.
   const editWorkingCopy = async () => {
     await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();

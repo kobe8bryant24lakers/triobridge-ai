@@ -51,7 +51,9 @@ import { ThemeDesigner, themeSamples } from './ThemeDesigner';
 import { slideThemeEdits } from '../presentation/design-themes';
 import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optimization';
 import { MessageBar } from '../ui/MessageBar';
-import { InsertBar } from './presentation/InsertBar';
+import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
+import { plainFrame, type CardFrame } from './presentation/card-frame';
+import { ToolSheet } from './presentation/ToolSheet';
 
 function displayChange(value: unknown, empty: string) {
   if (typeof value === 'number')
@@ -95,6 +97,7 @@ export function PresentationEdit({
   entry,
   handle,
   onStatus,
+  frame = plainFrame,
   target = 'open',
 }: PresentationRuntime & {
   initialCopy?: WorkingPresentation;
@@ -106,6 +109,8 @@ export function PresentationEdit({
   entry?: { words: string; snapshot: PresentationSnapshot };
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /** Puts a card's parts in the card around it. */
+  frame?: CardFrame;
   /**
    * On a page, what it edits: the open presentation (More tools › 页面工具), or working copies
    * only, opened from a PPTX or the open deck, or given as `initialCopy` (› 工作副本).
@@ -624,7 +629,101 @@ export function PresentationEdit({
   useEffect(() => {
     if (status) onStatus?.(status);
   }, [statusKey]);
-  return (
+  // Applying the proposal: the page's pinned bar, or the card's footer.
+  const backup = !working &&
+    access?.capabilities.backup && {
+      label: t('下载原稿备份', 'Download original backup'),
+      icon: <Download size={16} />,
+      disabled: busy,
+      onClick: () =>
+        void run(t('导出原稿备份', 'Exporting a backup'), async () => {
+          downloadBlob(
+            await access.backup(),
+            t('TrioBridge-原稿备份.pptx', 'TrioBridge-Original.pptx'),
+          );
+          notify(
+            t(
+              '已请求下载原稿备份，请确认文件已保存。',
+              'The backup download was requested. Check that the file was saved.',
+            ),
+          );
+        }),
+    };
+  const bar: InsertBarProps | undefined = proposal &&
+    snapshot && {
+      label: t('应用改动', 'Apply changes'),
+      note:
+        selectedCount > 0 &&
+        (working
+          ? t(
+              `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
+              `Apply to ${slideWord} ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
+            )
+          : t(
+              `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
+              `Apply to ${slideWord} ${ranges.join(', ')} in the open PowerPoint presentation.`,
+            )),
+      // A card keeps one row of buttons: the backup is behind the main one's arrow.
+      secondary: (!card && backup) || undefined,
+      alternatives:
+        card && backup
+          ? [
+              {
+                kind: 'item',
+                id: 'backup',
+                label: backup.label,
+                icon: backup.icon,
+                disabled: backup.disabled,
+                onSelect: backup.onClick,
+              },
+            ]
+          : undefined,
+      menuLabel: t('更多操作', 'More actions'),
+      primary: {
+        label: t(
+          `应用所选 ${selectedCount} 项改动`,
+          `Apply ${englishCount(selectedCount, 'selected change')}`,
+        ),
+        disabled: busy || confirmed || outdated || selectedCount === 0,
+        onClick: (event) => {
+          if (confirmApply) {
+            applyFrom.current = event.currentTarget;
+            setConfirmed(true);
+          } else void apply();
+        },
+      },
+      children: confirmed && !outdated && (
+        <div className="ppt-confirm">
+          <p>
+            {actionSelection.size
+              ? t(
+                  `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
+                  `Apply ${englishCount(selectedCount, 'selected edit')} to the ${working ? 'working copy' : 'open presentation'}?`,
+                )
+              : t(
+                  `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
+                  `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
+                )}
+          </p>
+          <div className="button-row">
+            <button className="primary" disabled={busy} onClick={() => void apply()}>
+              {t('确认应用改动', 'Confirm changes')}
+            </button>
+            <button
+              className="secondary"
+              disabled={busy}
+              onClick={() => {
+                setConfirmed(false);
+                requestAnimationFrame(() => applyFrom.current?.focus());
+              }}
+            >
+              {t('返回检查', 'Back to review')}
+            </button>
+          </div>
+        </div>
+      ),
+    };
+  const flow = (
     <div className="ppt-flow" ref={flowTop}>
       {!card && snapshot && (
         <div className="ppt-toolbar" role="group" aria-label={t('页面工具', 'Slide tools')}>
@@ -679,10 +778,10 @@ export function PresentationEdit({
               aria-expanded={layoutOpen}
               onClick={() => setLayoutOpen(!layoutOpen)}
             >
-              {t('优化布局', 'Optimize layout')}
+              {t('布局', 'Layout')}
             </button>
             {layoutOpen && (
-              <div className="theme-sheet">
+              <ToolSheet>
                 <div className="ppt-field-grid">
                   <label>
                     {t('布局范围', 'Layout scope')}
@@ -733,7 +832,7 @@ export function PresentationEdit({
                 >
                   {t('预览布局改动', 'Preview layout changes')}
                 </button>
-              </div>
+              </ToolSheet>
             )}
           </div>
           {!(working || access?.capabilities.backgrounds) && (
@@ -1406,89 +1505,10 @@ export function PresentationEdit({
                   'Rewriting can change local formatting. Applying one font replaces mixed styles. Save a backup first. Use Office Undo to revert.',
                 )}
           </p>
-          <InsertBar
-            label={t('应用改动', 'Apply changes')}
-            note={
-              selectedCount > 0 &&
-              (working
-                ? t(
-                    `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
-                    `Apply to ${slideWord} ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
-                  )
-                : t(
-                    `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
-                    `Apply to ${slideWord} ${ranges.join(', ')} in the open PowerPoint presentation.`,
-                  ))
-            }
-            download={
-              !working && access?.capabilities.backup
-                ? {
-                    label: t('下载原稿备份', 'Download original backup'),
-                    icon: <Download size={16} />,
-                    disabled: busy,
-                    onClick: () =>
-                      void run(t('导出原稿备份', 'Exporting a backup'), async () => {
-                        downloadBlob(
-                          await access.backup(),
-                          t('TrioBridge-原稿备份.pptx', 'TrioBridge-Original.pptx'),
-                        );
-                        notify(
-                          t(
-                            '已请求下载原稿备份，请确认文件已保存。',
-                            'The backup download was requested. Check that the file was saved.',
-                          ),
-                        );
-                      }),
-                  }
-                : undefined
-            }
-            primary={{
-              label: t(
-                `应用所选 ${selectedCount} 项改动`,
-                `Apply ${englishCount(selectedCount, 'selected change')}`,
-              ),
-              disabled: busy || confirmed || outdated || selectedCount === 0,
-              onClick: (event) => {
-                if (confirmApply) {
-                  applyFrom.current = event.currentTarget;
-                  setConfirmed(true);
-                } else void apply();
-              },
-            }}
-          >
-            {confirmed && !outdated && (
-              <div className="ppt-confirm">
-                <p>
-                  {actionSelection.size
-                    ? t(
-                        `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
-                        `Apply ${englishCount(selectedCount, 'selected edit')} to the ${working ? 'working copy' : 'open presentation'}?`,
-                      )
-                    : t(
-                        `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
-                        `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
-                      )}
-                </p>
-                <div className="button-row">
-                  <button className="primary" disabled={busy} onClick={() => void apply()}>
-                    {t('确认应用改动', 'Confirm changes')}
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmed(false);
-                      requestAnimationFrame(() => applyFrom.current?.focus());
-                    }}
-                  >
-                    {t('返回检查', 'Back to review')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </InsertBar>
+          {!card && bar && <InsertBar {...bar} />}
         </section>
       )}
     </div>
   );
+  return card ? frame({ bar, children: flow }) : flow;
 }

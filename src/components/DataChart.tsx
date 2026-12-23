@@ -25,7 +25,8 @@ import {
 } from '../core/editing-conversation';
 import { EditingConversation } from './EditingConversation';
 import { MessageBar } from '../ui/MessageBar';
-import { InsertBar } from './presentation/InsertBar';
+import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
+import { plainFrame, type CardFrame } from './presentation/card-frame';
 
 export function DataChart({
   context,
@@ -41,6 +42,7 @@ export function DataChart({
   entry,
   handle,
   onStatus,
+  frame = plainFrame,
 }: PresentationRuntime & {
   /** The sources picker, shown first in the inputs. */
   sources?: ReactNode;
@@ -50,6 +52,8 @@ export function DataChart({
   entry?: { words: string; source: string; pasted: string };
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /** Puts a card's parts in the card around it. */
+  frame?: CardFrame;
 }) {
   const card = variant === 'card';
   const tables = allTables(context),
@@ -553,7 +557,106 @@ export function DataChart({
       )}
     </section>
   );
-  return (
+  // Using the chart: the page's pinned bar, or the card's footer.
+  const download = {
+    label: t('下载图表 PPT', 'Download chart slide'),
+    icon: <Download size={16} />,
+    disabled: busy || !title.trim(),
+    onClick: () => void exportChart('download'),
+  };
+  const insert: InsertBarProps['primary'] | false = Boolean(access?.capabilities.insert) && {
+    label:
+      inserted === fingerprint
+        ? t('已尝试插入，请检查末尾', 'Insertion attempted. Check the last slide.')
+        : t('插入可编辑图表', 'Insert editable chart'),
+    disabled: busy || !title.trim() || inserted === fingerprint,
+    onClick: (event) => {
+      // A card appends at once (decision P2-2).
+      if (card) {
+        void exportChart('insert');
+        return;
+      }
+      insertFrom.current = event.currentTarget;
+      void reviewInsertion();
+    },
+  };
+  const bar: InsertBarProps | undefined = parsed.table &&
+    parsed.data && {
+      label: t('使用这张图表', 'Use this chart'),
+      // A card keeps one row of buttons: the download is behind the main one's arrow.
+      secondary: card ? undefined : download,
+      primary: insert || (card ? download : undefined),
+      alternatives:
+        card && insert
+          ? [
+              {
+                kind: 'item',
+                id: 'download',
+                label: download.label,
+                icon: download.icon,
+                disabled: download.disabled,
+                onSelect: download.onClick,
+              },
+            ]
+          : undefined,
+      menuLabel: t('更多使用方式', 'More ways to use this chart'),
+      children: (
+        <>
+          {!card && access?.capabilities.insert && (
+            <label className="field-label ppt-insert-after">
+              {t('插在第几页之后', 'Insert after slide')}
+              <input
+                type="number"
+                min={1}
+                value={after}
+                disabled={busy}
+                placeholder={t('默认在末尾', 'End of deck by default')}
+                onChange={(e) => {
+                  setAfter(e.target.value);
+                  setConfirm(false);
+                  setLocation(undefined);
+                }}
+              />
+            </label>
+          )}
+          {confirm && (
+            <div className="ppt-confirm">
+              <p>
+                {location
+                  ? t(
+                      `在第 ${after} 页后新增 1 页可编辑图表。`,
+                      `Insert one editable chart after slide ${after}.`,
+                    )
+                  : t(
+                      '在当前演示稿末尾新增 1 页图表。图表可继续编辑，原有页面保留。',
+                      'Append one editable chart slide to the end of the current deck.',
+                    )}
+              </p>
+              <div className="button-row">
+                <button
+                  className="primary"
+                  disabled={busy}
+                  onClick={() => void exportChart('insert')}
+                >
+                  {t('确认插入图表页', 'Confirm chart insertion')}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirm(false);
+                    requestAnimationFrame(() => insertFrom.current?.focus());
+                  }}
+                >
+                  {t('返回预览', 'Back to preview')}
+                </button>
+              </div>
+            </div>
+          )}
+        </>
+      ),
+    };
+  const flow = (
     <div className="ppt-flow">
       {!card && settings}
       {card && !(parsed.table && parsed.data) && parsed.error && (
@@ -628,89 +731,10 @@ export function DataChart({
               {settings}
             </details>
           )}
-          <InsertBar
-            label={t('使用这张图表', 'Use this chart')}
-            download={{
-              label: t('下载图表 PPT', 'Download chart slide'),
-              icon: <Download size={16} />,
-              disabled: busy || !title.trim(),
-              onClick: () => void exportChart('download'),
-            }}
-            primary={
-              access?.capabilities.insert
-                ? {
-                    label:
-                      inserted === fingerprint
-                        ? t('已尝试插入，请检查末尾', 'Insertion attempted. Check the last slide.')
-                        : t('插入可编辑图表', 'Insert editable chart'),
-                    disabled: busy || !title.trim() || inserted === fingerprint,
-                    onClick: (event) => {
-                      // A card appends at once (decision P2-2).
-                      if (card) {
-                        void exportChart('insert');
-                        return;
-                      }
-                      insertFrom.current = event.currentTarget;
-                      void reviewInsertion();
-                    },
-                  }
-                : undefined
-            }
-          >
-            {!card && access?.capabilities.insert && (
-              <label className="field-label ppt-insert-after">
-                {t('插在第几页之后', 'Insert after slide')}
-                <input
-                  type="number"
-                  min={1}
-                  value={after}
-                  disabled={busy}
-                  placeholder={t('默认在末尾', 'End of deck by default')}
-                  onChange={(e) => {
-                    setAfter(e.target.value);
-                    setConfirm(false);
-                    setLocation(undefined);
-                  }}
-                />
-              </label>
-            )}
-            {confirm && (
-              <div className="ppt-confirm">
-                <p>
-                  {location
-                    ? t(
-                        `在第 ${after} 页后新增 1 页可编辑图表。`,
-                        `Insert one editable chart after slide ${after}.`,
-                      )
-                    : t(
-                        '在当前演示稿末尾新增 1 页图表。图表可继续编辑，原有页面保留。',
-                        'Append one editable chart slide to the end of the current deck.',
-                      )}
-                </p>
-                <div className="button-row">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void exportChart('insert')}
-                  >
-                    {t('确认插入图表页', 'Confirm chart insertion')}
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirm(false);
-                      requestAnimationFrame(() => insertFrom.current?.focus());
-                    }}
-                  >
-                    {t('返回预览', 'Back to preview')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </InsertBar>
+          {!card && bar && <InsertBar {...bar} />}
         </section>
       )}
     </div>
   );
+  return card ? frame({ bar, children: flow }) : flow;
 }

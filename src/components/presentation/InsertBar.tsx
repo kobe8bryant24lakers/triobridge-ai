@@ -9,27 +9,30 @@ export interface InsertBarProps {
   label: string;
   /** Where the main action puts the result. */
   note?: ReactNode;
-  download?: { label: string; icon: ReactNode; onClick: () => void; disabled: boolean };
+  /** One more action beside the main one, such as 下载完整 PPT. */
+  secondary?: { label: string; icon?: ReactNode; onClick: () => void; disabled: boolean };
   primary?: {
     label: string;
     icon?: ReactNode;
     onClick: (event: MouseEvent<HTMLButtonElement>) => void;
     disabled: boolean;
+    /** The id of what says why it can't be used. */
+    describedBy?: string;
   };
   /** The other ways to use the result, behind the split button's chevron. Without them,
       the main action is a plain button. */
   alternatives?: MenuEntry[];
   menuLabel?: string;
   toggleRef?: RefObject<HTMLButtonElement | null>;
-  /** A confirmation shown above the actions. */
+  /** Above the actions: a confirmation, or what keeps the main one from running. */
   children?: ReactNode;
 }
 
-/** The pinned bar that ends a PowerPoint result: a note, Download and the main action. */
+/** The pinned bar that ends a PowerPoint result on a page: a note and its actions. */
 export function InsertBar({
   label,
   note,
-  download,
+  secondary,
   primary,
   alternatives = [],
   menuLabel = '',
@@ -48,14 +51,14 @@ export function InsertBar({
       <div className="ppt-insert-bar__row">
         {note && <p className="ppt-insert-bar__note">{note}</p>}
         <div className="ppt-insert-bar__actions">
-          {download && (
+          {secondary && (
             <Button
               variant={primary ? 'secondary' : 'primary'}
-              icon={download.icon}
-              onClick={download.onClick}
-              disabled={download.disabled}
+              icon={secondary.icon}
+              onClick={secondary.onClick}
+              disabled={secondary.disabled}
             >
-              {download.label}
+              {secondary.label}
             </Button>
           )}
           {primary && (
@@ -64,6 +67,7 @@ export function InsertBar({
               icon={primary.icon}
               onClick={primary.onClick}
               disabled={primary.disabled}
+              describedBy={primary.describedBy}
               menuLabel={menuLabel}
               entries={alternatives}
               toggleRef={toggleRef}

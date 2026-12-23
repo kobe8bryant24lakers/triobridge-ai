@@ -1,5 +1,5 @@
 import { createRef, useState } from 'react';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Filmstrip } from '../src/components/presentation/Filmstrip';
@@ -72,6 +72,8 @@ describe('Filmstrip', () => {
     expect(buttons).toHaveLength(3);
     expect(buttons[0]).toHaveAttribute('aria-current', 'true');
     expect(buttons[0]).toHaveAccessibleName('第 1 页：标题');
+    // One Tab stop: the slide shown.
+    expect(buttons.map((button) => button.tabIndex)).toEqual([0, -1, -1]);
     buttons[0].focus();
     await userEvent.keyboard('{ArrowRight}');
     expect(onSelect).toHaveBeenLastCalledWith(1);
@@ -93,7 +95,7 @@ describe('InsertBar', () => {
       <InsertBar
         label="使用这份草稿"
         note="插入时以 PowerPoint 中选中的页为准，之后的页面顺延。"
-        download={{ label: '下载完整 PPT', icon: <span />, onClick: vi.fn(), disabled: false }}
+        secondary={{ label: '下载完整 PPT', icon: <span />, onClick: vi.fn(), disabled: false }}
         primary={{ label: '插入到选中页后', onClick: vi.fn(), disabled: false }}
         alternatives={[{ kind: 'item', id: 'end', label: '插入当前演示稿末尾', onSelect: vi.fn() }]}
         menuLabel="更多使用方式"
@@ -112,18 +114,23 @@ describe('InsertBar', () => {
 });
 
 describe('SlideInspector', () => {
-  it('is an open disclosure in the pane', async () => {
-    const { container } = render(
-      <SlideInspector title="修改第 1 页">
+  it('is a disclosure in the pane, kept open or closed by its owner', async () => {
+    const onOpen = vi.fn();
+    const inspector = (open: boolean) => (
+      <SlideInspector title="修改第 1 页" note="标题、备注" open={open} onOpen={onOpen}>
         <button type="button">移除此页</button>
-      </SlideInspector>,
+      </SlideInspector>
     );
+    const { container, rerender } = render(inspector(false));
     const details = container.querySelector('details')!;
-    expect(details).toHaveAttribute('open');
-    expect(screen.getByRole('heading', { name: '修改第 1 页' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '移除此页' })).toBeInTheDocument();
-    await userEvent.click(container.querySelector('summary')!);
     expect(details).not.toHaveAttribute('open');
+    expect(screen.getByRole('heading', { name: '修改第 1 页' })).toBeInTheDocument();
+    expect(screen.getByText('标题、备注')).toBeInTheDocument();
+    await userEvent.click(container.querySelector('summary')!);
+    await waitFor(() => expect(onOpen).toHaveBeenLastCalledWith(true));
+    rerender(inspector(true));
+    expect(details).toHaveAttribute('open');
+    expect(screen.getByRole('button', { name: '移除此页' })).toBeInTheDocument();
   });
 
   it('is a section on desktop', () => {
@@ -134,7 +141,7 @@ describe('SlideInspector', () => {
       removeEventListener: () => {},
     }));
     render(
-      <SlideInspector title="修改第 1 页">
+      <SlideInspector title="修改第 1 页" open={false} onOpen={vi.fn()}>
         <button type="button">移除此页</button>
       </SlideInspector>,
     );

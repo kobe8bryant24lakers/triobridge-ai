@@ -61,6 +61,8 @@ const previewTitles = () =>
   within(screen.getByRole('combobox', { name: '预览页面' }))
     .getAllByRole('option')
     .map((option) => option.textContent);
+const build = () => screen.getByRole('button', { name: /^按规划生成 \d+ 页$/ });
+const planRow = (n: number) => screen.getByRole('button', { name: new RegExp(`^第 ${n} 页 `) });
 const userMessage = (messages: ChatMessage[]) =>
   String(messages.find((message) => message.role === 'user')!.content);
 
@@ -69,8 +71,9 @@ describe('planning slides before building the deck', () => {
     const { request } = setup([planJson(), deckJson()]);
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
     await waitFor(() => expect(screen.getByRole('heading', { name: '页面规划' })).toHaveFocus());
+    await userEvent.click(planRow(2));
     fireEvent.change(screen.getByLabelText('第 2 页结论'), { target: { value: '我的结论' } });
-    await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
+    await userEvent.click(build());
     expect(userMessage(request.mock.calls[1][0])).toContain('"plan"');
     expect(request.mock.calls[1][3]).toBe('presentation-deck');
     expect(previewTitles()).toEqual(['1. 开场结论', '2. 我的结论', '3. 行动结论']);
@@ -81,29 +84,28 @@ describe('planning slides before building the deck', () => {
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
     fireEvent.change(screen.getByLabelText('生成页数'), { target: { value: '5' } });
     expect(screen.getByText(/规划后素材或要求有变化/)).toBeInTheDocument();
-    const build = screen.getByRole('button', { name: '按规划生成整套 PPT' });
-    expect(build).toBeEnabled();
-    await userEvent.click(build);
+    expect(build()).toBeEnabled();
+    await userEvent.click(build());
     expect(previewTitles()).toHaveLength(3);
   });
 
   it('keeps the plan and the earlier deck when a build breaks the plan', async () => {
     const { notify } = setup([planJson(), deckJson(), deckJson(['cover', 'closing', 'closing'])]);
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
-    await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
-    await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
+    await userEvent.click(build());
+    await userEvent.click(build());
     expect(notify).toHaveBeenLastCalledWith(expect.stringContaining('第 2 页'));
     expect(previewTitles()).toEqual(['1. 开场结论', '2. 依据结论', '3. 行动结论']);
-    expect(screen.getByLabelText('第 2 页结论')).toHaveValue('依据结论');
+    expect(planRow(2)).toHaveTextContent('依据结论');
   });
 
   it('plans again and restores the previous plan', async () => {
     setup([planJson(['一', '二', '三']), planJson(['甲', '乙', '丙'])]);
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
     await userEvent.click(screen.getByRole('button', { name: '重新规划' }));
-    expect(screen.getByLabelText('第 1 页结论')).toHaveValue('甲');
+    expect(planRow(1)).toHaveTextContent('甲');
     await userEvent.click(screen.getByRole('button', { name: '恢复上一版规划' }));
-    expect(screen.getByLabelText('第 1 页结论')).toHaveValue('一');
+    expect(planRow(1)).toHaveTextContent('一');
   });
 
   it('leaves one-step generation unchanged', async () => {
@@ -117,9 +119,8 @@ describe('planning slides before building the deck', () => {
   it('keeps the plan in a collapsed section after building', async () => {
     setup([planJson(), deckJson()]);
     await userEvent.click(screen.getByRole('button', { name: '规划页面' }));
-    await userEvent.click(screen.getByRole('button', { name: '按规划生成整套 PPT' }));
-    const summary = screen.getByText('页面规划（3 页）');
-    expect(summary.tagName).toBe('SUMMARY');
-    expect(summary.closest('details')).not.toHaveAttribute('open');
+    await userEvent.click(build());
+    const summary = screen.getByText('页面规划（3 页）').closest('summary')!;
+    expect(summary.parentElement).not.toHaveAttribute('open');
   });
 });

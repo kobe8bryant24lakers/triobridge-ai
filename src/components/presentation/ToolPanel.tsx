@@ -1,6 +1,7 @@
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { Button } from '../../ui/Button';
 import { ChevronDown } from '../../ui/icons';
+import { ToolSheet } from './ToolSheet';
 
 export interface ToolPanelProps {
   id: string;
@@ -45,9 +46,9 @@ export function ToolPanel({ id, label, icon, open, onToggle, disabled, children 
         <ChevronDown size={16} className="ppt-tool__chevron" />
       </Button>
       {open && (
-        <div id={id} className="theme-sheet ppt-tool-panel" role="region" aria-label={label}>
+        <ToolSheet id={id} className="ppt-tool-panel" role="region" aria-label={label}>
           {children}
-        </div>
+        </ToolSheet>
       )}
     </div>
   );

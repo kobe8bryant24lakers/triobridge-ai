@@ -87,12 +87,14 @@ const held: typeof complete = (_model, _messages, signal) =>
     ),
   );
 const planCard = () => screen.getByRole('region', { name: '页面规划' });
-const takeaways = (card: HTMLElement) => within(card).queryAllByLabelText(/^第 \d+ 页结论$/);
+const BUILD = /^按规划生成 \d+ 页$/;
+const planRows = (card: HTMLElement) =>
+  within(card).queryAllByRole('button', { name: /^第 \d+ 页 / });
 
 async function buildDeck(user: ReturnType<typeof userEvent.setup>, words: string) {
   say(words);
-  await waitFor(() => expect(takeaways(planCard()).length).toBeGreaterThan(0));
-  await user.click(within(planCard()).getByRole('button', { name: '按规划生成整套 PPT' }));
+  await waitFor(() => expect(planRows(planCard()).length).toBeGreaterThan(0));
+  await user.click(within(planCard()).getByRole('button', { name: BUILD }));
   return screen.findByRole('region', { name: '演示稿' });
 }
 
@@ -105,7 +107,7 @@ describe('decks from the PowerPoint box', () => {
     const message = within(log()).getAllByRole('article')[0];
     expect(within(message).getByText('做一份 PPT')).toBeInTheDocument();
     expect(within(message).getByText('10 页')).toBeInTheDocument();
-    await waitFor(() => expect(takeaways(planCard())).toHaveLength(10));
+    await waitFor(() => expect(planRows(planCard())).toHaveLength(10));
     await waitFor(() =>
       expect(within(planCard()).getByText('10 页', { selector: '.result-count' })).toBeVisible(),
     );
@@ -113,7 +115,7 @@ describe('decks from the PowerPoint box', () => {
     expect(reply.mock.calls[0][1]).toEqual(
       planMessages({ materials: [], includeImages: false }, '做一份 10 页的季度汇报', 10),
     );
-    await user.click(within(planCard()).getByRole('button', { name: '按规划生成整套 PPT' }));
+    await user.click(within(planCard()).getByRole('button', { name: BUILD }));
     const deck = await screen.findByRole('region', { name: '演示稿' });
     expect(within(deck).getByText('10 页', { selector: '.result-count' })).toBeVisible();
     await user.click(await within(deck).findByRole('button', { name: '插入当前演示稿末尾' }));
@@ -133,7 +135,7 @@ describe('decks from the PowerPoint box', () => {
       .mockResolvedValueOnce(deckJson(3, '更简洁第'));
     renderPpt();
     const deck = await buildDeck(user, '做一份 3 页的季度汇报');
-    await within(deck).findByRole('combobox', { name: '预览页面' });
+    await within(deck).findByRole('button', { name: /^第 1 页：/ });
     expect(screen.getByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
     say('更简洁');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
@@ -141,10 +143,9 @@ describe('decks from the PowerPoint box', () => {
     const refined = within(log()).getAllByRole('article')[1];
     expect(within(refined).getByText('修改结果')).toBeInTheDocument();
     expect(within(refined).getByText('更简洁')).toBeInTheDocument();
-    const picker = within(deck).getByRole('combobox', { name: '预览页面' });
-    await waitFor(() =>
-      expect(within(picker).getAllByRole('option')[0]).toHaveTextContent('更简洁第 1 页'),
-    );
+    expect(
+      await within(deck).findByRole('button', { name: '第 1 页：更简洁第 1 页' }),
+    ).toBeInTheDocument();
   });
 
   it('sends a reply with Pro once it is turned on after the first draft', async () => {
@@ -155,7 +156,7 @@ describe('decks from the PowerPoint box', () => {
       .mockResolvedValueOnce(deckJson(3, '按需求第'));
     renderPpt(proModel);
     const deck = await buildDeck(user, '做一份 3 页的季度汇报');
-    await within(deck).findByRole('combobox', { name: '预览页面' });
+    await within(deck).findByRole('button', { name: /^第 1 页：/ });
     expect(reply.mock.calls[1][4]).toBe('presentation-deck');
     await user.click(screen.getByRole('button', { name: '添加内容' }));
     await user.click(screen.getByRole('menuitemcheckbox', { name: '使用 GPT-6 Pro 推理' }));
@@ -181,7 +182,7 @@ describe('decks from the PowerPoint box', () => {
     await user.click(within(planCard()).getByRole('button', { name: '重试' }));
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     expect(reply.mock.calls[1][1]).toEqual(reply.mock.calls[0][1]);
-    await waitFor(() => expect(takeaways(planCard())).toHaveLength(8));
+    await waitFor(() => expect(planRows(planCard())).toHaveLength(8));
     expect(within(planCard()).queryByText(/已停止/)).toBeNull();
   });
 
@@ -190,14 +191,14 @@ describe('decks from the PowerPoint box', () => {
     reply.mockResolvedValueOnce(planJson(8)).mockResolvedValueOnce(planJson(8));
     renderPpt();
     say('做一份季度汇报 PPT');
-    await waitFor(() => expect(takeaways(planCard())).toHaveLength(8));
+    await waitFor(() => expect(planRows(planCard())).toHaveLength(8));
     await user.click(within(planCard()).getByRole('button', { name: '设计' }));
     await user.click(within(planCard()).getByRole('radio', { name: '醒目' }));
     expect(within(planCard()).getByRole('radio', { name: '醒目' })).toBeChecked();
     await user.click(within(planCard()).getByRole('button', { name: '放弃' }));
     expect(within(log()).getByRole('group', { name: '页面规划 · 未使用' })).toBeInTheDocument();
     say('再做一份年度总结 PPT');
-    await waitFor(() => expect(takeaways(planCard())).toHaveLength(8));
+    await waitFor(() => expect(planRows(planCard())).toHaveLength(8));
     await user.click(within(planCard()).getByRole('button', { name: '设计' }));
     expect(within(planCard()).getByRole('radio', { name: '醒目' })).toBeChecked();
   });

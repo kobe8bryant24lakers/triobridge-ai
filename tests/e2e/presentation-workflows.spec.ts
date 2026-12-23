@@ -3,7 +3,15 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import Pptx from 'pptxgenjs';
 import { templateBytes } from '../template-fixture';
-import { buildDeck, chooseAction, openMoreTools, planDeck, send } from './shell-helpers';
+import {
+  BUILD,
+  buildDeck,
+  chooseAction,
+  openMoreTools,
+  planDeck,
+  send,
+  thumbnail,
+} from './shell-helpers';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('/');
@@ -14,7 +22,7 @@ test('a deck from the box can style a confirmed existing slide, then insert its 
 }) => {
   const deck = await buildDeck(page, '做一份 2 页的季度小结');
   const button = (name: string) => deck.getByRole('button', { name, exact: true });
-  await button('快速换主题').click();
+  await button('换主题').click();
   await button('应用到现有演示稿…').click();
   await expect(deck.getByText('当前 PowerPoint · 第 1 页', { exact: true })).toBeVisible();
   await deck.getByRole('radio', { name: '夜间讲堂', exact: true }).check();
@@ -37,7 +45,7 @@ test('downloads a working copy with a theme on the chosen example slide only', a
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     buffer: source,
   });
-  await page.getByRole('button', { name: '快速换主题' }).click();
+  await page.getByRole('button', { name: '换主题' }).click();
   await page.getByLabel('主题应用范围', { exact: true }).selectOption('one');
   await page.getByRole('combobox', { name: /预览示例页/ }).selectOption('1');
   await page.getByRole('radio', { name: '夜间讲堂', exact: true }).check();
@@ -79,11 +87,11 @@ test('compares a saved slide using its embedded picture and follows the selected
     mimeType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
     buffer: data as Buffer,
   });
-  await page.getByRole('button', { name: '快速换主题' }).click();
+  await page.getByRole('button', { name: '换主题' }).click();
   await page.getByRole('radio', { name: '蓝色简报' }).check();
   await page.getByRole('button', { name: '应用主题', exact: true }).click();
   await expect(page.getByText('已将主题「蓝色简报」应用到工作副本的 1 页。')).toBeVisible();
-  await page.getByRole('button', { name: '优化布局', exact: true }).click();
+  await page.getByRole('button', { name: '布局', exact: true }).click();
   await page.getByLabel('布局调整').selectOption('swap');
   await page.getByRole('button', { name: '预览布局改动' }).click();
   const comparison = page.getByRole('region', { name: '布局前后对比' });
@@ -147,8 +155,7 @@ test('materials are reviewed locally and full decks export editable native pages
   const deck = await buildDeck(page, '生成项目经营汇报，8页。');
   await capture(page, 'generated-preview');
   const downloadEvent = page.waitForEvent('download');
-  await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();
-  await page.getByRole('menuitem', { name: '下载完整 PPT', exact: true }).click();
+  await deck.getByRole('button', { name: '下载完整 PPT', exact: true }).click();
   const download = await downloadEvent;
   const bytes = await readFile((await download.path())!);
   const files = unzipSync(new Uint8Array(bytes));
@@ -160,8 +167,7 @@ test('materials are reviewed locally and full decks export editable native pages
   await page.getByRole('button', { name: '参考文件 · 2', exact: true }).click();
   await page.getByRole('checkbox', { name: /经营\.csv/ }).uncheck();
   await expect(deck.getByText(/素材、要求或模型已变化/)).toBeVisible();
-  await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();
-  await expect(page.getByRole('menuitem', { name: '下载完整 PPT', exact: true })).toBeDisabled();
+  await expect(deck.getByRole('button', { name: '下载完整 PPT', exact: true })).toBeDisabled();
   await capture(page, 'outdated-preview');
   expect(requests).toEqual([]);
 });
@@ -259,7 +265,7 @@ test('narrow Office pane keeps workflows and previews reachable without horizont
 }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   const deck = await buildDeck(page, '季度工作汇报');
-  await deck.getByRole('combobox', { name: '预览页面', exact: true }).selectOption('1');
+  await thumbnail(deck, 2).click();
   await expect(deck.locator('.deck-preview .slide-canvas')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await openMoreTools(page, '页面工具');
@@ -273,9 +279,10 @@ test('narrow Office pane keeps workflows and previews reachable without horizont
 test('a new local picture can be used on one generated slide without regenerating the draft', async ({
   page,
 }) => {
-  const preview = await buildDeck(page, '做一份 2 页的季度经营复盘');
-  await preview.getByText('本页背景', { exact: true }).click();
-  await preview.getByRole('combobox', { name: '背景样式' }).selectOption('image');
+  const deck = await buildDeck(page, '做一份 2 页的季度经营复盘');
+  await deck.getByRole('heading', { name: '修改第 1 页' }).click();
+  await deck.getByText('本页背景', { exact: true }).click();
+  await deck.getByRole('combobox', { name: '背景样式' }).selectOption('image');
   const png = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 4;
@@ -285,21 +292,18 @@ test('a new local picture can be used on one generated slide without regeneratin
     context.fillRect(0, 0, 4, 4);
     return canvas.toDataURL().split(',')[1];
   });
-  await preview.getByLabel('选择本地背景图片', { exact: true }).setInputFiles({
+  await deck.getByLabel('选择本地背景图片', { exact: true }).setInputFiles({
     name: 'brand.png',
     mimeType: 'image/png',
     buffer: Buffer.from(png, 'base64'),
   });
-  await expect(preview.getByRole('combobox', { name: '背景图片', exact: true })).toHaveValue(
-    /^bg-/,
-  );
-  const opacity = preview.getByRole('slider', { name: /图片透明度/ });
+  await expect(deck.getByRole('combobox', { name: '背景图片', exact: true })).toHaveValue(/^bg-/);
+  const opacity = deck.getByRole('slider', { name: /图片透明度/ });
   await opacity.focus();
   await opacity.press('Home');
   await opacity.press('ArrowRight');
   const download = page.waitForEvent('download');
-  await preview.getByRole('button', { name: '更多使用方式', exact: true }).click();
-  await page.getByRole('menuitem', { name: '下载完整 PPT', exact: true }).click();
+  await deck.getByRole('button', { name: '下载完整 PPT', exact: true }).click();
   const pkg = unzipSync(new Uint8Array(await readFile((await (await download).path())!)));
   expect(strFromU8(pkg['ppt/slides/slide1.xml'])).toMatch(/<a:alphaModFix amt="99000"/);
   expect(strFromU8(pkg['ppt/slides/slide2.xml'])).not.toContain('a:blipFill');
@@ -330,7 +334,7 @@ test("a company template sets the generated deck's colours and fonts", async ({ 
     buffer: Buffer.from(await templateBytes({ template: true })),
   });
   await expect(plan.getByText('正在使用模板：公司模板（16:9）')).toBeVisible();
-  await plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click();
+  await plan.getByRole('button', { name: BUILD }).click();
   const slide = page.getByRole('figure', { name: '第 1 页预览' });
   // The cover's accent band and its Chinese title follow the template.
   await expect(slide.locator('.slide-canvas-stage > div').first()).toHaveCSS(
@@ -343,7 +347,7 @@ test("a company template's logos and backgrounds come with the deck, after a rel
   page,
 }) => {
   const build = (plan: import('@playwright/test').Locator) =>
-    plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click();
+    plan.getByRole('button', { name: BUILD }).click();
   const cover = page.getByRole('figure', { name: '第 1 页预览' });
   const expectArt = async () => {
     // The title slide's picture background and the master's logo are drawn in the preview.
@@ -368,8 +372,7 @@ test("a company template's logos and backgrounds come with the deck, after a rel
   // The downloaded deck is built inside the template: covers on Title Slide, the rest on Title Only.
   const deck = page.getByRole('region', { name: '演示稿', exact: true });
   const downloadEvent = page.waitForEvent('download');
-  await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();
-  await page.getByRole('menuitem', { name: '下载完整 PPT', exact: true }).click();
+  await deck.getByRole('button', { name: '下载完整 PPT', exact: true }).click();
   const files = unzipSync(new Uint8Array(await readFile((await (await downloadEvent).path())!)));
   const layoutOf = (n: number) =>
     strFromU8(files[`ppt/slides/_rels/slide${n}.xml.rels`]).match(

@@ -1,5 +1,5 @@
 import { expect, test, type Route } from '@playwright/test';
-import { chooseAction, send } from './shell-helpers';
+import { BUILD, chooseAction, send } from './shell-helpers';
 
 test('a deck from an attached file finishes after the model timeout, and a reply can still be stopped', async ({
   page,
@@ -60,7 +60,9 @@ test('a deck from an attached file finishes after the model timeout, and a reply
     ],
   });
   const plan = page.getByRole('region', { name: '页面规划', exact: true });
-  await expect(plan.getByLabel('第 1 页结论', { exact: true })).toHaveValue('Workshop attendance');
+  await expect(plan.getByRole('button', { name: /^第 1 页 / })).toContainText(
+    'Workshop attendance',
+  );
   const deck = {
     title: 'Workshop review',
     slides: [
@@ -68,19 +70,17 @@ test('a deck from an attached file finishes after the model timeout, and a reply
       { title: 'Next steps', layout: 'closing', subtitle: 'Collect feedback' },
     ],
   };
-  const building = await held(() =>
-    plan.getByRole('button', { name: '按规划生成整套 PPT', exact: true }).click(),
-  );
+  const building = await held(() => plan.getByRole('button', { name: BUILD }).click());
   await page.clock.fastForward(65_000);
   await answer(building, deck);
   const card = page.getByRole('region', { name: '演示稿', exact: true });
-  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await expect(card.getByRole('heading', { name: deck.title })).toBeVisible();
   await expect(card.getByRole('figure', { name: '第 1 页预览' })).toContainText('24 participants');
 
   // A reply refines the deck; Stop ends it and keeps the deck as it was.
   const refining = await held(() => send(page, '更简洁'));
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(card.getByText('已停止，之前的资料与预览仍保留。')).toBeVisible();
-  await expect(card.getByLabel('文件标题')).toHaveValue(deck.title);
+  await expect(card.getByRole('heading', { name: deck.title })).toBeVisible();
   await refining.abort();
 });

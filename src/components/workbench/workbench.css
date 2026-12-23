@@ -120,16 +120,57 @@
   font-size: 15px;
 }
 
-/* Action footer: the main write, Copy and 放弃, the last action's message, and notes.
-   It stays pinned to the bottom of the view while the result scrolls under it. */
+/* Action footer: the last action's message, what blocks or confirms the main one, then one row
+   of buttons and what they do. It stays just above the request box while its card scrolls; what
+   passes behind it fades out. It lies under the box, whose menus open up over it, except while
+   it has the focus: then its own menu can open down over the box. */
 .action-footer {
   position: sticky;
-  bottom: 0;
+  bottom: var(--composer-height, 0px);
   z-index: 2;
   display: grid;
   gap: 8px;
-  padding: 14px 0 0;
+  margin: 4px calc(-1 * var(--card-inset, 0px)) -12px;
+  padding: 8px var(--card-inset, 0px) 12px;
   background: var(--bg);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+}
+.action-footer:focus-within {
+  z-index: 4;
+}
+.action-footer::before {
+  position: absolute;
+  right: 0;
+  bottom: 100%;
+  left: 0;
+  height: 12px;
+  background: linear-gradient(to top, var(--bg), transparent);
+  content: '';
+  pointer-events: none;
+}
+.action-footer > * {
+  min-width: 0;
+}
+/* A window this short has no room for both: the footer scrolls with its card. */
+@media (max-height: 439px) {
+  .action-footer {
+    position: static;
+  }
+}
+/* A long step before the main action, such as after a failed insert, takes the lines it needs. */
+.action-footer > button.secondary {
+  height: auto;
+  padding-block: 7px;
+}
+.action-footer .ppt-confirm {
+  margin: 0;
+  padding: 12px;
+}
+.action-footer .ppt-confirm p {
+  margin: 0 0 8px;
+}
+.action-footer .ppt-confirm .button-row {
+  margin: 0;
 }
 .action-footer__row {
   display: flex;
@@ -158,7 +199,7 @@
     padding-inline: 10px;
     font-size: 13px;
   }
-  .action-footer__row .ui-split-button__main svg {
+  .action-footer__row :is(.ui-split-button__main, .action-footer__secondary) svg {
     display: none;
   }
 }

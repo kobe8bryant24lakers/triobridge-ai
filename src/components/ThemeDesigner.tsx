@@ -12,6 +12,7 @@ import {
   type DeckTheme,
 } from '../presentation/design-themes';
 import { englishCount, type PresentationRuntime } from './presentation-runtime';
+import { ToolSheet } from './presentation/ToolSheet';
 import type { PresentationAccess, PresentationSnapshot, SlideState } from '../presentation/types';
 
 export interface ThemeSample {
@@ -236,7 +237,7 @@ export function ThemeDesigner({
           }}
         >
           <Palette size={16} />
-          {t('快速换主题', 'Quick themes')}
+          {t('换主题', 'Themes')}
         </button>
         {onUndo && !liveFromDraft && (
           <button
@@ -255,7 +256,7 @@ export function ThemeDesigner({
         )}
       </div>
       {open && (
-        <div id={id} className="theme-sheet">
+        <ToolSheet id={id}>
           {(kind === 'copy' || (kind === 'draft' && canStyleHost)) && (
             <label>
               {t('主题应用范围', 'Apply theme to')}
@@ -595,7 +596,7 @@ export function ThemeDesigner({
               </div>
             </>
           )}
-        </div>
+        </ToolSheet>
       )}
     </section>
   );

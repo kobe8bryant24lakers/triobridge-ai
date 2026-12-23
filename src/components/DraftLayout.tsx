@@ -3,6 +3,7 @@ import { PanelsTopLeft } from '../ui/icons';
 import { t } from '../i18n';
 import { arrangementName, suggestedArrangement } from '../presentation/layout-optimization';
 import { SlideCanvas } from './SlideCanvas';
+import { ToolSheet } from './presentation/ToolSheet';
 import type { ArtSlide } from '../presentation/template-art';
 import { WIDE } from '../presentation/render';
 import type {
@@ -55,10 +56,10 @@ export function DraftLayout({
         }}
       >
         <PanelsTopLeft size={16} />
-        {t('优化布局', 'Optimize layout')}
+        {t('布局', 'Layout')}
       </button>
       {visible && (
-        <div className="theme-sheet">
+        <ToolSheet>
           <p className="field-help">
             {!available.length
               ? t('当前版式没有可自动重排的页。', 'There are no eligible slides to reflow.')
@@ -165,7 +166,7 @@ export function DraftLayout({
               )}
             </button>
           )}
-        </div>
+        </ToolSheet>
       )}
     </section>
   );

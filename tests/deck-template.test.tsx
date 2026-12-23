@@ -195,7 +195,7 @@ describe('template themes in the deck generator', () => {
     await choose(await template());
     await screen.findByText(/正在使用模板/);
     await generate();
-    await userEvent.click(screen.getByRole('button', { name: '快速换主题' }));
+    await userEvent.click(screen.getByRole('button', { name: '换主题' }));
     await userEvent.click(screen.getByRole('radio', { name: /夜间讲堂/ }));
     await userEvent.click(screen.getByRole('button', { name: '更新整稿预览' }));
     await open(TEMPLATE);

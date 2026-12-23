@@ -18,6 +18,7 @@ import {
 import {
   ArrowDown,
   ArrowUp,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
@@ -33,10 +34,15 @@ import {
   Trash2,
 } from '../ui/icons';
 import { ToolPanel } from './presentation/ToolPanel';
+import { SheetSlot } from './presentation/ToolSheet';
 import { Filmstrip } from './presentation/Filmstrip';
-import { InsertBar } from './presentation/InsertBar';
+import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
+import { plainFrame, type CardFrame } from './presentation/card-frame';
 import { SlideInspector } from './presentation/SlideInspector';
+import { IconButton } from '../ui/Button';
+import { cx } from '../ui/cx';
 import { MessageBar } from '../ui/MessageBar';
+import { useRevealOpened } from '../ui/reveal';
 import { useWideLayout } from '../shell/useWideLayout';
 import type {
   DeckContent,
@@ -76,9 +82,10 @@ import {
 import { EditingConversation } from './EditingConversation';
 import { ThemeDesigner } from './ThemeDesigner';
 import { DeckReview, deckFindings } from './DeckReview';
+import { DeckTitle } from './DeckTitle';
 import { DraftLayout } from './DraftLayout';
 import { SlideRefinement } from './SlideRefinement';
-import { SlidePlan } from './SlidePlan';
+import { planBar, revealPlanSlide, SlidePlan } from './SlidePlan';
 import { DECK_STYLES, STYLE_HINTS, STYLE_LABELS, themeFonts } from '../presentation/design-themes';
 import {
   applyPlan,
@@ -223,6 +230,7 @@ export function DeckGenerator({
   onDesignChange,
   handle,
   onStatus,
+  frame = plainFrame,
   ...runtime
 }: PresentationRuntime & {
   onEditCopy?: (file: File, pageIndex: number) => Promise<void> | void;
@@ -237,6 +245,8 @@ export function DeckGenerator({
   onDesignChange?: (update: (previous: DeckDesign) => DeckDesign) => void;
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
+  /** Puts a card's parts in the card around it. */
+  frame?: CardFrame;
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const card = variant === 'card';
@@ -292,8 +302,14 @@ export function DeckGenerator({
   const [plan, setPlan] = useState<DeckPlan>(),
     [planStamp, setPlanStamp] = useState(''),
     [previousPlan, setPreviousPlan] = useState<DeckPlan>(),
-    [planOpen, setPlanOpen] = useState(false);
+    [planOpen, setPlanOpen] = useState(false),
+    // The plan's one slide open to its fields.
+    [planSlide, setPlanSlide] = useState<number>(),
+    // In the pane, the shown slide's fields: a card starts with them folded.
+    [fieldsOpen, setFieldsOpen] = useState(!card);
   const planHeading = useRef<HTMLHeadingElement>(null);
+  const planDetails = useRef<HTMLDetailsElement>(null);
+  useRevealOpened(planDetails, planOpen, false);
   const focusPlan = useRef(false);
   useEffect(() => {
     if (plan && focusPlan.current) {
@@ -463,6 +479,8 @@ export function DeckGenerator({
   function acceptDeck(result: DeckContent) {
     // A card leaves focus in the box; the deck shows in the thread.
     focusGeneratedPreview.current = !card;
+    // A card's tools move under the slide; one left open on the plan would push it away.
+    if (card) setDesignPanel(undefined);
     setPlanOpen(false);
     setDraft(result);
     setUsedContext(context);
@@ -472,12 +490,14 @@ export function DeckGenerator({
     setConfirmAppend(false);
     setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
     setFollowUp('');
-    notify(
-      t(
-        `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
-        `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
-      ),
-    );
+    // A card's header says what it now holds.
+    if (!card)
+      notify(
+        t(
+          `已生成 ${result.slides.length} 页。请预览内容与来源，再打开或下载 PPT。`,
+          `Generated ${result.slides.length} slides. Review their content and sources before opening or downloading the deck.`,
+        ),
+      );
   }
   async function generate() {
     await run(
@@ -513,13 +533,15 @@ export function DeckGenerator({
         setPlan(result);
         setPlanStamp(fingerprint);
         setPlanOpen(true);
+        setPlanSlide(undefined);
         setPlanTurns([{ instruction: brief, result: JSON.stringify(result) }]);
-        notify(
-          t(
-            `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
-            `Planned ${englishCount(result.slides.length, 'slide')}. Check each takeaway, layout and set of points, then build the deck.`,
-          ),
-        );
+        if (!card)
+          notify(
+            t(
+              `已规划 ${result.slides.length} 页。检查每页结论、版式和要点，再按规划生成。`,
+              `Planned ${englishCount(result.slides.length, 'slide')}. Check each takeaway, layout and set of points, then build the deck.`,
+            ),
+          );
       },
       true,
     );
@@ -765,6 +787,7 @@ export function DeckGenerator({
           // An outdated deck takes no reply until it is rebuilt, as on the page.
           ready: !outdated,
           written: appended === 'done',
+          wide: true,
           title: t('演示稿', 'Deck'),
           count: t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide')),
           text: [draft.title, ...draft.slides.map((slide, i) => `${i + 1}. ${slide.title}`)].join(
@@ -799,6 +822,16 @@ export function DeckGenerator({
     if (strip && selected && strip.scrollWidth > strip.clientWidth)
       strip.scrollLeft = selected.offsetLeft - (strip.clientWidth - selected.offsetWidth) / 2;
   }, [page, draft]);
+  const planActions =
+    plan &&
+    planBar({
+      plan,
+      context,
+      busy,
+      onBuild: () => void buildFromPlan(),
+      onReplan: () => void makePlan(),
+      onFix: (problem) => revealPlanSlide(problem, setPlanSlide),
+    });
   const slidePlan = plan && (
     <SlidePlan
       plan={plan}
@@ -806,38 +839,46 @@ export function DeckGenerator({
       busy={busy}
       outdated={planStamp !== fingerprint}
       canRestore={Boolean(previousPlan)}
+      open={planSlide}
+      onOpen={setPlanSlide}
       onChange={setPlan}
-      onBuild={() => void buildFromPlan()}
-      onReplan={() => void makePlan()}
       onRestore={() => {
         setPlan(previousPlan);
         setPreviousPlan(undefined);
       }}
       headingRef={planHeading}
-      // A plan card's header names the plan; folded under a deck, the plan names itself.
-      heading={!card || Boolean(draft)}
-    />
+      // In a card, its header or the row it folds under names the plan.
+      heading={!card}
+    >
+      {/* A plan card's footer holds its actions; anywhere else they end the plan. */}
+      {planActions && !(card && !draft) && <InsertBar {...planActions} />}
+    </SlidePlan>
   );
-  // A card keeps the pane's one-column stage at every width: the thread column is narrow.
-  const wideWindow = useWideLayout();
-  const wide = wideWindow && !card;
+  const wide = useWideLayout();
+  // On desktop a card's tools open beside the slide, over its fields.
+  const [sheetSlot, setSheetSlot] = useState<HTMLElement | null>(null);
   // After a build the plan folds: under the brief on the page, under the deck in a card.
   const foldedPlan = plan && draft && (
     <details
-      className="slide-plan-details"
+      ref={planDetails}
+      className="slide-plan-details ppt-section"
       open={planOpen}
       onToggle={(event) => setPlanOpen(event.currentTarget.open)}
     >
       <summary>
-        {t(
-          `页面规划（${plan.slides.length} 页）`,
-          `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
-        )}
+        <ListOrdered size={16} />
+        <span>
+          {t(
+            `页面规划（${plan.slides.length} 页）`,
+            `Slide plan (${englishCount(plan.slides.length, 'slide')})`,
+          )}
+        </span>
+        <ChevronDown size={16} />
       </summary>
       {slidePlan}
     </details>
   );
-  // The deck's slides as thumbnails: above the slide in the pane, below it on desktop.
+  // The deck's slides as thumbnails.
   const filmstrip = draft && usedContext && (
     <Filmstrip
       count={draft.slides.length}
@@ -953,18 +994,103 @@ export function DeckGenerator({
     run: (trigger: HTMLElement | null) => void;
   }[];
   const [mainAction, ...otherActions] = deckActions;
-  // The note describes the main button: a card's appends, the page's follows the selection.
+  // The page's main button follows the selection, which a note says; a card's says it itself.
   const insertNote = access?.capabilities.insert
-    ? access.capabilities.selected && !card
-      ? t(
-          '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
-          'Inserts after the slide selected in PowerPoint; later slides move down.',
-        )
-      : t('新页面添加在当前演示稿末尾。', 'New slides go at the end of the open presentation.')
+    ? card
+      ? undefined
+      : access.capabilities.selected
+        ? t(
+            '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
+            'Inserts after the slide selected in PowerPoint; later slides move down.',
+          )
+        : t('新页面添加在当前演示稿末尾。', 'New slides go at the end of the open presentation.')
     : t(
         '此入口无法将完整页面插入当前稿。可下载 PPTX，或使用支持插页的 PowerPoint 内嵌窗格。',
         'This entry cannot insert complete slides into the open presentation. Download the PPTX or use a supported PowerPoint task pane.',
       );
+  // Using the draft: the page's pinned bar, or the card's footer.
+  const bar: InsertBarProps | undefined = draft && {
+    label: t('使用这份草稿', 'Use this draft'),
+    // The note describes the main action; an open confirmation says what it will do.
+    note: confirmAppend && !outdated ? undefined : insertNote,
+    // In the pane a card has 下载完整 PPT in its header, where there is room.
+    secondary:
+      card && (!wide || mainAction?.id === 'download')
+        ? undefined
+        : {
+            label: download.label,
+            icon: download.icon,
+            onClick: download.run,
+            disabled: exportBlocked,
+          },
+    primary: mainAction && {
+      label: mainAction.label,
+      icon: mainAction.icon,
+      disabled: mainAction.disabled,
+      onClick: (event) => mainAction.run(event.currentTarget),
+    },
+    alternatives: otherActions
+      .filter((action) => !card || action.id !== 'download')
+      .map((action) => ({
+        kind: 'item' as const,
+        id: action.id,
+        label: action.label,
+        icon: action.icon,
+        disabled: action.disabled,
+        onSelect: () => action.run(insertMenu.current),
+      })),
+    menuLabel: t('更多使用方式', 'More ways to use this deck'),
+    toggleRef: insertMenu,
+    children: (
+      <>
+        {appended === 'check' && (
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || outdated}
+            onClick={() => setAppended(false)}
+          >
+            {t(
+              '已检查现有页面，重新选择插入位置',
+              'I checked the slides. Choose an insertion point again',
+            )}
+          </button>
+        )}
+        {confirmAppend && !outdated && (
+          <div className="ppt-confirm">
+            <p>
+              {anchorPage
+                ? t(
+                    `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
+                    `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
+                  )
+                : t(
+                    `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
+                    `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
+                  )}
+            </p>
+            <div className="button-row">
+              <button className="primary" disabled={busy} onClick={() => void exportTo('append')}>
+                {t('确认插入 ', 'Confirm insertion of ')}
+                {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
+              </button>
+              <button
+                className="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setConfirmAppend(false);
+                  // Back where the insert started: the split toggle or the main button.
+                  requestAnimationFrame(() => confirmFrom.current?.focus());
+                }}
+              >
+                {t('返回预览', 'Back to preview')}
+              </button>
+            </div>
+          </div>
+        )}
+      </>
+    ),
+  };
   // The slide's review findings; its refine tool and fields below are their fixes.
   const findings = draft
     ? (deckFindings(draft).find((item) => item.index === page)?.reasons ?? [])
@@ -1213,18 +1339,14 @@ export function DeckGenerator({
   );
   // Deck settings, then the whole-draft tools once a draft exists. Open sheets span the row.
   const toolbar = (
-    <div className="ppt-toolbar" role="group" aria-label={t('整稿工具', 'Deck tools')}>
+    <div
+      className={cx('ppt-toolbar', card && draft && 'ppt-toolbar--even')}
+      role="group"
+      aria-label={t('整稿工具', 'Deck tools')}
+    >
       {designTools}
       {draft && current && usedContext && (
         <>
-          <DeckReview
-            deck={draft}
-            busy={busy}
-            onSelect={(index) => {
-              setPage(index);
-              slidePicker.current?.focus();
-            }}
-          />
           <ThemeDesigner
             runtime={runtime}
             host={access}
@@ -1276,6 +1398,24 @@ export function DeckGenerator({
             busy={busy || outdated}
             onApply={(next) => changeDesign(next, theme, 'layout')}
           />
+          <DeckReview
+            deck={draft}
+            busy={busy}
+            onSelect={(index) => {
+              setPage(index);
+              if (!card) {
+                slidePicker.current?.focus();
+                return;
+              }
+              // What to change is in the slide's fields; the keyboard stays by the slide.
+              setFieldsOpen(true);
+              requestAnimationFrame(() =>
+                thumbStrip.current
+                  ?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+                  ?.focus(),
+              );
+            }}
+          />
           {canUndo && undoDesign?.kind === 'layout' && (
             <button className="text-button" disabled={busy} onClick={undoLastDesign}>
               {t('撤销布局优化', 'Undo layout optimization')}
@@ -1285,82 +1425,440 @@ export function DeckGenerator({
       )}
     </div>
   );
+  // The shown slide, what its preview can't promise, and its fields: the page and the card
+  // put them in different places.
+  const accuracy = (
+    <p className="field-help">
+      {t(
+        '预览按导出版式绘制；字体和自动缩小以 PowerPoint 为准。',
+        'Drawn from the export layout. Fonts and automatic text shrinking follow PowerPoint.',
+      )}
+    </p>
+  );
+  const outdatedNote = outdated && (
+    <MessageBar intent="warning">
+      {t(
+        '素材、要求或模型已变化。请重新生成后再导出，当前预览仍保留。',
+        'Sources, instructions or model changed. Regenerate before exporting. The current preview is still available.',
+      )}
+    </MessageBar>
+  );
+  const slide = draft && current && usedContext && (
+    <SlideCanvas
+      page={current}
+      index={page}
+      total={draft.slides.length}
+      context={previewContext!}
+      theme={deckTheme}
+      size={previewSize}
+      art={artFor(current)}
+      section={sectionNumber(draft.slides, page)}
+      label={t(`第 ${page + 1} 页预览`, `Slide ${page + 1} preview`)}
+      showProblems
+      titleHeading
+    />
+  );
+  const inspector = draft && current && usedContext && (
+    <SlideInspector
+      title={t(`修改第 ${page + 1} 页`, `Edit slide ${page + 1}`)}
+      note={t('标题、备注、背景、顺序', 'Text, notes, background, order')}
+      open={fieldsOpen}
+      onOpen={setFieldsOpen}
+    >
+      <p className="ppt-inspector__layout">
+        {t('版式：', 'Layout: ')}
+        {LAYOUT_LABELS[current.layout]}
+      </p>
+      {findings.length > 0 && (
+        <div className="ppt-findings">
+          <h4>{t('检查结果', 'Review findings')}</h4>
+          <ul>
+            {findings.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <SlideRefinement
+        slides={draft.slides}
+        page={current}
+        index={page}
+        runtime={runtime}
+        disabled={outdated}
+        onApply={(next) =>
+          changeDesign(
+            { ...draft, slides: draft.slides.map((s, i) => (i === page ? next : s)) },
+            theme,
+            'text',
+          )
+        }
+      />
+      {canUndo && undoDesign?.kind === 'text' && undoDesign.page === page && (
+        <button className="text-button" disabled={busy} onClick={undoLastDesign}>
+          {t('撤销本页优化', 'Undo slide refinement')}
+        </button>
+      )}
+      <div className="ppt-inspector__fields">
+        <label>
+          {t('页面标题', 'Slide title')}
+          <input
+            value={current.title}
+            maxLength={64}
+            disabled={busy}
+            onChange={(e) => updatePage({ title: e.target.value })}
+          />
+        </label>
+        {(current.subtitle !== undefined ||
+          ['cover', 'closing', 'statement', 'section'].includes(current.layout)) && (
+          <label>
+            {t('副标题', 'Subtitle')}
+            <textarea
+              value={current.subtitle ?? ''}
+              maxLength={180}
+              disabled={busy}
+              rows={2}
+              onChange={(e) => updatePage({ subtitle: e.target.value })}
+            />
+          </label>
+        )}
+        {current.bullets && (
+          <label>
+            {current.layout === 'agenda'
+              ? t('目录项（每行一条）', 'Agenda items (one per line)')
+              : t('要点（每行一条）', 'Bullets (one per line)')}
+            <textarea
+              value={current.bullets.join('\n')}
+              disabled={busy}
+              rows={5}
+              onChange={(e) => updatePage({ bullets: e.target.value.split('\n') })}
+            />
+          </label>
+        )}
+        {current.columns?.map((c, i) => (
+          <div key={i}>
+            <label>
+              {t(`第 ${i + 1} 栏标题`, `Column ${i + 1} heading`)}
+              <input
+                value={c.heading}
+                maxLength={fieldLimits(current.layout).heading}
+                disabled={busy}
+                onChange={(e) =>
+                  updatePage({
+                    columns: current.columns!.map((v, n) =>
+                      n === i ? { ...v, heading: e.target.value } : v,
+                    ),
+                  })
+                }
+              />
+            </label>
+            <label>
+              {t('栏要点（每行一条）', 'Column bullets (one per line)')}
+              <textarea
+                value={c.bullets.join('\n')}
+                disabled={busy}
+                rows={3}
+                onChange={(e) =>
+                  updatePage({
+                    columns: current.columns!.map((v, n) =>
+                      n === i ? { ...v, bullets: e.target.value.split('\n') } : v,
+                    ),
+                  })
+                }
+              />
+            </label>
+          </div>
+        ))}
+        {current.layout === 'comparison' && current.columns && (
+          <label>
+            {t('推荐方案', 'Recommended option')}
+            <select
+              value={current.recommended === undefined ? '' : String(current.recommended)}
+              disabled={busy}
+              onChange={(e) =>
+                updatePage({
+                  recommended: e.target.value === '' ? undefined : Number(e.target.value),
+                })
+              }
+            >
+              <option value="">{t('无', 'None')}</option>
+              {current.columns.map((_, i) => (
+                <option key={i} value={String(i)}>
+                  {t(`方案 ${i + 1}`, `Option ${i + 1}`)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {current.metrics?.map((m, i) => (
+          <div className="ppt-field-grid" key={i}>
+            {(['label', 'value', 'detail'] as const).map((k) => (
+              <label key={k}>
+                {k === 'label'
+                  ? t('指标名称', 'Metric name')
+                  : k === 'value'
+                    ? t('指标值', 'Value')
+                    : t('说明', 'Description')}
+                <input
+                  value={m[k]}
+                  disabled={busy}
+                  maxLength={k === 'value' ? 16 : k === 'label' ? 24 : 80}
+                  onChange={(e) =>
+                    updatePage({
+                      metrics: current.metrics!.map((v, n) =>
+                        n === i ? { ...v, [k]: e.target.value } : v,
+                      ),
+                    })
+                  }
+                />
+              </label>
+            ))}
+          </div>
+        ))}
+        {current.steps?.map((s, i) => (
+          <div key={i}>
+            <label>
+              {t('步骤 ', 'Step ')}
+              {i + 1}
+              <input
+                value={s.title}
+                maxLength={24}
+                disabled={busy}
+                onChange={(e) =>
+                  updatePage({
+                    steps: current.steps!.map((v, n) =>
+                      n === i ? { ...v, title: e.target.value } : v,
+                    ),
+                  })
+                }
+              />
+            </label>
+            <label>
+              {t('步骤说明', 'Step details')}
+              <input
+                value={s.detail}
+                maxLength={80}
+                disabled={busy}
+                onChange={(e) =>
+                  updatePage({
+                    steps: current.steps!.map((v, n) =>
+                      n === i ? { ...v, detail: e.target.value } : v,
+                    ),
+                  })
+                }
+              />
+            </label>
+          </div>
+        ))}
+        <label>
+          {t('演讲备注', 'Speaker notes')}
+          <textarea
+            value={current.notes}
+            maxLength={2500}
+            disabled={busy}
+            rows={4}
+            onChange={(e) => updatePage({ notes: e.target.value })}
+          />
+        </label>
+      </div>
+      <p className="field-help">
+        {t('来源：', 'Sources: ')}
+        {current.sources
+          .map((id) => usedContext.materials.find((m) => m.id === id)?.name)
+          .join(t('、', ', ')) ||
+          t('未引用素材，需核实事实', 'No sources cited. Verify the facts.')}
+      </p>
+      <details className="ppt-options">
+        <summary>{t('本页背景', 'Slide background')}</summary>
+        <fieldset className="ppt-tool-fields" disabled={busy}>
+          <BackgroundPicker
+            allowDefault
+            fill={current.background}
+            context={localPictures.withPictures(usedContext)}
+            pickPicture={localPictures.pick}
+            defaultColor={theme.background}
+            onChange={(background) => updatePage({ background })}
+          />
+        </fieldset>
+      </details>
+      <details className="ppt-options">
+        <summary>{t('调整页序或移除本页', 'Reorder or remove this slide')}</summary>
+        <div className="button-row">
+          {[-1, 1].map((direction) => (
+            <button
+              key={direction}
+              className="secondary"
+              aria-label={
+                direction < 0 ? t('页面前移', 'Move slide up') : t('页面后移', 'Move slide down')
+              }
+              disabled={busy || page + direction < 0 || page + direction >= draft.slides.length}
+              onClick={() => {
+                const slides = [...draft.slides];
+                [slides[page], slides[page + direction]] = [slides[page + direction], slides[page]];
+                setDraft({ ...draft, slides });
+                setPage(page + direction);
+                setAppended(false);
+                setConfirmAppend(false);
+              }}
+            >
+              {direction < 0 ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
+              {direction < 0 ? t('前移', 'Move up') : t('后移', 'Move down')}
+            </button>
+          ))}
+          <button
+            className="secondary"
+            aria-label={t('移除此页', 'Remove slide')}
+            disabled={busy || draft.slides.length <= 1}
+            onClick={() => {
+              changeDesign(
+                { ...draft, slides: draft.slides.filter((_, i) => i !== page) },
+                theme,
+                'remove',
+              );
+              setPage(Math.min(page, draft.slides.length - 2));
+            }}
+          >
+            <Trash2 size={16} />
+            {t('移除', 'Remove')}
+          </button>
+        </div>
+      </details>
+      {canUndo && undoDesign?.kind === 'remove' && (
+        <button type="button" className="text-button" disabled={busy} onClick={undoLastDesign}>
+          {t('撤销移除页面', 'Undo slide removal')}
+        </button>
+      )}
+      {card && accuracy}
+    </SlideInspector>
+  );
+  if (card) {
+    // The plan until there is a deck, then the deck: its slide first.
+    if (!draft || !slide) return frame({ tools: toolbar, bar: planActions, children: slidePlan });
+    const stage = (
+      <div className="deck-stage">
+        <div className="deck-preview">{slide}</div>
+        {filmstrip}
+        {!wide && toolbar}
+      </div>
+    );
+    return (
+      <SheetSlot.Provider value={wide ? sheetSlot : null}>
+        {frame({
+          heading: (
+            <DeckTitle
+              heading
+              label={t('文件标题', 'File title')}
+              value={draft.title}
+              disabled={busy}
+              onChange={(title) => setDraft({ ...draft, title })}
+            />
+          ),
+          tools: wide
+            ? toolbar
+            : mainAction?.id !== 'download' && (
+                <IconButton
+                  size="compact"
+                  label={download.label}
+                  icon={download.icon}
+                  disabled={exportBlocked}
+                  onClick={download.run}
+                />
+              ),
+          bar,
+          children: (
+            <section className="deck-card" aria-label={t('整稿预览', 'Deck preview')}>
+              {outdatedNote}
+              {wide && <div ref={setSheetSlot} className="deck-card__sheet" />}
+              {wide ? (
+                // The slide's column stays in view while the fields beside it scroll.
+                <div className="deck-card__main">
+                  <div className="deck-card__pinned">
+                    {stage}
+                    {foldedPlan}
+                  </div>
+                </div>
+              ) : (
+                stage
+              )}
+              {inspector}
+              {!wide && foldedPlan}
+            </section>
+          ),
+        })}
+      </SheetSlot.Provider>
+    );
+  }
   return (
     <div className="ppt-flow">
       {toolbar}
-      {!card && (
-        <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
-          {sources}
-          <label className="field-label" htmlFor="deck-brief">
-            {t('演示要求', 'Presentation brief')}
-          </label>
-          <textarea
-            id="deck-brief"
-            value={brief}
-            maxLength={6000}
+      <section className="ppt-compose" aria-label={t('整稿生成要求', 'Presentation brief')}>
+        {sources}
+        <label className="field-label" htmlFor="deck-brief">
+          {t('演示要求', 'Presentation brief')}
+        </label>
+        <textarea
+          id="deck-brief"
+          value={brief}
+          maxLength={6000}
+          disabled={busy}
+          rows={5}
+          placeholder={t(
+            '例如：给管理层做 8 页季度经营汇报。根据目录中的报告与销售表，突出增长、风险和下季度行动；用图表呈现月度趋势。',
+            'Example: Create an eight-slide quarterly review for management. Use the report and sales figures to show growth, risks and next steps.',
+          )}
+          onChange={(e) => setBrief(e.target.value)}
+        />
+        <label className="ppt-count">
+          {t('页数', 'Slide count')}
+          <input
+            aria-label={t('生成页数', 'Number of slides')}
+            type="number"
+            min={2}
+            max={20}
+            value={countInput}
             disabled={busy}
-            rows={5}
-            placeholder={t(
-              '例如：给管理层做 8 页季度经营汇报。根据目录中的报告与销售表，突出增长、风险和下季度行动；用图表呈现月度趋势。',
-              'Example: Create an eight-slide quarterly review for management. Use the report and sales figures to show growth, risks and next steps.',
-            )}
-            onChange={(e) => setBrief(e.target.value)}
+            onChange={(e) => setCountInput(e.target.value)}
           />
-          <label className="ppt-count">
-            {t('页数', 'Slide count')}
-            <input
-              aria-label={t('生成页数', 'Number of slides')}
-              type="number"
-              min={2}
-              max={20}
-              value={countInput}
-              disabled={busy}
-              onChange={(e) => setCountInput(e.target.value)}
-            />
-          </label>
-          {!validCount && (
-            <p className="notice warning">
-              {t('页数请输入 2–20 之间的整数。', 'Enter a whole number from 2 to 20.')}
-            </p>
-          )}
-          <div className="button-row">
-            <button
-              type="button"
-              className="primary"
-              disabled={busy || !brief.trim() || !validCount}
-              aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
-              onClick={() => void makePlan()}
-            >
-              <ListOrdered size={17} aria-hidden="true" />
-              {t('规划页面', 'Plan slides')}
-            </button>
-            <button
-              type="button"
-              className="secondary"
-              disabled={busy || !brief.trim() || !validCount}
-              aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
-              onClick={() => void generate()}
-            >
-              <Sparkles size={17} />
-              {draft
-                ? t('重新生成整套 PPT', 'Regenerate deck')
-                : t('生成整套 PPT', 'Generate deck')}
-            </button>
-          </div>
-          {!busy && !brief.trim() && (
-            <p id="deck-generate-blocker" className="generate-blocker">
-              {t('先填写演示要求。', 'Enter a presentation brief first.')}
-            </p>
-          )}
-          <p className="privacy-note">
-            <ShieldCheck size={14} />
-            {sentNote}
+        </label>
+        {!validCount && (
+          <p className="notice warning">
+            {t('页数请输入 2–20 之间的整数。', 'Enter a whole number from 2 to 20.')}
           </p>
-          {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
-          {foldedPlan}
-        </section>
-      )}
-      {!card && !plan && !draft && (
+        )}
+        <div className="button-row">
+          <button
+            type="button"
+            className="primary"
+            disabled={busy || !brief.trim() || !validCount}
+            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+            onClick={() => void makePlan()}
+          >
+            <ListOrdered size={17} aria-hidden="true" />
+            {t('规划页面', 'Plan slides')}
+          </button>
+          <button
+            type="button"
+            className="secondary"
+            disabled={busy || !brief.trim() || !validCount}
+            aria-describedby={!busy && !brief.trim() ? 'deck-generate-blocker' : undefined}
+            onClick={() => void generate()}
+          >
+            <Sparkles size={17} />
+            {draft ? t('重新生成整套 PPT', 'Regenerate deck') : t('生成整套 PPT', 'Generate deck')}
+          </button>
+        </div>
+        {!busy && !brief.trim() && (
+          <p id="deck-generate-blocker" className="generate-blocker">
+            {t('先填写演示要求。', 'Enter a presentation brief first.')}
+          </p>
+        )}
+        <p className="privacy-note">
+          <ShieldCheck size={14} />
+          {sentNote}
+        </p>
+        {/* Once a deck exists the flow has two columns; the plan stays with the brief. */}
+        {foldedPlan}
+      </section>
+      {!plan && !draft && (
         <p className="ppt-empty">
           {t(
             '填写演示要求后，可先规划页面，或直接生成整套 PPT。',
@@ -1380,14 +1878,7 @@ export function DeckGenerator({
                 {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
               </span>
             </div>
-            {outdated && (
-              <MessageBar intent="warning">
-                {t(
-                  '素材、要求或模型已变化。请重新生成后再导出，当前预览仍保留。',
-                  'Sources, instructions or model changed. Regenerate before exporting. The current preview is still available.',
-                )}
-              </MessageBar>
-            )}
+            {outdatedNote}
             <label className="field-label">
               {t('文件标题', 'File title')}
               <input
@@ -1400,21 +1891,7 @@ export function DeckGenerator({
           </div>
           <div className="deck-stage">
             {!wide && filmstrip}
-            <div className="deck-preview">
-              <SlideCanvas
-                page={current}
-                index={page}
-                total={draft.slides.length}
-                context={previewContext!}
-                theme={deckTheme}
-                size={previewSize}
-                art={artFor(current)}
-                section={sectionNumber(draft.slides, page)}
-                label={t(`第 ${page + 1} 页预览`, `Slide ${page + 1} preview`)}
-                showProblems
-                titleHeading
-              />
-            </div>
+            <div className="deck-preview">{slide}</div>
             <div className="page-picker">
               <label>
                 {t('预览页面', 'Preview slide')}
@@ -1454,395 +1931,29 @@ export function DeckGenerator({
                 </button>
               </div>
             </div>
-            <p className="field-help">
-              {t(
-                '预览按导出版式绘制；字体和自动缩小以 PowerPoint 为准。',
-                'Drawn from the export layout. Fonts and automatic text shrinking follow PowerPoint.',
-              )}
-            </p>
+            {accuracy}
             {wide && filmstrip}
           </div>
-          <SlideInspector title={t(`修改第 ${page + 1} 页`, `Edit slide ${page + 1}`)}>
-            <p className="ppt-inspector__layout">
-              {t('版式：', 'Layout: ')}
-              {LAYOUT_LABELS[current.layout]}
-            </p>
-            {findings.length > 0 && (
-              <div className="ppt-findings">
-                <h4>{t('检查结果', 'Review findings')}</h4>
-                <ul>
-                  {findings.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <SlideRefinement
-              slides={draft.slides}
-              page={current}
-              index={page}
-              runtime={runtime}
-              disabled={outdated}
-              onApply={(next) =>
-                changeDesign(
-                  { ...draft, slides: draft.slides.map((s, i) => (i === page ? next : s)) },
-                  theme,
-                  'text',
-                )
-              }
+          {inspector}
+          <section className="deck-refine" aria-labelledby="draft-deck-tools-heading">
+            <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
+            <EditingConversation
+              id="deck-conversation"
+              turns={turns}
+              value={followUp}
+              onChange={setFollowUp}
+              onSubmit={() => void refine()}
+              onReset={() => {
+                setTurns([]);
+                setFollowUp('');
+              }}
+              disabled={busy}
+              stale={outdated}
             />
-            {canUndo && undoDesign?.kind === 'text' && undoDesign.page === page && (
-              <button className="text-button" disabled={busy} onClick={undoLastDesign}>
-                {t('撤销本页优化', 'Undo slide refinement')}
-              </button>
-            )}
-            <div className="ppt-inspector__fields">
-              <label>
-                {t('页面标题', 'Slide title')}
-                <input
-                  value={current.title}
-                  maxLength={64}
-                  disabled={busy}
-                  onChange={(e) => updatePage({ title: e.target.value })}
-                />
-              </label>
-              {(current.subtitle !== undefined ||
-                ['cover', 'closing', 'statement', 'section'].includes(current.layout)) && (
-                <label>
-                  {t('副标题', 'Subtitle')}
-                  <textarea
-                    value={current.subtitle ?? ''}
-                    maxLength={180}
-                    disabled={busy}
-                    rows={2}
-                    onChange={(e) => updatePage({ subtitle: e.target.value })}
-                  />
-                </label>
-              )}
-              {current.bullets && (
-                <label>
-                  {current.layout === 'agenda'
-                    ? t('目录项（每行一条）', 'Agenda items (one per line)')
-                    : t('要点（每行一条）', 'Bullets (one per line)')}
-                  <textarea
-                    value={current.bullets.join('\n')}
-                    disabled={busy}
-                    rows={5}
-                    onChange={(e) => updatePage({ bullets: e.target.value.split('\n') })}
-                  />
-                </label>
-              )}
-              {current.columns?.map((c, i) => (
-                <div key={i}>
-                  <label>
-                    {t(`第 ${i + 1} 栏标题`, `Column ${i + 1} heading`)}
-                    <input
-                      value={c.heading}
-                      maxLength={fieldLimits(current.layout).heading}
-                      disabled={busy}
-                      onChange={(e) =>
-                        updatePage({
-                          columns: current.columns!.map((v, n) =>
-                            n === i ? { ...v, heading: e.target.value } : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    {t('栏要点（每行一条）', 'Column bullets (one per line)')}
-                    <textarea
-                      value={c.bullets.join('\n')}
-                      disabled={busy}
-                      rows={3}
-                      onChange={(e) =>
-                        updatePage({
-                          columns: current.columns!.map((v, n) =>
-                            n === i ? { ...v, bullets: e.target.value.split('\n') } : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-              ))}
-              {current.layout === 'comparison' && current.columns && (
-                <label>
-                  {t('推荐方案', 'Recommended option')}
-                  <select
-                    value={current.recommended === undefined ? '' : String(current.recommended)}
-                    disabled={busy}
-                    onChange={(e) =>
-                      updatePage({
-                        recommended: e.target.value === '' ? undefined : Number(e.target.value),
-                      })
-                    }
-                  >
-                    <option value="">{t('无', 'None')}</option>
-                    {current.columns.map((_, i) => (
-                      <option key={i} value={String(i)}>
-                        {t(`方案 ${i + 1}`, `Option ${i + 1}`)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              {current.metrics?.map((m, i) => (
-                <div className="ppt-field-grid" key={i}>
-                  {(['label', 'value', 'detail'] as const).map((k) => (
-                    <label key={k}>
-                      {k === 'label'
-                        ? t('指标名称', 'Metric name')
-                        : k === 'value'
-                          ? t('指标值', 'Value')
-                          : t('说明', 'Description')}
-                      <input
-                        value={m[k]}
-                        disabled={busy}
-                        maxLength={k === 'value' ? 16 : k === 'label' ? 24 : 80}
-                        onChange={(e) =>
-                          updatePage({
-                            metrics: current.metrics!.map((v, n) =>
-                              n === i ? { ...v, [k]: e.target.value } : v,
-                            ),
-                          })
-                        }
-                      />
-                    </label>
-                  ))}
-                </div>
-              ))}
-              {current.steps?.map((s, i) => (
-                <div key={i}>
-                  <label>
-                    {t('步骤 ', 'Step ')}
-                    {i + 1}
-                    <input
-                      value={s.title}
-                      maxLength={24}
-                      disabled={busy}
-                      onChange={(e) =>
-                        updatePage({
-                          steps: current.steps!.map((v, n) =>
-                            n === i ? { ...v, title: e.target.value } : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                  <label>
-                    {t('步骤说明', 'Step details')}
-                    <input
-                      value={s.detail}
-                      maxLength={80}
-                      disabled={busy}
-                      onChange={(e) =>
-                        updatePage({
-                          steps: current.steps!.map((v, n) =>
-                            n === i ? { ...v, detail: e.target.value } : v,
-                          ),
-                        })
-                      }
-                    />
-                  </label>
-                </div>
-              ))}
-              <label>
-                {t('演讲备注', 'Speaker notes')}
-                <textarea
-                  value={current.notes}
-                  maxLength={2500}
-                  disabled={busy}
-                  rows={4}
-                  onChange={(e) => updatePage({ notes: e.target.value })}
-                />
-              </label>
-            </div>
-            <p className="field-help">
-              {t('来源：', 'Sources: ')}
-              {current.sources
-                .map((id) => usedContext.materials.find((m) => m.id === id)?.name)
-                .join(t('、', ', ')) ||
-                t('未引用素材，需核实事实', 'No sources cited. Verify the facts.')}
-            </p>
-            <details className="ppt-options">
-              <summary>{t('本页背景', 'Slide background')}</summary>
-              <fieldset className="ppt-tool-fields" disabled={busy}>
-                <BackgroundPicker
-                  allowDefault
-                  fill={current.background}
-                  context={localPictures.withPictures(usedContext)}
-                  pickPicture={localPictures.pick}
-                  defaultColor={theme.background}
-                  onChange={(background) => updatePage({ background })}
-                />
-              </fieldset>
-            </details>
-            <details className="ppt-options">
-              <summary>{t('调整页序或移除本页', 'Reorder or remove this slide')}</summary>
-              <div className="button-row">
-                {[-1, 1].map((direction) => (
-                  <button
-                    key={direction}
-                    className="secondary"
-                    aria-label={
-                      direction < 0
-                        ? t('页面前移', 'Move slide up')
-                        : t('页面后移', 'Move slide down')
-                    }
-                    disabled={
-                      busy || page + direction < 0 || page + direction >= draft.slides.length
-                    }
-                    onClick={() => {
-                      const slides = [...draft.slides];
-                      [slides[page], slides[page + direction]] = [
-                        slides[page + direction],
-                        slides[page],
-                      ];
-                      setDraft({ ...draft, slides });
-                      setPage(page + direction);
-                      setAppended(false);
-                      setConfirmAppend(false);
-                    }}
-                  >
-                    {direction < 0 ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-                    {direction < 0 ? t('前移', 'Move up') : t('后移', 'Move down')}
-                  </button>
-                ))}
-                <button
-                  className="secondary"
-                  aria-label={t('移除此页', 'Remove slide')}
-                  disabled={busy || draft.slides.length <= 1}
-                  onClick={() => {
-                    changeDesign(
-                      { ...draft, slides: draft.slides.filter((_, i) => i !== page) },
-                      theme,
-                      'remove',
-                    );
-                    setPage(Math.min(page, draft.slides.length - 2));
-                  }}
-                >
-                  <Trash2 size={16} />
-                  {t('移除', 'Remove')}
-                </button>
-              </div>
-            </details>
-            {canUndo && undoDesign?.kind === 'remove' && (
-              <button
-                type="button"
-                className="text-button"
-                disabled={busy}
-                onClick={undoLastDesign}
-              >
-                {t('撤销移除页面', 'Undo slide removal')}
-              </button>
-            )}
-          </SlideInspector>
-          {!card && (
-            <section className="deck-refine" aria-labelledby="draft-deck-tools-heading">
-              <h3 id="draft-deck-tools-heading">{t('调整整份草稿', 'Refine the whole draft')}</h3>
-              <EditingConversation
-                id="deck-conversation"
-                turns={turns}
-                value={followUp}
-                onChange={setFollowUp}
-                onSubmit={() => void refine()}
-                onReset={() => {
-                  setTurns([]);
-                  setFollowUp('');
-                }}
-                disabled={busy}
-                stale={outdated}
-              />
-            </section>
-          )}
-          <InsertBar
-            label={t('使用这份草稿', 'Use this draft')}
-            // The note describes the main action; an open confirmation says what it will do.
-            note={confirmAppend && !outdated ? undefined : insertNote}
-            // A card has 下载完整 PPT behind the main button's arrow.
-            download={
-              card
-                ? undefined
-                : {
-                    label: download.label,
-                    icon: download.icon,
-                    onClick: download.run,
-                    disabled: exportBlocked,
-                  }
-            }
-            primary={
-              mainAction && {
-                label: mainAction.label,
-                icon: mainAction.icon,
-                disabled: mainAction.disabled,
-                onClick: (event) => mainAction.run(event.currentTarget),
-              }
-            }
-            alternatives={otherActions.map((action) => ({
-              kind: 'item' as const,
-              id: action.id,
-              label: action.label,
-              icon: action.icon,
-              disabled: action.disabled,
-              onSelect: () => action.run(insertMenu.current),
-            }))}
-            menuLabel={t('更多使用方式', 'More ways to use this deck')}
-            toggleRef={insertMenu}
-          >
-            {appended === 'check' && (
-              <button
-                type="button"
-                className="secondary"
-                disabled={busy || outdated}
-                onClick={() => setAppended(false)}
-              >
-                {t(
-                  '已检查现有页面，重新选择插入位置',
-                  'I checked the slides. Choose an insertion point again',
-                )}
-              </button>
-            )}
-            {confirmAppend && !outdated && (
-              <div className="ppt-confirm">
-                <p>
-                  {anchorPage
-                    ? t(
-                        `将在原第 ${anchorPage} 页后按预览顺序插入 ${draft.slides.length} 页。后续原页顺延。`,
-                        `Insert ${englishCount(draft.slides.length, 'slide')} after original slide ${anchorPage}, in preview order. Following slides move down.`,
-                      )
-                    : t(
-                        `将在当前演示稿末尾新增 ${draft.slides.length} 页，按当前页面尺寸生成。请先保存原稿。`,
-                        `Append ${englishCount(draft.slides.length, 'slide')} using this deck’s slide size. Save the original first.`,
-                      )}
-                </p>
-                <div className="button-row">
-                  <button
-                    className="primary"
-                    disabled={busy}
-                    onClick={() => void exportTo('append')}
-                  >
-                    {t('确认插入 ', 'Confirm insertion of ')}
-                    {t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide'))}
-                  </button>
-                  <button
-                    className="secondary"
-                    disabled={busy}
-                    onClick={() => {
-                      setConfirmAppend(false);
-                      // Back where the insert started: the split toggle or the main button.
-                      requestAnimationFrame(() => confirmFrom.current?.focus());
-                    }}
-                  >
-                    {t('返回预览', 'Back to preview')}
-                  </button>
-                </div>
-              </div>
-            )}
-          </InsertBar>
+          </section>
+          {bar && <InsertBar {...bar} />}
         </section>
       )}
-      {card && foldedPlan}
     </div>
   );
 }

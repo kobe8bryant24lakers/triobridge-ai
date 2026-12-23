@@ -14,7 +14,8 @@
 .assistant-header-inline .assistant-title {
   margin-inline-end: auto;
 }
-/* One column as tall as the window; from 960px it stays centred and at most 760px wide. */
+/* One column as tall as the window; it stays centred and at most 760px wide, or 1080px while
+   it shows a deck, whose slide and fields sit side by side. */
 .assistant {
   display: flex;
   flex: 1;
@@ -23,6 +24,10 @@
   width: 100%;
   max-width: 760px;
   margin-inline: auto;
+}
+
+.assistant[data-wide] {
+  max-width: 1080px;
 }
 
 /* The browser demo's note and its sample document, in one strip. */
@@ -227,7 +232,7 @@ textarea.assistant-input:disabled {
   min-width: 0;
 }
 .assistant-message-text {
-  max-width: 88%;
+  max-width: min(88%, 640px);
   margin: 0;
   padding: 8px 12px;
   white-space: pre-wrap;
@@ -304,36 +309,40 @@ textarea.assistant-input:disabled {
   min-height: 24px;
   color: var(--muted);
 }
-/* A result card in the thread: bordered, with its write buttons kept inside it rather than
-   pinned, since the box is what stays at the bottom. */
+/* A result card in the thread. Its footer spans it to the edges (workbench.css). */
 .assistant-run .result-area {
-  padding: 10px 14px 12px;
+  --card-inset: 14px;
+  padding: 10px var(--card-inset) 12px;
   background: var(--bg);
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
-.assistant-run :is(.action-footer, .ppt-insert-bar) {
-  position: static;
-  /* Unpinned, it needs no layer of its own: one under the box's would hide its menu's items. */
-  z-index: auto;
-  padding-bottom: 0;
-}
-/* A PowerPoint card: its tools sit under the header, and the plan or deck follows them with
-   no second rule. 放弃 and the last notice end the card. */
-.ppt-card .ppt-toolbar + :is(.slide-plan, .ppt-result) {
+/* A PowerPoint card: what it shows follows its header with no second rule. */
+.ppt-card :is(.slide-plan, .ppt-result) {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;
 }
-.ppt-card-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
+/* Tools in the header share its row; an open one's sheet takes the row under it. */
+.result-header > .ppt-toolbar {
+  display: contents;
 }
-.ppt-card-footer > .ui-message-bar {
-  flex: 1 0 100%;
+/* The last tool's artwork, not its hover fill, lines up with the text's edge. */
+.ppt-card > .result-header {
+  margin-inline-end: -8px;
+}
+.ppt-card > .result-header .theme-sheet {
+  flex-basis: calc(100% - 8px);
+  margin-inline-end: 8px;
+}
+/* A deck's title gives way to its size and tools, so the header keeps one row. */
+.ppt-card > .result-header > .deck-title {
+  max-width: calc(100% - 112px);
+}
+@media (min-width: 960px) {
+  .ppt-card > .result-header > .deck-title {
+    max-width: calc(100% - 440px);
+  }
 }
 /* The box's attachments, above the words: the reference files chip. */
 .assistant-attachments {

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
-import { buildDeck, openMoreTools } from './shell-helpers';
+import { buildDeck, openMoreTools, thumbnail } from './shell-helpers';
 
 test('compares individual slide suggestions, accepts a subset and exports the edited slides in preview order', async ({
   page,
@@ -53,22 +53,21 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await page.goto('/?demo-host=powerpoint');
   const deck = await buildDeck(page, '做一份 3 页的展示：怎样使用 Codex 解决需求');
   const preview = deck.getByRole('region', { name: '整稿预览' });
-  const current = preview.getByLabel('预览页面');
-  await expect(preview.getByRole('button', { name: '上一页' })).toBeDisabled();
-  await preview.getByRole('button', { name: '下一页' }).click();
+  await thumbnail(deck, 2).click();
+  await preview.getByRole('heading', { name: '修改第 2 页' }).click();
   await preview.getByRole('button', { name: '优化本页内容' }).click();
   await preview.getByLabel('第 2 页的修改要求').fill('先讲结论，保留验证口径。');
   await preview.getByRole('button', { name: '生成本页建议' }).click();
   const noteChange = preview.getByRole('checkbox', { name: /演讲备注/ });
   await noteChange.uncheck();
-  await preview.getByRole('button', { name: '下一页' }).click();
+  await thumbnail(deck, 3).click();
   await expect(preview.getByText('已验证的结论')).toHaveCount(0);
   await expect(preview.getByLabel('第 3 页的修改要求')).toHaveValue('');
   // More tools and back: the deck card keeps its state.
   await openMoreTools(page, '页面工具');
   await openMoreTools(page, '图表工具');
   await page.getByRole('button', { name: '返回对话', exact: true }).click();
-  await preview.getByRole('button', { name: '上一页' }).click();
+  await thumbnail(deck, 2).click();
   await expect(preview.getByLabel('第 2 页的修改要求')).toHaveValue('先讲结论，保留验证口径。');
   await expect(noteChange).not.toBeChecked();
   await preview.getByRole('button', { name: '采用所选 1 处修改' }).click();
@@ -78,12 +77,17 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
   await preview.getByLabel('演讲备注').fill('最终审阅的讲稿');
   await preview.getByText('调整页序或移除本页', { exact: true }).click();
   await preview.getByRole('button', { name: '页面后移' }).click();
-  await expect(current).toHaveValue('2');
-  await expect(current.locator('option')).toHaveText(['1. 开始', '2. 结果', '3. 已验证的结论']);
+  await expect(thumbnail(deck, 3)).toHaveAttribute('aria-current', 'true');
+  expect(
+    await preview
+      .getByRole('list', { name: '幻灯片缩略图' })
+      .getByRole('button')
+      .evaluateAll((all) => all.map((button) => button.getAttribute('aria-label'))),
+  ).toEqual(['第 1 页：开始', '第 2 页：结果', '第 3 页：已验证的结论']);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  // Delivery ends the deck in its bar, after the slide's inspector.
+  // Delivery ends the deck in its card's footer, after the slide's inspector.
   await expect(deck.getByRole('group', { name: '使用这份草稿' })).toBeVisible();
-  const delivery = await deck.getByRole('heading', { name: '使用这份草稿' }).elementHandle();
+  const delivery = await deck.getByRole('group', { name: '使用这份草稿' }).elementHandle();
   expect(
     await preview
       .getByRole('heading', { name: /^修改第 \d+ 页$/ })
@@ -94,8 +98,7 @@ test('compares individual slide suggestions, accepts a subset and exports the ed
       ),
   ).toBe(true);
   const downloadPromise = page.waitForEvent('download');
-  await deck.getByRole('button', { name: '更多使用方式', exact: true }).click();
-  await page.getByRole('menuitem', { name: '下载完整 PPT', exact: true }).click();
+  await deck.getByRole('button', { name: '下载完整 PPT', exact: true }).click();
   const download = await downloadPromise;
   const pkg = unzipSync(new Uint8Array(await readFile((await download.path())!)));
   ['开始', '结果', '已验证的结论'].forEach((title, index) => {

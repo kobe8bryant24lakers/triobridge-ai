@@ -7,6 +7,9 @@
 - **One name per action.** The suggestions, the action menu and your messages now agree: Report, Formula, Analyze data, Create a table and Translate. English names are in sentence case. What each action asks the model hasn't changed.
 - **Dark mode is dark throughout.** Rewrites, answers, formulas, reports and new sheets follow the theme. Slides and charts keep their own colors.
 - **Results.** Copy is a button beside the main one. A formula reads as in Excel's formula bar, with its cell. A request shows your words, with what was read on a quiet line beneath. **Discard** reads 放弃 in Chinese, on answers as well as drafts.
+- **The main button is always in reach.** A card's buttons stay just above the request box while the card scrolls, in every app. PowerPoint's cards end in one row of buttons, like the others. A field, row or tool you open is never left behind them.
+- **PowerPoint: the plan is an outline.** Each slide is one row with a drawing of its layout, its takeaway and its size, and opens to its fields. An eight-slide plan fits one screen instead of 4.5. A slide that stops the build says why on its row, and the footer leads to the field. The build button now counts its slides: **Build 8 slides** was Build deck from plan.
+- **PowerPoint: the deck shows its slide first.** The slide, numbered thumbnails, tools and insert button share one screen. The tools are now **Themes**, **Layout** and **Review**. Download is one click away. In the desktop window a deck uses the window's width, and a tool or the slide's fields open beside the slide, so you see each change.
 - DESIGN.md describes the request box and this look.
 
 ### 简体中文
@@ -16,6 +19,9 @@
 - **每个操作只有一个名称。** 建议、操作菜单和已发送的消息使用同一名称：写报告、写公式、分析数据、新建表格、翻译。英文名称统一为句首大写。各操作发给模型的要求没有变化。
 - **深色模式全程深色。** 改写、回答、公式、报告和新工作表都跟随主题；幻灯片和图表保留自身颜色。
 - **结果卡片。** 复制按钮就在主按钮旁边。公式按 Excel 编辑栏的样式显示所在单元格。消息显示你输入的要求，下方一行说明读取了什么。“放弃草稿”改为“放弃”，也适用于回答。
+- **主按钮始终在手边。** 卡片滚动时，操作按钮一直停在输入框上方，三个应用都是如此。PowerPoint 的卡片也只用一行按钮收尾。打开的字段、行或工具不会被按钮遮住。
+- **PowerPoint：页面规划改为大纲。** 每页一行，显示版式示意图、结论和要点数量，点开即可修改。8 页规划一屏就能看完，以前要翻 4.5 屏。有问题的页会在行内说明原因，底部按钮旁的提示可直接跳到对应字段。生成按钮会显示页数：“按规划生成 8 页”，原为“按规划生成整套 PPT”。
+- **PowerPoint：演示稿先看到页面。** 当前页、带编号的缩略图、工具和插入按钮都在同一屏。工具更名为“换主题”“布局”“检查”，下载一键可达。桌面窗口中，演示稿使用整个窗口的宽度，工具和本页字段在页面旁边打开，改动立即可见。
 - DESIGN.md 已说明输入框和新的界面风格。
 
 ## 0.17.4 — 2026-12-17

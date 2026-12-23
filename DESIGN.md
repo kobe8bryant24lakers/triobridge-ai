@@ -187,9 +187,9 @@ The stack is `"Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSyste
 
 Below 960px (the task pane, 320–480px wide) a sticky 48px header holds the mark, the title 三桥 AI, 新对话 once there is a conversation, the model button and an overflow menu, over one column with 12px gutters (16px from 480px). From 960px (the desktop window) the header is a 44px top bar: the mark, the app switcher in the browser demo, the title, then 新对话 and the model button, which share at most 220px, then Settings, Guide and the language on the right. Page labels collapse to icons below 1200px, or below 1400px when the bar also holds the demo's app switcher. Page content is at most 1260px wide with 24px by 32px padding. Message bars sit in the flow under the header and never cover content. The CSS body minimum is 280px; nothing scrolls sideways from 300px. Settings is a single column at most 760px wide.
 
-The work page is one column, centred and at most 760px wide, with 12px gaps: a message bar when there is a notice, the demo note and sample picker in the browser demo, the starters or the conversation, then the request box. The column is as tall as the window, and the box is at its bottom from the first screen on, at every size the pane opens at; what scrolls behind it fades over 12px. In a pane too short for both, the starters scroll and the box doesn't. Cards keep their write buttons inside them, unpinned, because the box is what stays at the bottom. A new result shows whole between the header and the box, with its write buttons and quick refinements; one too tall for that shows from its title. A field that takes focus in a card moves clear of the box.
+The work page is one column, centred and at most 760px wide (1080px while its live card is a deck), with 12px gaps: a message bar when there is a notice, the demo note and sample picker in the browser demo, the starters or the conversation, then the request box. The column is as tall as the window, and the box is at its bottom from the first screen on, at every size the pane opens at; what scrolls behind it fades over 12px. In a pane too short for both, the starters scroll and the box doesn't. A card's footer sticks just above the box while the card scrolls, so its main action is always in the window: the box publishes its height as `--composer-height`, and the footer moves up with a growing box or an open panel. The footer lies under the box, and over it only while it holds the focus, so either one's menu opens in full. In a window under 440px tall it scrolls with its card. A new result shows whole between the header and the box, with its write buttons and quick refinements; one too tall for that shows from its title. A field that takes focus in a card moves clear of the footer. A row, tool or fold that opens in a card scrolls into view above the footer, and the slide it changes stays in view (`src/ui/reveal.ts`).
 
-A deck card splits once more from 960px: the selected slide and its filmstrip on the left, and that slide's inspector, 260px wide (300px from 1200px), on the right.
+A deck card has two columns from 960px. On the left are the slide, its filmstrip and the folded plan, which stay under the header while the right column scrolls. On the right, 320px wide, are the open tool, if any, and the slide's fields.
 
 PowerPoint's More tools uses the page's full width. In the pane each tool reads top to bottom: its toolbar once there is something to act on, the inputs, then the result. From 960px each is a 240px input column (300px from 1200px) beside its result, divided by a 1px line, under a toolbar that spans both. Grid rows are `auto 1fr` aligned to the start, so a tall result never stretches the inputs. Each result there ends with a pinned bar (see More tools).
 
@@ -221,7 +221,7 @@ The header owns navigation. On the work page it holds the title 三桥 AI, 新�
 
 After navigating, focus moves to the new page's h1 without scrolling, so the page is announced and its remembered scroll position kept; it never moves on first load. Each page's h1 is visually hidden, because the header shows the title, and Back focuses the work page's. Visiting Settings or the Guide keeps the conversation as it was.
 
-In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each toggle opens its panel under the row of toggles; Escape on the toggle or inside the panel closes it and returns focus to the toggle. The filmstrip selects slides with the arrow keys, Home and End, and the selected thumbnail carries `aria-current`.
+In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each toggle opens its panel under the row of toggles, or in a deck card's right column on desktop; Escape on 设计 or inside its panel closes it and returns focus to the toggle. The filmstrip is one Tab stop: the arrow keys, Home and End select a slide, and the selected thumbnail carries `aria-current`.
 
 ### The request box
 
@@ -270,7 +270,7 @@ A read error shows under the message in `danger` with an icon, and 重试 (Try a
 
 **Formulas.** A formula reads as in Excel's formula bar: its cell on `surface`, *fx*, then the formula in `brand` monospace, which wraps inside the bar. The cell is the target captured on Send, and the write goes there: the message names it with the table around it (目标 Sheet1!E2 · 表格 A1:D13) and the write button in full (写入 Sheet1!E2). The standalone window reads no target, so its bar shows no cell.
 
-**The footer** ends the card: a group named 写入 (Write).
+**The footer** ends the card, and stays above the request box while the card scrolls (see Layout): a group named 写入 (Write).
 - The last action's message bar (copied, written, an error) sits at its top, beside the actions it reports on.
 - A split button holds the main write: 替换选区, 插入到光标处, 插入报告, 创建新工作表, 写入 Sheet1!E2 or 创建幻灯片. It keeps its whole name from 320px, giving up its icon first; only a long sheet name is shortened. An answer's main action is a quiet 复制, and an answer never replaces the selection.
 - 复制 (Copy) is an icon beside a main write.
@@ -286,7 +286,7 @@ A read error shows under the message in `danger` with an icon, and 重试 (Try a
 
 Report previews use native heading, paragraph, list and table semantics. Tables scroll within their own region. Reports, tables and outlines show section/row/page counts before the content.
 
-A new sheet's preview ends with its totals row (bold, over a heavier rule). Dropdown columns carry a brand ▾ in the header, and their values are listed under the table. The table editor's column inspector holds the column total and dropdown values beside the display format. Reports cite their files. A section's sources render as a small muted line under it (9pt #595959 in Word), and a references list closes the report. Both labels follow the report's language, not the interface's. With 先列提纲 on, a report starts as an outline in its card. The outline reuses the slide plan's pattern: heading, points, files, table, and move, add and remove. 按提纲生成报告 builds the report into the same card, and the outline folds under it as 报告提纲（N 节）. Visual editors retain the existing labeled-control vocabulary. Report sections expose titles, paragraphs, bullets and table cells. Slides expose title, one-bullet-per-line editing and page order controls. Excel tables use a grid with one keyboard tab stop and arrow-key cell navigation, followed by a typed cell editor; unapplied changes block completion and writing. “取消本轮编辑” restores the result from the start of that editing session. JSON editing remains an explicit alternative; downloads state their actual JSON/text format.
+A new sheet's preview ends with its totals row (bold, over a heavier rule). Dropdown columns carry a brand ▾ in the header, and their values are listed under the table. The table editor's column inspector holds the column total and dropdown values beside the display format. Reports cite their files. A section's sources render as a small muted line under it (9pt #595959 in Word), and a references list closes the report. Both labels follow the report's language, not the interface's. With 先列提纲 on, a report starts as an outline in its card. The outline lists each section with its heading, points, files and table, and buttons to move, add and remove it. 按提纲生成报告 builds the report into the same card, and the outline folds under it as 报告提纲（N 节）. Visual editors retain the existing labeled-control vocabulary. Report sections expose titles, paragraphs, bullets and table cells. Slides expose title, one-bullet-per-line editing and page order controls. Excel tables use a grid with one keyboard tab stop and arrow-key cell navigation, followed by a typed cell editor; unapplied changes block completion and writing. “取消本轮编辑” restores the result from the start of that editing session. JSON editing remains an explicit alternative; downloads state their actual JSON/text format.
 
 Warnings use the documented amber foreground/background and always include explanatory text. What goes into Word deliberately uses neutral black headings, gray table borders and light blue table headers: document formatting is separate from the indigo application shell. On screen the same text takes the theme's colours.
 
@@ -294,15 +294,24 @@ Slide preview numbers reserve two nonshrinking characters so narrow Office panes
 
 ### PowerPoint cards
 
-PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header (title, count, 已写入), running line, error bar with 重试 and last notice, ending with 放弃.
+PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header (title, count, 已写入), running line, error bar with 重试, and footer. Each run has a card of its own.
 
-**The plan card.** 做一份 PPT sends for a slide plan, titled 页面规划 with its page count. Each slide is a compact row: its number and actions on the first line, then the takeaway, the layout (with its data and picture choices) and the points at full width. Under the rows sit 按规划生成整套 PPT (primary), 重新规划 and 恢复上一版规划. Under the header, a toolbar of subtle toggles, 整稿工具, holds 设计 (Design); the open toggle takes the `surface-strong` fill. 设计 is one panel with three sections, 模板, 样式 and 尺寸 (fields at most 640px wide). A change there re-renders the preview and calls no model.
+**The plan card.** 做一份 PPT sends for a slide plan, titled 页面规划 with its page count and, in the header, 设计 (Design). The plan is an outline that fits one screen:
+- The deck's title, with a pencil that turns it into a field. Enter or leaving it keeps the text; Escape puts back what was there.
+- A 44px row per slide: its number, a 32 by 20px drawing of its layout, its takeaway, and a muted note: the layout with its count (要点 · 2 条) or its data (数据图表 · 经营数据.xlsx · 收入). A takeaway that doesn't fit ends in an ellipsis. From 560px the note sits at the far end of the row.
+- A row opens in place to its takeaway, layout, data or picture, and points, then 上移, 下移, 加一页 and 删除. One row is open at a time. A moved slide stays open and keeps the focus, a new one opens at its takeaway, and removing one moves the focus to the row in its place.
+- A slide that stops the build says why in `danger` in place of its note. The footer repeats the first reason as a link to the field that holds it.
 
-**The deck card.** 按规划生成整套 PPT builds into the same card, now titled 演示稿. The toolbar adds 检查成稿, 快速换主题 and 优化布局 beside 设计.
-- The preview's heading (整稿预览) carries the page count, a warning message bar when the draft is out of date, and the file title.
-- The selected slide is drawn large, with the filmstrip above it as one sideways row that scrolls inside itself.
-- The inspector, 修改第 N 页, holds the slide's layout (版式：…), its review findings (检查结果), the slide refine, every field, its sources, background and order. In the pane it is a disclosure that starts open, under the slide; from 960px it is a column beside the slide (see Layout).
-- A reply in the box refines the whole draft, and the plan folds under the deck as 页面规划（N 页）.
+设计 is one panel with three sections, 模板, 样式 and 尺寸. A change there redraws the preview and calls no model.
+
+**The deck card.** 按规划生成 N 页 builds into the same card, headed by the deck's title, which is renamed the same way. From the top, in the pane:
+- the slide, drawn large;
+- the filmstrip, one sideways row that scrolls inside itself: four numbered thumbnails and the edge of a fifth;
+- one row of tools: 设计, 换主题 (Themes), 布局 (Layout) and 检查 (Review); an open one takes the `surface-strong` fill;
+- 修改第 N 页, folded under a 44px row that says what is inside. It holds the slide's layout (版式：…), its review findings (检查结果), the slide refine, every field, its sources, background and order, and how far the preview can be trusted. Choosing a finding in 检查 opens it;
+- the plan, folded the same way as 页面规划（N 页）.
+
+下载完整 PPT is an icon in the header. From 960px the tools are in the header instead, download is named in the footer, and the card has two columns (see Layout). A draft made from files, a brief or a model that has since changed says so above the slide. A reply in the box refines the whole draft.
 
 **The slide-change card.** 修改选中的页 reads the selected slides on Send, or the whole deck when the words ask for it; the message shows which, such as 选中的 2 页 · 14 个对象. The card, 幻灯片修改, shows the proposal:
 - its summary;
@@ -314,18 +323,19 @@ After applying, it says what was applied (已应用 N 项改动), and the next r
 
 **The chart card.** 数据图表 recommends a chart from the data in the files or pasted text. The card, 图表, shows the chart with its data checks, and its settings under a 图表设置 disclosure.
 
-**The bar.** Each card ends with a bar, a group named for what it does. Inside a card it is unpinned.
-- 使用这份草稿 (deck): a muted note says where the main action puts the deck. The main action is the first that PowerPoint allows, in this order: 插入当前演示稿末尾, 插入到选中页后, 在 PowerPoint 中打开, 下载完整 PPT, 在工作副本中继续编辑. The rest sit behind 更多使用方式.
-- 应用改动 (slide changes): a note names the slides it changes; 下载原稿备份 where PowerPoint can export a backup, then 应用所选 N 项改动.
-- 使用这张图表 (chart): 下载图表 PPT, then 插入可编辑图表.
+**The footer** is a text result's, on one row: the main action, its other ways behind the arrow, one more button at most, and 放弃. Its group is named for what it does.
+- 使用这份规划 (plan): 按规划生成 N 页, then 重新规划. 恢复上一版规划 is under the rows.
+- 使用这份草稿 (deck): the first way that PowerPoint allows, in this order: 插入当前演示稿末尾, 插入到选中页后, 在 PowerPoint 中打开, 下载完整 PPT, 在工作副本中继续编辑. The rest sit behind 更多使用方式. Where slides can't be inserted, a note says so.
+- 应用改动 (slide changes): 应用所选 N 项改动, with a note naming the slides it changes. 下载原稿备份 is behind the arrow where PowerPoint can export a backup.
+- 使用这张图表 (chart): 插入可编辑图表, with 下载图表 PPT behind the arrow, or as the main action where a chart can't be inserted.
 
-**Writing.** Inserting a deck or a chart, and applying changes to text and objects, write at once. The notices after inserting a deck and after applying point to Office Undo. Applying a change that reorders, adds, splits or deletes slides asks first, inside the bar: one sentence on what will change, then 确认应用改动 and 返回检查, which returns focus to the button that opened it. While busy or out of date, the bar's main action is disabled.
+**Writing.** Inserting a deck or a chart, and applying changes to text and objects, write at once. The notices after inserting a deck and after applying point to Office Undo. Applying a change that reorders, adds, splits or deletes slides asks first, inside the footer: one sentence on what will change, then 确认应用改动 and 返回检查, which returns focus to the button that opened it. While busy or out of date, the main action is disabled.
 
 ### More tools
 
 PowerPoint's full tools are a page inside the pane, opened from + › 更多工具…. It has 返回对话 (Back to conversation), the title 更多工具 and a segmented switch: 页面工具 (Slide tools), 工作副本 (Working copy) and 图表工具 (Chart builder). The open tool sits on a card. It stays as it was when you go back, and uses the page's full width (see Layout).
 
-**Toolbar.** 页面工具 shows 直接改文字, 快速换主题 and 优化布局 once slides are read; where the host can't apply a theme, a line under the toggles says so and how to get one.
+**Toolbar.** 页面工具 shows 直接改文字, 换主题 and 布局 once slides are read; where the host can't apply a theme, a line under the toggles says so and how to get one.
 
 **Inputs.** The sources picker comes first, and its files are the box's 参考文件. The tools have no page headings; only 编辑生成稿工作副本 keeps one, because it names the copy being edited. Fields read in regular weight under their 600 labels.
 
@@ -347,7 +357,7 @@ The page itself has no card. On its ground sit the starters, the live result, th
 
 ### Write confirmation
 
-In Word and Excel, only a formula asks before writing: when its target cell already holds a formula or value, and always for 填充到下方…. The native dialog is an Office dialog: its title asks the action as a question (写入公式？), and its buttons sit on the right, 返回检查 then 确认写入. It shows the named target and before/after content (目标当前内容, 即将写入的结果). Comparison regions have 100px minimum and 260px maximum heights, reduced to a 170px maximum in narrow panes. Their `tabIndex=0` and the `brand` focus ring make scrollable content reachable from the keyboard. The dialog initially focuses “返回检查”, cycles through its focus targets, and restores focus to what opened it on close: the main write button, or the split button's toggle when the write came from its menu, including WebKit where mouse clicks do not focus buttons. Busy and error states govern the action buttons. The ways to write (the formula's single cell or a column fill) appear as a 写入方式 radio group after the comparison, with the column fill chosen for 填充到下方…, each with its detail and warning beneath its label; the checked radio joins the focus cycle. PowerPoint's slide structure changes ask inside the card's bar instead (see PowerPoint cards).
+In Word and Excel, only a formula asks before writing: when its target cell already holds a formula or value, and always for 填充到下方…. The native dialog is an Office dialog: its title asks the action as a question (写入公式？), and its buttons sit on the right, 返回检查 then 确认写入. It shows the named target and before/after content (目标当前内容, 即将写入的结果). Comparison regions have 100px minimum and 260px maximum heights, reduced to a 170px maximum in narrow panes. Their `tabIndex=0` and the `brand` focus ring make scrollable content reachable from the keyboard. The dialog initially focuses “返回检查”, cycles through its focus targets, and restores focus to what opened it on close: the main write button, or the split button's toggle when the write came from its menu, including WebKit where mouse clicks do not focus buttons. Busy and error states govern the action buttons. The ways to write (the formula's single cell or a column fill) appear as a 写入方式 radio group after the comparison, with the column fill chosen for 填充到下方…, each with its detail and warning beneath its label; the checked radio joins the focus cycle. PowerPoint's slide structure changes ask inside the card's footer instead (see PowerPoint cards).
 
 ## Do's and Don'ts
 

@@ -67,9 +67,9 @@ describe('the deck toolbar', () => {
 
   it('adds review, themes and layout once a draft exists', async () => {
     setup();
-    expect(tools().queryByRole('button', { name: '检查成稿' })).not.toBeInTheDocument();
+    expect(tools().queryByRole('button', { name: '检查' })).not.toBeInTheDocument();
     await generate();
-    for (const name of ['检查成稿', '快速换主题', '优化布局'])
+    for (const name of ['检查', '换主题', '布局'])
       expect(tools().getByRole('button', { name })).toBeInTheDocument();
   });
 

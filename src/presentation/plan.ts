@@ -213,12 +213,16 @@ export function cleanPlan(plan: DeckPlan): DeckPlan {
   };
 }
 
+/** What keeps a plan from being built: on a slide, the slide and the field that holds it. */
+export interface PlanProblem {
+  index?: number;
+  field?: 'title' | 'points' | 'data';
+  text: string;
+}
+
 /** Reasons the plan cannot be built yet, naming the slide where there is one. */
-export function planProblems(
-  plan: DeckPlan,
-  context: MaterialContext,
-): { index?: number; text: string }[] {
-  const problems: { index?: number; text: string }[] = [];
+export function planProblems(plan: DeckPlan, context: MaterialContext): PlanProblem[] {
+  const problems: PlanProblem[] = [];
   const { minSlides, maxSlides } = PLAN_LIMITS;
   if (plan.slides.length < minSlides || plan.slides.length > maxSlides)
     problems.push({
@@ -235,37 +239,56 @@ export function planProblems(
       ),
     });
   const support = layoutSupport(context);
-  plan.slides.forEach((slide, index) => {
-    const name = slideName(index);
+  const slideProblem = (slide: PlanSlide, name: string): Omit<PlanProblem, 'index'> | undefined => {
     const points = slide.points.filter((point) => point.trim());
-    const problem = !slide.title.trim()
-      ? t(`${name}还没有结论标题。`, `${name} needs a takeaway.`)
-      : slide.title.length > PLAN_LIMITS.title
-        ? t(`${name}的结论最多 64 字符。`, `${name}’s takeaway can be up to 64 characters.`)
-        : points.length > PLAN_LIMITS.points
-          ? t(`${name}最多 4 条要点。`, `${name} can have up to 4 points.`)
-          : points.some((point) => point.length > PLAN_LIMITS.point)
-            ? t(
-                `${name}的每条要点最多 100 字符。`,
-                `Each point on ${name} can be up to 100 characters.`,
-              )
-            : slide.layout === 'chart' && !support.chart.some((x) => x.id === slide.tableId)
-              ? t(
-                  `${name}的图表数据已不可用，请重新选择数据表。`,
-                  `${name}’s chart data is no longer available. Choose a table again.`,
-                )
-              : slide.layout === 'table' && !support.table.some((x) => x.id === slide.tableId)
-                ? t(
-                    `${name}的表格已不可用，请重新选择数据表。`,
-                    `${name}’s table is no longer available. Choose a table again.`,
-                  )
-                : slide.layout === 'image' && !support.image.some((x) => x.id === slide.imageId)
-                  ? t(
-                      `${name}的图片已不可用，请重新选择图片。`,
-                      `${name}’s image is no longer available. Choose an image again.`,
-                    )
-                  : undefined;
-    if (problem) problems.push({ index, text: problem });
+    if (!slide.title.trim())
+      return { field: 'title', text: t(`${name}还没有结论标题。`, `${name} needs a takeaway.`) };
+    if (slide.title.length > PLAN_LIMITS.title)
+      return {
+        field: 'title',
+        text: t(`${name}的结论最多 64 字符。`, `${name}’s takeaway can be up to 64 characters.`),
+      };
+    if (points.length > PLAN_LIMITS.points)
+      return {
+        field: 'points',
+        text: t(`${name}最多 4 条要点。`, `${name} can have up to 4 points.`),
+      };
+    if (points.some((point) => point.length > PLAN_LIMITS.point))
+      return {
+        field: 'points',
+        text: t(
+          `${name}的每条要点最多 100 字符。`,
+          `Each point on ${name} can be up to 100 characters.`,
+        ),
+      };
+    if (slide.layout === 'chart' && !support.chart.some((table) => table.id === slide.tableId))
+      return {
+        field: 'data',
+        text: t(
+          `${name}的图表数据已不可用，请重新选择数据表。`,
+          `${name}’s chart data is no longer available. Choose a table again.`,
+        ),
+      };
+    if (slide.layout === 'table' && !support.table.some((table) => table.id === slide.tableId))
+      return {
+        field: 'data',
+        text: t(
+          `${name}的表格已不可用，请重新选择数据表。`,
+          `${name}’s table is no longer available. Choose a table again.`,
+        ),
+      };
+    if (slide.layout === 'image' && !support.image.some((image) => image.id === slide.imageId))
+      return {
+        field: 'data',
+        text: t(
+          `${name}的图片已不可用，请重新选择图片。`,
+          `${name}’s image is no longer available. Choose an image again.`,
+        ),
+      };
+  };
+  plan.slides.forEach((slide, index) => {
+    const problem = slideProblem(slide, slideName(index));
+    if (problem) problems.push({ index, ...problem });
   });
   return problems;
 }

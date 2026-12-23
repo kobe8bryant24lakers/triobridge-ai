@@ -278,7 +278,7 @@ describe('PowerPoint multi-turn editing', () => {
     await userEvent.click(screen.getByRole('button', { name: '读取页面与对象' }));
     fireEvent.change(screen.getByLabelText('编辑要求'), { target: { value: '更新标题' } });
     await userEvent.click(screen.getByRole('button', { name: '生成局部修改方案' }));
-    await userEvent.click(screen.getByRole('button', { name: '优化布局' }));
+    await userEvent.click(screen.getByRole('button', { name: '布局' }));
     await userEvent.click(screen.getByRole('button', { name: '预览布局改动' }));
     await userEvent.click(screen.getByRole('button', { name: /应用所选 .* 项改动/ }));
     expect(f.apply).toHaveBeenCalledOnce();

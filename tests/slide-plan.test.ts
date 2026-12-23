@@ -164,16 +164,20 @@ describe('build blockers', () => {
   });
   it('names a slide without a takeaway', () => {
     expect(planProblems(edit(1, { title: '  ' }), context)).toEqual([
-      { index: 1, text: expect.stringContaining('第 2 页') },
+      { index: 1, field: 'title', text: expect.stringContaining('第 2 页') },
     ]);
   });
   it('names a slide with too many points', () => {
     const problems = planProblems(edit(1, { points: ['1', '2', '3', '4', '5'] }), context);
-    expect(problems).toEqual([{ index: 1, text: expect.stringContaining('第 2 页') }]);
+    expect(problems).toEqual([
+      { index: 1, field: 'points', text: expect.stringContaining('第 2 页') },
+    ]);
   });
   it('names a slide whose image is no longer selected', () => {
     const problems = planProblems(edit(1, { imageId: 'gone' }), context);
-    expect(problems).toEqual([{ index: 1, text: expect.stringContaining('第 2 页') }]);
+    expect(problems).toEqual([
+      { index: 1, field: 'data', text: expect.stringContaining('第 2 页') },
+    ]);
   });
   it('reports a slide count outside 2–20', () => {
     const problems = planProblems({ ...valid, slides: valid.slides.slice(0, 1) }, context);

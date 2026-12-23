@@ -34,6 +34,8 @@ export interface CardStatus {
   ready: boolean;
   /** Something was written to the presentation. */
   written: boolean;
+  /** It has two columns to show, so on desktop the thread takes more of the window. */
+  wide?: boolean;
   /** The card's title, such as 演示稿, in the interface language. */
   title: string;
   /** What it holds, such as 10 页. */

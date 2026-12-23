@@ -84,6 +84,7 @@ import { Segmented } from '../../ui/Segmented';
 import { ConfirmWrite } from '../ConfirmWrite';
 import { DataChart } from '../DataChart';
 import { DEFAULT_DESIGN, DeckGenerator, type DeckDesign } from '../DeckGenerator';
+import type { CardFrame } from '../presentation/card-frame';
 import { MaterialsPicker, type MaterialLibrary } from '../MaterialsPicker';
 import { OutlineEditor } from '../OutlineEditor';
 import {
@@ -120,6 +121,7 @@ import {
   resultCount,
   resultText,
   resultTitle,
+  refineExample,
   taskPlaceholder,
   writeOptions,
 } from './result-meta';
@@ -405,7 +407,7 @@ export function Assistant({
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
     action.id === 'refine'
-      ? t('要怎么改？例如：再短一点', 'e.g. make it shorter')
+      ? refineExample(live?.card?.kind)
       : action.id === 'followup'
         ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
         : taskPlaceholder(action.id, host);
@@ -558,7 +560,7 @@ export function Assistant({
     if (!footer) return;
     const bottom = footer.getBoundingClientRect().bottom;
     const limit = input.current?.closest('form')?.getBoundingClientRect().top ?? innerHeight;
-    if (bottom > limit - 12) window.scrollBy({ top: bottom - limit + 12 });
+    if (bottom > limit) window.scrollBy({ top: bottom - limit });
   }, [cardNotice]);
 
   async function chooseModel(id: string) {
@@ -1906,6 +1908,34 @@ export function Assistant({
         }))
     : [];
 
+  /** The card around a deck, slide change or chart: its state from the box's runs. */
+  const pptFrame: CardFrame = (parts) =>
+    live?.card && (
+      <PptCard
+        {...parts}
+        panelRef={card}
+        title={cardStatus?.title ?? startTitle(live.card.kind)}
+        count={cardStatus?.count}
+        status={cardStatus?.written ? { text: t('已写入', 'Written'), tone: 'done' } : undefined}
+        generating={
+          ppt.state.label &&
+          `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
+        }
+        error={
+          ppt.state.error && {
+            text: uiMessage(ppt.state.error.text),
+            stopped: ppt.state.error.stopped,
+            onRetry: ppt.state.error.retry,
+            retryDisabled: active || !ready,
+          }
+        }
+        notice={ppt.state.notice}
+        onDismissNotice={ppt.dismissNotice}
+        onDiscard={discard}
+        discardDisabled={active}
+      />
+    );
+
   return (
     <>
       <h1 id="page-title-work" className="sr-only" tabIndex={-1}>
@@ -1927,7 +1957,12 @@ export function Assistant({
           </HeaderPortal>
         </>
       )}
-      <section className="assistant" aria-label={t('助手', 'Assistant')} hidden={moreOpen}>
+      <section
+        className="assistant"
+        aria-label={t('助手', 'Assistant')}
+        data-wide={live?.card && cardStatus?.wide ? '' : undefined}
+        hidden={moreOpen}
+      >
         {notice && (
           <MessageBar
             intent={notice.error ? 'error' : 'success'}
@@ -2010,67 +2045,41 @@ export function Assistant({
                       : undefined
                   }
                 />
-                {live.card && (
-                  <PptCard
-                    panelRef={card}
-                    title={cardStatus?.title ?? startTitle(live.card.kind)}
-                    count={cardStatus?.count}
-                    status={
-                      cardStatus?.written
-                        ? { text: t('已写入', 'Written'), tone: 'done' }
-                        : undefined
-                    }
-                    generating={
-                      ppt.state.label &&
-                      `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
-                    }
-                    error={
-                      ppt.state.error && {
-                        text: uiMessage(ppt.state.error.text),
-                        stopped: ppt.state.error.stopped,
-                        onRetry: ppt.state.error.retry,
-                        retryDisabled: active || !ready,
-                      }
-                    }
-                    notice={ppt.state.notice}
-                    onDismissNotice={ppt.dismissNotice}
-                    onDiscard={discard}
-                    discardDisabled={active}
-                  >
-                    {deckEntry && (
-                      <DeckGenerator
-                        key={live.id}
-                        {...ppt.runtime}
-                        variant="card"
-                        entry={deckEntry}
-                        design={deckDesign}
-                        onDesignChange={setDeckDesign}
-                        handle={cardHandle}
-                        onStatus={setCardStatus}
-                        onEditCopy={editGenerated}
-                      />
-                    )}
-                    {slidesEntry && (
-                      <PresentationEdit
-                        key={live.id}
-                        {...ppt.runtime}
-                        variant="card"
-                        entry={slidesEntry}
-                        handle={cardHandle}
-                        onStatus={setCardStatus}
-                      />
-                    )}
-                    {chartEntry && (
-                      <DataChart
-                        key={live.id}
-                        {...ppt.runtime}
-                        variant="card"
-                        entry={chartEntry}
-                        handle={cardHandle}
-                        onStatus={setCardStatus}
-                      />
-                    )}
-                  </PptCard>
+                {deckEntry && (
+                  <DeckGenerator
+                    key={live.id}
+                    {...ppt.runtime}
+                    variant="card"
+                    entry={deckEntry}
+                    design={deckDesign}
+                    onDesignChange={setDeckDesign}
+                    handle={cardHandle}
+                    onStatus={setCardStatus}
+                    onEditCopy={editGenerated}
+                    frame={pptFrame}
+                  />
+                )}
+                {slidesEntry && (
+                  <PresentationEdit
+                    key={live.id}
+                    {...ppt.runtime}
+                    variant="card"
+                    entry={slidesEntry}
+                    handle={cardHandle}
+                    onStatus={setCardStatus}
+                    frame={pptFrame}
+                  />
+                )}
+                {chartEntry && (
+                  <DataChart
+                    key={live.id}
+                    {...ppt.runtime}
+                    variant="card"
+                    entry={chartEntry}
+                    handle={cardHandle}
+                    onStatus={setCardStatus}
+                    frame={pptFrame}
+                  />
                 )}
                 {showCard && task && (
                   <ResultCard

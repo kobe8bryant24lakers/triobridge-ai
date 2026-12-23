@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ToolSheet } from './presentation/ToolSheet';
 import { PencilLine } from '../ui/icons';
 import { t } from '../i18n';
 import type { EditProposal, PresentationSnapshot } from '../presentation/types';
@@ -50,7 +51,7 @@ export function ExistingSlideTextEditor({ initialSlide, source, preview, disable
         {t('直接改文字', 'Edit slide text')}
       </button>
       {open && slide && (
-        <div className="theme-sheet">
+        <ToolSheet>
           <div className="ppt-field-grid">
             <label>
               {t('要修改的页面', 'Slide to edit')}
@@ -147,7 +148,7 @@ export function ExistingSlideTextEditor({ initialSlide, source, preview, disable
                 : t('预览文字改动', 'Preview text change')}
             </button>
           )}
-        </div>
+        </ToolSheet>
       )}
     </div>
   );
