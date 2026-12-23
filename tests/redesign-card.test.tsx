@@ -195,7 +195,8 @@ describe('the card for slides made again', () => {
   it('goes in after the slide it was made from, whatever is selected by then', async () => {
     const { access, onStatus } = renderCard([reply(slide('营收连续两季增长'))]);
     await card();
-    expect(screen.getByText('插在第 4 页之后，原页保留。')).toBeInTheDocument();
+    // The button says where; the note says what it leaves alone.
+    expect(screen.getByText('原页保留，后面的页顺延。')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: INSERT }));
     await waitFor(() => expect(access.insert).toHaveBeenCalledTimes(1));
     expect(access.prepareInsert).toHaveBeenCalledWith();
@@ -216,6 +217,8 @@ describe('the card for slides made again', () => {
   it('offers other places behind the main button', async () => {
     const { access } = renderCard([reply(slide('一'))]);
     await card();
+    // A slide or two aren't a full deck.
+    expect(screen.getByRole('button', { name: '下载重做的页' })).toBeEnabled();
     await userEvent.click(screen.getByRole('button', { name: '更多使用方式' }));
     expect(screen.getAllByRole('menuitem').map(({ textContent }) => textContent)).toEqual([
       '插入到选中页后',
@@ -276,7 +279,7 @@ describe('the card for slides made again', () => {
     renderCard([reply(slide('Growth'))]);
     const shown = within(await screen.findByRole('region', { name: 'Redesigned slides' }));
     expect(shown.getByText('All 4 figures kept')).toBeInTheDocument();
-    expect(screen.getByText('Goes in after slide 4. The original stays.')).toBeInTheDocument();
+    expect(screen.getByText('The original stays; later slides move down.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Insert after slide 4' })).toBeEnabled();
   });
 

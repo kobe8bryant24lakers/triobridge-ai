@@ -1052,7 +1052,8 @@ function layoutOnPage(
           gapY = 0.03,
           padX = 0.015,
           padY = 0.022;
-        const panel = tint(theme.accent, theme.background, tints.card);
+        // Its cards hold the page together, so they show in the quietest style too.
+        const panel = tint(theme.accent, theme.background, Math.max(tints.card, 0.07));
         let y = 0.25 + shift;
         if (n) {
           const cw = (0.89 - (n - 1) * gapX) / n,

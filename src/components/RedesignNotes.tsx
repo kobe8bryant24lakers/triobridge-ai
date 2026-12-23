@@ -7,7 +7,7 @@ import { figureList, figureNotes } from './workbench/figure-notes';
 export function RedesignNotes({ check, left }: { check: RedesignCheck; left: Redesign['left'] }) {
   const behind = leftNote(left);
   return (
-    <div className="redesign-notes">
+    <div className="result-checks">
       {figureNotes(check, true)}
       {check.inNotes.length > 0 && (
         <p className="result-check" role="status">

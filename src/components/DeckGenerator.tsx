@@ -690,10 +690,12 @@ export function DeckGenerator({
                 '固定演示保留当前预览；连接真实模型后可按对话调整。',
                 'The demo keeps the current preview. Connect a model to refine it through conversation.',
               )
-            : t(
-                '已更新整稿预览，请检查后再导出或插入。',
-                'Deck preview updated. Review it before exporting or inserting.',
-              ),
+            : redesign
+              ? t('已更新，请检查后再插入。', 'Updated. Check the slides before inserting them.')
+              : t(
+                  '已更新整稿预览，请检查后再导出或插入。',
+                  'Deck preview updated. Review it before exporting or inserting.',
+                ),
         );
       },
       true,
@@ -1007,7 +1009,9 @@ export function DeckGenerator({
   const exportBlocked = busy || outdated;
   const download = {
     id: 'download',
-    label: t('下载完整 PPT', 'Download full deck'),
+    label: redesign
+      ? t('下载重做的页', 'Download these slides')
+      : t('下载完整 PPT', 'Download full deck'),
     icon: <Download size={16} />,
     disabled: exportBlocked,
     run: () => void exportTo('download'),
@@ -1109,10 +1113,7 @@ export function DeckGenerator({
     ? card
       ? redesign &&
         !appended &&
-        t(
-          `插在第 ${redesign.after.index + 1} 页之后，原页保留。`,
-          `Goes in after slide ${redesign.after.index + 1}. The original stays.`,
-        )
+        t('原页保留，后面的页顺延。', 'The original stays; later slides move down.')
       : access.capabilities.selected
         ? t(
             '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
