@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { strFromU8, unzipSync } from 'fflate';
+import { shownByApp } from './helpers/app-strings.mjs';
 
 // The illustrated user guides: what each must keep true whenever its slides change.
 const GUIDES = {
@@ -35,7 +36,8 @@ const SECTIONS = {
     '成稿优化',
   ],
 };
-// Screens and buttons the request box replaced; a guide that names them teaches the old add-in.
+// Screens and buttons the request box replaced, and names that actions, tools and settings had
+// before; a guide that uses them teaches the old add-in.
 const RETIRED = {
   en: [
     'Read selection',
@@ -44,6 +46,16 @@ const RETIRED = {
     'Table Q&A',
     'Create from files',
     'Edit slides',
+    'Structured Report',
+    'Generate Formula',
+    'Build deck from plan',
+    'Build report from outline',
+    'Review deck',
+    'Quick themes',
+    'Optimize layout',
+    'Local API',
+    'Custom / Local Model',
+    'No Key',
   ],
   'zh-CN': [
     '对话模式',
@@ -53,6 +65,20 @@ const RETIRED = {
     '素材生成',
     '「读取选区」',
     '生成预览',
+    '结构化报告',
+    '生成公式',
+    '分析建议',
+    '创建数据表',
+    '翻译文本',
+    '写一份报告…',
+    '放弃草稿',
+    '按规划生成整套',
+    '检查成稿',
+    '快速换主题',
+    '优化布局',
+    '本机 API',
+    '自定义 / 本地模型',
+    '不使用密钥',
   ],
 };
 // Where each guide's slide count is quoted, as a pattern whose first group is the count.
@@ -79,20 +105,40 @@ const decode = (text) =>
     .replace(/&apos;/g, "'")
     .replace(/&amp;/g, '&');
 
+/** Each paragraph's runs: their text, and whether it is bold. */
+function runs(xml) {
+  return [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)].map(([, body]) =>
+    [...body.matchAll(/<a:r>([\s\S]*?)<\/a:r>|<a:fld\b[\s\S]*?<\/a:fld>/g)].map(([run]) => ({
+      text: decode(/<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>/.exec(run)?.[1] ?? ''),
+      bold: /<a:rPr\b[^>]*\bb="1"/.test(run),
+    })),
+  );
+}
+
 /** Each paragraph's text, its runs joined. */
 function paragraphs(xml) {
-  return [...xml.matchAll(/<a:p>([\s\S]*?)<\/a:p>/g)]
-    .map(([, body]) =>
-      [...body.matchAll(/<a:t(?:\s[^>]*)?>([^<]*)<\/a:t>/g)].map(([, t]) => decode(t)).join(''),
-    )
+  return runs(xml)
+    .map((line) => line.map(({ text }) => text).join(''))
     .filter((line) => line.trim());
+}
+
+/** The controls a text names: 「…」 in Chinese, bold within a sentence in English. */
+function controls(xml, lang) {
+  if (lang === 'zh-CN')
+    return paragraphs(xml).flatMap((line) =>
+      [...line.matchAll(/「([^」]+)」/g)].map(([, name]) => name),
+    );
+  return runs(xml)
+    .filter((line) => line.some(({ bold }) => bold) && line.some(({ bold }) => !bold))
+    .flatMap((line) => line.filter(({ bold }) => bold).map(({ text }) => text.trim()));
 }
 
 /**
  * Reads a deck in slide order: each slide's label (its first line of text), its text, its
- * speaker notes (the notes body only) and the 1-based slides its internal links jump to.
+ * speaker notes (the notes body only), the controls both name, its colours, and the 1-based
+ * slides its internal links jump to.
  */
-function readDeck(path) {
+function readDeck(path, lang) {
   const zip = unzipSync(new Uint8Array(readFileSync(new URL(path, ROOT))));
   const file = (name) => (zip[name] ? strFromU8(zip[name]) : '');
   const rels = (part) => {
@@ -130,6 +176,8 @@ function readDeck(path) {
         label: lines[0] ?? '',
         text: lines.join('\n'),
         notes: notesBody.flatMap(paragraphs).join('\n'),
+        controls: [xml, ...notesBody].flatMap((part) => controls(part, lang)),
+        colours: [...xml.matchAll(/<a:srgbClr val="([0-9A-F]{6})"/gi)].map(([, hex]) => hex),
         links,
       };
     }),
@@ -164,8 +212,10 @@ function appProps(path) {
   };
 }
 
+const shown = shownByApp();
+
 for (const [lang, path] of Object.entries(GUIDES)) {
-  const { slides } = readDeck(path);
+  const { slides } = readDeck(path, lang);
   const total = slides.length;
 
   test(`${lang} guide numbers its pages out of its real slide count`, () => {
@@ -213,6 +263,27 @@ for (const [lang, path] of Object.entries(GUIDES)) {
     });
   });
 
+  test(`${lang} guide names controls as the app does`, () => {
+    slides.forEach((slide, i) => {
+      for (const name of slide.controls)
+        assert.ok(shown[lang](name), `slide ${i + 1} names "${name}", which the app doesn't show`);
+    });
+    assert.ok(slides.flatMap((slide) => slide.controls).length > 100);
+  });
+
+  // Excel's heading and panel are green, as Excel is; nothing else is.
+  test(`${lang} guide wears the app's indigo`, () => {
+    const brand = /--brand: #([0-9a-f]{6});/.exec(read('src/ui/tokens.css'))[1].toUpperCase();
+    assert.ok(slides[2].colours.includes(brand), 'Getting started should be in the brand colour');
+    slides.forEach((slide, i) => {
+      const greens = slide.colours.filter((hex) => {
+        const [r, g, b] = hex.match(/../g).map((part) => parseInt(part, 16));
+        return g > r && g > b && !['326446', 'E8F1E8'].includes(hex);
+      });
+      assert.deepEqual(greens, [], `slide ${i + 1}`);
+    });
+  });
+
   test(`${lang} guide's file properties describe its real slides`, () => {
     const props = appProps(path);
     assert.equal(props.slides, total, 'app.xml Slides');
@@ -233,8 +304,17 @@ for (const [lang, path] of Object.entries(GUIDES)) {
   });
 }
 
+test('both guides name one version, on the cover and in its notes', () => {
+  const versions = Object.entries(GUIDES).flatMap(([lang, path]) => {
+    const [cover] = readDeck(path, lang).slides;
+    return [cover.text, cover.notes].map((text) => /v\d+\.\d+\.\d+/.exec(text)?.[0]);
+  });
+  assert.ok(versions[0]);
+  assert.deepEqual([...new Set(versions)], [versions[0]]);
+});
+
 test('English slides keep 文A out of their text', () => {
-  readDeck(GUIDES.en).slides.forEach((slide, i) => {
+  readDeck(GUIDES.en, 'en').slides.forEach((slide, i) => {
     assert.ok(!slide.text.includes('文A'), `slide ${i + 1} shows 文A`);
   });
 });
@@ -249,14 +329,22 @@ function section(markdown, heading) {
   return end < 0 ? rest : rest.slice(0, end);
 }
 
+test('POWERPOINT.md quotes controls as the app shows them', () => {
+  for (const [, name] of read('docs/POWERPOINT.md').matchAll(/「([^」]+)」/g))
+    assert.ok(
+      name === '+' || shown['zh-CN'](name),
+      `it names 「${name}」, which the app doesn't show`,
+    );
+});
+
 test('the READMEs teach the request box, not the retired screens', () => {
   const en = read('README.md');
-  for (const term of ['Read selection', 'Chat page']) {
+  for (const term of ['Read selection', 'Chat page', 'Local API', 'Build deck from plan']) {
     assert.ok(!en.includes(term), `README.md names "${term}"`);
   }
   assert.doesNotMatch(section(en, '## Working with documents'), /preview/i);
   const zh = read('README.zh-CN.md');
-  for (const term of ['生成预览', '编辑现有', '读取选区']) {
+  for (const term of ['生成预览', '编辑现有', '读取选区', '本机 API”', '不使用密钥', '整套 PPT']) {
     assert.ok(!zh.includes(term), `README.zh-CN.md names "${term}"`);
   }
 });
@@ -338,6 +426,19 @@ test("the add-in's description in Office has no Generate preview or Confirm writ
   for (const term of ['生成预览', '确认写入']) {
     assert.ok(!description.includes(term), `manifest.xml's description names "${term}"`);
   }
+});
+
+// Settings has no 不使用密钥 (No key) any more: the key is left empty, or a saved one removed.
+test('no message or installer points to a choice that settings no longer has', () => {
+  for (const path of [
+    'src/components/ModelSettings.tsx',
+    'src/i18n-errors.ts',
+    'src/core/model-ui-messages.ts',
+    'scripts/shared-model-store.mjs',
+    'scripts/install-local.mjs',
+    'scripts/build-local-installers.mjs',
+  ])
+    assert.doesNotMatch(read(path), /不使用密钥|(?:select|choose) No key/i, path);
 });
 
 // TESTING.md's dated records stay as written: this is the SHA-256 of its text before the old

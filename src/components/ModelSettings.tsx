@@ -701,7 +701,9 @@ function SharedModelSettings({
       const value = draft.apiKey.trim();
       validateProfile({ ...profile, apiKey: value, rememberKey: false });
       if (hasKey && keyChoice === 'keep' && !canKeep)
-        throw new Error('服务地址或接口格式已更改，请填写新密钥或选择不使用密钥。');
+        throw new Error(
+          '服务地址或接口格式已更改，请填写新密钥；服务不需要密钥时，请选择「删除已保存的密钥」。',
+        );
       if (hasKey && keyChoice === 'replace' && !value) {
         setStatus({
           message: () =>
