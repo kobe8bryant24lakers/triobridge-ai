@@ -88,7 +88,7 @@ describe("the box's wording for PowerPoint's shared refusals", () => {
   it('keeps the detail after a partial Apply, in the language it was thrown in', () => {
     for (const [from, to] of [PARTIAL.zh, PARTIAL.en]) {
       expect(boxWording(from, 'send')).toBe(to);
-      expect(boxWording(`${from} 修改后的对象未找到。`, 'send')).toBe(`${to} 修改后的对象未找到。`);
+      expect(boxWording(`${from} 页面顺序核对未通过。`, 'send')).toBe(`${to} 页面顺序核对未通过。`);
       expect(to).not.toMatch(READ_AGAIN);
       expect(source('src/office/presentation.ts')).toContain(from);
     }

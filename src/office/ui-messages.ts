@@ -35,7 +35,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '当前 PowerPoint 不支持页面重排，请更新 Office。':
     'This version of PowerPoint cannot reorder slides. Update Office.',
   '页面顺序核对未通过。': 'The slide order could not be verified.',
-  '修改后的对象未找到。': 'The edited object could not be found.',
   '当前 Office 无法导出原稿，请使用“另存为”备份。':
     'Office cannot export the original presentation. Use Save As to make a backup.',
   '原稿超过 150 MB，请使用 Office“另存为”备份。':
@@ -207,7 +206,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   'PowerPoint · 在末尾添加页面': 'PowerPoint · append slides',
   '导入页数与预览不一致。': 'The number of imported slides differs from the preview.',
   '未知 PowerPoint 操作。': 'Unknown PowerPoint operation.',
-  '对象已移动。': 'The object has moved.',
   '请在 PowerPoint 中撤销部分改动并检查目标页面。':
     'Inspect the target slides and undo partial changes in PowerPoint as needed.',
   'Office 窗口已关闭，请重新打开侧边栏。': 'The Office window was closed. Reopen the task pane.',
@@ -290,9 +288,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '该操作不适用于此 PowerPoint 入口。':
     'This operation is unavailable through this PowerPoint entry point.',
   '请在 PowerPoint 中调整页面顺序。': 'Reorder the slides in PowerPoint.',
-  '页面对象已变化。': 'The slide objects changed.',
-  '部分改动需要在 PowerPoint 中撤销，请检查目标页面。':
-    'Inspect the target slides and undo any partial changes in PowerPoint.',
   '未知的 Office 应用。': 'Unknown Office application.',
   '请在“系统设置 → 隐私与安全性 → 自动化”允许工作台控制目标 Office 应用。':
     'In System Settings > Privacy & Security > Automation, allow the workbench to control the target Office app.',
