@@ -15,6 +15,13 @@ const requestedHost = (args) =>
   args.map((v) => /^--office=(word|excel|powerpoint)$/.exec(v)?.[1]).find(Boolean);
 const store = createSharedModelStore();
 app.commandLine.appendSwitch('disable-background-networking');
+/** Shows a window in front of the Office app it was asked for from, not behind it. */
+function bringForward(window) {
+  if (window.isMinimized()) window.restore();
+  window.show();
+  if (process.platform === 'darwin') app.focus({ steal: true });
+  window.focus();
+}
 async function prefersEnglish() {
   return (await store.state().catch(() => undefined))?.uiLanguage === 'en';
 }
@@ -32,9 +39,7 @@ async function openHost(host) {
   }
   const existing = windows.get(host);
   if (existing) {
-    if (existing.isMinimized()) existing.restore();
-    existing.show();
-    existing.focus();
+    bringForward(existing);
     return;
   }
   const window = new BrowserWindow({
@@ -78,7 +83,7 @@ async function openHost(host) {
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.on('will-attach-webview', (event) => event.preventDefault());
-  window.once('ready-to-show', () => window.show());
+  window.once('ready-to-show', () => bringForward(window));
   window.on('closed', () => {
     windows.delete(host);
     contexts.delete(id);

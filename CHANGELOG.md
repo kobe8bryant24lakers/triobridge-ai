@@ -19,6 +19,7 @@
 - **PowerPoint: a deck can chart the figures in its request.** It used to say that a data source was needed. The plan shows the figures and checks them before you build, and the build can't change them.
 - PowerPoint: a point that runs over two lines keeps one bullet. Its second line used to get a bullet of its own.
 - PowerPoint: on a chart card, clearing a number in **Chart settings** no longer takes the settings away, a reply works after you change a setting, and a table with words in its second column finds the numbers. Labels in the preview can be read in a narrow pane.
+- **Mac: the Services entry opens the workbench in front of Word, Excel or PowerPoint, and says so when macOS stops it.** A start that macOS refused used to end without a word, and the window could open behind the Office app. The entry now also works on macOS 13 and 14; it was built for 15 and later. An upgrade replaces the running entry at once, instead of after the next login. The installer and the READMEs explain **Open Anyway**.
 - Word's report outline keeps its build button in reach, like every other card.
 - A slow click on a button partly under the request box works the first time. The page used to move while the button was still pressed, so the click could miss.
 - DESIGN.md describes the request box, this look, the states of a card and setting up a model.
@@ -42,6 +43,7 @@
 - **PowerPoint：整套演示稿也能用要求里的数字做图表。** 以前会提示需要数据来源。规划中先列出并核对这些数字，生成时不再改动。
 - PowerPoint：一条要点分成两行时只有一个项目符号；以前第二行会多出一个。
 - PowerPoint：在图表卡片的“图表设置”中清空数字时，设置不再消失；手动改过设置后，仍可继续用文字修改；第二列是文字的表格也能找到数值列。窄窗格中，图表预览的文字清晰可读。
+- **Mac：“服务”菜单中的入口会在 Word、Excel 或 PowerPoint 前面打开工作台；被 macOS 拦截时会说明原因和处理办法。** 以前被拦截时没有任何提示，窗口也可能被 Office 挡住。入口现在也支持 macOS 13 和 14；以前按 macOS 15 及以上构建。升级后立即使用新的入口，不必重新登录。安装程序和说明文档加入了“仍要打开”的步骤。
 - Word 的报告提纲也把生成按钮留在手边，与其他卡片一致。
 - 按钮有一部分被输入框挡住时，慢一点点击也能一次点中；以前按住按钮时页面会先移动，可能点空。
 - DESIGN.md 已说明输入框、新的界面风格、卡片的各种状态和模型设置。

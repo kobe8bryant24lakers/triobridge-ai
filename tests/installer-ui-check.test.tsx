@@ -40,7 +40,10 @@ it('the installer UI check finds every class, heading and button it names', asyn
   render(<App officeBridge={excel} />);
   for (const name of found(/querySelector\('\.([a-zA-Z0-9_-]+)'\)/g))
     expect(document.querySelector('.' + name), `.${name}`).not.toBeNull();
-  expect(screen.getByRole('heading', { name: 'Excel 工作台' })).toBeInTheDocument();
+  // The window's name in Chinese is written once there, for the first start and the second.
+  const headings = found(/^ {2}excel: '([^']+)'/gm);
+  expect(headings).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: headings[0] })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Switch interface language/ })).toBeEnabled();
   await user.click(screen.getByRole('button', { name: '模型设置' }));
   expect(screen.getByRole('button', { name: '返回工作台' })).toBeInTheDocument();

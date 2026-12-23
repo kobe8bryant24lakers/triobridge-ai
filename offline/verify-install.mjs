@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifyPackage } from '../scripts/local-install-files.mjs';
 import { verifyPaneWorker } from './verify-pane-worker.mjs';
+import { verifyService } from './verify-service.mjs';
 const mac = process.platform === 'darwin';
 const work = resolve('build', 'native-' + process.platform + '-' + process.arch);
 const extracted = join(work, 'verified-archive');
@@ -61,6 +62,7 @@ if (mac) {
     '--strict',
     join(bundle, 'TrioBridge AI.service'),
   ]);
+  await verifyService(join(bundle, 'TrioBridge AI.service/Contents/MacOS/TrioBridgeService'));
   await stat(join(resources, 'native/office-mac.js'));
   await verifyPackage(join(bundle, 'Embedded-Taskpane'), 'darwin', process.arch);
   for (const operation of ['Enable', 'Disable', 'Restart']) {
