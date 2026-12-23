@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTask, isQuestion, slideCount, slideScope, targetLanguage } from '../src/core/intent';
+import {
+  chooseTask,
+  isQuestion,
+  redesignCount,
+  slideCount,
+  slideScope,
+  slidesToRedesign,
+  targetLanguage,
+} from '../src/core/intent';
 import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
 
@@ -118,6 +126,137 @@ describe('PowerPoint', () => {
 
   it('routes to deck when files are attached', () => {
     expect(route('季度经营汇报', true)).toEqual({ taskId: 'deck', reason: 'files' });
+  });
+
+  it.each([
+    '重做这一页',
+    '把这页重做一下',
+    '重做第 4 页',
+    '重做第 3、5 页，用图表说话',
+    '重新设计选中的页',
+    '重新设计选中的两页',
+    '这页帮我重新排版',
+    '重做这张幻灯片',
+    '重做幻灯片',
+    '重新设计一下',
+    '把这页拆成两页',
+    '这一页分成 3 页',
+    '这页换个版式',
+    '换一种布局试试',
+    '把这页做成数据看板',
+    '改成仪表盘',
+    '做一个销售看板',
+    '这一页太挤了',
+    '这页内容有点满，帮我理一下',
+    '重做这页，能更好看吗？',
+    'redesign this slide',
+    'Redo slide 4',
+    'rebuild the selected slides',
+    'redesign this',
+    'Please redesign slides 2–3 with charts',
+    'split this slide into two',
+    'break this slide up into 3 slides',
+    'turn this slide into a dashboard',
+    'make this slide a sales dashboard',
+    'try a different layout for this slide',
+    'this slide is too crowded',
+    '帮我重做一下这个页面',
+    '把这页的内容重新排版',
+    '把这一页的内容拆到两页',
+    '把内容分两页',
+    '让这页不那么挤',
+    '给这页加上卡片和柱形图',
+    '把数字做成卡片',
+    'redesign it with cards and a column chart',
+    'add cards and a column chart to this slide',
+    'make this slide less crowded',
+  ])('routes a slide to be made again to redesign: %s', (text) => {
+    expect(route(text)).toEqual({ taskId: 'redesign', reason: 'redesign' });
+    // Files attached are its sources, not a deck to make.
+    expect(route(text, true).taskId).toBe('redesign');
+  });
+
+  it.each([
+    // A new deck.
+    ['重做一份 PPT', 'deck'],
+    ['重做一份 8 页的季度汇报', 'deck'],
+    ['重新做 10 页幻灯片介绍新产品', 'deck'],
+    ['做一份 PPT，分成 5 页', 'deck'],
+    ['make a deck about our sales dashboard', 'deck'],
+    // A chart of what is on the slide.
+    ['重做图表', 'chart'],
+    ['重做这页的图表', 'chart'],
+    ['把这页重新做成柱形图', 'chart'],
+    ['redo the chart on this slide', 'chart'],
+    // A change to a part of it.
+    ['重做这页的标题', 'slides'],
+    ['把这页标题重新设计一下', 'slides'],
+    ['把看板的标题改短', 'slides'],
+    ['把正文拆成两栏', 'slides'],
+    ['调整版式，左右对齐', 'slides'],
+    ['美化这一页', 'slides'],
+    ['标题太挤，字距调大', 'slides'],
+    ['redo the title of this slide', 'slides'],
+    ['redo the slide title', 'slides'],
+    ['make the dashboard title shorter', 'slides'],
+    ['split the body into two columns', 'slides'],
+    ['把第一部分 3 页的标题改短', 'slides'],
+    ['把卡片的颜色改成蓝色', 'slides'],
+    ['优化这一页的布局', 'slides'],
+    ['redo this column chart', 'chart'],
+    // Advice.
+    ['为什么这页看起来太挤？', 'ask'],
+    ['怎么重新设计这一页？', 'ask'],
+    ['how would you redesign this slide?', 'ask'],
+    ['怎么拆分预算？', 'ask'],
+  ])('leaves other work where it was: %s → %s', (text, task) => {
+    expect(route(text).taskId).toBe(task);
+  });
+
+  it.each([
+    ['重做第 4 页', [4]],
+    ['把第四页重做一下', [4]],
+    ['重做第 3、5 页', [3, 5]],
+    ['重做第 2–4 页', [2, 3, 4]],
+    ['重做第二到第四页', [2, 3, 4]],
+    ['重做第二页到第四页', [2, 3, 4]],
+    ['第 12 页', [12]],
+    ['第 5 页重新设计成看板', [5]],
+    ['第三页太挤了', [3]],
+    ['把第 2 页和第 4 页重做', [2, 4]],
+    ['Redo slide 4', [4]],
+    ['redesign slides 2-4 and 6', [2, 3, 4, 6]],
+    ['split slide 3 into two', [3]],
+    ['重做这一页', []],
+    ['把这页拆成 3 页', []],
+    ['split this slide into 3 slides', []],
+    // These name the new slides, not one to read.
+    ['把这页拆成两页，第 2 页放图表', []],
+    ['第一页放指标，第二页放图表', []],
+    ['把第 4 页拆成两页，第 2 页放图表', [4]],
+  ])('reads which slides to make again: %s → %j', (text, slides) => {
+    expect(slidesToRedesign(text)).toEqual(slides);
+  });
+
+  it.each([
+    ['把这页拆成两页', 2],
+    ['这一页分成 3 页', 3],
+    ['重做成一页', 1],
+    ['压缩到一页', 1],
+    ['重做这一页，还是一页', 1],
+    ['split this slide into two', 2],
+    ['split this slide into three slides', 3],
+    ['redo it as one slide', 1],
+    ['keep it on a single slide', 1],
+    ['重做这一页', undefined],
+    ['重做第 4 页', undefined],
+    ['这页拆成几页', undefined],
+    ['拆成两三页', undefined],
+    ['把正文拆成两栏', undefined],
+    ['split the body into two columns', undefined],
+    ['redesign this slide', undefined],
+  ])('reads how many slides to make of it: %s → %s', (text, count) => {
+    expect(redesignCount(text)).toBe(count);
   });
 
   it.each([
