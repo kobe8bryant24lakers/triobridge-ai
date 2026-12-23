@@ -191,7 +191,7 @@ describe('follow-ups', () => {
     await answered('先连接模型');
     say('怎么连接？');
     await user.click(await screen.findByRole('button', { name: '停止' }));
-    expect(await screen.findByText('已取消生成。')).toBeInTheDocument();
+    expect(await screen.findByText('已停止。')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重试' }));
     await answered('在「设置」里添加');
     expect(sent(2)).toEqual(sent(1));
@@ -245,7 +245,7 @@ describe('follow-ups', () => {
     const card = screen.getByRole('region', { name: '回答' });
     await user.click(within(card).getByRole('button', { name: '更多写入方式' }));
     await user.click(screen.getByRole('menuitem', { name: '插入到光标处' }));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(await within(card).findByText('已插入到光标处')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
     // Follow up stays in the menu.
     await user.click(screen.getByRole('button', { name: '操作：自动' }));

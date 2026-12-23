@@ -1,5 +1,12 @@
 import { test, expect, type Page } from '@playwright/test';
-import { chooseAction, openPage, send, startWith } from './shell-helpers';
+import {
+  chooseAction,
+  chooseService,
+  openAdvanced,
+  openPage,
+  send,
+  startWith,
+} from './shell-helpers';
 
 // The box: a starter or a typed request, the result card, and a write that happens on the
 // click unless it would overwrite a filled cell or fills a column.
@@ -15,7 +22,7 @@ test('Word: 改写润色 and 替换选区 write the draft in two clicks', async 
   await expect(card.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
   await expect(page.getByText('查看模拟文档 · 已应用的内容')).not.toBeVisible();
   await card.getByRole('button', { name: '替换选区' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已替换选区', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('本季度，团队');
@@ -68,7 +75,7 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   const formula = page.getByRole('region', { name: '公式', exact: true });
   await expect(formula.locator('.formula-text')).toHaveText('=SUM(B2:B4)');
   await formula.getByRole('button', { name: '写入 销售汇总!B6' }).click();
-  await expect(formula.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(formula.getByText('已写入 销售汇总!B6', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // The earlier answer stays open in the thread.
   await expect(page.getByRole('group', { name: '回答', exact: true })).toContainText(
@@ -92,7 +99,7 @@ test('PowerPoint: an outline card, edit validation, and slide creation', async (
   await card.getByRole('button', { name: '完成编辑' }).click();
   // Creating slides happens on the click, as every write from the box does.
   await card.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText(/^已在末尾添加 \d+ 页$/)).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
@@ -100,14 +107,16 @@ test('a stopped request and a model HTTP error both stay recoverable', async ({ 
   await page.goto('/');
   await startWith(page, '改写润色');
   await page.getByRole('button', { name: '停止', exact: true }).click();
-  await expect(page.getByText('已取消生成。', { exact: true })).toBeVisible();
+  await expect(page.getByText('已停止。', { exact: true })).toBeVisible();
   await openPage(page, '模型设置');
-  await page.getByLabel('模型服务').selectOption('custom');
-  await page.getByLabel('服务名称').fill('Test model');
+  await chooseService(page, '其他兼容服务');
   await page.getByLabel('API Base URL').fill('https://example.test/v1');
   await page.getByLabel('模型 ID').fill('example-model');
-  await page.getByLabel(/API Key 本地/).fill('test-only-key');
+  await page.getByLabel('API Key', { exact: true }).fill('test-only-key');
+  await openAdvanced(page);
+  await page.getByLabel('服务名称').fill('Test model');
   await page.getByRole('button', { name: '仅保存配置' }).click();
+  await expect(page.getByText('模型配置已保存，可返回工作台开始使用。')).toBeVisible();
   await page.route('https://example.test/v1/chat/completions', (route) =>
     route.fulfill({
       status: 401,
@@ -122,6 +131,20 @@ test('a stopped request and a model HTTP error both stay recoverable', async ({ 
   await card.getByRole('button', { name: '重试' }).click();
   await expect(card.getByRole('alert')).toContainText('API Key 无效');
   await expect(card.getByRole('button', { name: '重试' })).toBeEnabled();
+  // The key's own field is one click away, and a key that works leads back to 重试.
+  await card.getByRole('button', { name: '更新密钥' }).click();
+  await expect(page.getByLabel('API Key', { exact: true })).toBeFocused();
+  await page.unroute('https://example.test/v1/chat/completions');
+  await page.route('https://example.test/v1/chat/completions', (route) =>
+    route.fulfill({ json: { choices: [{ message: { content: '更清楚的正文。' } }] } }),
+  );
+  await page.keyboard.type('working-key');
+  await page.keyboard.press('Enter');
+  await expect(card.getByRole('button', { name: '重试' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(draft(page).getByRole('region', { name: '结果内容' })).toContainText(
+    '更清楚的正文。',
+  );
 });
 
 test('360px Office pane has no horizontal overflow on the work page or in settings', async ({
@@ -135,7 +158,9 @@ test('360px Office pane has no horizontal overflow on the work page or in settin
   expect(await noSideways(page)).toBe(true);
   await openPage(page, '模型设置');
   expect(await noSideways(page)).toBe(true);
-  await expect(page.getByRole('button', { name: '连接并保存' })).toBeAttached();
+  await chooseService(page, 'DeepSeek');
+  await expect(page.getByRole('button', { name: '连接并开始' })).toBeInViewport({ ratio: 1 });
+  expect(await noSideways(page)).toBe(true);
 });
 
 test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {
@@ -158,7 +183,7 @@ test('Word: a report from a file, outlined first, inserts with its sources', asy
     '来源：notes.md',
   );
   await card.getByRole('button', { name: '插入报告' }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已插入报告', { exact: true })).toBeVisible();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document')).toContainText('来源：notes.md');
 });

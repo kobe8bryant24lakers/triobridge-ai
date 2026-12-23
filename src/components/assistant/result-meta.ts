@@ -100,6 +100,82 @@ export function characters(count: number): string {
 
 const plural = (count: number, one: string, many: string) => (count === 1 ? one : many);
 
+/** How to undo a write: in the app, or for a new sheet, by deleting it. */
+export function undoHint(demo: boolean, kind?: WriteKind): string {
+  if (demo) return t('演示文档，真实文件未动', 'Demo only; no file changed');
+  if (kind === 'table') return t('删除该工作表即可撤销', 'Delete the sheet to undo');
+  return t('可用 Office 撤销', 'Undo in Office');
+}
+
+/** A write that was made: what kind, and what the app said about it. */
+export interface Write {
+  kind: WriteKind;
+  /** Where it went, when the app says so, such as the range a formula filled. */
+  done?: () => string;
+}
+
+/** What a write did, for the card that made it. */
+export function writtenText(
+  { kind, done }: Write,
+  { target, slides }: { target?: FormulaTarget; slides?: SlideContent[] },
+): string {
+  // A sentence of its own elsewhere; here it stands beside the way to undo it.
+  if (done) return done().replace(/[。.]$/, '');
+  switch (kind) {
+    case 'replace':
+      return t('已替换选区', 'Selection replaced');
+    case 'insert':
+      return t('已插入到光标处', 'Inserted at the cursor');
+    case 'document':
+      return t('已插入报告', 'Report inserted');
+    case 'table':
+      return t('已新建工作表', 'Sheet created');
+    case 'formula':
+      return target
+        ? t(`已写入 ${target.address}`, `Written to ${target.address}`)
+        : t('已写入公式', 'Formula written');
+    case 'slides': {
+      const count = slides?.length ?? 0;
+      return t(
+        `已在末尾添加 ${count} 页`,
+        `${count} ${plural(count, 'slide', 'slides')} added at the end`,
+      );
+    }
+  }
+}
+
+/** What a text request is doing while it waits: its first result, a change to it, or a report's
+    outline. */
+export function waitingLabel(task: TaskSpec, stage: 'result' | 'refine' | 'outline'): string {
+  if (stage === 'outline') return t('正在列提纲', 'Outlining the report');
+  if (stage === 'refine') return t('正在修改', 'Revising');
+  if (isAnswer(task)) return t('正在回答', 'Answering');
+  switch (task.id) {
+    case 'rewrite':
+      return t('正在改写', 'Rewriting');
+    case 'summarize':
+      return t('正在提炼摘要', 'Summarizing');
+    case 'translate':
+      return t('正在翻译', 'Translating');
+    case 'report':
+      return t('正在写报告', 'Writing the report');
+    case 'formula':
+      return t('正在写公式', 'Writing the formula');
+    case 'explain':
+      return t('正在解释公式', 'Explaining the formula');
+    case 'analyze':
+      return t('正在分析数据', 'Analyzing the data');
+    case 'table':
+      return t('正在制作表格', 'Making the table');
+    case 'outline':
+      return t('正在写大纲', 'Writing the outline');
+    case 'organize':
+      return t('正在整理要点', 'Organizing the points');
+    default:
+      return t('正在起草', 'Drafting');
+  }
+}
+
 /** What a result holds, beside its title: slides, sections, rows, or characters. */
 export function resultCount(
   task: TaskSpec,
@@ -194,6 +270,18 @@ export function refineExample(kind?: CardKind): string {
       return t('要怎么改？例如：换成折线图', 'e.g. make it a line chart');
     default:
       return t('要怎么改？例如：再短一点', 'e.g. make it shorter');
+  }
+}
+
+/** The empty box after a write: on to the next thing. */
+export function nextPlaceholder(host: HostKind): string {
+  switch (host) {
+    case 'word':
+      return t('选中下一段，继续输入要求', 'Select the next passage, then type');
+    case 'excel':
+      return t('选中下一处数据，继续输入要求', 'Select the next cells, then type');
+    case 'powerpoint':
+      return t('继续输入要求，或选中要改的页', 'Type, or select slides to change');
   }
 }
 

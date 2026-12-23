@@ -7,6 +7,9 @@ import { useKeepFocusClear } from '../../ui/useKeepFocusClear';
 export interface InsertBarProps {
   /** Names the bar, such as 使用这份草稿. */
   label: string;
+  /** What a card's write did, such as 已在末尾插入 8 页: its footer says so in place of the
+      main action. A page says it in a notice and keeps its bar. */
+  written?: string;
   /** Where the main action puts the result. */
   note?: ReactNode;
   /** One more action beside the main one, such as 下载完整 PPT. */

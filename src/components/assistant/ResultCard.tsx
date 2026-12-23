@@ -14,13 +14,17 @@ import { ArrowDown, ArrowDownToLine, Copy, FileInput } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
 import { ReportPreview, TablePreview } from '../StructuredPreview';
 import { WordTextPreview } from '../WordTextPreview';
-import { ActionFooter } from '../workbench/ActionFooter';
+import { ActionFooter, type Written } from '../workbench/ActionFooter';
+import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { ResultPanel, type ResultPanelProps } from '../workbench/ResultPanel';
+import type { WaitingInfo } from '../workbench/Waiting';
 import { targetCell, type WriteOptions } from './result-meta';
 
 /** The ways to use a result: the main write, the others behind its chevron, and Discard. */
 export interface CardActions {
   options: WriteOptions;
+  /** What was written; the ways to write again come back once the result changes. */
+  written?: Written;
   /** Download saves a report, table or outline as JSON, anything else as text. */
   structured: boolean;
   writeDisabled: boolean;
@@ -39,10 +43,7 @@ export interface CardActions {
   notes?: string[];
 }
 
-export interface ResultCardProps extends Omit<
-  ResultPanelProps,
-  'children' | 'emptyText' | 'label' | 'checks'
-> {
+export interface ResultCardProps extends Omit<ResultPanelProps, 'children' | 'label' | 'checks'> {
   task: TaskSpec;
   host: HostKind;
   /** The result as reviewed: what the body shows. */
@@ -62,13 +63,13 @@ export interface ResultCardProps extends Omit<
   actions?: CardActions;
 }
 
-function footer(actions: CardActions) {
-  const { options, writeDisabled, toggleRef, onWrite } = actions;
+function footer(actions: CardActions, failure?: FailureNoteProps, waiting?: WaitingInfo) {
+  const { options, written, writeDisabled, toggleRef, onWrite } = actions;
   const fromMenu = (kind: WriteKind, choice?: 'column') => () => {
     if (toggleRef.current) onWrite(kind, toggleRef.current, choice);
   };
   const alternatives: MenuEntry[] = [
-    ...(options.insert
+    ...(options.insert && !written
       ? [
           {
             kind: 'item' as const,
@@ -80,7 +81,7 @@ function footer(actions: CardActions) {
           },
         ]
       : []),
-    ...(options.fill
+    ...(options.fill && !written
       ? [
           {
             kind: 'item' as const,
@@ -126,12 +127,15 @@ function footer(actions: CardActions) {
               quiet: true,
             }
       }
-      copy={write && { onCopy: actions.onCopy, disabled: actions.copyDisabled }}
+      copy={(written || write) && { onCopy: actions.onCopy, disabled: actions.copyDisabled }}
+      written={written}
       alternatives={alternatives}
       toggleRef={toggleRef}
       onDiscard={actions.onDiscard}
       discardDisabled={actions.discardDisabled}
       notes={actions.notes ?? []}
+      waiting={waiting}
+      failure={failure && <FailureNote {...failure} inFooter />}
       notice={actions.notice}
     />
   );
@@ -170,6 +174,8 @@ export function ResultCard({
   title,
   actions,
   after,
+  waiting,
+  failure,
   ...panel
 }: ResultCardProps) {
   return (
@@ -178,12 +184,13 @@ export function ResultCard({
       hasResult={hasResult}
       title={title}
       label={hasResult ? title : t('结果', 'Result')}
-      emptyText=""
+      waiting={waiting}
+      failure={failure}
       checks={checks}
       after={
         <>
           {after}
-          {hasResult && actions && footer(actions)}
+          {hasResult && actions && footer(actions, failure, waiting)}
         </>
       }
     >

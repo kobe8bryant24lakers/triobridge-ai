@@ -1,10 +1,12 @@
 import type { Ref } from 'react';
 import { ArrowDown, ArrowUp, Plus, RefreshCw, RotateCcw, Sparkles, Trash2 } from '../ui/icons';
 import { t } from '../i18n';
+import { ActionFooter, type ActionFooterProps } from './workbench/ActionFooter';
 import {
   cleanReportPlan,
   REPORT_PLAN_LIMITS,
   reportPlanProblems,
+  type ReportPlanProblem,
   reportTableName,
   reportTables,
   type ReportPlan as Plan,
@@ -23,7 +25,14 @@ interface Props {
   onReplan: () => void;
   onRestore: () => void;
   headingRef?: Ref<HTMLHeadingElement>;
+  /** On a card of its own: the rest of that card's footer. Folded under a report, the outline
+      ends in a plain row of buttons. */
+  footer?: Pick<ActionFooterProps, 'waiting' | 'failure' | 'onDiscard' | 'discardDisabled'>;
 }
+
+const PROBLEMS_ID = 'report-plan-problems';
+const fieldId = (field: NonNullable<ReportPlanProblem['field']>, index?: number) =>
+  ['report-plan', field, index].filter((part) => part !== undefined).join('-');
 
 /** Edits a report outline: one card per section with its heading, points, files and table. */
 export function ReportPlan({
@@ -37,6 +46,7 @@ export function ReportPlan({
   onReplan,
   onRestore,
   headingRef,
+  footer,
 }: Props) {
   const problems = reportPlanProblems(cleanReportPlan(plan, context), context);
   const tables = reportTables(context);
@@ -65,9 +75,22 @@ export function ReportPlan({
     const sections = [...plan.sections];
     sections.splice(index + 1, 0, { heading: '', points: [], sources: [] });
     setSections(sections);
-    focusLater(`report-plan-heading-${index + 1}`);
+    focusLater(fieldId('heading', index + 1));
   }
-  return (
+  const build = {
+    label: t('按提纲生成报告', 'Build report'),
+    disabled: busy || problems.length > 0,
+    describedBy: problems.length ? PROBLEMS_ID : undefined,
+    onClick: onBuild,
+  };
+  const again = { label: t('重新列提纲', 'Outline again'), disabled: busy, onClick: onReplan };
+  const restore = canRestore && (
+    <button type="button" className="text-button" disabled={busy} onClick={onRestore}>
+      <RotateCcw size={15} aria-hidden="true" />
+      {t('恢复上一版提纲', 'Restore previous outline')}
+    </button>
+  );
+  const outline = (
     <section className="report-plan" aria-labelledby="report-plan-heading">
       <div className="section-heading">
         <h2 id="report-plan-heading" ref={headingRef} tabIndex={-1}>
@@ -92,6 +115,7 @@ export function ReportPlan({
       <label className="field-label">
         {t('报告标题', 'Report title')}
         <input
+          id={fieldId('title')}
           value={plan.title}
           disabled={busy}
           onChange={(e) => onChange({ ...plan, title: e.target.value })}
@@ -154,7 +178,7 @@ export function ReportPlan({
               <label>
                 {t('标题', 'Heading')}
                 <input
-                  id={`report-plan-heading-${index}`}
+                  id={fieldId('heading', index)}
                   aria-label={t(`第 ${n} 节标题`, `Section ${n} heading`)}
                   value={section.heading}
                   disabled={busy}
@@ -164,6 +188,7 @@ export function ReportPlan({
               <label>
                 {t('要点（每行一条）', 'Points (one per line)')}
                 <textarea
+                  id={fieldId('points', index)}
                   aria-label={t(`第 ${n} 节要点（每行一条）`, `Section ${n} points (one per line)`)}
                   rows={2}
                   value={section.points.join('\n')}
@@ -196,6 +221,7 @@ export function ReportPlan({
                 <label>
                   {t('表格', 'Table')}
                   <select
+                    id={fieldId('table', index)}
                     aria-label={t(`第 ${n} 节表格`, `Section ${n} table`)}
                     value={section.tableId ?? ''}
                     disabled={busy}
@@ -219,35 +245,73 @@ export function ReportPlan({
           );
         })}
       </ol>
-      {problems.length > 0 && (
-        <ul id="report-plan-problems" className="report-plan-problems">
-          {problems.map((problem, i) => (
-            <li key={i}>{problem.text}</li>
-          ))}
-        </ul>
+      {footer ? (
+        restore
+      ) : (
+        <>
+          {problems.length > 0 && (
+            <ul id={PROBLEMS_ID} className="report-plan-problems">
+              {problems.map(({ text }, i) => (
+                <li key={i}>{text}</li>
+              ))}
+            </ul>
+          )}
+          <div className="button-row">
+            <button
+              type="button"
+              className="primary"
+              disabled={build.disabled}
+              aria-describedby={build.describedBy}
+              onClick={build.onClick}
+            >
+              <Sparkles size={17} aria-hidden="true" />
+              {build.label}
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              disabled={again.disabled}
+              onClick={again.onClick}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {again.label}
+            </button>
+            {restore}
+          </div>
+        </>
       )}
-      <div className="button-row">
-        <button
-          type="button"
-          className="primary"
-          disabled={busy || problems.length > 0}
-          aria-describedby={problems.length ? 'report-plan-problems' : undefined}
-          onClick={onBuild}
-        >
-          <Sparkles size={17} aria-hidden="true" />
-          {t('按提纲生成报告', 'Build report from outline')}
-        </button>
-        <button type="button" className="secondary" disabled={busy} onClick={onReplan}>
-          <RefreshCw size={16} aria-hidden="true" />
-          {t('重新列提纲', 'Outline again')}
-        </button>
-        {canRestore && (
-          <button type="button" className="text-button" disabled={busy} onClick={onRestore}>
-            <RotateCcw size={15} aria-hidden="true" />
-            {t('恢复上一版提纲', 'Restore previous outline')}
-          </button>
-        )}
-      </div>
     </section>
+  );
+  if (!footer) return outline;
+  // The footer stays over the request box, so it names one thing at a time, as a slide plan's
+  // does, and leads to it.
+  const [problem] = problems;
+  return (
+    <>
+      {outline}
+      <ActionFooter
+        label={t('报告提纲', 'Report outline')}
+        primary={build}
+        secondary={{ ...again, icon: <RefreshCw size={16} /> }}
+        {...footer}
+      >
+        {problem &&
+          (problem.field ? (
+            <button
+              type="button"
+              id={PROBLEMS_ID}
+              className="text-button plan-problem"
+              disabled={busy}
+              onClick={() => focusLater(fieldId(problem.field!, problem.index))}
+            >
+              {problem.text}
+            </button>
+          ) : (
+            <p id={PROBLEMS_ID} className="plan-problem">
+              {problem.text}
+            </p>
+          ))}
+      </ActionFooter>
+    </>
   );
 }

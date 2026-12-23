@@ -101,14 +101,14 @@ export function planBar({
     children:
       problem &&
       (problem.index === undefined ? (
-        <p id={PROBLEM_ID} className="slide-plan-problem">
+        <p id={PROBLEM_ID} className="plan-problem">
           {problem.text}
         </p>
       ) : (
         <button
           type="button"
           id={PROBLEM_ID}
-          className="text-button slide-plan-problem"
+          className="text-button plan-problem"
           disabled={busy}
           onClick={() => onFix(problem)}
         >

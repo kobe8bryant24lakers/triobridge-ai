@@ -207,7 +207,7 @@ test('changes the selected slides from the box', async ({ page }) => {
   await expect(card.locator('.change-after')).toContainText('季度业务回顾 · 精简版');
   // A text change applies at once, without asking.
   await card.getByRole('button', { name: '应用所选 1 项改动', exact: true }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已应用 1 项改动', { exact: true })).toBeVisible();
   await expect(card.getByRole('button', { name: '确认应用改动' })).toHaveCount(0);
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('季度业务回顾 · 精简版');
@@ -226,7 +226,7 @@ test('makes a chart from pasted data in the box', async ({ page }) => {
   await expect(card.getByRole('heading', { name: '业务数据对比 · 演示建议' })).toBeVisible();
   // Inserting the chart writes at once.
   await card.getByRole('button', { name: '插入可编辑图表', exact: true }).click();
-  await expect(card.getByText('已写入', { exact: true })).toBeVisible();
+  await expect(card.getByText('已在末尾插入图表', { exact: true })).toBeVisible();
   await page.getByText('查看模拟文档 · 已应用的内容').click();
   await expect(page.locator('.demo-document pre')).toContainText('插入 1 页');
 });

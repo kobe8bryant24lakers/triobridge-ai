@@ -663,6 +663,18 @@ test('OpenRouter uses fresh connections and retries one unsent POST with the ori
   assert.equal((await store.state()).revision, 1);
 });
 
+test('an account out of credit is told to top up, and nothing is saved', async (t) => {
+  const { store, keys } = await fixture(t, {
+    fetcher: async () => new Response('Insufficient Balance private-test-secret', { status: 402 }),
+  });
+  await assert.rejects(connectTo(store), {
+    code: 'upstream',
+    status: 402,
+    message: '模型服务的余额不足，请充值后重试。',
+  });
+  assert.equal(keys.size, 0);
+});
+
 test('OpenRouter never replays ambiguous writes, HTTP errors or partial responses', async (t) => {
   for (const [failure, expected, attempts] of [
     [socketError(0), 'network', 2],

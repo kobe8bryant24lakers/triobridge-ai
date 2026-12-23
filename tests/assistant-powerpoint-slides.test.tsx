@@ -89,9 +89,9 @@ describe('slide changes from the PowerPoint box', () => {
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
     expect(within(card).queryByRole('button', { name: '确认应用改动' })).toBeNull();
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('演示编辑：标题更短'));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(await within(card).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
     // Applying is the write the card was for: the next Send reads the slides again.
-    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
     say('统一字体');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
@@ -116,13 +116,13 @@ describe('slide changes from the PowerPoint box', () => {
     );
     say('更简洁');
     await user.click(await screen.findByRole('button', { name: '应用所选 1 项改动' }));
-    await screen.findByText('已写入');
+    await screen.findByText(/^已应用 \d+ 项改动$/);
     await pin(user, '修改选中的页');
     say('优化背景色，改得更漂亮些');
     const second = await changesCard(1);
     expect(await within(second).findByText(/双色渐变将作为背景图片写入/)).toBeInTheDocument();
     await user.click(within(second).getByRole('button', { name: '应用所选 1 项改动' }));
-    expect(await within(second).findByText('已写入')).toBeInTheDocument();
+    expect(await within(second).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
     expect(apply).toHaveBeenCalledTimes(2);
     expect(apply.mock.calls[1][0].slides[0].shapes[0].text).toBe('回顾');
@@ -145,7 +145,7 @@ describe('slide changes from the PowerPoint box', () => {
       const button = await within(card).findByRole('button', { name: '应用所选 1 项改动' });
       expect(lastUserText(reply.mock.calls[round - 1][1])).toContain(previous);
       fireEvent.click(button);
-      await within(card).findByText('已写入');
+      await within(card).findByText(/^已应用 \d+ 项改动$/);
       expect(apply.mock.calls[round - 1][0].slides[0].shapes[0].text).toBe(previous);
       expect(onWrite).toHaveBeenCalledTimes(round);
       expect(read).toHaveBeenCalledTimes(round);
@@ -176,7 +176,7 @@ describe('slide changes from the PowerPoint box', () => {
     expect(card).not.toHaveTextContent('方案已过期');
     await user.click(within(card).getByRole('checkbox', { name: '第 1 页 · 页面背景' }));
     await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(await within(card).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
     expect(apply.mock.calls[1][1].actions).toEqual([]);
   });
 
@@ -214,7 +214,7 @@ describe('slide changes from the PowerPoint box', () => {
     expect(apply).not.toHaveBeenCalled();
     await user.click(within(card).getByRole('button', { name: '确认应用改动' }));
     await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(await within(card).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
   });
 
   it('offers the slide change when no text is selected', async () => {
@@ -304,7 +304,7 @@ describe("the PowerPoint box's refusals", () => {
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     const retry = await changesCard();
     await user.click(await within(retry).findByRole('button', { name: '应用所选 1 项改动' }));
-    expect(await within(retry).findByText('已写入')).toBeInTheDocument();
+    expect(await within(retry).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
     expect(apply).toHaveBeenCalledTimes(2);
   });
 

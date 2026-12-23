@@ -128,12 +128,19 @@ export function cleanReportPlan(plan: ReportPlan, context: MaterialContext): Rep
   };
 }
 
+/** What keeps an outline from being built: the section it is in, if any, and the field. */
+export interface ReportPlanProblem {
+  index?: number;
+  field?: 'title' | 'heading' | 'points' | 'table';
+  text: string;
+}
+
 /** Reasons the outline cannot be built yet, naming the section where there is one. */
 export function reportPlanProblems(
   plan: ReportPlan,
   context: MaterialContext,
-): { index?: number; text: string }[] {
-  const problems: { index?: number; text: string }[] = [];
+): ReportPlanProblem[] {
+  const problems: ReportPlanProblem[] = [];
   const { minSections, maxSections, title, heading, points: most, point } = REPORT_PLAN_LIMITS;
   if (plan.sections.length < minSections || plan.sections.length > maxSections)
     problems.push({
@@ -141,32 +148,39 @@ export function reportPlanProblems(
     });
   if (!plan.title.trim() || plan.title.length > title)
     problems.push({
+      field: 'title',
       text: t('请填写不超过 120 字符的报告标题。', 'Enter a report title of up to 120 characters.'),
     });
   const tables = new Set(reportTables(context).map((table) => table.id));
   plan.sections.forEach((section, index) => {
     const name = sectionName(index);
     const points = section.points.filter((value) => value.trim());
-    const problem = !section.heading.trim()
-      ? t(`${name}还没有标题。`, `${name} needs a heading.`)
-      : section.heading.length > heading
-        ? t(`${name}的标题最多 100 字符。`, `${name}’s heading can be up to 100 characters.`)
-        : !points.length
-          ? t(`${name}至少需要一条要点。`, `${name} needs at least one point.`)
-          : points.length > most
-            ? t(`${name}最多 4 条要点。`, `${name} can have up to 4 points.`)
-            : points.some((value) => value.length > point)
-              ? t(
-                  `${name}的每条要点最多 120 字符。`,
-                  `Each point in ${name} can be up to 120 characters.`,
-                )
-              : section.tableId && !tables.has(section.tableId)
-                ? t(
-                    `${name}的表格已不可用，请重新选择或不使用表格。`,
-                    `${name}’s table is no longer available. Choose another table or none.`,
-                  )
-                : undefined;
-    if (problem) problems.push({ index, text: problem });
+    const add = (field: ReportPlanProblem['field'], text: string) =>
+      problems.push({ index, field, text });
+    if (!section.heading.trim())
+      add('heading', t(`${name}还没有标题。`, `${name} needs a heading.`));
+    else if (section.heading.length > heading)
+      add(
+        'heading',
+        t(`${name}的标题最多 100 字符。`, `${name}’s heading can be up to 100 characters.`),
+      );
+    else if (!points.length)
+      add('points', t(`${name}至少需要一条要点。`, `${name} needs at least one point.`));
+    else if (points.length > most)
+      add('points', t(`${name}最多 4 条要点。`, `${name} can have up to 4 points.`));
+    else if (points.some((value) => value.length > point))
+      add(
+        'points',
+        t(`${name}的每条要点最多 120 字符。`, `Each point in ${name} can be up to 120 characters.`),
+      );
+    else if (section.tableId && !tables.has(section.tableId))
+      add(
+        'table',
+        t(
+          `${name}的表格已不可用，请重新选择或不使用表格。`,
+          `${name}’s table is no longer available. Choose another table or none.`,
+        ),
+      );
   });
   return problems;
 }

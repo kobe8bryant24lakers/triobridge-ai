@@ -10,7 +10,14 @@
 - **The main button is always in reach.** A card's buttons stay just above the request box while the card scrolls, in every app. PowerPoint's cards end in one row of buttons, like the others. A field, row or tool you open is never left behind them.
 - **PowerPoint: the plan is an outline.** Each slide is one row with a drawing of its layout, its takeaway and its size, and opens to its fields. An eight-slide plan fits one screen instead of 4.5. A slide that stops the build says why on its row, and the footer leads to the field. The build button now counts its slides: **Build 8 slides** was Build deck from plan.
 - **PowerPoint: the deck shows its slide first.** The slide, numbered thumbnails, tools and insert button share one screen. The tools are now **Themes**, **Layout** and **Review**. Download is one click away. In the desktop window a deck uses the window's width, and a tool or the slide's fields open beside the slide, so you see each change.
-- DESIGN.md describes the request box and this look.
+- **Setting up a model starts from a list.** Choose DeepSeek, Qwen, OpenAI, Claude, OpenRouter, a local model or another service and paste the key: **Connect and start** leads straight to the workspace. The known services have their address and model filled in and say where to create a key. Ollama and LM Studio are one click each. A saved model shows its own service, with the others behind **Change**, and stays on it when you change its model ID.
+- **OpenAI and Qwen start on newer models.** OpenAI shuts down GPT-4.1 mini on January 14, 2027, and Alibaba Cloud retires Qwen Plus on March 1, 2027, so new setups use GPT-6 Luna and Qwen3.7 Plus. Models you already saved keep theirs. To move one, open it in **Model settings**, then **Advanced**, and choose **Use the recommended …**. New models get three minutes to reply instead of one, since many now think first.
+- **A wait says what is happening.** The card shows what it is doing, the model and the seconds, while the three-arch mark draws itself. It used to be one still line. A request sent while you are scrolled up brings its card into view.
+- **When something fails, the card has the way out.** It says what went wrong and what to do, with the button that does it. For a refused key, **Update the key** opens that key in Settings, and once it connects you are back at **Try again**, which sends the same request. On a PowerPoint card, Try again used to keep the old key. An account out of credit is told so; it used to read “HTTP 402, try again later”.
+- **After a write, the card says what it did and how to undo it**, such as “Wrote the formula to E2:E5 · Undo in Office”. This replaces a disabled button and Discard. A new sheet goes by the name Excel gave it.
+- Word's report outline keeps its build button in reach, like every other card.
+- A slow click on a button partly under the request box works the first time. The page used to move while the button was still pressed, so the click could miss.
+- DESIGN.md describes the request box, this look, the states of a card and setting up a model.
 
 ### 简体中文
 
@@ -22,7 +29,14 @@
 - **主按钮始终在手边。** 卡片滚动时，操作按钮一直停在输入框上方，三个应用都是如此。PowerPoint 的卡片也只用一行按钮收尾。打开的字段、行或工具不会被按钮遮住。
 - **PowerPoint：页面规划改为大纲。** 每页一行，显示版式示意图、结论和要点数量，点开即可修改。8 页规划一屏就能看完，以前要翻 4.5 屏。有问题的页会在行内说明原因，底部按钮旁的提示可直接跳到对应字段。生成按钮会显示页数：“按规划生成 8 页”，原为“按规划生成整套 PPT”。
 - **PowerPoint：演示稿先看到页面。** 当前页、带编号的缩略图、工具和插入按钮都在同一屏。工具更名为“换主题”“布局”“检查”，下载一键可达。桌面窗口中，演示稿使用整个窗口的宽度，工具和本页字段在页面旁边打开，改动立即可见。
-- DESIGN.md 已说明输入框和新的界面风格。
+- **设置模型从列表开始。** 选择 DeepSeek、通义千问、OpenAI、Claude、OpenRouter、本机模型或其他兼容服务，粘贴密钥，点“连接并开始”即可直接进入工作台。已知服务的地址和模型都已填好，并说明在哪里创建密钥。Ollama 和 LM Studio 一键填入。已保存的模型只显示自己的服务，点“换一家”可看到其他服务；修改模型 ID 后，仍归在原来的服务下。
+- **OpenAI 和通义千问改用较新的默认模型。** OpenAI 将于 2027 年 1 月 14 日停用 GPT-4.1 mini，阿里云将于 2027 年 3 月 1 日下线 Qwen Plus，因此新配置分别使用 GPT-6 Luna 和 Qwen3.7 Plus。已保存的模型不变；如需更换，请在“模型设置”中打开该模型，在“高级设置”里点“改用推荐的 …”。很多模型现在会先思考再回答，新配置的等待时间由 1 分钟延长到 3 分钟。
+- **等待时会说明正在做什么。** 卡片显示正在进行的操作、所用模型和已用秒数，三拱标志同时逐笔绘出；以前只有一行静止的文字。向上翻看时发送的要求，对应的卡片会自动进入视野。
+- **出错时，卡片给出解决办法。** 卡片说明出了什么问题、该怎么做，并提供对应的按钮。密钥被拒绝时，“更新密钥”直接打开该密钥的设置；连接成功后回到“重试”，按原来的要求再发一次。以前 PowerPoint 卡片上的“重试”会一直使用旧密钥。模型服务余额不足时会直接说明；以前只提示“HTTP 402，请稍后重试”。
+- **写入后，卡片说明写了什么、如何撤销**，例如“已在 E2:E5 写入公式 · 可用 Office 撤销”，取代停用的按钮和“放弃”。新工作表按 Excel 中的实际名称显示。
+- Word 的报告提纲也把生成按钮留在手边，与其他卡片一致。
+- 按钮有一部分被输入框挡住时，慢一点点击也能一次点中；以前按住按钮时页面会先移动，可能点空。
+- DESIGN.md 已说明输入框、新的界面风格、卡片的各种状态和模型设置。
 
 ## 0.17.4 — 2026-12-17
 

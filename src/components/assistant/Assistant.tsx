@@ -12,7 +12,7 @@ import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../co
 import { checkFigures } from '../../core/figures';
 import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
-import { complete } from '../../core/model-client';
+import { complete, ModelError } from '../../core/model-client';
 import { customFormatSuffix } from '../../core/model-presets';
 import { parseFormula, parseOutline } from '../../core/output';
 import type { ProfileState } from '../../core/profile-store';
@@ -66,6 +66,7 @@ import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
 import { Chip } from '../../ui/Chip';
+import { focusIsLost } from '../../ui/focus';
 import {
   ChatAdd,
   Check,
@@ -95,8 +96,11 @@ import {
 import { englishCount, type CardHandle, type CardStatus } from '../presentation-runtime';
 import { ReportEditor } from '../ReportEditor';
 import { ReportPlan } from '../ReportPlan';
+import type { SettingsFix } from '../settings/ConnectionForm';
 import { TableEditor } from '../TableEditor';
 import { chipsFor } from '../workbench/chips';
+import type { RunFailure } from '../workbench/failure';
+import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
@@ -122,8 +126,13 @@ import {
   resultText,
   resultTitle,
   refineExample,
+  nextPlaceholder,
   taskPlaceholder,
+  undoHint,
+  waitingLabel,
   writeOptions,
+  writtenText,
+  type Write,
 } from './result-meta';
 import {
   contextLabel,
@@ -143,7 +152,9 @@ export interface AssistantProps {
   bridge: HostBridge;
   profiles: ProfileState;
   onChooseModel: (id: string) => void | Promise<void>;
-  onSettings: () => void;
+  onSettings: (fix?: SettingsFix) => void;
+  /** Counts returns from Settings after a connection made for this page. */
+  returned?: number;
   onBusyChange: (busy: boolean) => void;
   demoScenario?: DemoScenario;
   onDemoScenarioChange?: (scenario: DemoScenario) => void;
@@ -209,12 +220,6 @@ function languageName(id: string) {
   );
 }
 
-// Focus has nowhere useful to be: it fell to the page or sits on a disabled or removed control.
-function focusIsLost() {
-  const current = document.activeElement as (HTMLElement & { disabled?: boolean }) | null;
-  return !current || current === document.body || !current.isConnected || Boolean(current.disabled);
-}
-
 /**
  * The pane for Word, Excel and PowerPoint: one request box with starters, the conversation
  * above it, and the model in the header. Nothing is read before Send, and nothing is written
@@ -225,6 +230,7 @@ export function Assistant({
   profiles,
   onChooseModel,
   onSettings,
+  returned = 0,
   onBusyChange,
   demoScenario = 'basic',
   onDemoScenarioChange,
@@ -253,6 +259,8 @@ export function Assistant({
   const [busy, setBusy] = useState<
     '' | 'files' | 'reading' | 'generating' | 'preparing' | 'writing'
   >('');
+  // What the text request under way will bring, for the card to say while it waits.
+  const [stage, setStage] = useState<'result' | 'refine' | 'outline'>('result');
   // Word's reference files: checked ones go with each report until cleared. The library keeps
   // every file read, checked or not, while the panel is closed.
   const [files, setFiles] = useState<MaterialContext>(NO_FILES);
@@ -274,8 +282,7 @@ export function Assistant({
   // A failed or stopped request, and what 重试 runs again: the words of a failed refinement,
   // an outline, or a report built from an outline.
   const [generationError, setGenerationError] = useState<{
-    text: string;
-    stopped: boolean;
+    failure: RunFailure;
     refine?: string;
     outline?: boolean;
     plan?: ReportOutline;
@@ -288,7 +295,7 @@ export function Assistant({
   const [slideDraft, setSlideDraft] = useState<SlideContent[] | null>(null);
   // A table cell typed but not applied: refining or writing would miss it.
   const [pendingCell, setPendingCell] = useState(false);
-  const editOriginal = useRef({ text: '', written: false });
+  const editOriginal = useRef<{ text: string; written?: Write }>({ text: '' });
   // Accept/reject choices for a rewrite's changes; a new result starts with all accepted.
   const [decisions, setDecisions] = useState<{ result: string; rejected: ReadonlySet<number> }>({
     result: '',
@@ -298,7 +305,7 @@ export function Assistant({
   // Counts finished generations; each one brings the new result into view.
   const [revealed, setRevealed] = useState(0);
   // What became of the live result, for its summary once the run is frozen.
-  const [written, setWritten] = useState(false);
+  const [written, setWritten] = useState<Write>();
   const [copied, setCopied] = useState(false);
   // The card footer's message: what the last write or copy did, or why it failed.
   const [cardNotice, setCardNotice] = useState<{
@@ -315,6 +322,7 @@ export function Assistant({
   const writeTrigger = useRef<HTMLElement | null>(null);
   const writeMenu = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
   const pasteInput = useRef<HTMLTextAreaElement>(null);
   const card = useRef<HTMLElement>(null);
   const chipRow = useRef<HTMLDivElement>(null);
@@ -385,7 +393,7 @@ export function Assistant({
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
   // An answer takes a follow-up instead: a new question sent with the earlier ones.
   const followable = refinable && !live?.card && Boolean(task && isAnswer(task));
-  const liveWritten = live?.card ? Boolean(cardStatus?.written) : written;
+  const liveWritten = live?.card ? Boolean(cardStatus?.written) : Boolean(written);
   const actions: ActionChoice[] = [
     { id: 'auto', label: t('自动', 'Auto') },
     ...(followable
@@ -406,11 +414,15 @@ export function Assistant({
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
   const placeholder =
-    action.id === 'refine'
-      ? refineExample(live?.card?.kind)
-      : action.id === 'followup'
-        ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-        : taskPlaceholder(action.id, host);
+    busy === 'generating'
+      ? t('可以先输入下一条要求', 'You can type your next request')
+      : action.id === 'refine'
+        ? refineExample(live?.card?.kind)
+        : action.id === 'followup'
+          ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
+          : action.id === 'auto' && liveWritten
+            ? nextPlaceholder(host)
+            : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -530,6 +542,14 @@ export function Assistant({
       activePlan.current = undefined;
     };
   }, []);
+  // Back from connecting a model: on to 重试 on the card that was stuck, else to the box, once
+  // that model has made it usable.
+  const resumed = useRef(returned);
+  useEffect(() => {
+    if (resumed.current === returned || !ready) return;
+    resumed.current = returned;
+    (retryButton.current ?? input.current)?.focus();
+  }, [returned, ready]);
   // A new result shows whole between the header and the pinned box, with its write buttons
   // and the refine chips under it; one too tall for that shows from its title, as Chat does.
   // Focus moves to it only if it was lost.
@@ -554,14 +574,18 @@ export function Assistant({
   useEffect(() => {
     if (cardShown) setRevealed((count) => count + 1);
   }, [cardShown]);
-  // A notice in the card's footer, such as 已写入 or a failed write, comes up above the box.
+  // What the live card has just said comes up above the box: a notice in its footer, such as a
+  // failed write, or a request that has started or is stuck, even one sent from further up.
+  const waits = busy === 'generating';
+  const isStuck = Boolean(generationError || ppt.state.error);
   useEffect(() => {
-    const footer = cardNotice && card.current?.querySelector('.action-footer');
-    if (!footer) return;
-    const bottom = footer.getBoundingClientRect().bottom;
+    if (!cardNotice && !waits && !isStuck) return;
+    const end = card.current?.querySelector('.action-footer') ?? card.current;
+    if (!end) return;
+    const bottom = end.getBoundingClientRect().bottom;
     const limit = input.current?.closest('form')?.getBoundingClientRect().top ?? innerHeight;
     if (bottom > limit) window.scrollBy({ top: bottom - limit });
-  }, [cardNotice]);
+  }, [cardNotice, waits, isStuck]);
 
   async function chooseModel(id: string) {
     if (switchingModel) return;
@@ -581,15 +605,25 @@ export function Assistant({
 
   function checkModel() {
     if (!model && !isDemoModel)
-      throw new Error(t('请先添加并选择一个模型配置。', 'Add and select a model first.'));
+      throw new ModelError(
+        t('请先添加并选择一个模型配置。', 'Add and select a model first.'),
+        'config',
+      );
     if (!isDemoModel && sharedUnavailable)
-      throw new Error(
+      throw new ModelError(
         t(
           '请在模型设置中重新读取共享配置后再生成。',
           'Reload the shared configuration in Model Settings before generating.',
         ),
+        'config',
       );
   }
+  /** A run as it failed or was stopped, with the model it asked. */
+  const failed = (error: unknown, stopped: boolean): RunFailure => ({
+    error,
+    stopped,
+    model: isDemoModel ? undefined : model,
+  });
 
   function releaseSnapshot() {
     void snapshot.current?.dispose?.().catch(() => {});
@@ -645,7 +679,7 @@ export function Assistant({
     setResult('');
     setResultModel(undefined);
     setGenerationError(undefined);
-    setWritten(false);
+    setWritten(undefined);
     setCopied(false);
     setCardNotice(undefined);
     setEditingTurns([]);
@@ -924,6 +958,7 @@ export function Assistant({
         documentContent: run.source,
       });
       checkModel();
+      setStage('outline');
       setBusy('generating');
       requestAnimationFrame(() => {
         if (request.current === controller && focusIsLost()) input.current?.focus();
@@ -940,11 +975,7 @@ export function Assistant({
       requestAnimationFrame(() => outlineHeading.current?.focus());
     } catch (error) {
       if (!disposed.current)
-        setGenerationError({
-          text: officeError(error),
-          stopped: controller.signal.aborted,
-          outline: true,
-        });
+        setGenerationError({ failure: failed(error, controller.signal.aborted), outline: true });
     } finally {
       if (request.current === controller) request.current = null;
       if (!disposed.current) {
@@ -993,6 +1024,7 @@ export function Assistant({
         ? buildEditingFollowUp(base, editingTurns, finalText, refine)
         : base;
       checkModel();
+      setStage(refining ? 'refine' : 'result');
       setBusy('generating');
       // Send turned into Stop; keep keyboard focus in the box.
       requestAnimationFrame(() => {
@@ -1042,7 +1074,7 @@ export function Assistant({
           ? appendEditingTurn(editingTurns, finalText, refine, output)
           : [{ instruction: run.instruction || run.task.label, result: output }],
       );
-      setWritten(false);
+      setWritten(undefined);
       setEditing(false);
       setReportDraft(null);
       setTableDraft(null);
@@ -1063,8 +1095,7 @@ export function Assistant({
     } catch (error) {
       if (!disposed.current)
         setGenerationError({
-          text: officeError(error),
-          stopped: controller.signal.aborted,
+          failure: failed(error, controller.signal.aborted),
           refine,
           plan: fromPlan,
         });
@@ -1188,7 +1219,7 @@ export function Assistant({
       direct = next;
       setBusy('writing');
       const outcome = await (choice ? next.commit(value, choice) : next.commit(value));
-      if (!disposed.current) finishWrite(outcome);
+      if (!disposed.current) finishWrite(kind, outcome);
     } catch (error) {
       // The card stays live, so the person can read the selection again and retry. New slides
       // may have been added before a failure: the person checks before trying again.
@@ -1224,7 +1255,7 @@ export function Assistant({
         : current.commit(writeValue));
       if (disposed.current) return;
       dismissPlan();
-      finishWrite(outcome);
+      finishWrite(writeKind, outcome);
     } catch (error) {
       if (!disposed.current) setWriteError(officeError(error));
     } finally {
@@ -1233,35 +1264,18 @@ export function Assistant({
     }
   }
 
-  /** After a write: the card says so, its write buttons disable, and the selection is let go. */
-  function finishWrite(outcome: { warning?: string; done?: string } | void) {
-    const output = live?.task.output;
-    setWritten(true);
+  /** After a write: the card's footer says what it did, and the selection is let go. */
+  function finishWrite(kind: WriteKind, outcome: { warning?: string; done?: () => string } | void) {
+    setWritten({ kind, done: outcome?.done });
     releaseSnapshot();
     setActionId('default');
-    setCardNotice({
-      intent: outcome?.warning ? 'warning' : 'success',
-      text: () =>
-        outcome?.warning ||
-        outcome?.done ||
-        (bridge.mode === 'demo'
-          ? t(
-              '已写入模拟文档，可展开下方文档查看。真实 Office 文件未被修改。',
-              'Written to the demo document. Expand the document below to review the result. Your Office files have not changed.',
-            )
-          : output === 'table'
-            ? t(
-                '已创建新工作表，请在 Excel 中查看表格与公式结果。需要恢复时，可删除本次新建的工作表。',
-                'New worksheet created. Check its data and formulas in Excel. To undo the change, delete the new worksheet.',
-              )
-            : t(
-                '已写入 Office。需要恢复时，请使用 Office 撤销。',
-                'Written to Office. Use Undo in Office to reverse the change.',
-              )),
-    });
-    // The write button is now disabled: keep focus on the card instead of losing it.
+    const warning = outcome?.warning;
+    setCardNotice(warning ? { intent: 'warning', text: () => warning } : undefined);
+    // The button pressed has gone: the keyboard goes on from the footer that had it.
     requestAnimationFrame(() => {
-      if (focusIsLost()) card.current?.focus({ preventScroll: true });
+      if (!focusIsLost()) return;
+      const footer = card.current?.querySelector<HTMLElement>('.action-footer');
+      (footer ?? card.current)?.focus({ preventScroll: true });
     });
   }
 
@@ -1554,7 +1568,7 @@ export function Assistant({
         models={models}
         modelId={modelId}
         onChooseModel={(id) => void chooseModel(id)}
-        onSettings={onSettings}
+        onSettings={() => onSettings()}
         disabled={paneBusy}
       />
     </>
@@ -1735,6 +1749,21 @@ export function Assistant({
       {t('先列提纲', 'Outline first')}
     </Button>
   );
+  /** Why the live card is stuck, and the way out: its model's key or settings, or another try. */
+  const stuck = (failure: RunFailure, onRetry?: () => void): FailureNoteProps => ({
+    failure,
+    model: isDemoModel ? undefined : model,
+    onRetry,
+    retryDisabled: active || !ready,
+    onSettings,
+    retryRef: retryButton,
+  });
+  const textFailure = generationError && stuck(generationError.failure, () => void retry());
+  const modelName = isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '');
+  const textWaiting =
+    busy === 'generating' && task
+      ? { label: waitingLabel(task, stage), model: modelName }
+      : undefined;
   const outlinePanel = outline && live && (
     <ReportPlan
       plan={outline}
@@ -1750,17 +1779,25 @@ export function Assistant({
         setPreviousOutline(undefined);
       }}
       headingRef={outlineHeading}
+      // Until there is a report, the outline is the card, and ends as every card does.
+      footer={
+        hasResult
+          ? undefined
+          : {
+              waiting: textWaiting,
+              failure: textFailure && <FailureNote {...textFailure} inFooter />,
+              onDiscard: discard,
+              discardDisabled: active,
+            }
+      }
     />
   );
   const showCard =
     Boolean(live) &&
     !live?.card &&
     (busy === 'generating' || hasResult || Boolean(generationError) || Boolean(outline));
-  // After a write the selection is let go: the written card keeps its button's name, and an
-  // edit after writing offers what still works without the selection.
-  const options =
-    live &&
-    writeOptions(live.task, bridge, written ? live.snapshot : snapshot.current, live.formulaTarget);
+  // After a write the selection is let go: an edit then offers what still works without it.
+  const options = live && writeOptions(live.task, bridge, snapshot.current, live.formulaTarget);
   const chips = task && hasResult ? chipsFor(task.id, bridge.host) : [];
   const denseSlides = slides?.flatMap((slide, index) =>
     slide.bullets.join('').length > DENSE_SLIDE ? [index + 1] : [],
@@ -1855,7 +1892,7 @@ export function Assistant({
         onChange={(next) => {
           setReportDraft(next);
           setResult(JSON.stringify(next, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : task.output === 'table' && tableDraft ? (
@@ -1866,7 +1903,7 @@ export function Assistant({
         onChange={(next) => {
           setTableDraft(next);
           setResult(JSON.stringify(next, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : task.output === 'outline' && slideDraft ? (
@@ -1876,7 +1913,7 @@ export function Assistant({
         onChange={(next) => {
           setSlideDraft(next);
           setResult(JSON.stringify({ slides: next }, null, 2));
-          setWritten(false);
+          setWritten(undefined);
         }}
       />
     ) : (
@@ -1889,7 +1926,7 @@ export function Assistant({
           aria-invalid={Boolean(formatError)}
           onChange={(event) => {
             setResult(event.target.value);
-            setWritten(false);
+            setWritten(undefined);
           }}
         />
       </label>
@@ -1916,19 +1953,17 @@ export function Assistant({
         panelRef={card}
         title={cardStatus?.title ?? startTitle(live.card.kind)}
         count={cardStatus?.count}
-        status={cardStatus?.written ? { text: t('已写入', 'Written'), tone: 'done' } : undefined}
-        generating={
-          ppt.state.label &&
-          `${ppt.state.label}…${ppt.state.cancellable ? ` · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}` : ''}`
+        undo={undoHint(bridge.mode === 'demo')}
+        waiting={
+          ppt.state.label
+            ? {
+                // A step's name is a verb phrase in Chinese and already "-ing" in English.
+                label: t(`正在${ppt.state.label}`, ppt.state.label),
+                model: ppt.state.cancellable ? modelName : undefined,
+              }
+            : undefined
         }
-        error={
-          ppt.state.error && {
-            text: uiMessage(ppt.state.error.text),
-            stopped: ppt.state.error.stopped,
-            onRetry: ppt.state.error.retry,
-            retryDisabled: active || !ready,
-          }
-        }
+        failure={ppt.state.error && stuck(ppt.state.error.failure, ppt.state.error.retry)}
         notice={ppt.state.notice}
         onDismissNotice={ppt.dismissNotice}
         onDiscard={discard}
@@ -2130,31 +2165,14 @@ export function Assistant({
                     }
                     note={markupReason && <p className="markup-reason">{markupReason}</p>}
                     editControls={editControls}
-                    status={
-                      written
-                        ? { text: t('已写入', 'Written'), tone: 'done' }
-                        : formatError
-                          ? { text: t('待修正', 'Needs correction'), tone: 'warning' }
-                          : undefined
-                    }
+                    status={formatError ? t('待修正', 'Needs correction') : undefined}
                     provenance={
                       resultModel === 'demo'
                         ? t('固定演示样例 · 未调用 AI', 'Fixed demo result · No AI call')
                         : resultModel?.label
                     }
-                    generating={
-                      busy === 'generating'
-                        ? `${t('正在生成…', 'Generating…')} · ${isDemoModel ? t('演示模型', 'Demo model') : (model?.name ?? '')}`
-                        : undefined
-                    }
-                    error={
-                      generationError && {
-                        text: uiMessage(generationError.text),
-                        stopped: generationError.stopped,
-                        retryDisabled: active || !ready,
-                        onRetry: () => void retry(),
-                      }
-                    }
+                    waiting={textWaiting}
+                    failure={textFailure}
                     checks={resultChecks}
                     placeholder={!hasResult && outlinePanel ? outlinePanel : undefined}
                     after={
@@ -2177,9 +2195,12 @@ export function Assistant({
                     actions={
                       options && {
                         options,
+                        written: written && {
+                          text: writtenText(written, { target: live.formulaTarget, slides }),
+                          undo: undoHint(bridge.mode === 'demo', written.kind),
+                        },
                         structured: structured(task.output),
-                        writeDisabled:
-                          active || pendingCell || written || Boolean(formatError) || allRejected,
+                        writeDisabled: active || pendingCell || Boolean(formatError) || allRejected,
                         copyDisabled: active || pendingCell || Boolean(formatError),
                         discardDisabled: active,
                         onWrite: (kind, trigger, choice) => void apply(kind, trigger, choice),
@@ -2242,7 +2263,7 @@ export function Assistant({
                     )
                   : t('连接你的模型后即可开始。', 'Connect your model to get started.')}
             </p>
-            <Button variant="primary" onClick={onSettings}>
+            <Button variant="primary" onClick={() => onSettings()}>
               {sharedUnavailable || profiles.profiles.length
                 ? t('模型设置', 'Model settings')
                 : t('添加模型', 'Add a model')}

@@ -97,7 +97,7 @@ describe('charts from the PowerPoint box', () => {
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     expect(within(card).queryByRole('button', { name: '确认插入图表页' })).toBeNull();
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('插入 1 页'));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
+    expect(await within(card).findByText('已在末尾插入图表')).toBeInTheDocument();
   });
 
   it('uses the first table in the reference files', async () => {

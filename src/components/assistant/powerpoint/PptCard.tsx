@@ -1,9 +1,9 @@
 import type { Ref } from 'react';
 import { t } from '../../../i18n';
-import { Button } from '../../../ui/Button';
-import { cx } from '../../../ui/cx';
 import { MessageBar } from '../../../ui/MessageBar';
 import { ActionFooter } from '../../workbench/ActionFooter';
+import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
+import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
 import type { CardParts } from '../../presentation/card-frame';
 import type { CardKind } from './actions';
 
@@ -34,11 +34,12 @@ export interface PptCardProps extends CardParts {
   title: string;
   /** Its size, such as 10 页. */
   count?: string;
-  status?: { text: string; tone: 'done' | 'warning' };
-  /** Shown while a run is going: 正在规划页面… and the model. */
-  generating?: string;
-  /** A failed or stopped run; 重试 when it can run again. */
-  error?: { text: string; stopped: boolean; onRetry?: () => void; retryDisabled: boolean };
+  /** How a write from the card is undone. */
+  undo?: string;
+  /** A run under way, such as 正在规划页面, and the model when it waits for one. */
+  waiting?: WaitingInfo;
+  /** A failed or stopped run; with 重试 when it can run again. */
+  failure?: FailureNoteProps;
   /** What the last run did. */
   notice?: string;
   onDismissNotice: () => void;
@@ -54,9 +55,9 @@ export function PptCard({
   panelRef,
   title,
   count,
-  status,
-  generating,
-  error,
+  undo = '',
+  waiting,
+  failure,
   notice,
   onDismissNotice,
   onDiscard,
@@ -64,48 +65,35 @@ export function PptCard({
   heading,
   tools,
   bar,
+  empty,
   children,
 }: PptCardProps) {
+  if (empty && (waiting || failure))
+    return (
+      <section
+        ref={panelRef}
+        tabIndex={-1}
+        className="result-area ppt-card"
+        aria-label={title}
+        aria-busy={Boolean(waiting)}
+      >
+        {waiting ? <Waiting {...waiting} lines /> : failure && <FailureNote {...failure} />}
+      </section>
+    );
   return (
     <section
       ref={panelRef}
       tabIndex={-1}
       className="result-area has-result ppt-card"
       aria-label={title}
-      aria-busy={Boolean(generating)}
+      aria-busy={Boolean(waiting)}
     >
       <div className="result-header">
         {heading ?? <h2>{title}</h2>}
-        {/* As on a text result: once written, that takes the size's place on the row. */}
-        {count && status?.tone !== 'done' && <span className="result-count">{count}</span>}
-        {status && (
-          <span className={cx('result-status', `result-status--${status.tone}`)}>
-            {status.text}
-          </span>
-        )}
+        {count && <span className="result-count">{count}</span>}
         <span className="result-header__spacer" />
         {tools}
       </div>
-      {generating && (
-        <p className="result-generating" role="status">
-          {generating}
-        </p>
-      )}
-      {error && (
-        <MessageBar intent={error.stopped ? 'info' : 'error'} className="result-error">
-          <span>{error.text}</span>{' '}
-          {error.onRetry && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={error.onRetry}
-              disabled={error.retryDisabled}
-            >
-              {t('重试', 'Try again')}
-            </Button>
-          )}
-        </MessageBar>
-      )}
       {children}
       <ActionFooter
         label={bar?.label ?? title}
@@ -115,6 +103,9 @@ export function PptCard({
         menuLabel={bar?.menuLabel}
         toggleRef={bar?.toggleRef}
         notes={bar?.note ? [bar.note] : undefined}
+        written={bar?.written ? { text: bar.written, undo } : undefined}
+        waiting={waiting}
+        failure={failure && <FailureNote {...failure} inFooter />}
         notice={
           notice && (
             <MessageBar intent="success" onDismiss={onDismissNotice}>

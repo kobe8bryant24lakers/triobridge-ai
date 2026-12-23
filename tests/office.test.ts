@@ -577,8 +577,10 @@ describe('Excel structured table creation', () => {
     expect(plan.label).toContain('数据 (3)');
     expect(plan.label).toContain('A1:B2');
     expect(sheets.add).not.toHaveBeenCalled();
-    await plan.commit(raw);
+    const outcome = await plan.commit(raw);
     expect(sheets.add).toHaveBeenCalledWith('数据 (3)');
+    // The card names the sheet as Excel has it, not as it was asked for.
+    expect(outcome && outcome.done?.()).toBe('已新建工作表「数据 (3)」。');
     expect(newSheet.getRange).toHaveBeenCalledWith('A1:B2');
     expect(range.formulas).toEqual([
       ["'项目", "'值"],
@@ -1116,7 +1118,7 @@ describe('Excel formula writes', () => {
     const outcome = await (await prepare()).commit('=B2-C2', 'column');
     expect(writes).toEqual(['=B2-C2']);
     expect(below.formulasR1C1).toEqual(Array.from({ length: 11 }, () => ['R1C1:=B2-C2']));
-    expect(outcome && outcome.done).toContain('E2:E13');
+    expect(outcome && outcome.done?.()).toContain('E2:E13');
   });
 
   it('keeps data below the target: no column fill, and says why', async () => {

@@ -55,6 +55,42 @@
   width: 32px;
 }
 
+/* The mark while something is under way: each line draws itself in turn over a pale copy, holds,
+   and leaves the way it came. At rest, and with reduced motion, it is simply the mark. */
+.ui-mark__pale {
+  opacity: 0.25;
+}
+.ui-mark--drawing .ui-mark__lines path {
+  stroke-dasharray: 1 2;
+  animation: ui-mark-draw 2.4s ease-in-out infinite backwards;
+}
+.ui-mark--drawing .ui-mark__lines path:nth-child(2) {
+  animation-delay: 150ms;
+}
+.ui-mark--drawing .ui-mark__lines path:nth-child(3) {
+  animation-delay: 300ms;
+}
+.ui-mark--drawing .ui-mark__lines path:nth-child(4) {
+  animation-delay: 450ms;
+}
+@keyframes ui-mark-draw {
+  from {
+    stroke-dashoffset: 1.2;
+  }
+  40%,
+  70% {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -1.2;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-mark--drawing .ui-mark__lines path {
+    animation: none;
+  }
+}
+
 /* Menu button and menu */
 .ui-menu-button {
   position: relative;

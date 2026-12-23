@@ -122,9 +122,9 @@ describe('decks from the PowerPoint box', () => {
     await waitFor(() =>
       expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('插入 10 页')),
     );
-    expect(await within(deck).findByText('已写入')).toBeInTheDocument();
+    expect(await within(deck).findByText('已在末尾插入 10 页')).toBeInTheDocument();
     // Inserting is the write the card was for: the next Send is a new request.
-    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
   });
 
   it('refines the deck by reply', async () => {

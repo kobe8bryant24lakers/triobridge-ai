@@ -273,7 +273,7 @@ describe('sending reads the selection, routes the request and shows the result',
     renderAssistant(officeWord(readSelection), withModel);
     await say('更正式一些');
     await user.click(await screen.findByRole('button', { name: '停止' }));
-    expect(await screen.findByText('已取消生成。')).toBeInTheDocument();
+    expect(await screen.findByText('已停止。')).toBeInTheDocument();
     reply.mockResolvedValue('更正式的原文');
     await user.click(screen.getByRole('button', { name: '重试' }));
     // A rewrite reads as tracked changes, so its text is split across the changes.
@@ -284,14 +284,14 @@ describe('sending reads the selection, routes the request and shows the result',
     expect(readSelection).toHaveBeenCalledTimes(1);
   });
 
-  it('shows one line naming the model while the answer comes', async () => {
+  it('says what it is doing, and with which model, while the answer comes', async () => {
     reply.mockImplementationOnce(() => new Promise(() => {}));
     const readSelection = vi.fn().mockResolvedValue({ text: '原文', label: 'Word' });
     renderAssistant(officeWord(readSelection), withModel);
     await say('更正式一些');
     // The card has no kind yet: it is the result to come.
     const card = await screen.findByRole('region', { name: '结果' });
-    expect(within(card).getByRole('status')).toHaveTextContent(/正在生成….*测试模型/);
+    expect(within(card).getByRole('status')).toHaveTextContent('正在改写测试模型');
     expect(within(card).queryByRole('region', { name: '结果内容' })).not.toBeInTheDocument();
   });
 

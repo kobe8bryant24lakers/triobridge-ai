@@ -95,6 +95,19 @@ describe('the guide', () => {
     expect(text).not.toMatch(/choose a task and generate a preview/);
   });
 
+  it.each([
+    ['zh-CN', '连接模型', ['DeepSeek', '通义千问', '本机模型', '其他兼容服务', '“连接并开始”']],
+    ['en', 'Connect a model', ['DeepSeek', 'Qwen', 'local model', 'Connect and start', 'Advanced']],
+  ] as const)(
+    'explains connecting a model from the list of services in %s',
+    (language, heading, names) => {
+      setUiLanguage(language);
+      render(<GuidePage />);
+      const step = screen.getByRole('heading', { level: 2, name: heading }).closest('li');
+      for (const name of names) expect(step).toHaveTextContent(name);
+    },
+  );
+
   it('offers both PPTX guides', () => {
     render(<GuidePage />);
     expect(screen.getByRole('link', { name: '下载中文版（PPTX）' })).toHaveAttribute(

@@ -118,16 +118,16 @@ describe('a result card', () => {
     expect(within(card).getByRole('button', { name: '编辑' })).toHaveFocus();
   });
 
-  it('shows 已写入 in place of its size once written, and 放弃 puts it away', async () => {
+  it('keeps its size once written, and the next request puts it away as written', async () => {
     const user = userEvent.setup();
     renderAssistant(createDemoBridge('word', vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     expect(within(card).getByText(/^\d+ 处修改$/)).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
-    expect(await within(card).findByText('已写入')).toBeInTheDocument();
-    expect(within(card).queryByText(/^\d+ 处修改$/)).not.toBeInTheDocument();
-    await user.click(within(card).getByRole('button', { name: '放弃' }));
-    expect(screen.getByRole('group', { name: '草稿 · 已写入' })).toBeInTheDocument();
+    expect(await within(card).findByText('已替换选区')).toBeInTheDocument();
+    expect(within(card).getByText(/^\d+ 处修改$/)).toBeInTheDocument();
+    say('再短一点');
+    expect(await screen.findByRole('group', { name: '草稿 · 已写入' })).toBeInTheDocument();
   });
 });

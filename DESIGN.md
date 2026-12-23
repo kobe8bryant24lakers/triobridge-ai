@@ -172,7 +172,7 @@ Each token has a dark value under `:root[data-theme='dark']` (ground `#131825`, 
 
 **The Visible State Rule.** Retain the text and icon cues accompanying color:
 - the action button names what Send runs, and its menu checks the current action;
-- a card says 已写入 once written, or 待修正 when its result can't be used as it is;
+- a card says what it is waiting for, why it is stuck, what it wrote, or 待修正 when its result can't be used as it is;
 - a finished run says 已写入, 已复制 or 未使用.
 
 ## Typography
@@ -197,7 +197,7 @@ Long result text and target labels wrap. Confirmation comparisons stack at 600px
 
 ## Elevation & Depth
 
-Depth comes from tone: white cards on the ground, each with a hairline and no shadow. Only what floats over the page casts one: the request box (`--shadow-lift`), menus and popovers (`--shadow-menu`), and dialogs (`--shadow-dialog` over `--overlay`). Finished results are flat on the ground, so the live card is the one that stands out. Motion is limited to 120ms fades and slides (`--motion`) and is off under `prefers-reduced-motion`. Loading indicators rotate at one second per revolution.
+Depth comes from tone: white cards on the ground, each with a hairline and no shadow. Only what floats over the page casts one: the request box (`--shadow-lift`), menus and popovers (`--shadow-menu`), and dialogs (`--shadow-dialog` over `--overlay`). Finished results are flat on the ground, so the live card is the one that stands out. Motion is limited to 120ms fades and slides (`--motion`), and to what is under way: the mark draws itself every 2.4 seconds on a card that waits, over grey lines that breathe, and a button that waits holds a spinner of one second per turn. All of it is off under `prefers-reduced-motion`, which leaves the whole mark and still lines.
 
 ## Shapes
 
@@ -213,7 +213,17 @@ The shell, the request box and the cards use the Office-sized controls in `src/u
 
 Inputs and selects are 36px tall, like the buttons beside them, with 14px type at every width, a `line` border with a `control-stroke` bottom edge, and a `bg` fill. Native select behavior is retained with a standard chevron and normalized appearance so WebKit respects the control height. Textareas resize vertically and use a 1.6 line height, except the request box and its pasted-text panel, which grow with their text instead of resizing: the request from two lines (one once there is a conversation) to eight, or as many as its example needs, the pasted text from three to eight. Checkboxes and radio buttons are 16px. A field inside its label reads at weight 400 under the label's 600. Disabled fields use muted text on `surface`; invalid fields have an error border plus an associated message. Over a length limit (4,000 characters for a request, 30,000 for pasted text), the text stays whole and a message says so.
 
-Model connection starts with a provider selector and API key. Presets fill the service name, endpoint and model without sending a request; the destination remains visible as wrapping help text. A single “连接并保存” action tests before saving. Advanced settings disclose editable names, endpoints, model IDs, timeouts and an offline save action. Custom profiles open these fields immediately; existing saved values remain intact. The saved-profile toolbar appears only after at least one profile exists. Changing the provider or endpoint clears its credential and remember-key choice.
+### Setting up a model
+
+Settings asks 你用哪家的模型？ over a list named 模型服务, one 44px row per service: a radio button, the name, and its address in muted words at the far end, which leave the row whole when they don't fit. In order: DeepSeek, 通义千问（北京）, OpenAI, Claude, OpenRouter, 本机模型 and 其他兼容服务. Nothing is chosen for you. The chosen row opens under itself, and stays where it was on screen as the last one closes; a click goes on to its first field, and the arrow keys stay on the rows.
+
+- **A known service** needs its key only. Under the field, a line says where keys are made, as a link where links open and as plain text in the native window. 显示密钥 is an icon inside the field, and the key is covered again once emptied.
+- **本机模型** and **其他兼容服务** need an address and a model ID; the key may stay empty. 本机模型 starts at Ollama's address, with Ollama and LM Studio one click each. The line under the address shows where requests will go.
+- **高级设置** beside the main button holds what most people never change: the model ID with 改用推荐的 …, the name (after the address unless typed), the timeout, the API format for the last two services, and 仅保存配置. Open, it sits above the main button, so the button always ends what it sends.
+- **The main button** says where it leads. The first model's is 连接并开始 and opens the workspace with the focus in the box; from a stuck card it is 连接并返回 and leads back to 重试; otherwise it is 连接并保存 and the page stays. Each sends one short test message, which the line under it says, and saves only when that works. A warning from the test keeps the page open. What is missing, or a key the service refused, gets the focus.
+- **A saved model** shows its own service as one line, with 换一家 for the others. Choosing its service again brings its settings back, and 其他兼容服务 starts from them, so an address can be edited.
+
+A service is recognised by its address and format, whatever the model (`serviceOf` in `src/core/model-presets.ts`). A key belongs to one address and format: changing either clears it, and another service starts without one. In the shared edition a model with a saved key also has 密钥操作 (keep, replace or remove), because the page never sees the key. The default models follow the providers' own documentation and retirement notices, with the date checked beside them.
 
 ### Navigation
 
@@ -235,14 +245,14 @@ In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each togg
 
 Rewrite, summarize, translate, explain and analyze send at once with the selection. The others set the action and wait for words, with an example as the placeholder.
 
-**The box.** A `bg` card with `--shadow-lift`, a 1px `line` border and a `brand` border while focused. It holds the attachments, the words, and a row of controls: "+" (添加内容), the action button, 先列提纲 (Outline first) for a report, and Send at the end, a 32px button with an arrow, named 发送: a quiet `surface` fill until there is something to send, then `brand`. While a request runs, it becomes 停止 (Stop), with its label. Enter sends and Shift+Enter adds a line; input-method composition is respected. A mouse click on Send or Stop leaves the caret in the box. Its label is 输入要求 (Your request).
+**The box.** A `bg` card with `--shadow-lift`, a 1px `line` border and a `brand` border while focused. It holds the attachments, the words, and a row of controls: "+" (添加内容), the action button, 先列提纲 (Outline first) for a report, and Send at the end, a 32px button with an arrow, named 发送: a quiet `surface` fill until there is something to send, then `brand`. While a request runs, it becomes 停止 (Stop), with its label, and the empty box says 可以先输入下一条要求. Enter sends and Shift+Enter adds a line; input-method composition is respected. A mouse click on Send or Stop leaves the caret in the box. Its label is 输入要求 (Your request).
 
 **The action button** names what Send runs:
 - 自动 (Auto) by default: the words choose the action, with no model call;
 - 修改结果 (Refine) while a result card is live and not yet written;
 - 追问 (Follow up) after an answer.
 
-Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it, such as 要怎么改？例如：再短一点 for Refine.
+Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it, such as 要怎么改？例如：再短一点 for Refine. After a write it asks for the next thing, such as 选中下一段，继续输入要求 in Word.
 
 **"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as cards above the box, with a 600 label and a remove button; together they scroll within the room above the box, so it stays whole. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
 
@@ -262,7 +272,16 @@ A read error shows under the message in `danger` with an icon, and 重试 (Try a
 
 ### Result cards
 
-**The card.** A result card is a region named by its title: a `bg` fill, a 1px `line` border, 10px corners and 14px padding. Its header, one row in a 360px pane, holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 14px 600, the count in muted 12px (“7 处修改”, “2 节 · 1 张表”), then the view switch for a rewrite and 编辑 (Edit) as an icon. Once written, 已写入 on `brand-tint` takes the count's place; 待修正 sits on `warning-bg`. Editing works through 完成编辑, which is the same button so the keyboard keeps its place, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON. While generating, the card says 正在生成… and the model, and Send becomes Stop. A failed or stopped request shows as a message bar on the card with 重试, and a failed refinement keeps the result it was refining.
+**The card.** A result card is a region named by its title: a `bg` fill, a 1px `line` border, 10px corners and 14px padding. Its header, one row in a 360px pane, holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 14px 600, the count in muted 12px (“7 处修改”, “2 节 · 1 张表”), then the view switch for a rewrite and 编辑 (Edit) as an icon. 待修正 on `warning-bg` follows the count when the result can't be used as it is. Editing works through 完成编辑, which is the same button so the keyboard keeps its place, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON.
+
+**Waiting.** Before there is anything to show, the card is the wait and nothing else: a 32px row with the mark drawing itself at 24px, what is under way in 14px 600 (正在改写, 正在写公式, 正在规划页面), and at the far end the model and the time so far in muted 12px, over four grey lines. Once a card has a result, an outline, a plan or a deck, that stays, and the same row takes the place of its footer's buttons after 250ms, so a quick step never flashes. A long model name gives way before the seconds do. After 20 seconds, one more line says that a model that thinks first can take a minute or two. The seconds are `aria-hidden`: a screen reader hears what is happening once. A request sent from further up the conversation brings its card into view, and when the pressed button gives way, the footer holds the focus.
+
+**Stuck.** A card that can't go on says what went wrong in a few words, what to do, and has the button that does it (`describeFailure` in `src/components/workbench/failure.ts`):
+- 更新密钥 for a key the service refused; it opens Settings in that model's key;
+- 模型设置 for a wrong address or model ID, a key without access, or a fault in the shared service on this computer; second to 重试 when the model was slow or couldn't be reached;
+- 重试 always, with the same words and the text already read. It comes first when trying again is the likelier cure. An account out of credit has only this, with a line that says to add credit first.
+
+With nothing else on the card, that is the card: a 20px `danger` icon, a 14px 600 title, muted text and a solid first button. Over a result that still works, it is a `danger-tint` note at the top of the footer with outlined buttons, so the card keeps one solid button. Once the model's settings have changed, or another model is chosen, it says 模型设置已更新 and only 重试 is left. An error the model had no part in is its message alone. A stopped request is one quiet line, 已停止。, with 重试.
 
 **The result** sits on the card with no box of its own: 15px text at 1.7, with at least 84% of a 360px pane. It is at most 560px tall and scrolls inside the card, except tracked changes, which flow with it so a change's menu is never cut off. Under it, evenly spaced, come the figure checks and then where it came from: the model, or 固定演示样例 · 未调用 AI in the demo. Its keyboard-visible outline is the 2px `brand` focus ring, as on every other control.
 
@@ -271,14 +290,16 @@ A read error shows under the message in `danger` with an icon, and 重试 (Try a
 **Formulas.** A formula reads as in Excel's formula bar: its cell on `surface`, *fx*, then the formula in `brand` monospace, which wraps inside the bar. The cell is the target captured on Send, and the write goes there: the message names it with the table around it (目标 Sheet1!E2 · 表格 A1:D13) and the write button in full (写入 Sheet1!E2). The standalone window reads no target, so its bar shows no cell.
 
 **The footer** ends the card, and stays above the request box while the card scrolls (see Layout): a group named 写入 (Write).
-- The last action's message bar (copied, written, an error) sits at its top, beside the actions it reports on.
+- Why the last request failed, or the last action's message bar (copied, a warning about a write, an error), sits at its top, beside the actions it reports on.
 - A split button holds the main write: 替换选区, 插入到光标处, 插入报告, 创建新工作表, 写入 Sheet1!E2 or 创建幻灯片. It keeps its whole name from 320px, giving up its icon first; only a long sheet name is shortened. An answer's main action is a quiet 复制, and an answer never replaces the selection.
 - 复制 (Copy) is an icon beside a main write.
 - The other ways to use the result sit behind the arrow, 更多写入方式: 插入到光标处, 填充到下方…, and 下载文本 or 下载 JSON.
-- A muted 放弃 (Discard) on the right folds the run into the thread, as 未使用 unless it was written or copied, and returns focus to the box.
+- A muted 放弃 (Discard) on the right folds the run into the thread, as 未使用 unless it was copied, and returns focus to the box.
 - A muted note under the row says what a write does where the button alone doesn't, such as where 创建幻灯片 puts its slides.
 
-**Writing.** The card is the preview, so the main write writes at once. The notice after it says how to reverse the write: Office Undo (已写入 Office。需要恢复时，请使用 Office 撤销。), or for a new sheet, deleting the sheet. Only a formula over a filled cell, or 填充到下方…, asks first (see Write confirmation). After writing, the card says 已写入, its write buttons are disabled and the action returns to 自动. A write that fails keeps the card live and shows why.
+**Writing.** The card is the preview, so the main write writes at once. Only a formula over a filled cell, or 填充到下方…, asks first (see Write confirmation). A write that fails keeps the card live and shows why.
+
+**Written.** The footer then says what happened and how to undo it, where the button was: a check, 已替换选区 in 600 `brand`, and 可用 Office 撤销 in muted 12px, which goes under it when they don't fit side by side. The words follow the write: 已插入到光标处, 已插入报告, 已新建工作表「…」 with the name Excel gave it (undone by deleting the sheet), 已在 E2:E5 写入公式 with the range it filled, 已在末尾添加 5 页. Copy stays beside it, and ⋯ (更多操作) holds what still works, such as 下载文本. Nothing on a written card is disabled, and 放弃 goes, since it sounded like an undo. Editing or refining the result brings the write back. The action returns to 自动.
 
 **Quick refinements** sit under the live card as chips, such as 更简短, 更正式 or 求和. Each sends 修改结果 with its words.
 
@@ -286,7 +307,7 @@ A read error shows under the message in `danger` with an icon, and 重试 (Try a
 
 Report previews use native heading, paragraph, list and table semantics. Tables scroll within their own region. Reports, tables and outlines show section/row/page counts before the content.
 
-A new sheet's preview ends with its totals row (bold, over a heavier rule). Dropdown columns carry a brand ▾ in the header, and their values are listed under the table. The table editor's column inspector holds the column total and dropdown values beside the display format. Reports cite their files. A section's sources render as a small muted line under it (9pt #595959 in Word), and a references list closes the report. Both labels follow the report's language, not the interface's. With 先列提纲 on, a report starts as an outline in its card. The outline lists each section with its heading, points, files and table, and buttons to move, add and remove it. 按提纲生成报告 builds the report into the same card, and the outline folds under it as 报告提纲（N 节）. Visual editors retain the existing labeled-control vocabulary. Report sections expose titles, paragraphs, bullets and table cells. Slides expose title, one-bullet-per-line editing and page order controls. Excel tables use a grid with one keyboard tab stop and arrow-key cell navigation, followed by a typed cell editor; unapplied changes block completion and writing. “取消本轮编辑” restores the result from the start of that editing session. JSON editing remains an explicit alternative; downloads state their actual JSON/text format.
+A new sheet's preview ends with its totals row (bold, over a heavier rule). Dropdown columns carry a brand ▾ in the header, and their values are listed under the table. The table editor's column inspector holds the column total and dropdown values beside the display format. Reports cite their files. A section's sources render as a small muted line under it (9pt #595959 in Word), and a references list closes the report. Both labels follow the report's language, not the interface's. With 先列提纲 on, a report starts as an outline in its card. The outline lists each section with its heading, points, files and table, and buttons to move, add and remove it. It ends in the footer every card has, with 按提纲生成报告, 重新列提纲 and 放弃 in reach; what is missing is named there one thing at a time, as in a slide plan, and leads to its field. 按提纲生成报告 builds the report into the same card, and the outline folds under it as 报告提纲（N 节）, with its two buttons in a plain row. Visual editors retain the existing labeled-control vocabulary. Report sections expose titles, paragraphs, bullets and table cells. Slides expose title, one-bullet-per-line editing and page order controls. Excel tables use a grid with one keyboard tab stop and arrow-key cell navigation, followed by a typed cell editor; unapplied changes block completion and writing. “取消本轮编辑” restores the result from the start of that editing session. JSON editing remains an explicit alternative; downloads state their actual JSON/text format.
 
 Warnings use the documented amber foreground/background and always include explanatory text. What goes into Word deliberately uses neutral black headings, gray table borders and light blue table headers: document formatting is separate from the indigo application shell. On screen the same text takes the theme's colours.
 
@@ -294,7 +315,7 @@ Slide preview numbers reserve two nonshrinking characters so narrow Office panes
 
 ### PowerPoint cards
 
-PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header (title, count, 已写入), running line, error bar with 重试, and footer. Each run has a card of its own.
+PowerPoint's deck, slide changes and chart come back as cards like a text result: the same frame, header, footer and states (waiting, stuck, written). Each run has a card of its own. 重试 asks the model in use now.
 
 **The plan card.** 做一份 PPT sends for a slide plan, titled 页面规划 with its page count and, in the header, 设计 (Design). The plan is an outline that fits one screen:
 - The deck's title, with a pencil that turns it into a field. Enter or leaving it keeps the text; Escape puts back what was there.
@@ -319,7 +340,7 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 - a slide-order change with its own checkbox, and structure actions;
 - the page previews.
 
-After applying, it says what was applied (已应用 N 项改动), and the next request reads again.
+After applying, the card keeps the summary, its footer says 已应用 N 项改动, and the next request reads again.
 
 **The chart card.** 数据图表 recommends a chart from the data in the files or pasted text. The card, 图表, shows the chart with its data checks, and its settings under a 图表设置 disclosure.
 
@@ -329,7 +350,7 @@ After applying, it says what was applied (已应用 N 项改动), and the next r
 - 应用改动 (slide changes): 应用所选 N 项改动, with a note naming the slides it changes. 下载原稿备份 is behind the arrow where PowerPoint can export a backup.
 - 使用这张图表 (chart): 插入可编辑图表, with 下载图表 PPT behind the arrow, or as the main action where a chart can't be inserted.
 
-**Writing.** Inserting a deck or a chart, and applying changes to text and objects, write at once. The notices after inserting a deck and after applying point to Office Undo. Applying a change that reorders, adds, splits or deletes slides asks first, inside the footer: one sentence on what will change, then 确认应用改动 and 返回检查, which returns focus to the button that opened it. While busy or out of date, the main action is disabled.
+**Writing.** Inserting a deck or a chart, and applying changes to text and objects, write at once. The footer then says what was written, such as 已在末尾插入 8 页 or 已在原第 3 页后插入 8 页, and points to Office Undo; ⋯ keeps the ways to use a deck that aren't inserting it again. A chart changed after it was inserted can be inserted again. Applying a change that reorders, adds, splits or deletes slides asks first, inside the footer: one sentence on what will change, then 确认应用改动 and 返回检查, which returns focus to the button that opened it. While busy or out of date, the main action is disabled.
 
 ### More tools
 
@@ -345,7 +366,7 @@ PowerPoint's full tools are a page inside the pane, opened from + › 更多工�
 
 ### Settings and Guide
 
-**Settings** reads as one card per section, each under its heading, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接 (the service, the key, Advanced as a disclosure, and 连接并保存), 配置管理 (import, export and delete) and 关于 (the version). From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
+**Settings** reads as one card per section, each under its heading, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接, which is 你用哪家的模型？ for a new model (see Setting up a model), 配置管理 (import, export and delete, with what each did beside it) and 关于 (the version). 模型 appears with the first model. From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
 
 **Guide** has no hero: four numbered steps on one card (连接模型, 提供上下文, 提问, 检查后写入), then a card for each short section (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
 

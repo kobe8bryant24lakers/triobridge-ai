@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import {
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -554,12 +555,6 @@ export function PresentationEdit({
       if (card) {
         // The card is done; the next request in the box reads the slides again.
         setApplied({ count, summary });
-        notify(
-          t(
-            '改动已应用。可使用 Office 撤销；下一次请求会重新读取页面。',
-            'Changes applied. Use Office Undo to revert; the next request reads the slides again.',
-          ),
-        );
         return;
       }
       notify(
@@ -601,9 +596,9 @@ export function PresentationEdit({
   );
   // A card asks only before changing the deck's structure (decision P2-2).
   const confirmApply = changesStructure || (!card && !working && affected.size > 1);
-  // A card proposes from the request it was sent with, once.
+  // A card proposes from the request it was sent with, once, and opens as its wait.
   const started = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!card || !entry || started.current) return;
     started.current = true;
     void generate();
@@ -618,7 +613,7 @@ export function PresentationEdit({
         written: Boolean(applied),
         title: t('幻灯片修改', 'Slide changes'),
         count: applied
-          ? t(`已应用 ${applied.count} 项`, `${englishCount(applied.count, 'change')} applied`)
+          ? t(`${applied.count} 项改动`, englishCount(applied.count, 'change'))
           : proposal
             ? t(`${proposed} 项改动`, englishCount(proposed, 'change'))
             : undefined,
@@ -649,7 +644,7 @@ export function PresentationEdit({
           );
         }),
     };
-  const bar: InsertBarProps | undefined = proposal &&
+  const applying: InsertBarProps | undefined = proposal &&
     snapshot && {
       label: t('应用改动', 'Apply changes'),
       note:
@@ -723,6 +718,17 @@ export function PresentationEdit({
         </div>
       ),
     };
+  const bar: InsertBarProps | undefined =
+    applying ??
+    (card && applied
+      ? {
+          label: t('应用改动', 'Apply changes'),
+          written: t(
+            `已应用 ${applied.count} 项改动`,
+            `${englishCount(applied.count, 'change')} applied`,
+          ),
+        }
+      : undefined);
   const flow = (
     <div className="ppt-flow" ref={flowTop}>
       {!card && snapshot && (
@@ -1229,14 +1235,7 @@ export function PresentationEdit({
           )}
         </section>
       )}
-      {card && applied && !proposal && (
-        <p className="ppt-applied">
-          {t(
-            `已应用 ${applied.count} 项改动。${applied.summary}`,
-            `Applied ${englishCount(applied.count, 'change')}. ${applied.summary}`,
-          )}
-        </p>
-      )}
+      {card && applied && !proposal && <p className="ppt-applied">{applied.summary}</p>}
       {!card && !waiting && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(
@@ -1510,5 +1509,5 @@ export function PresentationEdit({
       )}
     </div>
   );
-  return card ? frame({ bar, children: flow }) : flow;
+  return card ? frame({ empty: !proposal && !applied, bar, children: flow }) : flow;
 }

@@ -19,18 +19,12 @@
 }
 .result-status {
   padding: 0 6px;
+  color: var(--warning);
+  background: var(--warning-bg);
   border-radius: var(--radius-small);
   font-size: 12px;
   line-height: 20px;
   font-weight: 600;
-}
-.result-status--done {
-  background: var(--brand-tint);
-  color: var(--brand);
-}
-.result-status--warning {
-  background: var(--warning-bg);
-  color: var(--warning);
 }
 .result-header__spacer {
   flex: 1;
@@ -42,14 +36,74 @@
   gap: 2px;
   margin-inline-end: -8px;
 }
-.result-generating,
-.result-empty {
-  margin: 0;
-  color: var(--muted);
-  font-size: 13px;
+/* A wait: the mark drawing itself, what is under way, then the model and the seconds. A long
+   model name gives way, never the seconds; what doesn't fit beside a long step goes under it. */
+.waiting__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 32px;
 }
-.result-error .ui-button {
-  margin-top: 6px;
+.waiting__label {
+  font-size: 14px;
+  font-weight: 600;
+}
+.waiting__meta {
+  display: flex;
+  flex: 1 1 100px;
+  justify-content: flex-end;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.waiting__model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.waiting__time {
+  flex: none;
+  white-space: pre;
+}
+.waiting__hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+.waiting__lines {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0 6px;
+}
+.waiting__lines > span {
+  height: 12px;
+  background: var(--surface);
+  border-radius: var(--radius-small);
+  animation: waiting-line 1.8s ease-in-out infinite;
+}
+.waiting__lines > :nth-child(2) {
+  width: 94%;
+  animation-delay: 150ms;
+}
+.waiting__lines > :nth-child(3) {
+  width: 98%;
+  animation-delay: 300ms;
+}
+.waiting__lines > :nth-child(4) {
+  width: 61%;
+  animation-delay: 450ms;
+}
+@keyframes waiting-line {
+  50% {
+    opacity: 0.45;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .waiting__lines > span {
+    animation: none;
+  }
 }
 /* What was checked, then where the result came from: quiet lines under it, evenly spaced. */
 .result-checks {
@@ -78,6 +132,80 @@
 }
 .result-content + .result-model {
   margin-top: 10px;
+}
+
+/* A stuck card: what went wrong, what to do, and the button that does it. */
+.failure {
+  display: flex;
+  gap: 10px;
+  padding: 4px 0 2px;
+}
+.failure__icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--danger);
+}
+.failure__body {
+  flex: 1;
+  min-width: 0;
+}
+.failure__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+.failure__detail {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.failure__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.failure--plain .failure__detail {
+  margin-top: 0;
+  color: var(--ink);
+}
+.failure--settled .failure__icon {
+  color: var(--brand);
+}
+/* Stopped on purpose: nothing went wrong, so it is one quiet line. */
+.failure--stopped {
+  align-items: center;
+}
+.failure--stopped .failure__icon {
+  margin-top: 0;
+  color: var(--muted);
+}
+.failure--stopped .failure__detail {
+  flex: 1;
+  margin: 0;
+}
+/* In a card's footer it is a tinted note over the buttons, which still work. */
+.failure--footer {
+  padding: 10px 12px;
+  background: var(--danger-tint);
+  border-radius: var(--radius);
+}
+.failure--footer.failure--settled {
+  background: var(--brand-tint);
+}
+.failure--footer.failure--stopped {
+  padding-block: 4px;
+  background: var(--surface);
+}
+.failure--footer .failure__title {
+  font-size: 13px;
+}
+.failure--footer .failure__detail {
+  margin-top: 2px;
+}
+.failure--footer .failure__actions {
+  margin-top: 8px;
 }
 
 /* A formula, as Excel's formula bar shows it: its cell, fx, then the formula, which wraps. */
@@ -138,6 +266,13 @@
 .action-footer:focus-within {
   z-index: 4;
 }
+/* It takes the focus itself while a wait has its buttons' place, as tall as they were. */
+.action-footer:focus-visible {
+  outline-offset: -3px;
+}
+.action-footer .waiting__row {
+  min-height: 36px;
+}
 .action-footer::before {
   position: absolute;
   right: 0;
@@ -177,6 +312,7 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
+  min-height: 36px;
 }
 /* A long target, such as a sheet name, shortens the main label before anything wraps. */
 .action-footer__row .ui-split-button {
@@ -193,10 +329,67 @@
   color: var(--muted);
   font-size: 13px;
 }
+/* What keeps a plan from being built, over its buttons: a link to the field, when it is in one.
+   Named with its element so that it wins over the plain .text-button, which comes later. */
+:is(button, p).plan-problem {
+  justify-self: start;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  text-align: start;
+  white-space: normal;
+}
+p.plan-problem {
+  color: var(--danger);
+}
+/* What was written, where its button was, and how to undo it. The second part goes under the
+   first when they don't fit side by side. */
+.written {
+  display: flex;
+  flex: 1 1 0;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.written svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+.written > span {
+  min-width: 0;
+}
+.written__text {
+  color: var(--brand);
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.written__undo {
+  display: inline-block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.action-footer__more {
+  flex: none;
+  margin-inline-end: -8px;
+}
+.action-footer__more .ui-menu-button__trigger {
+  width: 32px;
+  padding: 0;
+}
 /* In the narrowest pane the main write keeps its words and gives up its icon. */
 @media (max-width: 345px) {
   .action-footer__row .ui-split-button__main {
     padding-inline: 10px;
+    font-size: 13px;
+  }
+  .action-footer__row .action-footer__secondary {
+    padding-inline: 8px;
     font-size: 13px;
   }
   .action-footer__row :is(.ui-split-button__main, .action-footer__secondary) svg {

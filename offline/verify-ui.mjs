@@ -122,33 +122,44 @@ try {
       await page.getByRole('button', { name: '返回工作台' }).waitFor();
       if (host === 'word' || (testModel && host === 'excel')) {
         const claude = host === 'excel';
-        await page.getByRole('button', { name: '新增', exact: true }).click();
-        const provider = page.getByLabel('模型服务', { exact: true });
-        await provider.selectOption('device');
-        const format = page.getByRole('combobox', { name: '接口格式' });
-        assert.equal(await format.inputValue(), 'openai');
-        if (claude) await format.selectOption('anthropic');
+        // With no model yet the page opens on the list of services; later ones start from 新增.
+        const add = page.getByRole('button', { name: '新增', exact: true });
+        const local = page.getByRole('radio', { name: '本机模型', exact: true });
+        await add.or(local).waitFor({ timeout: 20000 });
+        if (await add.isVisible()) await add.click();
+        await local.check();
         await page
           .getByLabel('模型 ID', { exact: true })
           .fill(claude ? 'acceptance-second' : 'acceptance-local');
-        await page
-          .getByLabel('服务名称', { exact: true })
-          .fill(claude ? 'Claude 兼容验收' : 'OpenAI 兼容验收');
         const port = model?.address().port || 8012;
         await page
           .getByLabel('API Base URL', { exact: true })
           .fill('http://127.0.0.1:' + port + '/v1');
-        assert.equal(await provider.inputValue(), 'device');
-        assert.equal(await page.getByLabel('密钥操作', { exact: true }).inputValue(), 'remove');
-        if (claude && !mac) {
-          await page.getByLabel('密钥操作', { exact: true }).selectOption('replace');
-          await page.getByLabel('API Key', { exact: true }).fill(fixtureKey);
-        }
+        await page.getByRole('button', { name: '高级设置', exact: true }).click();
+        const format = page.getByRole('combobox', { name: '接口格式' });
+        assert.equal(await format.inputValue(), 'openai');
+        if (claude) await format.selectOption('anthropic');
+        await page
+          .getByLabel('服务名称', { exact: true })
+          .fill(claude ? 'Claude 兼容验收' : 'OpenAI 兼容验收');
+        assert.ok(await local.isChecked());
+        // A new model has no key to keep: an empty field means it needs none.
+        assert.equal(await page.getByLabel('API Key', { exact: true }).inputValue(), '');
+        if (claude && !mac) await page.getByLabel('API Key', { exact: true }).fill(fixtureKey);
         if (testModel) {
-          await page.getByRole('button', { name: '连接并保存', exact: true }).click();
-          await page
-            .getByText('连接成功，配置已在三个应用间共享。', { exact: true })
-            .waitFor({ timeout: 60000 });
+          // The first model leads back to the workspace; a later one stays, saved.
+          if (claude) {
+            await page.getByRole('button', { name: '连接并保存', exact: true }).click();
+            await page
+              .getByText('连接成功，配置已在三个应用间共享。', { exact: true })
+              .waitFor({ timeout: 60000 });
+          } else {
+            await page.getByRole('button', { name: '连接并开始', exact: true }).click();
+            await page
+              .getByRole('textbox', { name: '输入要求', exact: true })
+              .waitFor({ timeout: 60000 });
+            await page.getByRole('button', { name: '模型设置', exact: true }).first().click();
+          }
           assert.deepEqual(requests.at(-1), {
             url: claude ? '/v1/messages' : '/v1/chat/completions',
             method: 'POST',
@@ -158,6 +169,7 @@ try {
         }
       }
       if (testModel && host === 'powerpoint') {
+        await page.getByRole('button', { name: '高级设置', exact: true }).click();
         assert.equal(await page.getByLabel('接口格式', { exact: true }).inputValue(), 'anthropic');
         const checked = await page.evaluate(async () => {
           const call = (action, payload) =>

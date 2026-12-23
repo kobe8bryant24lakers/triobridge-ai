@@ -20,8 +20,8 @@ export function GuidePage() {
           <h2>{t('连接模型', 'Connect a model')}</h2>
           <p>
             {t(
-              '在模型设置中填写服务地址和模型 ID。使用本机 API 时，按推理服务选择 OpenAI（Chat Completions）或 Claude（Anthropic Messages）。例如，基础地址可以填 http://127.0.0.1:8001/v1。按需填写 API Key，然后点击“连接并保存”。',
-              'In Model Settings, enter the service URL and model ID. Choose OpenAI (Chat Completions) or Claude (Anthropic Messages) to match your service. A local base URL might be http://127.0.0.1:8001/v1. Enter an API key if required, then choose Connect and Save.',
+              '在模型设置中选择你用的服务，粘贴 API Key，然后点“连接并开始”。DeepSeek、通义千问、OpenAI、Claude 和 OpenRouter 的地址与模型已经填好。本机模型和其他兼容服务要填写地址和模型 ID，例如 http://127.0.0.1:8001/v1；服务不需要密钥时可以留空。接口格式在“高级设置”里，可选 OpenAI（Chat Completions）或 Claude（Anthropic Messages）。',
+              'In Model settings, choose your service, paste its API key, then choose Connect and start. DeepSeek, Qwen, OpenAI, Claude and OpenRouter come with their address and model filled in. A local model or another service needs an address, such as http://127.0.0.1:8001/v1, and a model ID; leave the key empty if it has none. Advanced holds the API format: OpenAI (Chat Completions) or Claude (Anthropic Messages).',
             )}
           </p>
         </li>

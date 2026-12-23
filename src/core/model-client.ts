@@ -30,6 +30,10 @@ export class ModelError extends Error {
     message: string,
     public readonly code:
       'config' | 'auth' | 'rate' | 'network' | 'timeout' | 'cancelled' | 'response',
+    /** The model service's own answer, when it is what refused the request. */
+    public readonly status?: number,
+    /** This computer's shared service turned it down before any model was asked. */
+    public readonly local = false,
   ) {
     super(message);
     this.name = 'ModelError';
@@ -67,10 +71,14 @@ export function validateProfile(profile: RuntimeModelProfile): void {
 const HTTP_ERRORS: Record<number, string> = {
   400: '服务拒绝了请求，请检查模型 ID 和接口参数。',
   401: 'API Key 无效或已过期，请在模型设置中更新。',
+  402: '模型服务的余额不足，请充值后重试。',
   403: '当前 API Key 没有访问权限，请检查模型权限。',
   404: '找不到接口或模型，请检查 Base URL、接口格式和模型 ID。',
   429: '请求过于频繁或额度不足，请稍后重试并检查服务额度。',
 };
+
+/** The shared service's codes for what a direct call can meet too: the model or its settings. */
+const NOT_ITS_OWN = ['upstream', 'response', 'network', 'timeout', 'cancelled', 'config'];
 
 async function requestModel(
   profile: RuntimeModelProfile,
@@ -148,6 +156,8 @@ async function requestModel(
                   : response.status === 409 || error.code === 'config'
                     ? 'config'
                     : 'response',
+        error.code === 'upstream' ? response.status : undefined,
+        !NOT_ITS_OWN.includes(error.code),
       );
     }
     if (!response.ok)
@@ -158,6 +168,7 @@ async function requestModel(
           : response.status === 429
             ? 'rate'
             : 'response',
+        response.status,
       );
     const raw = await response.json();
     const data = (

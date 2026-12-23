@@ -199,8 +199,10 @@ describe('the model menu in the header', () => {
 
   it('chooses a model and opens model settings', async () => {
     const user = userEvent.setup();
-    const props = renderWith({ profiles: [profile('a'), profile('b')], activeId: 'a' });
-    expect(modelTrigger()).toHaveAccessibleName('当前模型：a · a · OpenAI 格式');
+    // A model on a known service needs no format beside its name, whatever model it is.
+    const other = { ...profile('b'), baseUrl: 'https://example.test/v1' };
+    const props = renderWith({ profiles: [profile('a'), other], activeId: 'a' });
+    expect(modelTrigger()).toHaveAccessibleName('当前模型：a · a');
     await chooseModel(user, 'b · b · OpenAI 格式');
     expect(props.onChooseModel).toHaveBeenCalledWith('b');
     await user.click(modelTrigger());

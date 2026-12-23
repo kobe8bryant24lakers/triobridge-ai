@@ -120,6 +120,43 @@ describe('OpenAI-compatible model client', () => {
     const saved = importProfiles(exportProfiles([model]))[0];
     expect(saved).toMatchObject({ apiFormat: 'anthropic', apiKey: '' });
   });
+  it('tells Anthropic, and nobody else, that a page is calling it', async () => {
+    const header = 'anthropic-dangerous-direct-browser-access';
+    const answer = () =>
+      Response.json({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }] });
+    const claude = { ...profile(), apiFormat: 'anthropic' as const };
+    // Anthropic is asked for the model's limit first, then for the answer: both from the page.
+    const anthropic = vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ max_tokens: 1000 }))
+      .mockResolvedValueOnce(answer());
+    await complete(
+      { ...claude, baseUrl: 'https://api.anthropic.com' },
+      messages,
+      undefined,
+      anthropic,
+    );
+    expect(anthropic.mock.calls.map(([url]) => url)).toEqual([
+      'https://api.anthropic.com/v1/models/model-1',
+      'https://api.anthropic.com/v1/messages',
+    ]);
+    for (const [, options] of anthropic.mock.calls)
+      expect(options.headers).toHaveProperty([header], 'true');
+    for (const other of [
+      { ...claude, baseUrl: 'https://api.anthropic.com.example.test' },
+      { ...claude, baseUrl: 'http://127.0.0.1:8001/v1' },
+      { ...claude, baseUrl: '/model-proxy/v1' },
+    ]) {
+      const fetcher = vi.fn().mockResolvedValue(answer());
+      await complete(other, messages, undefined, fetcher);
+      expect(fetcher.mock.calls[0][1].headers, other.baseUrl).not.toHaveProperty([header]);
+    }
+    const openai = vi
+      .fn()
+      .mockResolvedValue(Response.json({ choices: [{ message: { content: 'ok' } }] }));
+    await complete(profile(), messages, undefined, openai);
+    expect(openai.mock.calls[0][1].headers).not.toHaveProperty([header]);
+  });
   it.each([
     ['max_tokens', '截断'],
     ['model_context_window_exceeded', '截断'],
@@ -405,7 +442,14 @@ describe('OpenAI-compatible model client', () => {
       message: expect.stringContaining('当前加载项正在直连本地 API'),
     });
   });
-  it.each([401, 403, 404, 429, 500])(
+  it('says that an account out of credit needs topping up, not another try', async () => {
+    const fetcher = vi.fn().mockResolvedValue(new Response('{}', { status: 402 }));
+    await expect(complete(profile(), messages, undefined, fetcher)).rejects.toMatchObject({
+      message: '模型服务的余额不足，请充值后重试。',
+      status: 402,
+    });
+  });
+  it.each([401, 402, 403, 404, 429, 500])(
     'handles HTTP %s without exposing provider body',
     async (status) => {
       const fetcher = vi

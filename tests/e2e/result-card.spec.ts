@@ -64,7 +64,7 @@ for (const language of ['zh-CN', 'en'] as const)
       card.locator('.result-header').evaluate((header) => (header as HTMLElement).offsetHeight);
     expect(await height()).toBeLessThanOrEqual(36);
     await card.getByRole('button', { name: /^(替换选区|Replace selection)$/ }).click();
-    await expect(card.getByText(/^(已写入|Written)$/)).toBeVisible();
+    await expect(card.getByText(/^(已替换选区|Selection replaced)$/)).toBeVisible();
     expect(await height()).toBeLessThanOrEqual(36);
   });
 

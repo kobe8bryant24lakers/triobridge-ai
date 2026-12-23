@@ -3,7 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { StrictMode } from 'react';
 import userEvent from '@testing-library/user-event';
 import App from '../src/App';
-import { openPage } from './helpers/shell';
+import { chooseService, openAdvanced, openPage } from './helpers/shell';
 
 describe('workflow boundaries', () => {
   it('does not auto-read or generate when the app is opened', async () => {
@@ -19,10 +19,12 @@ describe('workflow boundaries', () => {
     const user = userEvent.setup();
     render(<App />);
     await openPage(user, '模型设置');
-    await user.selectOptions(screen.getByLabelText('模型服务'), 'custom');
-    await user.type(screen.getByLabelText('服务名称'), 'My model');
+    await chooseService(user, '其他兼容服务');
+    await user.type(screen.getByLabelText('API Base URL'), 'https://example.test/v1');
     await user.type(screen.getByLabelText('模型 ID'), 'my-model');
-    await user.type(screen.getByLabelText(/API Key 本地/), 'test-private-key');
+    await user.type(screen.getByLabelText('API Key'), 'test-private-key');
+    await openAdvanced(user);
+    await user.type(screen.getByLabelText('服务名称'), 'My model');
     await user.click(screen.getByRole('button', { name: '仅保存配置' }));
     expect(await screen.findByText('模型配置已保存，可返回工作台开始使用。')).toBeInTheDocument();
     expect(localStorage.getItem('triobridge.profiles.v1')).not.toContain('test-private-key');
