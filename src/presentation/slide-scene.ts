@@ -1240,33 +1240,38 @@ function layoutOnPage(
   const sourceNames = page.sources
     .map((id) => context.materials.find((m) => m.id === id)?.name)
     .filter(Boolean);
-  tx(
-    sourceNames.length
-      ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
-      : t('请核对内容与数据', 'Verify the content and data'),
-    footerX,
-    templateLayout ? templateLayout.footer : 0.925,
-    footerW,
-    0.035,
-    9,
-    { color: color(footerInk ?? readableOn(theme.background, '#647569')) },
-  );
-  tx(
-    `${index + 1} / ${total}`,
-    templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
-    templateLayout ? templateLayout.footer : 0.925,
-    0.085,
-    0.035,
-    10,
-    { align: 'right', ...(footerInk && { color: color(footerInk) }) },
-  );
+  const cited =
+    sourceNames.length > 0 &&
+    t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`);
+  const joins = theme.footer !== undefined;
+  const lastLine = joins
+    ? [theme.footer, cited].filter(Boolean).join(' · ')
+    : cited || t('请核对内容与数据', 'Verify the content and data');
+  if (lastLine)
+    tx(lastLine, footerX, templateLayout ? templateLayout.footer : 0.925, footerW, 0.035, 9, {
+      color: color(footerInk ?? readableOn(theme.background, '#647569')),
+    });
+  // The number of a slide among those that join says nothing about its place in the deck.
+  if (!joins)
+    tx(
+      `${index + 1} / ${total}`,
+      templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
+      templateLayout ? templateLayout.footer : 0.925,
+      0.085,
+      0.035,
+      10,
+      { align: 'right', ...(footerInk && { color: color(footerInk) }) },
+    );
   return {
     elements,
     problems,
-    notes: t(
-      `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
-      `${page.notes}
+    notes:
+      joins && !cited
+        ? page.notes
+        : t(
+            `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
+            `${page.notes}
 Sources: ${sourceNames.join('; ') || 'No sources cited. Verify the facts.'}`,
-    ),
+          ),
   };
 }

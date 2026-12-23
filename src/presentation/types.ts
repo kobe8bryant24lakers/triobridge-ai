@@ -111,6 +111,11 @@ export interface PresentationTheme {
   /** Title text colour (a template's title style); otherwise titles follow the theme. */
   titleInk?: string;
   /**
+   * The last line of slides that join a presentation: their neighbours' footer, or nothing.
+   * Without it, slides say their sources, a reminder to check them, and their number.
+   */
+  footer?: string;
+  /**
    * Where content goes when the deck is built inside a template, in fractions of the page: the
    * template's title and body area, and its title slide's title and subtitle with their text
    * colours (as the title slide shows them, e.g. white on a dark picture).
@@ -121,6 +126,12 @@ export interface PresentationTheme {
     /** The template's Section Header layout, for section slides. */
     section?: TemplatePlaceholders;
   };
+}
+/** A presentation's own colours as #RRGGBB: its accents in order, and its light and dark. */
+export interface ThemeColors {
+  accents: string[];
+  light: string;
+  dark: string;
 }
 /** A template layout's title and subtitle placeholders, in page fractions, and their colours. */
 export interface TemplatePlaceholders {
