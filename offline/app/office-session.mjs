@@ -67,13 +67,21 @@ export function createOfficeSession(
     targets.set(token, entry);
     return token;
   }
-  let lastPresentation;
+  // Each presentation has an id of its own, and keeps it while others come to the front. The page
+  // can tell whether a read and a place to insert are in the same one, and learns nothing else.
+  const presentations = [];
+  function documentId(guard) {
+    let known = presentations.find((one) => isDeepStrictEqual(one.guard, guard));
+    if (!known) {
+      known = { guard, id: randomUUID() };
+      if (presentations.push(known) > 32) presentations.shift();
+    }
+    return known.id;
+  }
   function bindPresentation(guard, snapshot) {
-    if (!lastPresentation || !isDeepStrictEqual(lastPresentation.guard, guard))
-      lastPresentation = { guard, id: randomUUID() };
     return {
       token: remember({ guard, snapshot, kind: 'presentation' }),
-      documentId: lastPresentation.id,
+      documentId: documentId(guard),
       snapshot,
     };
   }
@@ -124,7 +132,11 @@ export function createOfficeSession(
           (!target.afterSlideId || !target.slideIds.includes(target.afterSlideId))
         )
           throw Error('请在 PowerPoint 的缩略图中只选中一页，再插入。');
-        return { token: remember({ guard, target, kind: 'presentation-insert' }), target };
+        return {
+          token: remember({ guard, target, kind: 'presentation-insert' }),
+          documentId: documentId(guard),
+          target,
+        };
       }
       const entry = targets.get(data.token);
       // PowerPoint's Apply and insert keep More tools' wording: it reads slides before writing,
@@ -165,6 +177,18 @@ export function createOfficeSession(
         const value = await office('write', body);
         targets.delete(data.token);
         return value;
+      }
+      if (
+        host === 'powerpoint' &&
+        action === 'presentationDetails' &&
+        entry.kind === 'presentation'
+      ) {
+        // What the read left out, for its own slides. It changes nothing, so the token stays good.
+        const { ids } = data;
+        const read = new Set(entry.snapshot.slides.map((slide) => slide.id));
+        if (!Array.isArray(ids) || !ids.length || ids.length > 5 || ids.some((id) => !read.has(id)))
+          throw Error('要读取的页面无效。');
+        return await office('presentationDetails', { guard: entry.guard, ids });
       }
       if (host === 'powerpoint' && action === 'edit' && entry.kind === 'presentation') {
         const { proposal } = data;

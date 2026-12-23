@@ -18,11 +18,12 @@ import {
   planProblems,
   supportedLayouts,
   type DeckPlan,
+  type PlanLayout,
   type PlanProblem,
   type PlanSlide,
 } from '../presentation/plan';
 import { strayFigures, textTables } from '../presentation/text-data';
-import type { MaterialContext, SlideLayout } from '../presentation/types';
+import type { MaterialContext } from '../presentation/types';
 
 const tableLabel = (context: MaterialContext, id: string) => {
   const material = context.materials.find((m) => m.tables.some((table) => table.id === id));
@@ -176,7 +177,7 @@ export function SlidePlan({
   const setSlides = (slides: PlanSlide[]) => onChange({ ...plan, slides });
   const update = (index: number, patch: Partial<PlanSlide>) =>
     setSlides(plan.slides.map((slide, i) => (i === index ? { ...slide, ...patch } : slide)));
-  function changeLayout(index: number, layout: SlideLayout) {
+  function changeLayout(index: number, layout: PlanLayout) {
     update(index, {
       layout,
       tableId:
@@ -241,7 +242,7 @@ export function SlidePlan({
             aria-label={t(`第 ${n} 页版式`, `Slide ${n} layout`)}
             value={slide.layout}
             disabled={busy}
-            onChange={(e) => changeLayout(index, e.target.value as SlideLayout)}
+            onChange={(e) => changeLayout(index, e.target.value as PlanLayout)}
           >
             {options.map((layout) => (
               <option key={layout} value={layout}>

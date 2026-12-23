@@ -17,6 +17,8 @@
 - **After a write, the card says what it did and how to undo it**, such as “Wrote the formula to E2:E5 · Undo in Office”. This replaces a disabled button and Discard. A new sheet goes by the name Excel gave it.
 - **PowerPoint: charts and tables from plain text.** Write the figures in the request, such as “chart Q1–Q3 revenue: 10, 12, 15”, select a slide that has some, or add text or a document. A table still works and comes first. The card shows the data and checks every figure against the text on your computer, so a converted or made-up one is named. Correct the data on the card or by a reply. A chart from a slide goes in right after it.
 - **PowerPoint: a deck can chart the figures in its request.** It used to say that a data source was needed. The plan shows the figures and checks them before you build, and the build can't change them.
+- **PowerPoint: make a crowded slide again.** **Redesign selected slides** turns a slide that holds too much into one to three clean ones: key figures on cards, a native chart for the numbers, and a new dashboard layout that has both. Say “redesign this slide” or “split slide 4 into two”, or choose **Redesign with new layouts** under a slide change. The new slides take the original's fonts, colors, page size and footer, go in right after it and leave it alone. Every figure is checked on your computer, and the card names any that moved to the notes, are missing or are new, as well as pictures and charts that weren't carried over.
+- PowerPoint: a chart of one series is one color in the file, as in its preview. Each column used to get a color of its own. A slide's preview now draws a chart in its real shape on the slide's own background, so charts on dark slides can be read.
 - PowerPoint: a point that runs over two lines keeps one bullet. Its second line used to get a bullet of its own.
 - PowerPoint: on a chart card, clearing a number in **Chart settings** no longer takes the settings away, a reply works after you change a setting, and a table with words in its second column finds the numbers. Labels in the preview can be read in a narrow pane.
 - **Mac: the Services entry opens the workbench in front of Word, Excel or PowerPoint, and says so when macOS stops it.** A start that macOS refused used to end without a word, and the window could open behind the Office app. The entry now also works on macOS 13 and 14; it was built for 15 and later. An upgrade replaces the running entry at once, instead of after the next login. The installer and the READMEs explain **Open Anyway**.
@@ -24,7 +26,7 @@
 - A slow click on a button partly under the request box works the first time. The page used to move while the button was still pressed, so the click could miss.
 - The example in the box fits the result it would change: **average them instead** for a formula, **add an owner column** for a sheet, **add a section on risks** for a report. Each used to suggest “make it shorter”.
 - DESIGN.md describes the request box, this look, the states of a card and setting up a model.
-- **The homepage and the guides match the app.** The [homepage](https://kobe8bryant24lakers.github.io/triobridge-ai/) and its icon are in the app's indigo, and each language shows the workbench in that language. Both illustrated user guides are in the same colors, with every screenshot retaken and every name checked against the app. They cover setting up a model from the list, the plan's outline, charts from text, and the two approvals macOS can ask for on first use. The READMEs, the PowerPoint guide and the assistant's own help use the same names.
+- **The homepage and the guides match the app.** The [homepage](https://kobe8bryant24lakers.github.io/triobridge-ai/) and its icon are in the app's indigo, and each language shows the workbench in that language. Both illustrated user guides are in the same colors, with every screenshot retaken and every name checked against the app. They cover setting up a model from the list, the plan's outline, redesigning a crowded slide, charts from text, and the two approvals macOS can ask for on first use. The READMEs, the PowerPoint guide and the assistant's own help use the same names.
 - A message about a changed address no longer points to a No key choice that settings doesn't have.
 
 ### 简体中文
@@ -44,6 +46,8 @@
 - **写入后，卡片说明写了什么、如何撤销**，例如“已在 E2:E5 写入公式 · 可用 Office 撤销”，取代停用的按钮和“放弃”。新工作表按 Excel 中的实际名称显示。
 - **PowerPoint：用文字就能做图表和表格。** 在要求里直接写出数字，例如“把 Q1–Q3 营收 10、12、15 万元做成柱形图”，或选中有数字的页，也可以添加文字或文档。表格照常可用，并优先使用。卡片列出数据，并在本机逐个与原文核对，经过换算或原文没有的数字会标出。数据可以在卡片上直接改，也可以继续用文字修改。来自某一页的图表会插在这一页之后。
 - **PowerPoint：整套演示稿也能用要求里的数字做图表。** 以前会提示需要数据来源。规划中先列出并核对这些数字，生成时不再改动。
+- **PowerPoint：把拥挤的页面重做一遍。**“重做选中的页”把内容太多的一页变成一到三页清楚的页面：关键数字放在卡片上，可以比较的数字画成原生图表，新增的“数据看板”版式把两者放在一页。可以说“重做这一页”“把第 4 页拆成两页”，也可以在页面改动的卡片下方点“用新版式重做”。新页沿用原页的字体、颜色、页面尺寸和页脚，插在原页后面，不改动原页。所有数字在本机逐个核对，移到备注、缺少或新增的数字都会列出，没有带过来的图片和图表也会说明。
+- PowerPoint：只有一个系列的图表在文件中也只用一种颜色，与预览一致；以前每根柱子颜色不同。页面预览按图表的实际大小绘制，并使用页面自己的背景，深色页面上的图表也能看清。
 - PowerPoint：一条要点分成两行时只有一个项目符号；以前第二行会多出一个。
 - PowerPoint：在图表卡片的“图表设置”中清空数字时，设置不再消失；手动改过设置后，仍可继续用文字修改；第二列是文字的表格也能找到数值列。窄窗格中，图表预览的文字清晰可读。
 - **Mac：“服务”菜单中的入口会在 Word、Excel 或 PowerPoint 前面打开工作台；被 macOS 拦截时会说明原因和处理办法。** 以前被拦截时没有任何提示，窗口也可能被 Office 挡住。入口现在也支持 macOS 13 和 14；以前按 macOS 15 及以上构建。升级后立即使用新的入口，不必重新登录。安装程序和说明文档加入了“仍要打开”的步骤。
@@ -51,7 +55,7 @@
 - 按钮有一部分被输入框挡住时，慢一点点击也能一次点中；以前按住按钮时页面会先移动，可能点空。
 - 输入框里的示例与当前结果相符：公式是“改成求平均”，新工作表是“加一列负责人”，报告是“加一节风险”；以前都是“再短一点”。
 - DESIGN.md 已说明输入框、新的界面风格、卡片的各种状态和模型设置。
-- **主页和使用指南与应用一致。**[主页](https://kobe8bryant24lakers.github.io/triobridge-ai/zh-CN.html)和图标改用应用的靛蓝，中英文页面各自展示对应语言的工作台。两份图解使用指南同步换色，截图全部重拍，其中的名称逐一与应用核对，并说明从列表设置模型、页面规划大纲、用文字做图表，以及 macOS 首次使用时可能需要的两次放行。README、PowerPoint 使用说明和助手自带的用法说明也使用相同名称。
+- **主页和使用指南与应用一致。**[主页](https://kobe8bryant24lakers.github.io/triobridge-ai/zh-CN.html)和图标改用应用的靛蓝，中英文页面各自展示对应语言的工作台。两份图解使用指南同步换色，截图全部重拍，其中的名称逐一与应用核对，并说明从列表设置模型、页面规划大纲、重做拥挤的页面、用文字做图表，以及 macOS 首次使用时可能需要的两次放行。README、PowerPoint 使用说明和助手自带的用法说明也使用相同名称。
 - 更改服务地址后的提示不再指向设置中没有的“不使用密钥”选项。
 
 ## 0.17.4 — 2026-12-17

@@ -154,14 +154,69 @@ const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
 const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
 const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
 
+// A slide made again: the slide itself is what is done again. 重做图表 stays a chart, 重做这页的
+// 标题 and 重做页脚 a change, and 重做一份 PPT a new deck, each by what follows the verb.
+const AGAIN = '(?:重做|重新(?:做|设计|排版|布局|制作|生成)|重排)';
+const NUMBER_ZH = '(?:\\d{1,3}|[一二两三四五六七八九十]{1,3})';
+const NUMBERS_ZH = `第\\s*(${NUMBER_ZH}(?:\\s*[页张]?\\s*(?:[、，,和与及]|到|至|[-–—~～])\\s*第?\\s*${NUMBER_ZH})*)\\s*[页张]`;
+// After a slide: a part of it, their order, or the deck they are counted for.
+const NOT_PART_ZH =
+  '(?!面?(?:的|顺序|次序|标题|背景|配色|颜色|字体|动画|切换|备注|大小|尺寸|比例|图|表|照片|海报|卡片)|[脚眉码数]|\\s*(?:PPT|演示|幻灯片|汇报|课件))';
+const SLIDE_ZH = `(?:页面?|张(?:幻灯片|PPT)?|幻灯片)${NOT_PART_ZH}`;
+// Words that may stand between a slide and the verb: 把这页[帮我]重新排版, not 这页[标题]重新设计.
+const BETWEEN = '(?:的?内容|整体|全部|都|再|请|帮我|给我|也|直接|想|要|可以|能不能|[，,\\s])*';
+const REDESIGN_ZH = new RegExp(
+  [
+    `${AGAIN}(?:一下|一遍)?\\s*(?:[这那该此]个?|选中的?|所选的?|当前的?)?\\s*(?:${NUMBERS_ZH}${NOT_PART_ZH}|(?:[\\d一二两三四五六七八九十几]+\\s*)?${SLIDE_ZH})`,
+    `(?:页面?|幻灯片)${BETWEEN}${AGAIN}(?!\\S{0,3}(?:图|表|标题))`,
+    `^\\s*(?:请|帮我)?\\s*${AGAIN}(?:一下|一遍)?\\s*[。！!]?\\s*$`,
+  ].join('|'),
+  'i',
+);
+const THIS_EN = '(?:(?:this|these|that|those|the|my|our|selected|current|crowded)\\s+){0,3}';
+const AGAIN_EN = '(?:redesign|rebuild|redo|remake|rework|regenerate)';
+const REDESIGN_EN = new RegExp(
+  [
+    // Not all of them: that is the whole deck.
+    `\\b${AGAIN_EN}\\s+${THIS_EN}(?:(?!all\\b|every\\b|each\\b)\\w+\\s+)?(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|fonts?|notes|order|numbers?|headers?|footers?)\\b)`,
+    // This, and nothing that says it is a paragraph, a list or the deck.
+    `\\b${AGAIN_EN}\\s+(?:this|it|these|those|them)(?:\\s+ones?)?(?=\\s*(?:$|[.,;:!?()–—-])|\\s+(?:as|with|without|into|in|on|onto|using|so|to|for|and|but|please|again|from|keeping|like|better|now)\\b)(?!\\s+(?:as|into|to)\\s+(?:\\w+\\s+){0,3}(?:charts?|graphs?|tables?)\\b)`,
+  ].join('|'),
+  'i',
+);
+// Split over several slides, a new layout, cards or a dashboard. A new deck may ask for these too,
+// so they come after its rule.
+const SPLIT = new RegExp(
+  `(?:^|[^部])[拆分](?:成|为|到|开成)?\\s*(?:${NUMBER_ZH}|几|多)\\s*[页张](?!图)|\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\b(?:into|across|over)\\s+(?:two|three|four|five|several|\\d+)\\b(?!\\s+(?:columns?|bullets?|points?|parts?|lines?|rows?|boxes)\\b)`,
+  'i',
+);
+const NEW_LAYOUT =
+  /(?:换成?(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套])?|(?:用|试试?|试一?下)(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套]))(?:版式|布局|排版|版面)|(?:^|\b(?:use|try|give|with|need|want)\b[^.,;]{0,30}?\b)(?:an?\s+)?(?:new|different|another)\s+layouts?\b/i;
+const DASHBOARD =
+  /(?:做成|改成|变成|换成|转成|改为|变为|做一?[个张])[^，。,；;]{0,8}(?:看板|仪表[盘板]|dashboard)|\b(?:make|build|create|turn|convert)\b[^.,;]{0,40}?\ban?\s+(?:[\w-]+\s+){0,2}dashboard\b/i;
+// Not a page about cards, nor a card of another kind.
+const CARDS =
+  /(?:加(?!\s*\S{0,3}\s*页)|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b(?:(?!\b(?:about|slides?|business|credit|debit|gift|greeting|membership|thank[- ]you)\b)[^.,;]){0,24}?\bcards?\b/i;
+const CROWDED =
+  /(?:页|幻灯片|内容|版面|排版)[^，。,；;]{0,4}(?:太|过于|有点|比较|这么|那么)(?:拥挤|挤|密集|密|满|乱)|\bless\s+(?:crowded|dense|busy|cluttered)\b|\bslides?\s+(?:is|are|looks?|feels?)\s+(?:too|very|so|a bit)\s+(?:crowded|dense|busy|cluttered|full|messy)\b/i;
+
+const NEW_FORM = [SPLIT, NEW_LAYOUT, CARDS, DASHBOARD];
+const ADVICE = /^(?:怎么|怎样|如何|为什么|为何)|^(?:how|why|should|what|which)\b/i;
+
 function choosePowerPointTask(request: string, context: ReadContext): TaskChoice {
+  const redesign = { taskId: 'redesign', reason: 'redesign' };
   if (OUTLINE.test(request)) return { taskId: 'outline', reason: 'outline' };
+  // Before the deck: 重做幻灯片 holds 做幻灯片. A question about how to do it wants advice.
+  const wantsAdvice = ADVICE.test(request);
+  if (!wantsAdvice && (REDESIGN_ZH.test(request) || REDESIGN_EN.test(request))) return redesign;
   if (DECK_ZH.test(request) || DECK_EN.test(request)) return { taskId: 'deck', reason: 'deck' };
+  if (!wantsAdvice && NEW_FORM.some((pattern) => pattern.test(request))) return redesign;
   if (CHART.test(request) || TABLE_SLIDE.test(request)) return { taskId: 'chart', reason: 'chart' };
   if (AGENDA.test(request)) return { taskId: 'outline', reason: 'outline' };
   if (ORGANIZE.test(request)) return { taskId: 'organize', reason: 'organize' };
   if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))
     return { taskId: 'rewrite', reason: 'rewrite' };
+  if (CROWDED.test(request) && !isQuestion(request)) return redesign;
   if (context.files) return { taskId: 'deck', reason: 'files' };
   // A question takes only what would otherwise change the selected slides: every job word
   // above wins, so "能帮我做一份 PPT 吗？" still plans a deck.
@@ -246,9 +301,69 @@ export function slideCount(text: string): number {
 }
 
 const WHOLE_DECK =
-  /整份|整套|全部|所有页|所有幻灯片|每一页|每页|整个演示|第\s*[\d一二两三四五六七八九十]+\s*页|\bwhole (?:deck|presentation)|\bentire (?:deck|presentation)|\ball (?:the )?slides|\bevery slide|\bslides?\s+\d/i;
+  /整份|整套|全部|所有页|所有幻灯片|每一页|每页|整个\s*(?:演示|PPT|文稿)|第\s*[\d一二两三四五六七八九十]+\s*页|\bwhole (?:deck|presentation)|\bentire (?:deck|presentation)|\ball (?:the )?slides|\bevery slide|\bslides?\s+\d/i;
 
 /** Which slides a slide change reads: the selected ones, unless the words name others. */
 export function slideScope(text: string): 'selected' | 'all' {
   return WHOLE_DECK.test(text) ? 'all' : 'selected';
+}
+
+// The slides a redesign names stand next to its verb: 重做第 4 页, 把第 4 页拆成两页, split slide 3,
+// or are the whole request. Others name the new slides: 拆成两页，第 2 页放图表.
+const NUMBERS_EN = '(\\d{1,3}(?:\\s*(?:,|&|and|to|through|[-–—~])\\s*(?:and\\s+)?\\d{1,3})*)';
+const NAMED_SLIDES = [
+  new RegExp(`(?:${AGAIN}(?:一下|一遍)?|拆分?|把|将)\\s*${NUMBERS_ZH}`, 'gi'),
+  new RegExp(`${NUMBERS_ZH}${BETWEEN}(?:${AGAIN}|[拆分]|做成|改成|换|太|过于|有点|比较)`, 'gi'),
+  new RegExp(`^\\s*${NUMBERS_ZH}\\s*[。.]?\\s*$`, 'gi'),
+  new RegExp(
+    `\\b(?:${AGAIN_EN}|split|break|divide|turn|make|convert)\\s+(?:up\\s+)?(?:slides?|pages?)\\s+${NUMBERS_EN}`,
+    'gi',
+  ),
+  new RegExp(`^\\s*(?:slides?|pages?)\\s+${NUMBERS_EN}\\s*\\.?\\s*$`, 'gi'),
+];
+const NUMBER_OR_RANGE = new RegExp(`${NUMBER_ZH}|到|至|to|through|[-–—~～]`, 'gi');
+
+/** The slides a redesign names, in order; none when it is about the selected ones. */
+export function slidesToRedesign(text: string): number[] {
+  const slides = new Set<number>();
+  for (const pattern of NAMED_SLIDES)
+    for (const [, numbers] of text.matchAll(pattern)) {
+      let from: number | undefined;
+      let range = false;
+      for (const [part] of numbers.matchAll(NUMBER_OR_RANGE)) {
+        const number = numberFrom(part);
+        if (Number.isNaN(number)) {
+          range = true;
+          continue;
+        }
+        if (range && from !== undefined) for (let n = from + 1; n < number; n++) slides.add(n);
+        slides.add(number);
+        from = number;
+        range = false;
+      }
+    }
+  return [...slides].filter((number) => number > 0).sort((a, b) => a - b);
+}
+
+const COUNT_WORDS_EN = `(a\\s+single|${ENGLISH_NUMBERS.slice(1, 11).join('|')}|\\d{1,2})`;
+const REDESIGN_COUNT = [
+  new RegExp(`[拆分做改变并缩计排理]\\s*(?:成|为|到|开成)\\s*(${NUMBER_ZH})\\s*[页张]`, 'i'),
+  /(?:只|仅|还是|仍然|保持|控制在|放在|放进)\s*[要用做留]?\s*(一|1)\s*页/,
+  new RegExp(
+    `\\b(?:into|as|to|on|onto|across|over)\\s+(?:just\\s+|only\\s+)?${COUNT_WORDS_EN}\\s+(?:slides?|pages?)\\b`,
+    'i',
+  ),
+  new RegExp(
+    `\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\binto\\s+${COUNT_WORDS_EN}\\b(?!\\s+\\w)`,
+    'i',
+  ),
+];
+
+/** How many slides to make of the ones read, when the words say: 拆成两页, as one slide. */
+export function redesignCount(text: string): number | undefined {
+  for (const pattern of REDESIGN_COUNT) {
+    const word = pattern.exec(text)?.[1];
+    const count = word && (/single/i.test(word) ? 1 : numberFrom(word));
+    if (count) return count;
+  }
 }

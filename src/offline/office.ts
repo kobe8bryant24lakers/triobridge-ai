@@ -5,13 +5,22 @@ import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { bytes64 } from '../presentation/package-xml';
 import { validateEdit } from '../presentation/editing';
-import type { PresentationInsertTarget, PresentationSnapshot } from '../presentation/types';
+import type {
+  PresentationInsertTarget,
+  PresentationSnapshot,
+  SlideDetails,
+} from '../presentation/types';
 import type { NativeWorkbench } from './transport';
 
 interface BoundSlides {
   token: string;
   documentId: string;
   snapshot: PresentationSnapshot;
+}
+interface BoundPlace {
+  token: string;
+  documentId: string;
+  target: PresentationInsertTarget;
 }
 
 interface Target {
@@ -42,7 +51,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
     excel = host === 'excel',
     ppt = host === 'powerpoint';
   const slideTokens = new WeakMap<PresentationSnapshot, BoundSlides>();
-  const insertTokens = new WeakMap<PresentationInsertTarget, string>();
+  const insertTokens = new WeakMap<PresentationInsertTarget, BoundPlace>();
   async function call<T>(action: string, data?: unknown): Promise<T> {
     const result = await native.office(action, data);
     if (!result.ok) throw new Error(result.message || 'Office 未完成操作，请检查当前文档。');
@@ -136,9 +145,16 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             slideTokens.set(result.snapshot, result);
             return result.snapshot;
           },
-          sameDocument(first, second) {
-            const id = slideTokens.get(first)?.documentId;
-            return first === second || (!!id && id === slideTokens.get(second)?.documentId);
+          details(snapshot, ids) {
+            return call<SlideDetails>('presentationDetails', {
+              token: slideTokens.get(snapshot)?.token,
+              ids,
+            });
+          },
+          sameDocument(read, other) {
+            const id = slideTokens.get(read)?.documentId;
+            const bound = 'slides' in other ? slideTokens.get(other) : insertTokens.get(other);
+            return read === other || (!!id && id === bound?.documentId);
           },
           async apply(snapshot, proposal) {
             const checked = validateEdit(proposal, snapshot);
@@ -153,16 +169,16 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             }
           },
           async prepareInsert(position) {
-            const result = await call<{ token: string; target: PresentationInsertTarget }>(
+            const result = await call<BoundPlace>(
               'presentationTarget',
               position ? { position } : undefined,
             );
-            insertTokens.set(result.target, result.token);
+            insertTokens.set(result.target, result);
             return result.target;
           },
           async insert(base64, count, target, afterSlideId) {
             await call('append', {
-              token: insertTokens.get(target),
+              token: insertTokens.get(target)?.token,
               base64,
               count,
               ...(afterSlideId ? { afterSlideId } : {}),

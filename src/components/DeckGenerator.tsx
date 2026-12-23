@@ -50,6 +50,7 @@ import type {
   DeckSlide,
   MaterialContext,
   PageSize,
+  PresentationAccess,
   PresentationInsertTarget,
 } from '../presentation/types';
 import { readTemplateTheme, type TemplateTheme } from '../presentation/template-theme';
@@ -86,6 +87,7 @@ import { EditingConversation } from './EditingConversation';
 import { ThemeDesigner } from './ThemeDesigner';
 import { DeckReview, deckFindings } from './DeckReview';
 import { DeckTitle } from './DeckTitle';
+import { RedesignNotes } from './RedesignNotes';
 import { DraftLayout } from './DraftLayout';
 import { SlideRefinement } from './SlideRefinement';
 import { planBar, revealPlanSlide, SlidePlan } from './SlidePlan';
@@ -100,6 +102,13 @@ import {
   planMessages,
   type DeckPlan,
 } from '../presentation/plan';
+import {
+  demoRedesign,
+  parseRedesign,
+  redesignCheck,
+  redesignMessages,
+  type Redesign,
+} from '../presentation/redesign';
 
 function demoDeck(count: number): DeckContent {
   const pages: DeckSlide[] = [
@@ -242,8 +251,8 @@ export function DeckGenerator({
   sources?: ReactNode;
   /** A card in the thread: starts from `entry`, takes replies through `handle`, no form. */
   variant?: Variant;
-  /** The sent request a card starts from. */
-  entry?: { brief: string; count: number };
+  /** The sent request a card starts from: a new deck, or slides to make again. */
+  entry?: { brief: string; count: number; redesign?: Redesign };
   /** The pane's deck design; without it the deck keeps its own. */
   design?: DeckDesign;
   onDesignChange?: (update: (previous: DeckDesign) => DeckDesign) => void;
@@ -254,6 +263,8 @@ export function DeckGenerator({
 }) {
   const { context, access, busy, run, request, notify, modelStamp } = runtime;
   const card = variant === 'card';
+  // Slides made again keep the look of the ones they join, not the pane's deck design.
+  const redesign = entry?.redesign;
   const localPictures = useBackgroundPictures(run);
   // The split button's toggle, and whichever control opened the insert confirmation,
   // so 返回预览 can return focus to it.
@@ -265,7 +276,9 @@ export function DeckGenerator({
     [countInput, setCountInput] = useState(String(entry?.count ?? 8));
   // The design: the pane's when it passes one, otherwise this deck's own. Every change is a
   // functional update, so changes made together (a theme and no template) all land.
-  const [ownDesign, setOwnDesign] = useState<DeckDesign>(sharedDesign ?? DEFAULT_DESIGN);
+  const [ownDesign, setOwnDesign] = useState<DeckDesign>(
+    redesign ? { ...DEFAULT_DESIGN, theme: redesign.theme } : (sharedDesign ?? DEFAULT_DESIGN),
+  );
   const { theme, ratio, template, templateArt, includeArt } = sharedDesign ?? ownDesign;
   const updateDesign = onDesignChange ?? setOwnDesign;
   const setTheme = (next: DeckDesign['theme']) => updateDesign((d) => ({ ...d, theme: next }));
@@ -277,7 +290,11 @@ export function DeckGenerator({
   const [lastTemplate, setLastTemplate] = useState(loadTemplate),
     templateInput = useRef<HTMLInputElement>(null);
   const art = includeArt ? templateArt : undefined;
-  const deckTheme = useMemo(() => (art ? { ...theme, frame: art.frame } : theme), [art, theme]);
+  const footer = redesign?.theme.footer;
+  const deckTheme = useMemo(
+    () => ({ ...theme, ...(art && { frame: art.frame }), ...(footer !== undefined && { footer }) }),
+    [art, theme, footer],
+  );
   const artFor = (slide: DeckSlide) =>
     art &&
     (slide.layout === 'cover' || slide.layout === 'closing'
@@ -285,14 +302,16 @@ export function DeckGenerator({
       : slide.layout === 'section'
         ? art.art.section
         : art.art.content);
-  // Inside a template the deck takes the template's size.
+  // Inside a template the deck takes the template's size; slides made again, their originals'.
   const deckSize = art
     ? art.size
-    : ratio === 'template' && template?.size
-      ? template.size
-      : ratio === 'standard'
-        ? STANDARD
-        : WIDE;
+    : redesign?.size
+      ? redesign.size
+      : ratio === 'template' && template?.size
+        ? template.size
+        : ratio === 'standard'
+          ? STANDARD
+          : WIDE;
   const customSize =
     template?.size && !sameSize(template.size, WIDE) && !sameSize(template.size, STANDARD)
       ? template.size
@@ -462,7 +481,7 @@ export function DeckGenerator({
     });
   }
   function restoreDefaultTheme() {
-    updateTheme(DEFAULT_THEME);
+    updateTheme(redesign?.theme ?? DEFAULT_THEME);
     setTemplate(undefined);
     setTemplateArt(undefined);
     setRatio('wide');
@@ -552,6 +571,22 @@ export function DeckGenerator({
       true,
     );
   }
+  async function redesignSlides(redesign: Redesign) {
+    await run(
+      t('重做页面', 'Redesigning the slides'),
+      async (signal) => {
+        const raw = await request(
+          redesignMessages(context, brief, redesign),
+          signal,
+          demoRedesign(),
+          'presentation-deck',
+        );
+        if (signal.aborted) return;
+        acceptDeck(parseRedesign(raw, context, redesign));
+      },
+      true,
+    );
+  }
   async function buildFromPlan() {
     if (!plan) return;
     const confirmed = plan;
@@ -620,24 +655,31 @@ export function DeckGenerator({
     const instruction = words.trim();
     if (!draft || !usedContext || outdated || busy || !instruction) return;
     await run(
-      t('根据对话调整整套 PPT', 'Refining the deck'),
+      redesign
+        ? t('按要求修改重做的页', 'Refining the slides')
+        : t('根据对话调整整套 PPT', 'Refining the deck'),
       async (signal) => {
         const current = JSON.stringify(draft);
+        const pages = draft.slides.length;
+        // Slides made again may become more or fewer, as the reply says.
+        const reply = { said: instruction, pages };
         const messages = buildEditingFollowUp(
-          deckMessages(usedContext, brief, draft.slides.length, instruction),
+          redesign
+            ? redesignMessages(usedContext, brief, redesign, reply)
+            : deckMessages(usedContext, brief, pages, instruction),
           turns,
           current,
           instruction,
         );
         const raw = await request(messages, signal, current, 'presentation-deck');
         if (signal.aborted) return;
-        const { tables, ...result } = parseDeck(
-          raw,
-          localPictures.withPictures(usedContext),
-          draft.slides.length,
-        );
+        const sources = localPictures.withPictures(usedContext);
+        const { tables, ...result } = redesign
+          ? parseRedesign(raw, sources, redesign, reply)
+          : parseDeck(raw, sources, pages);
         setUsedContext(withTextTables(usedContext, tables));
         setDraft(result);
+        setPage((shown) => Math.min(shown, result.slides.length - 1));
         setTurns((previous) =>
           appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
         );
@@ -650,10 +692,12 @@ export function DeckGenerator({
                 '固定演示保留当前预览；连接真实模型后可按对话调整。',
                 'The demo keeps the current preview. Connect a model to refine it through conversation.',
               )
-            : t(
-                '已更新整稿预览，请检查后再导出或插入。',
-                'Deck preview updated. Review it before exporting or inserting.',
-              ),
+            : redesign
+              ? t('已更新，请检查后再插入。', 'Updated. Check the slides before inserting them.')
+              : t(
+                  '已更新整稿预览，请检查后再导出或插入。',
+                  'Deck preview updated. Review it before exporting or inserting.',
+                ),
         );
       },
       true,
@@ -678,13 +722,34 @@ export function DeckGenerator({
   const anchorPage =
     selectedTarget?.afterSlideId &&
     selectedTarget.slideIds.indexOf(selectedTarget.afterSlideId) + 1;
+  /** Where slides made again go: after the one they were made from, if it is still there. */
+  async function besideOriginal({ after, read }: Redesign, host: PresentationAccess) {
+    const target = await host.prepareInsert();
+    // Another presentation may be in front by now, and number its slides the same way.
+    if (host.sameDocument?.(read, target) === false)
+      throw new Error(
+        t(
+          '当前演示稿已切换或另存，没有插入。请回到原来的演示稿再试，或在按钮旁的菜单中选择其他位置。',
+          'Another presentation is in front, or this one was saved under a new name, so nothing was inserted. Go back to the original and try again, or choose another place from the menu beside the button.',
+        ),
+      );
+    if (!target.slideIds.includes(after.id))
+      throw new Error(
+        t(
+          `原第 ${after.index + 1} 页已不在演示稿中，没有插入。可以在按钮旁的菜单中选择其他位置。`,
+          `Slide ${after.index + 1} is no longer in the presentation, so nothing was inserted. Choose another place from the menu beside the button.`,
+        ),
+      );
+    return { target, afterSlideId: after.id };
+  }
   /**
-   * `where` inserts at once, as a card does (decision P2-2): at the end, or after the slide
-   * selected in PowerPoint, read now. Without it, an append follows the confirmation.
+   * `where` inserts at once, as a card does (decision P2-2): at the end, after the slide
+   * selected in PowerPoint, read now, or beside the original of slides made again. Without it,
+   * an append follows the confirmation.
    */
   async function exportTo(
     target: 'download' | 'open' | 'append' | 'edit',
-    where?: 'end' | 'selected',
+    where?: 'end' | 'selected' | 'original',
   ) {
     if (!draft || !usedContext || outdated || (target === 'append' && !confirmAppend && !where))
       return;
@@ -694,11 +759,16 @@ export function DeckGenerator({
         : t('构建可编辑 PPT', 'Building an editable deck'),
       async (signal) => {
         // Match the current deck when appending; never silently assume a custom slide size.
+        const beside =
+          where === 'original' && access && redesign
+            ? await besideOriginal(redesign, access)
+            : undefined;
         const insertTarget =
           target === 'append' && access
-            ? where === 'selected'
-              ? await access.prepareInsert('selected')
-              : (!where && selectedTarget) || (await access.prepareInsert())
+            ? (beside?.target ??
+              (where === 'selected'
+                ? await access.prepareInsert('selected')
+                : (!where && selectedTarget) || (await access.prepareInsert())))
             : undefined;
         if (
           where === 'selected' &&
@@ -712,7 +782,8 @@ export function DeckGenerator({
             ),
           );
         const pinned = where === 'selected' ? insertTarget : where ? undefined : selectedTarget;
-        const anchor = pinned?.afterSlideId ? pinned.slideIds.indexOf(pinned.afterSlideId) + 1 : 0;
+        const afterSlideId = beside?.afterSlideId ?? pinned?.afterSlideId;
+        const anchor = afterSlideId ? insertTarget!.slideIds.indexOf(afterSlideId) + 1 : 0;
         if (target === 'append' && !insertTarget?.size)
           throw new Error(
             t(
@@ -760,8 +831,8 @@ export function DeckGenerator({
         if (target === 'append' && access && insertTarget) {
           setConfirmAppend(false);
           try {
-            if (pinned)
-              await access.insert(base64, draft.slides.length, insertTarget, pinned.afterSlideId);
+            if (afterSlideId)
+              await access.insert(base64, draft.slides.length, insertTarget, afterSlideId);
             else await access.insert(base64, draft.slides.length, insertTarget);
           } catch (error) {
             // The host may have written some pages before returning an error.
@@ -793,7 +864,7 @@ export function DeckGenerator({
   useLayoutEffect(() => {
     if (!card || !entry || started.current) return;
     started.current = true;
-    void makePlan();
+    void (redesign ? redesignSlides(redesign) : makePlan());
   }, []);
   // A reply refines the deck, or the plan while there is no deck yet.
   useImperativeHandle(handle, () => ({
@@ -806,7 +877,7 @@ export function DeckGenerator({
           ready: !outdated,
           written: appended === 'done',
           wide: true,
-          title: t('演示稿', 'Deck'),
+          title: redesign ? t('重做的页', 'Redesigned slides') : t('演示稿', 'Deck'),
           count: t(`${draft.slides.length} 页`, englishCount(draft.slides.length, 'slide')),
           text: [draft.title, ...draft.slides.map((slide, i) => `${i + 1}. ${slide.title}`)].join(
             '\n',
@@ -815,7 +886,7 @@ export function DeckGenerator({
       : {
           ready: Boolean(plan),
           written: false,
-          title: t('页面规划', 'Slide plan'),
+          title: redesign ? t('重做的页', 'Redesigned slides') : t('页面规划', 'Slide plan'),
           count: plan && t(`${plan.slides.length} 页`, englishCount(plan.slides.length, 'slide')),
           text: plan
             ? [plan.title, ...plan.slides.map((slide, i) => `${i + 1}. ${slide.title}`)].join('\n')
@@ -939,20 +1010,35 @@ export function DeckGenerator({
   const exportBlocked = busy || outdated;
   const download = {
     id: 'download',
-    label: t('下载完整 PPT', 'Download full deck'),
+    label: redesign
+      ? t('下载重做的页', 'Download these slides')
+      : t('下载完整 PPT', 'Download full deck'),
     icon: <Download size={16} />,
     disabled: exportBlocked,
     run: () => void exportTo('download'),
   };
-  // A card writes at once (P2-2): appending at the end leads, as the spec's write bar shows.
+  const appendAtEnd = {
+    id: 'append',
+    label: t('插入当前演示稿末尾', 'Append to current deck'),
+    icon: <FileInput size={16} />,
+    disabled: insertBlocked,
+    run: () => void exportTo('append', 'end'),
+  };
+  // A card writes at once (P2-2): appending at the end leads, as the spec's write bar shows,
+  // and for slides made again the place beside their original.
   const cardActions = [
-    access?.capabilities.insert && {
-      id: 'append',
-      label: t('插入当前演示稿末尾', 'Append to current deck'),
-      icon: <FileInput size={16} />,
-      disabled: insertBlocked,
-      run: () => void exportTo('append', 'end'),
-    },
+    access?.capabilities.insert &&
+      redesign && {
+        id: 'original',
+        label: t(
+          `插入到第 ${redesign.after.index + 1} 页后`,
+          `Insert after slide ${redesign.after.index + 1}`,
+        ),
+        icon: <FileInput size={16} />,
+        disabled: insertBlocked,
+        run: () => void exportTo('append', 'original'),
+      },
+    access?.capabilities.insert && !redesign && appendAtEnd,
     access?.capabilities.insert &&
       access.capabilities.selected && {
         id: 'selected',
@@ -961,6 +1047,7 @@ export function DeckGenerator({
         disabled: insertBlocked,
         run: () => void exportTo('append', 'selected'),
       },
+    access?.capabilities.insert && redesign && appendAtEnd,
     access?.capabilities.create && {
       id: 'open',
       label: t('在 PowerPoint 中打开', 'Open in PowerPoint'),
@@ -1025,7 +1112,9 @@ export function DeckGenerator({
   // The page's main button follows the selection, which a note says; a card's says it itself.
   const insertNote = access?.capabilities.insert
     ? card
-      ? undefined
+      ? redesign &&
+        !appended &&
+        t('原页保留，后面的页顺延。', 'The original stays; later slides move down.')
       : access.capabilities.selected
         ? t(
             '插入时以 PowerPoint 中选中的页为准，之后的页面顺延。',
@@ -1073,7 +1162,8 @@ export function DeckGenerator({
       .filter(
         ({ id }) =>
           !card ||
-          (id !== 'download' && !(appended === 'done' && ['append', 'selected'].includes(id))),
+          (id !== 'download' &&
+            !(appended === 'done' && ['append', 'selected', 'original'].includes(id))),
       )
       .map((action) => ({
         kind: 'item' as const,
@@ -1137,7 +1227,8 @@ export function DeckGenerator({
   };
   // The slide's review findings; its refine tool and fields below are their fixes.
   const findings = draft
-    ? (deckFindings(draft, strayIn).find((item) => item.index === page)?.reasons ?? [])
+    ? (deckFindings(draft, strayIn, Boolean(redesign)).find((item) => item.index === page)
+        ?.reasons ?? [])
     : [];
   // What planning and generating send, said once beside the buttons that send it.
   const checked = context.materials.length;
@@ -1152,6 +1243,14 @@ export function DeckGenerator({
   // The deck settings' fields: the page shows each in its own panel.
   const templateFields = (
     <>
+      {redesign && !template && (
+        <p className="field-help">
+          {t(
+            '沿用原页的字体、颜色和页面尺寸。',
+            'Uses the original’s fonts, colors and page size.',
+          )}
+        </p>
+      )}
       {template && (
         <p className="template-theme-status" role="status">
           {t(
@@ -1189,9 +1288,11 @@ export function DeckGenerator({
             {t(`使用上次的模板：${lastTemplate.name}`, `Use last template: ${lastTemplate.name}`)}
           </button>
         )}
-        {template && (
+        {(redesign ? theme !== redesign.theme : template) && (
           <button type="button" className="secondary" disabled={busy} onClick={restoreDefaultTheme}>
-            {t('改回默认主题', 'Restore default theme')}
+            {redesign
+              ? t('改回原页的样式', 'Use the original’s look')
+              : t('改回默认主题', 'Restore default theme')}
           </button>
         )}
       </div>
@@ -1345,10 +1446,12 @@ export function DeckGenerator({
         <h3 id="deck-design-style">{t('样式', 'Style')}</h3>
         {styleFields}
       </section>
-      <section className="deck-design-group" aria-labelledby="deck-design-size">
-        <h3 id="deck-design-size">{t('尺寸', 'Size')}</h3>
-        {sizeFields}
-      </section>
+      {!redesign && (
+        <section className="deck-design-group" aria-labelledby="deck-design-size">
+          <h3 id="deck-design-size">{t('尺寸', 'Size')}</h3>
+          {sizeFields}
+        </section>
+      )}
     </ToolPanel>
   ) : (
     <>
@@ -1445,6 +1548,7 @@ export function DeckGenerator({
           <DeckReview
             deck={draft}
             stray={strayIn}
+            sourced={Boolean(redesign)}
             busy={busy}
             onSelect={(index) => {
               setPage(index);
@@ -1710,7 +1814,12 @@ export function DeckGenerator({
         {current.sources
           .map((id) => usedContext.materials.find((m) => m.id === id)?.name)
           .join(t('、', ', ')) ||
-          t('未引用素材，需核实事实', 'No sources cited. Verify the facts.')}
+          (redesign
+            ? t(
+                `原第 ${redesign.numbers.join('、')} 页`,
+                `Original ${redesign.numbers.length > 1 ? 'slides' : 'slide'} ${redesign.numbers.join(', ')}`,
+              )
+            : t('未引用素材，需核实事实', 'No sources cited. Verify the facts.'))}
       </p>
       <details className="ppt-options">
         <summary>{t('本页背景', 'Slide background')}</summary>
@@ -1782,14 +1891,21 @@ export function DeckGenerator({
     const stage = (
       <div className="deck-stage">
         <div className="deck-preview">{slide}</div>
-        {filmstrip}
+        {(!redesign || draft.slides.length > 1) && filmstrip}
+        {redesign && usedContext && (
+          <RedesignNotes
+            check={redesignCheck(draft, usedContext, redesign, ...said)}
+            left={redesign.left}
+          />
+        )}
         {!wide && toolbar}
       </div>
     );
     return (
       <SheetSlot.Provider value={wide ? sheetSlot : null}>
         {frame({
-          heading: (
+          // Slides that join a presentation have no title of their own as a file.
+          heading: redesign ? undefined : (
             <DeckTitle
               heading
               label={t('文件标题', 'File title')}
@@ -1811,7 +1927,12 @@ export function DeckGenerator({
               ),
           bar,
           children: (
-            <section className="deck-card" aria-label={t('整稿预览', 'Deck preview')}>
+            <section
+              className="deck-card"
+              aria-label={
+                redesign ? t('重做的页', 'Redesigned slides') : t('整稿预览', 'Deck preview')
+              }
+            >
               {outdatedNote}
               {wide && <div ref={setSheetSlot} className="deck-card__sheet" />}
               {wide ? (

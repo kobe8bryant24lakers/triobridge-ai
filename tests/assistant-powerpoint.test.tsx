@@ -77,14 +77,17 @@ describe('the PowerPoint box', () => {
       name: '选中幻灯片，或直接说要做什么',
     });
     const buttons = within(starters).getAllByRole('button');
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(4);
     expect(
       within(starters).getByRole('button', { name: '做一份 PPT…' }),
     ).toHaveAccessibleDescription('先看规划，再生成整套');
     expect(
       within(starters).getByRole('button', { name: '修改选中的页' }),
-    ).toHaveAccessibleDescription('改文字、版式、背景或顺序');
-    expect(buttons[2]).toHaveAccessibleName('对话…');
+    ).toHaveAccessibleDescription('改文字、位置、背景或顺序');
+    expect(
+      within(starters).getByRole('button', { name: '重做选中的页' }),
+    ).toHaveAccessibleDescription('换成新版式，原页保留');
+    expect(buttons[3]).toHaveAccessibleName('对话…');
     expect(screen.getByRole('heading', { level: 1, name: 'PowerPoint 工作台' })).toHaveClass(
       'sr-only',
     );
@@ -111,6 +114,7 @@ describe('the PowerPoint box', () => {
       '自动',
       '做一份 PPT',
       '修改选中的页',
+      '重做选中的页',
       '演示大纲',
       '改写文案',
       '整理要点',
@@ -362,6 +366,7 @@ describe('the PowerPoint box', () => {
       'Auto',
       'Make a deck',
       'Change selected slides',
+      'Redesign selected slides',
       'Presentation outline',
       'Rewrite slide text',
       'Organize key points',

@@ -55,11 +55,21 @@
   content: attr(data-text);
 }
 
+/* An exported chart has no page of its own: the slide shows through. */
 .slide-canvas-chart .chart-preview {
   display: flex;
   flex-direction: column;
   height: 100%;
   margin: 0;
+  background: none;
+}
+
+.slide-canvas-chart .chart-preview figcaption {
+  flex: none;
+  flex-wrap: nowrap;
+  height: 22px;
+  align-items: center;
+  overflow: hidden;
 }
 
 .slide-canvas-chart .chart-preview svg {

@@ -16,8 +16,9 @@ public class TestSlide
     public TestBackground Background = new TestBackground();
     public int SlideIndex { get { return Owner.Items.IndexOf(this) + 1; } }
     public TestSlides Owner { get; set; }
-    public TestThemeShape[] ThemeShapes;
+    public object[] ThemeShapes;
     public string Notes;
+    public TestColorScheme ThemeColorScheme;
     public object Shapes { get { if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
 }
@@ -29,6 +30,32 @@ public class TestThemeShape
     public string Name;
     public TestFrame TextFrame;
     public int[] ChartValues;
+}
+// What only slides that are made again read: a table's cells, by row and column from one.
+public class TestTableShape
+{
+    public int Id, Type = 19, HasTextFrame, HasTable = -1;
+    public double Left, Top, Width = 600, Height = 40;
+    public string Name = "Table";
+    public TestTable Table;
+}
+public class TestTable
+{
+    public string[][] Texts;
+    public TestWordCount Rows { get { return new TestWordCount { Count = Texts.Length }; } }
+    public TestWordCount Columns { get { return new TestWordCount { Count = Texts[0].Length }; } }
+    public TestCell Cell(int row, int column)
+    {
+        if (Texts[row - 1][column - 1] == null) throw new Exception("Unavailable cell.");
+        return new TestCell { Shape = new TestThemeShape {
+            TextFrame = new TestFrame { TextRange = new TestTextRange { Text = Texts[row - 1][column - 1] } } } };
+    }
+}
+public class TestCell { public TestThemeShape Shape; }
+public class TestColorScheme
+{
+    public int[] Values;
+    public TestColor Colors(int index) { return new TestColor { RGB = Values[index - 1] }; }
 }
 public class TestFrame { public TestTextRange TextRange = new TestTextRange(); }
 public class TestTextRange
@@ -714,6 +741,45 @@ internal class WindowsOfficeTests
         Check(other.TextFrame.TextRange.Text == "Original heading", "A deleted slide must write nothing.");
         Console.WriteLine("Windows PowerPoint edits on the reviewed slides: 7 scenarios passed.");
     }
+    static void DetailScenarios()
+    {
+        var app = App();
+        var slides = app.ActivePresentation.Slides;
+        slides[1].ThemeShapes = new object[0];
+        slides[2].ThemeShapes = new object[] {
+            new TestThemeShape { Id = 1, Type = 17, HasTextFrame = -1, TextFrame = new TestFrame() },
+            new TestTableShape { Id = 2, Table = new TestTable { Texts = new[] { new[] { "Quarter", "Revenue" }, new[] { "Q1", "10" } } } },
+            new TestTableShape { Id = 3, Table = new TestTable { Texts = new[] { new string[] { "Merged", null } } } }
+        };
+        slides[2].ThemeColorScheme = new TestColorScheme { Values = new[] {
+            0x000000, 0xFFFFFF, 0x7E522E, 0xE6E6E6, 0xC47244, 0x317DED, 0xA5A5A5, 0x00C0FF, 0xD59B5B, 0x47AD70 } };
+        app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = new[] { slides[2] } };
+        Func<string, Dictionary<string, object>> details = id => (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(
+            Call(app, "presentationDetails", new Dictionary<string, object> {
+                { "guard", Json.DeserializeObject(Json.Serialize(new { name = app.ActivePresentation.FullName, window = app.ActiveWindow.Caption })) },
+                { "ids", new object[] { id } } })));
+        var found = details("257");
+        var tables = (object[])found["tables"];
+        Check(tables.Length == 1, "A table that can't be read is left out, and the others are kept.");
+        var table = (Dictionary<string, object>)tables[0];
+        Check((string)table["slideId"] == "257" && (string)table["shapeId"] == "2" &&
+              Json.Serialize(table["rows"]) == "[[\"Quarter\",\"Revenue\"],[\"Q1\",\"10\"]]", "Table cells in order");
+        var colors = (Dictionary<string, object>)found["colors"];
+        Check(Json.Serialize(colors["accents"]) == "[\"#4472C4\",\"#ED7D31\",\"#A5A5A5\",\"#FFC000\",\"#5B9BD5\",\"#70AD47\"]" &&
+              (string)colors["light"] == "#FFFFFF" && (string)colors["dark"] == "#000000", "Theme colours in order");
+        slides[2].ThemeColorScheme = null;
+        Check(!details("257").ContainsKey("colors"), "Colours PowerPoint won't give are left out.");
+        bool rejected = false;
+        try { details("300"); } catch (InvalidOperationException) { rejected = true; }
+        Check(rejected && slides.ImportCalls == 0 && slides.Count == 2, "A deleted slide must be refused.");
+        app.ActiveWindow.Caption = "Other.pptx";
+        var guard = Json.DeserializeObject("{\"name\":\"Synthetic.pptx\",\"window\":\"Synthetic.pptx\"}");
+        rejected = false;
+        try { Call(app, "presentationDetails", new Dictionary<string, object> { { "guard", guard }, { "ids", new object[] { "257" } } }); }
+        catch (InvalidOperationException) { rejected = true; }
+        Check(rejected, "Another presentation in front must be refused.");
+        Console.WriteLine("Windows PowerPoint tables and theme colours: 5 scenarios passed.");
+    }
     // Only the request box adds outline slides, so a deck that changed since the box read it asks
     // for Send again. Insert is shared with More tools, which reads first, and keeps its wording.
     static void OutlineScenarios()
@@ -776,6 +842,7 @@ internal class WindowsOfficeTests
         SelectedSlideScenarios();
         ExistingThemeScenario();
         ReviewedSlideScenarios();
+        DetailScenarios();
         OutlineScenarios();
         WordScenarios();
         PaneDispatchScenarios();

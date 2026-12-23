@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { chooseTask, isQuestion, slideCount, slideScope, targetLanguage } from '../src/core/intent';
+import {
+  chooseTask,
+  isQuestion,
+  redesignCount,
+  slideCount,
+  slideScope,
+  slidesToRedesign,
+  targetLanguage,
+} from '../src/core/intent';
 import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
 
@@ -121,6 +129,186 @@ describe('PowerPoint', () => {
   });
 
   it.each([
+    '重做这一页',
+    '把这页重做一下',
+    '重做第 4 页',
+    '重做第 3、5 页，用图表说话',
+    '重新设计选中的页',
+    '重新设计选中的两页',
+    '这页帮我重新排版',
+    '重做这张幻灯片',
+    '重做幻灯片',
+    '重新设计一下',
+    '把这页拆成两页',
+    '这一页分成 3 页',
+    '这页换个版式',
+    '换一种布局试试',
+    '把这页做成数据看板',
+    '改成仪表盘',
+    '做一个销售看板',
+    '这一页太挤了',
+    '这页内容有点满，帮我理一下',
+    '重做这页，能更好看吗？',
+    'redesign this slide',
+    'Redo slide 4',
+    'rebuild the selected slides',
+    'redesign this',
+    'Please redesign slides 2–3 with charts',
+    'split this slide into two',
+    'break this slide up into 3 slides',
+    'turn this slide into a dashboard',
+    'make this slide a sales dashboard',
+    'try a different layout for this slide',
+    'this slide is too crowded',
+    '帮我重做一下这个页面',
+    '把这页的内容重新排版',
+    '把这一页的内容拆到两页',
+    '把内容分两页',
+    '让这页不那么挤',
+    '给这页加上卡片和柱形图',
+    '把数字做成卡片',
+    '把关键数字放到卡片上',
+    '用三张卡片展示这些数字',
+    'redesign it with cards and a column chart',
+    'add cards and a column chart to this slide',
+    'make this slide less crowded',
+    '用新版式重做',
+    '用另一种版式',
+    '试试别的布局',
+    '页面重新设计一下',
+    '重新设计页面',
+    '重新生成这一页',
+    'Redesign with new layouts',
+    'new layout please',
+    'Regenerate this slide',
+    'remake this as a timeline',
+    'redo this one with a chart',
+    'put the figures into cards',
+    'add a row of KPI cards on top',
+  ])('routes a slide to be made again to redesign: %s', (text) => {
+    expect(route(text)).toEqual({ taskId: 'redesign', reason: 'redesign' });
+    // Files attached are its sources, not a deck to make.
+    expect(route(text, true).taskId).toBe('redesign');
+  });
+
+  it.each([
+    // A new deck.
+    ['重做一份 PPT', 'deck'],
+    ['重做一份 8 页的季度汇报', 'deck'],
+    ['重新做 10 页幻灯片介绍新产品', 'deck'],
+    ['做一份 PPT，分成 5 页', 'deck'],
+    ['make a deck about our sales dashboard', 'deck'],
+    // A chart of what is on the slide.
+    ['重做图表', 'chart'],
+    ['重做这页的图表', 'chart'],
+    ['把这页重新做成柱形图', 'chart'],
+    ['redo the chart on this slide', 'chart'],
+    // A change to a part of it.
+    ['重做这页的标题', 'slides'],
+    ['把这页标题重新设计一下', 'slides'],
+    ['把看板的标题改短', 'slides'],
+    ['把正文拆成两栏', 'slides'],
+    ['调整版式，左右对齐', 'slides'],
+    ['美化这一页', 'slides'],
+    ['标题太挤，字距调大', 'slides'],
+    ['redo the title of this slide', 'slides'],
+    ['redo the slide title', 'slides'],
+    ['make the dashboard title shorter', 'slides'],
+    ['split the body into two columns', 'slides'],
+    ['把第一部分 3 页的标题改短', 'slides'],
+    ['把卡片的颜色改成蓝色', 'slides'],
+    ['改一下卡片的颜色', 'slides'],
+    ['放大卡片', 'slides'],
+    ['加大卡片间距', 'slides'],
+    ['加粗卡片标题', 'slides'],
+    ['把这组数据分成三张图', 'slides'],
+    ['优化这一页的布局', 'slides'],
+    ['redo this column chart', 'chart'],
+    ['remake this as a column chart', 'chart'],
+    ['重做这张图表', 'chart'],
+    ['重做这页图表', 'chart'],
+    ['重做页面标题', 'slides'],
+    ['重做页面的标题', 'slides'],
+    ['重做第 3 页标题', 'slides'],
+    ['重新设计页面配色', 'slides'],
+    ['重做页脚', 'slides'],
+    ['重新设计页眉', 'slides'],
+    ['重做页码', 'slides'],
+    ['redesign the page numbers', 'slides'],
+    ['redo this paragraph', 'slides'],
+    ['rework this sentence', 'slides'],
+    ['rebuild this list', 'slides'],
+    // The order of the slides.
+    ['重排页面顺序', 'slides'],
+    ['重排幻灯片顺序', 'slides'],
+    // Every slide there is, not the selected ones.
+    ['重新设计整个演示稿', 'slides'],
+    ['重做所有页', 'slides'],
+    ['Redesign all slides', 'slides'],
+    ['redesign every slide', 'slides'],
+    ['Rebuild this deck in blue', 'slides'],
+    ['redesign this presentation', 'slides'],
+    // Cards of another kind.
+    ['Add a slide about credit cards', 'slides'],
+    ['Add a business card at the bottom', 'slides'],
+    ['add a thank-you card slide', 'slides'],
+    ['加一页介绍会员卡片', 'slides'],
+    // Advice.
+    ['为什么这页看起来太挤？', 'ask'],
+    ['怎么重新设计这一页？', 'ask'],
+    ['how would you redesign this slide?', 'ask'],
+    ['怎么拆分预算？', 'ask'],
+  ])('leaves other work where it was: %s → %s', (text, task) => {
+    expect(route(text).taskId).toBe(task);
+  });
+
+  it.each([
+    ['重做第 4 页', [4]],
+    ['把第四页重做一下', [4]],
+    ['重做第 3、5 页', [3, 5]],
+    ['重做第 2–4 页', [2, 3, 4]],
+    ['重做第二到第四页', [2, 3, 4]],
+    ['重做第二页到第四页', [2, 3, 4]],
+    ['第 12 页', [12]],
+    ['第 5 页重新设计成看板', [5]],
+    ['第三页太挤了', [3]],
+    ['把第 2 页和第 4 页重做', [2, 4]],
+    ['Redo slide 4', [4]],
+    ['redesign slides 2-4 and 6', [2, 3, 4, 6]],
+    ['split slide 3 into two', [3]],
+    ['重做这一页', []],
+    ['把这页拆成 3 页', []],
+    ['split this slide into 3 slides', []],
+    // These name the new slides, not one to read.
+    ['把这页拆成两页，第 2 页放图表', []],
+    ['第一页放指标，第二页放图表', []],
+    ['把第 4 页拆成两页，第 2 页放图表', [4]],
+  ])('reads which slides to make again: %s → %j', (text, slides) => {
+    expect(slidesToRedesign(text)).toEqual(slides);
+  });
+
+  it.each([
+    ['把这页拆成两页', 2],
+    ['这一页分成 3 页', 3],
+    ['重做成一页', 1],
+    ['压缩到一页', 1],
+    ['重做这一页，还是一页', 1],
+    ['split this slide into two', 2],
+    ['split this slide into three slides', 3],
+    ['redo it as one slide', 1],
+    ['keep it on a single slide', 1],
+    ['重做这一页', undefined],
+    ['重做第 4 页', undefined],
+    ['这页拆成几页', undefined],
+    ['拆成两三页', undefined],
+    ['把正文拆成两栏', undefined],
+    ['split the body into two columns', undefined],
+    ['redesign this slide', undefined],
+  ])('reads how many slides to make of it: %s → %s', (text, count) => {
+    expect(redesignCount(text)).toBe(count);
+  });
+
+  it.each([
     '这页讲清楚了吗？',
     '当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。',
     '当前页的标题是什么',
@@ -178,6 +366,8 @@ describe('PowerPoint', () => {
     ['第 3 页改短一点', 'all'],
     ['make slides 2–4 shorter', 'all'],
     ['the whole deck', 'all'],
+    ['重新设计整个 PPT', 'all'],
+    ['整个文稿换成蓝色', 'all'],
     ['更简洁', 'selected'],
     ['make this slide shorter', 'selected'],
   ])('reads the scope: %s → %s', (text, scope) => {

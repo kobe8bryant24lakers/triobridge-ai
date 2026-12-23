@@ -480,6 +480,63 @@ internal class Office
         }
         return target;
     }
+    // What the snapshot leaves out, for slides that are made again: their tables' cells and the
+    // theme's colours. What PowerPoint won't say is left out, and nothing is changed.
+    static List<object> TableCells(dynamic table)
+    {
+        int rows = I(table.Rows.Count), columns = I(table.Columns.Count);
+        if (rows > 40 || columns > 12)
+            return null;
+        var cells = new List<object>();
+        for (int r = 1; r <= rows; r++)
+        {
+            var row = new List<string>();
+            for (int c = 1; c <= columns; c++)
+                row.Add(S(table.Cell(r, c).Shape.TextFrame.TextRange.Text));
+            cells.Add(row);
+        }
+        return cells;
+    }
+    static object Details(dynamic doc, List<string> ids)
+    {
+        var slides = new List<string>();
+        foreach (dynamic slide in doc.Slides)
+            slides.Add(S(slide.SlideID));
+        Check(ids.All(id => slides.Contains(id)), SlideDeleted);
+        var tables = new List<object>();
+        foreach (string id in ids)
+        {
+            foreach (dynamic shape in doc.Slides.FindBySlideID(I(id)).Shapes)
+            {
+                try
+                {
+                    if (I(shape.HasTable) != -1)
+                        continue;
+                    List<object> rows = TableCells(shape.Table);
+                    if (rows != null)
+                        tables.Add(new { slideId = id, shapeId = S(shape.Id), rows });
+                }
+                catch (Exception)
+                {
+                    // The card says that this table wasn't carried over.
+                }
+            }
+        }
+        try
+        {
+            // In the order of the color scheme: two darks and lights by turns, then the six accents.
+            dynamic scheme = doc.Slides.FindBySlideID(I(ids[0])).ThemeColorScheme;
+            var accents = new List<string>();
+            for (int i = 5; i <= 10; i++)
+                accents.Add(Hex(I(scheme.Colors(i).RGB)));
+            string light = Hex(I(scheme.Colors(2).RGB)), dark = Hex(I(scheme.Colors(1).RGB));
+            return new { tables, colors = new { accents, light, dark } };
+        }
+        catch (Exception)
+        {
+            return new { tables };
+        }
+    }
     static object PowerPoint(dynamic app, Dictionary<string, object> q, string op, string kind)
     {
         if (op == "openDeck")
@@ -537,6 +594,8 @@ internal class Office
             return null;
         }
         Same(q["guard"], guard);
+        if (op == "presentationDetails")
+            return Details(doc, A(q["ids"]).Select(S).ToList());
         if (op == "append")
         {
             var prepared = D(q["target"]);

@@ -1,13 +1,14 @@
 import { t } from '../i18n';
 import { allTables } from './content';
 import { chartData } from './charts';
-import { readableOn } from './design-themes';
+import { contrast, readableOn } from './design-themes';
 import { onePoint, textUnits } from './text-width';
 import type {
   ChartData,
   ChartKind,
   DeckSlide,
   MaterialContext,
+  MaterialTable,
   PageSize,
   PresentationTheme,
 } from './types';
@@ -182,6 +183,14 @@ export function tint(a: string, b: string, amount: number) {
     )
     .join('')
     .toUpperCase();
+}
+
+/** A chart's grid and axis lines, RRGGBB: quiet on the slide's background, light or dark. */
+export function chartLines({ ink, background }: Pick<PresentationTheme, 'ink' | 'background'>) {
+  const dark = contrast(background, '#FFFFFF') > contrast(background, '#111111');
+  return dark
+    ? { grid: tint(ink, background, 0.16), axis: tint(ink, background, 0.32) }
+    : { grid: 'E2E8E1', axis: 'CFD9D1' };
 }
 
 /** The bullets of a list: one per point, whatever lines it came in. Blank ones are dropped. */
@@ -415,6 +424,30 @@ function layoutOnPage(
   const problem = (text: string, box: SceneBox) => {
     problems.push(text);
     elements.push({ kind: 'placeholder', box, text });
+  };
+  /** Draws the slide's chart in `box` and returns its table, or says there why it can't. */
+  const drawChart = (box: SceneBox): MaterialTable | undefined => {
+    const c = page.chart;
+    const table = c && tables.find((x) => x.id === c.tableId);
+    if (!c || !table) {
+      problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), box);
+      return;
+    }
+    let data: ChartData;
+    try {
+      data = chartData(table, c.category, c.series, c.type);
+    } catch (error) {
+      problem(
+        t(
+          `${name}的图表数据无法绘制：${(error as Error).message}`,
+          `${name}’s chart can’t be drawn: ${(error as Error).message}`,
+        ),
+        box,
+      );
+      return;
+    }
+    elements.push({ kind: 'chart', box, data, type: c.type, unit: c.unit });
+    return table;
   };
   /**
    * Estimated height, as a fraction of the page, of `value` at `design` points in a box `width`
@@ -995,31 +1028,134 @@ function layoutOnPage(
         break;
       }
       case 'chart': {
-        const c = page.chart,
-          area = { x: 0.065 * w, y: (0.25 + shift) * h, w: 0.87 * w, h: (0.59 - shift) * h };
-        const table = c && tables.find((x) => x.id === c.tableId);
-        if (!c || !table) {
-          problem(t(`${name}的数据表已不可用。`, `${name}’s table is no longer available.`), area);
-          break;
-        }
-        let data: ChartData;
-        try {
-          data = chartData(table, c.category, c.series, c.type);
-        } catch (error) {
-          problem(
-            t(
-              `${name}的图表数据无法绘制：${(error as Error).message}`,
-              `${name}’s chart can’t be drawn: ${(error as Error).message}`,
-            ),
-            area,
-          );
-          break;
-        }
-        elements.push({ kind: 'chart', box: area, data, type: c.type, unit: c.unit });
-        if (c.unit)
-          tx(t(`单位：${c.unit}`, `Unit: ${c.unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
+        const unit = page.chart?.unit;
+        const drawn = drawChart({
+          x: 0.065 * w,
+          y: (0.25 + shift) * h,
+          w: 0.87 * w,
+          h: (0.59 - shift) * h,
+        });
+        if (drawn && unit)
+          tx(t(`单位：${unit}`, `Unit: ${unit}`), 0.7, 0.205 + shift, 0.24, 0.035, 11, {
             align: 'right',
           });
+        break;
+      }
+      case 'dashboard': {
+        // Key figures as cards in one row, then the chart under its name, with the takeaways in a
+        // tinted column beside it. What a slide leaves out leaves its room to the rest.
+        const items = page.metrics ?? [],
+          takeaways = points(page.bullets ?? []),
+          n = items.length;
+        const bottom = 0.85,
+          gapX = 0.02,
+          gapY = 0.03,
+          padX = 0.015,
+          padY = 0.022;
+        // Its cards hold the page together, so they show in the quietest style too.
+        const panel = tint(theme.accent, theme.background, Math.max(tints.card, 0.07));
+        let y = 0.25 + shift;
+        if (n) {
+          const cw = (0.89 - (n - 1) * gapX) / n,
+            inner = cw - 2 * padX,
+            innerPt = 0.9 * inner * size.width;
+          /** The tallest of these texts at `design` points, as a fraction of the page. */
+          const rows = (texts: string[], design: number, factor: number) =>
+            Math.max(
+              0,
+              ...texts
+                .filter(Boolean)
+                .map(
+                  (value) => lineCount(value, design * scale, innerPt) * design * scale * factor,
+                ),
+            ) / size.height;
+          // One size for the figures, so the row reads as a row. Bold digits run a little wide.
+          const valueSize = Math.min(
+            36,
+            ...items.map(({ value }) => innerPt / scale / Math.max(1, textUnits(value) * 1.05)),
+          );
+          const valueBox = (valueSize * scale * 1.25) / size.height;
+          const labels = items.map(({ label }) => label),
+            details = items.map(({ detail }) => detail);
+          const most = 0.27;
+          const {
+            pair: [labelSize, detailSize],
+            factor,
+          } = fitSizes(
+            [18, 14],
+            [14, 11],
+            ([label, detail], f) =>
+              2 * padY + valueBox + rows(labels, label, f) + rows(details, detail, f) <= most,
+          );
+          const room = most - 2 * padY - valueBox;
+          const labelBox = Math.min(rows(labels, labelSize, factor), 0.6 * room);
+          const detailBox = Math.min(rows(details, detailSize, factor), room - labelBox);
+          const card = 2 * padY + valueBox + labelBox + detailBox;
+          items.forEach((item, i) => {
+            const x = 0.055 + i * (cw + gapX);
+            rect(x, y, cw, card, panel);
+            const text = { heading: false, valign: 'top' as const };
+            tx(item.value, x + padX, y + padY, inner, valueBox, valueSize, {
+              ...text,
+              bold: true,
+              color: color(accentText),
+              wrap: false,
+            });
+            tx(item.label, x + padX, y + padY + valueBox, inner, labelBox, labelSize, {
+              ...text,
+              bold: true,
+            });
+            if (item.detail)
+              tx(
+                item.detail,
+                x + padX,
+                y + padY + valueBox + labelBox,
+                inner,
+                detailBox,
+                detailSize,
+                { ...text, color: mutedInk },
+              );
+          });
+          y += card + gapY;
+        }
+        const aside = takeaways.length ? 0.31 : 0;
+        const chartW = 0.89 - (aside ? aside + gapX : 0),
+          nameBox = 0.045;
+        const table = drawChart({
+          x: 0.055 * w,
+          y: (y + nameBox) * h,
+          w: chartW * w,
+          h: (bottom - y - nameBox) * h,
+        });
+        if (table) {
+          // The slide's title says the point, so the chart says what it measures.
+          const { series, unit } = page.chart!;
+          const shown = series.length === 1 ? table.headers[series[0]] : table.name;
+          tx(
+            !unit || shown.includes(unit) ? shown : t(`${shown}（${unit}）`, `${shown} (${unit})`),
+            0.055,
+            y,
+            chartW,
+            nameBox,
+            14,
+            { bold: true, heading: false, color: mutedInk },
+          );
+        }
+        if (aside) {
+          const x = 0.945 - aside,
+            inner = aside - 2 * padX,
+            height = bottom - y;
+          rect(x, y, aside, height, panel);
+          list(
+            takeaways,
+            x + padX,
+            y + padY,
+            inner,
+            height - 2 * padY,
+            listSize([[takeaways, inner, height - 2 * padY]], 14, 20),
+            'middle',
+          );
+        }
         break;
       }
       case 'table': {
@@ -1105,33 +1241,38 @@ function layoutOnPage(
   const sourceNames = page.sources
     .map((id) => context.materials.find((m) => m.id === id)?.name)
     .filter(Boolean);
-  tx(
-    sourceNames.length
-      ? t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`)
-      : t('请核对内容与数据', 'Verify the content and data'),
-    footerX,
-    templateLayout ? templateLayout.footer : 0.925,
-    footerW,
-    0.035,
-    9,
-    { color: color(footerInk ?? readableOn(theme.background, '#647569')) },
-  );
-  tx(
-    `${index + 1} / ${total}`,
-    templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
-    templateLayout ? templateLayout.footer : 0.925,
-    0.085,
-    0.035,
-    10,
-    { align: 'right', ...(footerInk && { color: color(footerInk) }) },
-  );
+  const cited =
+    sourceNames.length > 0 &&
+    t(`来源：${sourceNames.join(' · ')}`, `Sources: ${sourceNames.join(' · ')}`);
+  const joins = theme.footer !== undefined;
+  const lastLine = joins
+    ? [theme.footer, cited].filter(Boolean).join(' · ')
+    : cited || t('请核对内容与数据', 'Verify the content and data');
+  if (lastLine)
+    tx(lastLine, footerX, templateLayout ? templateLayout.footer : 0.925, footerW, 0.035, 9, {
+      color: color(footerInk ?? readableOn(theme.background, '#647569')),
+    });
+  // The number of a slide among those that join says nothing about its place in the deck.
+  if (!joins)
+    tx(
+      `${index + 1} / ${total}`,
+      templateLayout ? templateLayout.title.x + templateLayout.title.w - 0.085 : 0.86,
+      templateLayout ? templateLayout.footer : 0.925,
+      0.085,
+      0.035,
+      10,
+      { align: 'right', ...(footerInk && { color: color(footerInk) }) },
+    );
   return {
     elements,
     problems,
-    notes: t(
-      `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
-      `${page.notes}
+    notes:
+      joins && !cited
+        ? page.notes
+        : t(
+            `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
+            `${page.notes}
 Sources: ${sourceNames.join('; ') || 'No sources cited. Verify the facts.'}`,
-    ),
+          ),
   };
 }

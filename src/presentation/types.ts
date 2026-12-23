@@ -66,7 +66,9 @@ export type SlideLayout =
   /** Opens a part of the deck: its number, the title and an optional subtitle. */
   | 'section'
   /** Two or three options as cards, from `columns`, one of them optionally `recommended`. */
-  | 'comparison';
+  | 'comparison'
+  /** Key figures as cards over a chart, with takeaways beside it. Only a redesign asks for it. */
+  | 'dashboard';
 export interface DeckSlide {
   arrangement?: Arrangement;
   background?: BackgroundFill;
@@ -109,6 +111,11 @@ export interface PresentationTheme {
   /** Title text colour (a template's title style); otherwise titles follow the theme. */
   titleInk?: string;
   /**
+   * The last line of slides that join a presentation: their neighbours' footer, or nothing.
+   * Without it, slides say their sources, a reminder to check them, and their number.
+   */
+  footer?: string;
+  /**
    * Where content goes when the deck is built inside a template, in fractions of the page: the
    * template's title and body area, and its title slide's title and subtitle with their text
    * colours (as the title slide shows them, e.g. white on a dark picture).
@@ -119,6 +126,12 @@ export interface PresentationTheme {
     /** The template's Section Header layout, for section slides. */
     section?: TemplatePlaceholders;
   };
+}
+/** A presentation's own colours as #RRGGBB: its accents in order, and its light and dark. */
+export interface ThemeColors {
+  accents: string[];
+  light: string;
+  dark: string;
 }
 /** A template layout's title and subtitle placeholders, in page fractions, and their colours. */
 export interface TemplatePlaceholders {
@@ -166,6 +179,12 @@ export interface PresentationSnapshot {
   size: PageSize | null;
   skipped: number;
 }
+/** What a read leaves out, for slides that are made again: their tables' cells, and the
+    presentation's own colours. */
+export interface SlideDetails {
+  tables: { slideId: string; shapeId: string; rows: string[][] }[];
+  colors?: ThemeColors;
+}
 export interface PresentationInsertTarget {
   slideIds: string[];
   size: PageSize | null;
@@ -210,8 +229,14 @@ export interface PresentationAccess {
     charts?: boolean;
   };
   read: (scope: 'selected' | 'all') => Promise<PresentationSnapshot>;
-  /** For a desktop workbench that can switch between open presentations. */
-  sameDocument?: (first: PresentationSnapshot, second: PresentationSnapshot) => boolean;
+  /** What the read of these slides left out, where this PowerPoint can say. */
+  details?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<SlideDetails>;
+  /** For a desktop workbench that can switch between open presentations: whether a read is of the
+      same one as another read, or as a place to insert. */
+  sameDocument?: (
+    read: PresentationSnapshot,
+    other: PresentationSnapshot | PresentationInsertTarget,
+  ) => boolean;
   /** A successful write may return a refreshed snapshot bound to the same target. */
   apply: (
     snapshot: PresentationSnapshot,

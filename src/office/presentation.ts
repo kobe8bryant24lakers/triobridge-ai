@@ -7,6 +7,7 @@ import type {
   PresentationSnapshot,
   ShapeState,
   SlideBackground,
+  SlideDetails,
 } from '../presentation/types';
 import {
   assertSnapshotUnchanged,
@@ -208,6 +209,58 @@ async function readPresentation(
     if (JSON.stringify(result).length > 150_000) throw new Error('所选页面内容过多，请缩小范围。');
     return result;
   });
+}
+
+const ACCENTS = ['Accent1', 'Accent2', 'Accent3', 'Accent4', 'Accent5', 'Accent6'] as const;
+
+/**
+ * What the read above leaves out, for slides that are made again: the cells of their tables, and
+ * the colours of their theme. What PowerPoint can't give is left out. Nothing is changed.
+ */
+async function readDetails(ids: string[]): Promise<SlideDetails> {
+  const tables: SlideDetails['tables'] = [];
+  await PowerPoint.run(async (ctx) => {
+    const slides = ids.map((id) => ctx.presentation.slides.getItem(id));
+    slides.forEach((slide) => slide.shapes.load('items/id,items/type'));
+    await ctx.sync();
+    const found = slides.flatMap((slide, i) =>
+      slide.shapes.items
+        .filter((shape) => shape.type === 'Table')
+        .map((shape) => ({ slideId: ids[i], shape })),
+    );
+    // One at a time, so a table that can't be read doesn't take the others with it.
+    for (const { slideId, shape } of found) {
+      try {
+        const table = shape.getTable();
+        table.load('values');
+        await ctx.sync();
+        tables.push({ slideId, shapeId: shape.id, rows: table.values });
+      } catch {
+        // The card says that this table wasn't carried over.
+      }
+    }
+  });
+  if (!supports('1.10')) return { tables };
+  try {
+    return await PowerPoint.run(async (ctx) => {
+      const scheme = ctx.presentation.slides.getItem(ids[0]).themeColorScheme;
+      const accents = ACCENTS.map((name) => scheme.getThemeColor(name));
+      const [light, dark] = (['Light1', 'Dark1'] as const).map((name) =>
+        scheme.getThemeColor(name),
+      );
+      await ctx.sync();
+      return {
+        tables,
+        colors: {
+          accents: accents.map(({ value }) => value),
+          light: light.value,
+          dark: dark.value,
+        },
+      };
+    });
+  } catch {
+    return { tables };
+  }
 }
 
 // Only More tools needs a reusable selection after Apply. A changed or unavailable
@@ -470,6 +523,9 @@ export function createPresentationAccess(): PresentationAccess {
       backup: Office.context.requirements.isSetSupported('CompressedFile', '1.1'),
     },
     read: (scope) => readPresentation(scope),
+    ...(supports('1.8') && {
+      details: (_read: PresentationSnapshot, ids: string[]) => readDetails(ids),
+    }),
     focus: async (id, shape) => {
       if (supports('1.5'))
         await PowerPoint.run(async (ctx) => {

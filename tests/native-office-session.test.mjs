@@ -349,6 +349,47 @@ test('a second slide edit requires a fresh token for the same document and selec
   }
 });
 
+test('a presentation is known again after another was in front', async () => {
+  let front = 'private-a.pptx';
+  const session = createOfficeSession('powerpoint', '.', {
+    run: async () => ({
+      guard: { doc: front },
+      snapshot: { scope: 'selected', slideIds: ['1'], slides: [{ id: '1' }] },
+    }),
+  });
+  const read = async (doc) => {
+    front = doc;
+    return (await session.invoke('presentation', { scope: 'selected' })).value.documentId;
+  };
+  const first = await read('private-a.pptx');
+  const other = await read('private-b.pptx');
+  assert.notEqual(other, first);
+  // Slides made from the first can still go into it.
+  assert.equal(await read('private-a.pptx'), first);
+  assert.equal(await read('private-b.pptx'), other);
+});
+
+test('a place to insert says which presentation it is in', async () => {
+  let front = 'private-a.pptx';
+  const session = createOfficeSession('powerpoint', '.', {
+    run: async (_root, { op }) => ({
+      guard: { doc: front },
+      ...(op === 'presentation'
+        ? { snapshot: { scope: 'selected', slideIds: ['1'], slides: [{ id: '1' }] } }
+        : { target: { slideIds: ['1'], size: { width: 960, height: 540 } } }),
+    }),
+  });
+  const read = (await session.invoke('presentation', { scope: 'selected' })).value;
+  const place = async () => (await session.invoke('presentationTarget')).value;
+  assert.equal((await place()).documentId, read.documentId);
+  // Slides of another presentation can have the same numbers.
+  front = 'private-b.pptx';
+  const other = await place();
+  assert.deepEqual(other.target.slideIds, ['1']);
+  assert.notEqual(other.documentId, read.documentId);
+  assert.equal(JSON.stringify(other).includes('private-'), false);
+});
+
 test('a selected insertion token pins one page and can never become an end insertion', async () => {
   const target = {
     slideIds: ['1', '2', '3', '4', '5'],
@@ -376,6 +417,48 @@ test('a selected insertion token pins one page and can never become an end inser
   delete target.afterSlideId;
   assert.equal((await session.invoke('presentationTarget', { position: 'selected' })).ok, false);
   session.close();
+});
+
+test('what a read left out is asked for the slides of that read, and leaves it as it was', async () => {
+  const calls = [];
+  const snapshot = {
+    scope: 'selected',
+    slides: [{ id: '2' }, { id: '3' }],
+    slideIds: ['1', '2', '3'],
+  };
+  const details = { tables: [{ slideId: '2', shapeId: '4', rows: [['季度', '营收']] }] };
+  const run = async (_root, q) => {
+    calls.push(q);
+    if (q.op === 'presentation') return { guard: ['deck.pptx'], snapshot };
+    if (q.op === 'presentationTarget') return { guard: ['deck.pptx'], target: { slideIds: ['2'] } };
+    if (q.op === 'presentationDetails') return details;
+    if (q.op === 'edit') return null;
+    assert.fail('nothing else may reach Office');
+  };
+  const session = createOfficeSession('powerpoint', '.', { run });
+  const { value: read } = await session.invoke('presentation', { scope: 'selected' });
+  const ask = (data) => session.invoke('presentationDetails', { token: read.token, ...data });
+  assert.deepEqual(await ask({ ids: ['2'] }), { ok: true, value: details });
+  assert.deepEqual(calls[1], {
+    host: 'powerpoint',
+    op: 'presentationDetails',
+    guard: ['deck.pptx'],
+    ids: ['2'],
+  });
+  // Only slides of that read, and no more than one request may make again.
+  for (const ids of [undefined, '2', [], ['1'], ['2', 'x'], ['2', '3', '2', '3', '2', '3']])
+    assert.equal((await ask({ ids })).ok, false);
+  const { value: target } = await session.invoke('presentationTarget');
+  assert.equal((await ask({ token: target.token, ids: ['2'] })).ok, false);
+  assert.equal((await ask({ token: 'gone', ids: ['2'] })).ok, false);
+  assert.equal(calls.filter(({ op }) => op === 'presentationDetails').length, 1);
+  // The read is still good for a change.
+  const proposal = { summary: '', changes: [] };
+  assert.equal((await session.invoke('edit', { token: read.token, proposal })).ok, true);
+  for (const host of ['word', 'excel']) {
+    const other = createOfficeSession(host, '.', { run });
+    assert.equal((await other.invoke('presentationDetails', { ids: ['2'] })).ok, false);
+  }
 });
 
 test('native slide insertion rejects edit snapshots, other hosts and invalid counts before writing', async () => {

@@ -60,6 +60,7 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
+import { REDESIGN_LIMITS, type Redesign } from '../../presentation/redesign';
 import { hasFigures, mayHaveFigures } from '../../presentation/text-data';
 import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
@@ -112,6 +113,7 @@ import {
   NO_CHART_DATA,
   chartSource,
   isTextReadError,
+  readRedesign,
   readSlides,
   slideSource,
   slidesLabel,
@@ -192,6 +194,10 @@ interface SlidesEntry {
   words: string;
   snapshot: PresentationSnapshot;
   pasted?: Material;
+}
+/** Slides made again: their words, the slides read on Send, and text pasted with them. */
+interface RedesignEntry extends DeckEntry {
+  redesign: Redesign;
 }
 /** A chart: its words, and its data: pasted, a file table's id, or the text it is taken from. */
 interface ChartEntry extends Omit<ChartSource, 'label'> {
@@ -359,11 +365,24 @@ export function Assistant({
   // A card works from the files attached now, and from text pasted with its request.
   const deckEntry = live?.card?.kind === 'deck' ? (live.card.entry as DeckEntry) : undefined;
   const slidesEntry = live?.card?.kind === 'slides' ? (live.card.entry as SlidesEntry) : undefined;
+  const redesignEntry =
+    live?.card?.kind === 'redesign' ? (live.card.entry as RedesignEntry) : undefined;
   const chartEntry = live?.card?.kind === 'chart' ? (live.card.entry as ChartEntry) : undefined;
-  const pastedWith = (deckEntry ?? slidesEntry)?.pasted;
+  const pastedWith = (deckEntry ?? slidesEntry ?? redesignEntry)?.pasted;
+  const madeAgain = redesignEntry?.redesign.source;
   const cardContext = useMemo(
-    () => (pastedWith ? { ...files, materials: [...files.materials, pastedWith] } : files),
-    [files, pastedWith],
+    () =>
+      pastedWith || madeAgain
+        ? {
+            ...files,
+            materials: [
+              ...(madeAgain ? [madeAgain] : []),
+              ...files.materials,
+              ...(pastedWith ? [pastedWith] : []),
+            ],
+          }
+        : files,
+    [files, pastedWith, madeAgain],
   );
   // PowerPoint's refusals worded for the box, which has no Read step. More tools, which has one,
   // gets the bridge as it is.
@@ -744,6 +763,7 @@ export function Assistant({
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
       if (routed.id === 'deck') startDeck(routed, words, typed);
       else if (routed.id === 'slides') await startSlides(routed, words, typed);
+      else if (routed.id === 'redesign') await startRedesign(routed, words, typed);
       else await startChart(routed, words, typed);
       return;
     }
@@ -1468,6 +1488,62 @@ export function Assistant({
   }
 
   /**
+   * 重做选中的页: reads the slides on Send (the selected ones, or those the words name) and opens
+   * a card that shows them made again. As for a change, a read that fails stays on the message.
+   */
+  async function startRedesign(task: TaskSpec, words: string, typed: boolean) {
+    const paste = pasted.trim() ? pasted : '';
+    operation.current = true;
+    setBusy('reading');
+    setNotice(undefined);
+    let read: Awaited<ReturnType<typeof readRedesign>> | undefined;
+    let error: string | undefined;
+    try {
+      read = await readRedesign(presentation, words, deckDesign.theme);
+    } catch (failure) {
+      error = officeError(failure);
+    } finally {
+      operation.current = false;
+      if (!disposed.current) setBusy('');
+    }
+    if (disposed.current) return;
+    const id = ++ids.current;
+    const entry: RedesignEntry | undefined = read && {
+      brief: words,
+      count: read.redesign.count ?? 1,
+      redesign: read.redesign,
+      ...(paste ? { pasted: pastedSource(paste) } : {}),
+    };
+    freezeLive();
+    setLive({
+      id,
+      task,
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: entry && { kind: 'redesign', entry },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: read?.label,
+          error,
+        },
+      ],
+    });
+    clearResult();
+    if (typed) setText('');
+    setActionId('default');
+    setFilesOpen(false);
+    setFilesError('');
+  }
+
+  /**
    * 做一份 PPT: a card that plans the deck from the words, with the page count read from them
    * (P2-1), the attached files, and pasted text as one more source.
    */
@@ -1812,6 +1888,11 @@ export function Assistant({
   // After a write the selection is let go: an edit then offers what still works without it.
   const options = live && writeOptions(live.task, bridge, snapshot.current, live.formulaTarget);
   const chips = task && hasResult ? chipsFor(task.id, bridge.host) : [];
+  // A change moves and rewords what a slide has. What it can't do, new layouts can.
+  const offerRedesign =
+    slidesEntry?.snapshot.scope === 'selected' &&
+    slidesEntry.snapshot.slides.length <= REDESIGN_LIMITS.slides &&
+    Boolean(cardStatus?.ready || cardStatus?.written);
   const denseSlides = slides?.flatMap((slide, index) =>
     slide.bullets.join('').length > DENSE_SLIDE ? [index + 1] : [],
   );
@@ -2107,6 +2188,18 @@ export function Assistant({
                     frame={pptFrame}
                   />
                 )}
+                {redesignEntry && (
+                  <DeckGenerator
+                    key={live.id}
+                    {...ppt.runtime}
+                    variant="card"
+                    entry={redesignEntry}
+                    handle={cardHandle}
+                    onStatus={setCardStatus}
+                    onEditCopy={editGenerated}
+                    frame={pptFrame}
+                  />
+                )}
                 {slidesEntry && (
                   <PresentationEdit
                     key={live.id}
@@ -2242,7 +2335,7 @@ export function Assistant({
                     }
                   />
                 )}
-                {chips.length > 0 && (
+                {(chips.length > 0 || offerRedesign) && (
                   <div
                     ref={chipRow}
                     className="assistant-chips"
@@ -2257,6 +2350,13 @@ export function Assistant({
                         onClick={() => void send({ taskId: 'refine', words: chip.text })}
                       />
                     ))}
+                    {offerRedesign && (
+                      <Chip
+                        label={t('用新版式重做', 'Redesign with new layouts')}
+                        disabled={active || !ready}
+                        onClick={() => redo('redesign')}
+                      />
+                    )}
                   </div>
                 )}
               </div>

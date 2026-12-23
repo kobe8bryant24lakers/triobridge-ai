@@ -14,7 +14,7 @@ import { A, P, child, element, nodes, base64, bytes64, OfficePackage, unpack } f
 import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette } from './design-themes';
-import { hasCjk, layoutSlide, sectionNumber, type SceneElement } from './slide-scene';
+import { chartLines, hasCjk, layoutSlide, sectionNumber, type SceneElement } from './slide-scene';
 import { buildInTemplate } from './template-build';
 import type { TemplateArt } from './template-art';
 
@@ -52,6 +52,7 @@ function validateTheme(theme: PresentationTheme, size: PageSize) {
       theme.frame?.section?.subtitleColor,
     ].some((s) => s !== undefined && !/^#[A-F\d]{6}$/i.test(s)) ||
     (theme.style !== undefined && !['classic', 'bold', 'minimal'].includes(theme.style)) ||
+    (theme.footer !== undefined && theme.footer.length > 300) ||
     !frameBoxes(theme).every(
       (b) =>
         [b.x, b.y, b.w, b.h].every((n) => Number.isFinite(n) && n >= 0) &&
@@ -84,6 +85,9 @@ export function addNativeChart(
       : data.series.every((s) => s.values.every((v) => v === null || Number.isInteger(v)))
         ? '#,##0'
         : '#,##0.00';
+  const shares = kind === 'pie' || kind === 'doughnut';
+  const lines = chartLines(theme);
+  const palette = chartPalette(theme).map(color);
   // The final export reconciles the chart cache and embedded workbook with these values.
   slide.addChart(
     type,
@@ -99,29 +103,30 @@ export function addNativeChart(
       valAxisLabelFontFace: font,
       valAxisLabelFontSize: 11,
       valAxisLabelFormatCode: numberFormat,
-      chartColors: chartPalette(theme).map(color),
+      // Given several, pptxgenjs paints every column of a lone series its own colour.
+      chartColors: shares || data.series.length > 1 ? palette : palette.slice(0, 1),
       catAxisLabelColor: color(theme.ink),
       valAxisLabelColor: color(theme.ink),
       dataLabelColor: color(theme.ink),
       legendColor: color(theme.ink),
-      showLegend: data.series.length > 1 || kind === 'pie' || kind === 'doughnut',
+      showLegend: data.series.length > 1 || shares,
       legendPos: 'b',
       legendFontFace: font,
       legendFontSize: 11,
       showTitle: false,
-      showPercent: kind === 'pie' || kind === 'doughnut',
+      showPercent: shares,
       showLabel: false,
       lineDataSymbol: 'circle',
       lineDataSymbolSize: 5,
       dataLabelFormatCode: numberFormat,
       dataLabelPosition: kind === 'line' ? 't' : undefined,
-      showValue: kind === 'pie' || kind === 'doughnut' ? false : data.categories.length <= 8,
+      showValue: !shares && data.categories.length <= 8,
       barDir: kind === 'bar' ? 'bar' : 'col',
       barGrouping: 'clustered',
       displayBlanksAs: 'gap',
-      catAxisLineColor: 'CFD9D1',
-      valAxisLineColor: 'CFD9D1',
-      valGridLine: { color: 'E2E8E1', size: 0.5 },
+      catAxisLineColor: lines.axis,
+      valAxisLineColor: lines.axis,
+      valGridLine: { color: lines.grid, size: 0.5 },
     },
   );
 }

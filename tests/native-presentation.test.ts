@@ -38,6 +38,56 @@ describe('native PowerPoint insertion targets', () => {
     ]);
   });
 
+  it('asks what a read left out by that read, for its own slides', async () => {
+    const snapshot: PresentationSnapshot = {
+      scope: 'selected',
+      slideIds: ['s1'],
+      size: null,
+      selectedShapeIds: [],
+      skipped: 1,
+      slides: [{ id: 's1', index: 0, title: '原页', shapes: [] }],
+    };
+    const details = { tables: [{ slideId: 's1', shapeId: '3', rows: [['a']] }] };
+    const native: NativeWorkbench = {
+      host: 'powerpoint',
+      model: vi.fn(),
+      cancel: vi.fn(),
+      office: vi.fn(async (action) => ({
+        ok: true,
+        value:
+          action === 'presentation' ? { token: 'read-1', documentId: 'deck', snapshot } : details,
+      })),
+    };
+    const access = createNativeBridge(native).presentation!;
+    const read = await access.read('selected');
+    expect(await access.details!(read, ['s1'])).toBe(details);
+    expect(native.office).toHaveBeenLastCalledWith('presentationDetails', {
+      token: 'read-1',
+      ids: ['s1'],
+    });
+  });
+
+  it('tells whether a place to insert is in the presentation a read was of', async () => {
+    const places = ['deck-a', 'deck-b', undefined];
+    const native: NativeWorkbench = {
+      host: 'powerpoint',
+      model: vi.fn(),
+      cancel: vi.fn(),
+      office: vi.fn(async (action) => ({
+        ok: true,
+        value:
+          action === 'presentation'
+            ? { token: 'read-1', documentId: 'deck-a', snapshot: { slides: [], slideIds: ['s1'] } }
+            : { token: 'place', documentId: places.shift(), target: { slideIds: ['s1'] } },
+      })),
+    };
+    const access = createNativeBridge(native).presentation!;
+    const read = await access.read('selected');
+    const same = [];
+    while (places.length) same.push(access.sameDocument!(read, await access.prepareInsert()));
+    expect(same).toEqual([true, false, false]);
+  });
+
   it('keeps editing snapshot tokens separate from append targets', async () => {
     const snapshot: PresentationSnapshot = {
       scope: 'selected',

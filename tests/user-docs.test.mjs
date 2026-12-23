@@ -349,9 +349,19 @@ test('the READMEs teach the request box, not the retired screens', () => {
   }
 });
 
+test('the READMEs and the homepage name what PowerPoint starts from, in both languages', () => {
+  for (const [file, names] of [
+    ['README.md', ['Make a deck', 'Change selected slides', 'Redesign selected slides', 'Chart']],
+    ['docs/index.html', ['Make a deck', 'Redesign selected slides']],
+    ['README.zh-CN.md', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
+    ['docs/zh-CN.html', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
+  ])
+    for (const name of names) assert.ok(read(file).includes(name), `${file} should name "${name}"`);
+});
+
 test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   const doc = read('docs/POWERPOINT.md');
-  for (const term of ['做一份 PPT…', '修改选中的页', '数据图表', '更多工具']) {
+  for (const term of ['做一份 PPT…', '修改选中的页', '重做选中的页', '数据图表', '更多工具']) {
     assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
   }
   for (const term of ['素材生成', '编辑现有', '生成预览']) {

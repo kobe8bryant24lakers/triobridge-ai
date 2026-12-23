@@ -274,6 +274,8 @@ export function refineExample(kind: CardKind | TaskSpec['output'] = 'text'): str
       return t('要怎么改？例如：第 3 页换成对比', 'e.g. make slide 3 a comparison');
     case 'slides':
       return t('要怎么改？例如：标题再短一点', 'e.g. make the title shorter');
+    case 'redesign':
+      return t('要怎么改？例如：拆成两页', 'e.g. split it into two slides');
     case 'chart':
       return t('要怎么改？例如：换成折线图', 'e.g. make it a line chart');
     default:
@@ -311,6 +313,11 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
       return t(
         '例如：标题改短，先写结论',
         'Example: Shorten the titles and lead with the conclusion.',
+      );
+    case 'redesign':
+      return t(
+        '例如：做成数据看板，或拆成两页',
+        'Example: Make it a dashboard, or split it into two slides.',
       );
     case 'chart':
       return t('例如：按月份比较各区域销售额', 'Example: Compare sales by region and month.');

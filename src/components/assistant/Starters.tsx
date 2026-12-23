@@ -4,6 +4,7 @@ import { assistantTasks } from '../../core/tasks';
 import type { HostKind, TaskSpec } from '../../core/types';
 import {
   BulletList,
+  DesignIdeas,
   FilePenLine,
   FileTable,
   Formula,
@@ -43,6 +44,7 @@ function hostStarters(host: HostKind, language: UiLanguage): Starter[] {
     return [
       { taskId: 'deck', send: false },
       { taskId: 'slides', send: false },
+      { taskId: 'redesign', send: false },
     ];
   if (host === 'excel')
     return [
@@ -69,10 +71,11 @@ function hostStarters(host: HostKind, language: UiLanguage): Starter[] {
 
 /**
  * A starter's words: its action's name, with … when it waits for the request to be typed.
- * 修改选中的页 works on what is selected, so it reads as a whole sentence without one.
+ * 修改选中的页 and 重做选中的页 work on what is selected, so they read as whole sentences
+ * without one.
  */
 export function starterLabel(task: TaskSpec, waits: boolean): string {
-  return waits && task.id !== 'slides' ? `${task.label}…` : task.label;
+  return waits && !['slides', 'redesign'].includes(task.id) ? `${task.label}…` : task.label;
 }
 
 const ICONS: Record<string, Icon> = {
@@ -87,6 +90,7 @@ const ICONS: Record<string, Icon> = {
   table: TableAdd,
   deck: Slides,
   slides: SlideEdit,
+  redesign: DesignIdeas,
   chat: MessageCircle,
 };
 

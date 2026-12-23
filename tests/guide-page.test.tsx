@@ -81,7 +81,7 @@ describe('the guide', () => {
   it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
     render(<GuidePage />);
     const text = document.body.textContent ?? '';
-    for (const name of ['「做一份 PPT」', '「修改选中的页」', '「更多工具…」'])
+    for (const name of ['「做一份 PPT」', '「修改选中的页」', '「重做选中的页」', '「更多工具…」'])
       expect(text).toContain(name);
     expect(text).not.toMatch(/PPT 工作模式|素材生成|选择任务并生成预览/);
   });
@@ -90,7 +90,12 @@ describe('the guide', () => {
     setUiLanguage('en');
     render(<GuidePage />);
     const text = document.body.textContent ?? '';
-    for (const name of ['Make a deck', 'Change selected slides', 'More tools…'])
+    for (const name of [
+      'Make a deck',
+      'Change selected slides',
+      'Redesign selected slides',
+      'More tools…',
+    ])
       expect(text).toContain(name);
     expect(text).not.toMatch(/choose a task and generate a preview/);
   });

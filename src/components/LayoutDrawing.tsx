@@ -102,6 +102,17 @@ const DRAWINGS: Record<SlideLayout, ReactNode> = {
       <path className="layout-drawing__grid" d="M4.5 8.2h23M4.5 11.8h23M12.2 4.5v11M19.8 4.5v11" />
     </>
   ),
+  dashboard: (
+    <>
+      <rect className="layout-drawing__fill" x="4.5" y="3.5" width="6.4" height="4" rx="1" />
+      <rect className="layout-drawing__fill" x="12.8" y="3.5" width="6.4" height="4" rx="1" />
+      <rect className="layout-drawing__fill" x="21.1" y="3.5" width="6.4" height="4" rx="1" />
+      {bar(5.5, 3)}
+      {bar(10.5, 4.5)}
+      {bar(15.5, 6)}
+      <path className="layout-drawing__text" d="M21.1 11.5h6.4M21.1 14.5h5" />
+    </>
+  ),
   closing: (
     <>
       <rect className="layout-drawing__tint" x=".5" y=".5" width="31" height="19" rx="1.5" />

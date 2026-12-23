@@ -7,13 +7,25 @@ import { titleFit } from '../presentation/slide-scene';
 import type { DeckContent, DeckSlide } from '../presentation/types';
 import { figureList } from './workbench/figure-notes';
 
-/** `stray` gives the figures of a slide's data that the text they came from doesn't have. */
-export function deckFindings(deck: DeckContent, stray?: (slide: DeckSlide) => string[]) {
+/**
+ * `stray` gives the figures of a slide's data that the text they came from doesn't have. Slides
+ * made again are `sourced`: from the slides they were.
+ */
+export function deckFindings(
+  deck: DeckContent,
+  stray?: (slide: DeckSlide) => string[],
+  sourced = false,
+) {
   const seen = new Set<string>();
   return deck.slides.flatMap((slide, index) => {
     const reasons: string[] = [];
     // Agenda and section slides name parts of the deck; they make no claim to source.
-    if (!slide.sources.length && slide.layout !== 'agenda' && slide.layout !== 'section')
+    if (
+      !sourced &&
+      !slide.sources.length &&
+      slide.layout !== 'agenda' &&
+      slide.layout !== 'section'
+    )
       reasons.push(t('补上依据或核实来源', 'Check the source for this claim'));
     // Titles get two lines; only one that would still need shrinking at 24 pt is flagged.
     if (titleFit(slide.title, 0.89 * WIDE.width).overflow)
@@ -49,16 +61,18 @@ export function deckFindings(deck: DeckContent, stray?: (slide: DeckSlide) => st
 export function DeckReview({
   deck,
   stray,
+  sourced,
   busy,
   onSelect,
 }: {
   deck: DeckContent;
   stray?: (slide: DeckSlide) => string[];
+  sourced?: boolean;
   busy: boolean;
   onSelect: (n: number) => void;
 }) {
   const [open, setOpen] = useState(false),
-    items = deckFindings(deck, stray);
+    items = deckFindings(deck, stray, sourced);
   return (
     <div className="deck-review">
       <button

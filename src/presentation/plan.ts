@@ -15,10 +15,12 @@ import type {
   SlideLayout,
 } from './types';
 
+/** The layouts a plan can choose. A dashboard is made from a slide that exists. */
+export type PlanLayout = Exclude<SlideLayout, 'dashboard'>;
 /** One planned slide: the message it carries, how it is laid out and what it draws on. */
 export interface PlanSlide {
   title: string;
-  layout: SlideLayout;
+  layout: PlanLayout;
   points: string[];
   tableId?: string;
   imageId?: string;
@@ -49,7 +51,7 @@ export const PLAN_LIMITS = {
   point: 100,
 };
 const slideName = (index: number) => t(`第 ${index + 1} 页`, `Slide ${index + 1}`);
-const TEXT_LAYOUTS: SlideLayout[] = [
+const TEXT_LAYOUTS: PlanLayout[] = [
   'cover',
   'agenda',
   'section',
@@ -87,7 +89,7 @@ export function layoutSupport(context: MaterialContext): LayoutSupport {
 }
 
 /** Layouts a plan can use with these materials, in the order the deck layouts are listed. */
-export function supportedLayouts(support: LayoutSupport): SlideLayout[] {
+export function supportedLayouts(support: LayoutSupport): PlanLayout[] {
   return [
     ...TEXT_LAYOUTS,
     ...(support.chart.length ? (['chart'] as const) : []),
@@ -120,10 +122,11 @@ export function parsePlan(raw: string, context: MaterialContext, count: number):
       fields(s, ['title', 'layout', 'points', 'tableId', 'imageId', 'sources'], name);
       if (
         typeof s.layout !== 'string' ||
-        !Object.prototype.hasOwnProperty.call(LAYOUT_LABELS, s.layout)
+        !Object.prototype.hasOwnProperty.call(LAYOUT_LABELS, s.layout) ||
+        s.layout === 'dashboard'
       )
         throw new Error(t(`${name}的版式不支持。`, `${name} uses an unsupported layout.`));
-      const layout = s.layout as SlideLayout;
+      const layout = s.layout as PlanLayout;
       const pointLabel = t(`${name}要点`, `${name} points`);
       const sourceLabel = t(`${name}来源`, `${name} sources`);
       const result: PlanSlide = {
@@ -353,8 +356,8 @@ export function applyPlan(deck: DeckContent, plan: DeckPlan): DeckContent {
   };
 }
 
-const DEMO_FLOW: SlideLayout[] = ['bullets', 'twoColumn', 'metrics', 'process'];
-function demoCopy(layout: SlideLayout): { title: string; points: string[] } {
+const DEMO_FLOW: PlanLayout[] = ['bullets', 'twoColumn', 'metrics', 'process'];
+function demoCopy(layout: PlanLayout): { title: string; points: string[] } {
   switch (layout) {
     case 'cover':
       return {
