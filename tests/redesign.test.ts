@@ -239,6 +239,26 @@ describe('asking for a redesign', () => {
     expect(exact).toContain(deckSystem(2).slice(0, 60));
   });
 
+  it('makes each of several slides again, in order, unless asked to merge them', () => {
+    const second = { ...dense, id: 's5', index: 4 };
+    const both = (words: string) => {
+      const redesign = of(words, details, [dense, second]);
+      return { redesign, prompt: system(redesignMessages(contextOf(redesign), words, redesign)) };
+    };
+    expect(both('').prompt).toContain('2–6 页');
+    expect(both('').prompt).toContain('每一页原页分别重做，保持原来的顺序，除非要求合并');
+    expect(both('合并成一页').prompt).toContain('恰好 1 页');
+    expect(both('每页都拆成两页').redesign.count).toBe(4);
+    expect(both('把这两页各拆成 3 页').redesign.count).toBe(6);
+    expect(both('拆成 3 页').redesign.count).toBe(3);
+    setUiLanguage('en');
+    expect(both('split each into two slides').redesign.count).toBe(4);
+    expect(both('').prompt).toContain('2 to 6 slides');
+    expect(both('').prompt).toContain('Redesign each original on its own');
+    // One slide is told nothing of this.
+    expect(system(redesignMessages(contextOf(), '', of()))).not.toContain('each original');
+  });
+
   it('asks for charts of figures in words only when there are some', () => {
     const plain = redesignOf(
       read([{ ...dense, shapes: [shape('a', '优化跨团队协作流程', [40, 100, 200, 40])] }]),

@@ -182,7 +182,7 @@ const REDESIGN_EN = new RegExp(
 // Split over several slides, a new layout, cards or a dashboard. A new deck may ask for these too,
 // so they come after its rule.
 const SPLIT = new RegExp(
-  `(?:^|[^部])[拆分](?:成|为|到|开成)?\\s*(?:${NUMBER_ZH}|几|多)\\s*[页张]|\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\b(?:into|across|over)\\s+(?:two|three|four|five|several|\\d+)\\b(?!\\s+(?:columns?|bullets?|points?|parts?|lines?|rows?|boxes)\\b)`,
+  `(?:^|[^部])[拆分](?:成|为|到|开成)?\\s*(?:${NUMBER_ZH}|几|多)\\s*[页张](?!图)|\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\b(?:into|across|over)\\s+(?:two|three|four|five|several|\\d+)\\b(?!\\s+(?:columns?|bullets?|points?|parts?|lines?|rows?|boxes)\\b)`,
   'i',
 );
 const NEW_LAYOUT =
@@ -190,7 +190,7 @@ const NEW_LAYOUT =
 const DASHBOARD =
   /(?:做成|改成|变成|换成|转成|改为|变为|做一?[个张])[^，。,；;]{0,8}(?:看板|仪表[盘板]|dashboard)|\b(?:make|build|create|turn|convert)\b[^.,;]{0,40}?\ban?\s+(?:[\w-]+\s+){0,2}dashboard\b/i;
 const CARDS =
-  /(?:加|做|用|换|改|放)[^，。,；;]{0,6}卡片|\b(?:add|use|with|into)\b[^.,;]{0,24}?\bcards?\b/i;
+  /(?:加|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b[^.,;]{0,24}?\bcards?\b/i;
 const CROWDED =
   /(?:页|幻灯片|内容|版面|排版)[^，。,；;]{0,4}(?:太|过于|有点|比较|这么|那么)(?:拥挤|挤|密集|密|满|乱)|\bless\s+(?:crowded|dense|busy|cluttered)\b|\bslides?\s+(?:is|are|looks?|feels?)\s+(?:too|very|so|a bit)\s+(?:crowded|dense|busy|cluttered|full|messy)\b/i;
 

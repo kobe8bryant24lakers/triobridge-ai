@@ -172,7 +172,9 @@ export function redesignOf(
   });
   if (!said.length) throw new Error(NOTHING_TO_REDESIGN);
   const last = slides.reduce((a, b) => (b.index > a.index ? b : a));
-  const asked = redesignCount(words);
+  // 每页拆成两页 is two for each.
+  const asked =
+    (redesignCount(words) ?? 0) * (/各|分别|每|\beach\b/i.test(words) ? slides.length : 1);
   return {
     read: snapshot,
     source: {
@@ -191,7 +193,7 @@ export function redesignOf(
       footer: (slides.length === 1 && slideFooter(slides[0], size)) || '',
     },
     ...(size && { size }),
-    count: asked && Math.min(asked, REDESIGN_LIMITS.pages),
+    count: asked ? Math.min(asked, REDESIGN_LIMITS.pages) : undefined,
     most: Math.min(slides.length * REDESIGN_LIMITS.perSlide, REDESIGN_LIMITS.pages),
   };
 }
@@ -212,18 +214,33 @@ function pagesFor({ count, most }: Redesign, reply?: RedesignReply) {
   return { exact: undefined, most: Math.min(more, REDESIGN_LIMITS.pages) };
 }
 
-function rules(exact: number | undefined): string {
+function rules(exact: number | undefined, originals: number): string {
+  // Several slides are several points; one may take what it needs.
+  const [zh, en] = exact
+    ? [
+        '按要求的页数拆分或合并，每页讲一个重点，重要的在前。',
+        'Split or merge to the number of slides asked for, one point per slide, the most important first.',
+      ]
+    : originals > 1
+      ? [
+          '每一页原页分别重做，保持原来的顺序，除非要求合并；某一页讲不完时再拆开，每页讲一个重点。',
+          'Redesign each original on its own, in the same order, unless asked to merge them. Split one only when it holds too much, one point per slide.',
+        ]
+      : [
+          '一页能清楚讲完就只做一页；讲不完时按信息层次拆开，每页讲一个重点，重要的在前，不为凑页数拆分。',
+          'Make one slide when it can say everything clearly. Otherwise split by topic, one point per slide, the most important first; never split just to fill slides.',
+        ];
   return t(
     `\n这次是重做已有的幻灯片，不是写新的演示稿。request.slides 是原页：objects 是页面上的文字，带位置、大小和字号（单位为磅），位置相近的文字属于同一组，例如数值和它的名称；原页上的表格在 id 为 slides 的素材里。
 只用原页、request.instruction 和其他素材里的内容。原页的结论和每一个数字、单位、时间都要保留在页面上，照原文写，不换算、不估算、不合计；重复的内容只写一次；排不下的说明文字放进 notes，数字不要只放在 notes。
-${exact ? '按要求的页数拆分或合并，每页讲一个重点，重要的在前。' : '一页能清楚讲完就只做一页；讲不完时按信息层次拆开，每页讲一个重点，重要的在前，不为凑页数拆分。'}
+${zh}
 title 写这一页的结论；原标题已经说出结论就沿用。不使用 cover、closing、agenda、section。
 文字使用原页的语言，除非要求另有说明。
 可以比较或随时间变化的数字画成图表，原页文字里的数字也一样。既有关键数字又有图表数据时用 dashboard 放在同一页：metrics 2–4 项（说明不超过 20 个汉字或 35 个英文字符，可以省略），chart 与 chart 版式相同，可选 bullets 最多 3 条，每条不超过 30 个汉字或 50 个英文字符。没有图表数据时用 metrics、comparison、process、twoColumn 等最合适的版式，尽量不用 bullets。
 页码、日期、页脚和“请核对”之类的提示不要写进页面。sources 只填其他素材的 ID，不填 slides。`,
     `\nThis time, redesign slides that exist instead of writing a new deck. request.slides holds the originals: objects are the text on each slide with its position, size and font size in points; text that stands close together belongs together, such as a figure and its label. Tables on the originals are in the material with id slides.
 Use only what is on the originals, in request.instruction and in the other materials. Keep the original's conclusion and every number, unit and date on the slides, as written: never convert, estimate or add up. Write repeated content once. Wording that does not fit goes into notes, but never put a number only in notes.
-${exact ? 'Split or merge to the number of slides asked for, one point per slide, the most important first.' : 'Make one slide when it can say everything clearly. Otherwise split by topic, one point per slide, the most important first; never split just to fill slides.'}
+${en}
 The title states the slide's point; keep the original title if it already does. Do not use cover, closing, agenda or section.
 Write in the language of the originals unless the request says otherwise.
 Turn numbers that compare or change over time into a chart, numbers in the originals' text too. When there are both key figures and data for a chart, put them on one slide with dashboard: 2–4 metrics (detail up to about 20 Chinese or 35 English characters, optional), chart as in the chart layout, and optional bullets, at most 3 of up to about 30 Chinese or 50 English characters. Without data for a chart, use the layout that fits best, such as metrics, comparison, process or twoColumn, and avoid bullets where you can.
@@ -248,8 +265,8 @@ export function redesignMessages(
         material.id === SLIDES_SOURCE ? { ...material, text: '' } : material,
       ),
     },
-    (exact ? deckSystem(exact) : deckSystem(1, most)) +
-      rules(exact) +
+    (exact ? deckSystem(exact) : deckSystem(reply ? 1 : redesign.slides.length, most)) +
+      rules(exact, redesign.slides.length) +
       textTablesRuleFor(context, brief, reply?.said ?? ''),
     { ...(instruction && { instruction }), slides: redesign.slides },
   );

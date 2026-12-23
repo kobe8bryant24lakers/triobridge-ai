@@ -655,7 +655,9 @@ export function DeckGenerator({
     const instruction = words.trim();
     if (!draft || !usedContext || outdated || busy || !instruction) return;
     await run(
-      t('根据对话调整整套 PPT', 'Refining the deck'),
+      redesign
+        ? t('按要求修改重做的页', 'Refining the slides')
+        : t('根据对话调整整套 PPT', 'Refining the deck'),
       async (signal) => {
         const current = JSON.stringify(draft);
         const pages = draft.slides.length;
@@ -728,8 +730,8 @@ export function DeckGenerator({
     if (now && !host.sameDocument!(read, now))
       throw new Error(
         t(
-          '当前演示稿已切换，没有插入。请回到原来的演示稿后再试。',
-          'Another presentation is in front, so nothing was inserted. Go back to the original one and try again.',
+          '当前演示稿已切换或另存，没有插入。请回到原来的演示稿再试，或在按钮旁的菜单中选择其他位置。',
+          'Another presentation is in front, or this one was saved under a new name, so nothing was inserted. Go back to the original and try again, or choose another place from the menu beside the button.',
         ),
       );
     if (!target.slideIds.includes(after.id))
@@ -1246,7 +1248,7 @@ export function DeckGenerator({
         <p className="field-help">
           {t(
             '沿用原页的字体、颜色和页面尺寸。',
-            'Uses the original’s fonts, colours and page size.',
+            'Uses the original’s fonts, colors and page size.',
           )}
         </p>
       )}

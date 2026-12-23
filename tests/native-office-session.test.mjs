@@ -349,6 +349,26 @@ test('a second slide edit requires a fresh token for the same document and selec
   }
 });
 
+test('a presentation is known again after another was in front', async () => {
+  let front = 'private-a.pptx';
+  const session = createOfficeSession('powerpoint', '.', {
+    run: async () => ({
+      guard: { doc: front },
+      snapshot: { scope: 'selected', slideIds: ['1'], slides: [{ id: '1' }] },
+    }),
+  });
+  const read = async (doc) => {
+    front = doc;
+    return (await session.invoke('presentation', { scope: 'selected' })).value.documentId;
+  };
+  const first = await read('private-a.pptx');
+  const other = await read('private-b.pptx');
+  assert.notEqual(other, first);
+  // Slides made from the first can still go into it.
+  assert.equal(await read('private-a.pptx'), first);
+  assert.equal(await read('private-b.pptx'), other);
+});
+
 test('a selected insertion token pins one page and can never become an end insertion', async () => {
   const target = {
     slideIds: ['1', '2', '3', '4', '5'],

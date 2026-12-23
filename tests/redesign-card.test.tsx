@@ -140,6 +140,7 @@ function renderCard(
   const request = vi.fn<PresentationRuntime['request']>();
   responses.forEach((response) => request.mockResolvedValueOnce(response));
   const errors = vi.fn();
+  const labels: string[] = [];
   const onStatus = vi.fn<(status: CardStatus) => void>();
   const handle = createRef<CardHandle>();
   const context = { materials: [from.source], includeImages: false };
@@ -152,7 +153,8 @@ function renderCard(
       modelStamp="model"
       request={request}
       notify={vi.fn()}
-      run={async (_label, work) => {
+      run={async (label, work) => {
+        labels.push(label);
         try {
           await work(new AbortController().signal);
         } catch (error) {
@@ -165,7 +167,7 @@ function renderCard(
       onStatus={onStatus}
     />,
   );
-  return { request, errors, onStatus, handle, access, context, from };
+  return { request, errors, labels, onStatus, handle, access, context, from };
 }
 const card = () => screen.findByRole('region', { name: '重做的页' });
 const systemOf = (messages: ChatMessage[]) => String(messages[0].content);
@@ -257,7 +259,7 @@ describe('the card for slides made again', () => {
     await card();
     await userEvent.click(screen.getByRole('button', { name: INSERT }));
     await waitFor(() => expect(errors).toHaveBeenCalledTimes(1));
-    expect(errors.mock.calls[0][0]).toContain('当前演示稿已切换');
+    expect(errors.mock.calls[0][0]).toContain('当前演示稿已切换或另存，没有插入');
     expect(access.insert).not.toHaveBeenCalled();
     // Back in the first one, it goes in. A selection that can't be read doesn't stop it.
     vi.mocked(access.read).mockResolvedValueOnce(snapshot);
@@ -280,11 +282,14 @@ describe('the card for slides made again', () => {
 
   it('says when every figure was kept, in English too', async () => {
     act(() => setUiLanguage('en'));
-    renderCard([reply(slide('Growth'))]);
+    const { labels, handle } = renderCard([reply(slide('Growth')), reply(slide('Growth'))]);
     const shown = within(await screen.findByRole('region', { name: 'Redesigned slides' }));
     expect(shown.getByText('All 4 figures kept')).toBeInTheDocument();
     expect(screen.getByText('The original stays; later slides move down.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Insert after slide 4' })).toBeEnabled();
+    // While it waits it speaks of slides, not of a deck.
+    await act(() => handle.current!.reply('Shorter title'));
+    expect(labels).toEqual(['Redesigning the slides', 'Refining the slides']);
   });
 
   it('takes another number of slides from a reply, and keeps one in view', async () => {

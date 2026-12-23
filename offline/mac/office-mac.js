@@ -705,7 +705,7 @@ function pptDetails(a, q) {
   const slideIds = pptSlideIds(doc);
   if (q.ids.some((id) => !slideIds.includes(id))) fail(SLIDE_DELETED);
   for (const id of q.ids) {
-    const { shapes } = doc.slides[slideIds.indexOf(id)];
+    const shapes = doc.slides[slideIds.indexOf(id)].shapes;
     for (let k = 0; k < shapes.length; k++) {
       const shape = shapes[k];
       if (optional(() => shape.hasTable(), false) !== true) continue;

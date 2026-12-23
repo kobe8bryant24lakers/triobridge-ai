@@ -168,7 +168,7 @@ for (const language of ['zh-CN', 'en'] as const)
           say(
             language,
             '沿用原页的字体、颜色和页面尺寸。',
-            'Uses the original’s fonts, colours and page size.',
+            'Uses the original’s fonts, colors and page size.',
           ),
         ),
       ).toBeVisible();

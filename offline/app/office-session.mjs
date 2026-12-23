@@ -67,13 +67,18 @@ export function createOfficeSession(
     targets.set(token, entry);
     return token;
   }
-  let lastPresentation;
+  // Each presentation read has an id of its own, and keeps it while others come to the front. The
+  // page can tell whether two reads were of the same one, and learns nothing else about it.
+  const presentations = [];
   function bindPresentation(guard, snapshot) {
-    if (!lastPresentation || !isDeepStrictEqual(lastPresentation.guard, guard))
-      lastPresentation = { guard, id: randomUUID() };
+    let read = presentations.find((one) => isDeepStrictEqual(one.guard, guard));
+    if (!read) {
+      read = { guard, id: randomUUID() };
+      if (presentations.push(read) > 32) presentations.shift();
+    }
     return {
       token: remember({ guard, snapshot, kind: 'presentation' }),
-      documentId: lastPresentation.id,
+      documentId: read.id,
       snapshot,
     };
   }
