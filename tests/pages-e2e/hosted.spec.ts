@@ -86,8 +86,8 @@ test('publishes only the public site, with no hosted application, manifest, inst
     expect((await request.get(path)).status()).toBe(404);
 });
 for (const path of ['', 'zh-CN.html']) {
-  const page_ = path || 'the English page';
-  test(`the arches stand on one line, and swipe on a phone, on ${page_}`, async ({ page }) => {
+  const name = path || 'the English page';
+  test(`the arches stand on one line, and swipe on a phone, on ${name}`, async ({ page }) => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await page.goto(path);
     const arcade = page.locator('.arcade');
@@ -113,28 +113,33 @@ for (const path of ['', 'zh-CN.html']) {
     for (const margin of margins) expect(margin).toBeGreaterThanOrEqual(0);
     expect(margins[1]).toBeLessThan(40);
   });
-  test(`the arches draw themselves once and leave everything in place on ${page_}`, async ({
+  test(`the arches draw themselves once and leave everything in place on ${name}`, async ({
     page,
   }) => {
     await page.emulateMedia({ reducedMotion: 'no-preference' });
     await page.goto(path);
-    const running = await page.evaluate(async () => {
-      const all = document.getAnimations();
-      for (const animation of all) animation.finish();
-      await new Promise(requestAnimationFrame);
-      return [all.length, document.getAnimations().length];
+    const moving = [
+      ['.rim path', 'draw', 'stroke-dashoffset', '0px'],
+      ['.inside', 'appear', 'opacity', '1'],
+      ['.piece', 'rise', 'opacity', '1'],
+    ];
+    for (const [part, motion] of moving)
+      for (const one of await page.locator(part).all())
+        await expect(one).toHaveCSS('animation-name', motion);
+    // Each plays once, and what it leaves behind is the page as drawn.
+    await page.evaluate(() => {
+      for (const animation of document.getAnimations()) animation.finish();
     });
-    expect(running[0]).toBeGreaterThan(8);
-    expect(running[1]).toBe(0);
-    for (const part of await page.locator('.piece, .inside').all())
-      await expect(part).toHaveCSS('opacity', '1');
-    for (const line of await page.locator('.rim path').all())
-      await expect(line).toHaveCSS('stroke-dashoffset', '0px');
+    await expect.poll(() => page.evaluate(() => document.getAnimations().length)).toBe(0);
+    for (const [part, , property, value] of moving)
+      for (const one of await page.locator(part).all())
+        await expect(one).toHaveCSS(property, value);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.reload();
-    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
+    for (const [part] of moving)
+      for (const one of await page.locator(part).all())
+        await expect(one).toHaveCSS('animation-name', 'none');
   });
-  test(`${page_} loads nothing from elsewhere, and every picture`, async ({ page, baseURL }) => {
+  test(`${name} loads nothing from elsewhere, and every picture`, async ({ page, baseURL }) => {
     const elsewhere: string[] = [];
     const failed: string[] = [];
     page.on('request', (request) => {

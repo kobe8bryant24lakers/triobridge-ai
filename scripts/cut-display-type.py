@@ -1,4 +1,4 @@
-"""Cuts the website's display type to the characters its headings use, about 25 kB in all.
+"""Cuts the website's display type to the characters its headings use, about 21 kB in all.
 
 Run it after changing a heading on docs/zh-CN.html; tests/pages.test.mjs says when that is needed.
 The Latin half covers all of ASCII and needs no new cut for English headings.
