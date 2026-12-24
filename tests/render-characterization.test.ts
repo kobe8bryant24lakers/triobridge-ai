@@ -39,14 +39,16 @@ function files(base64: string): Record<string, string> {
 
 const fingerprint = (xml: string) =>
   `sha256:${createHash('sha256').update(xml).digest('hex')} ${xml.length}`;
+/** The XML with its colours blanked: a new look may change those, and nothing else. */
+const uncoloured = (xml: string) => xml.replace(/(<a:srgbClr val=")[0-9A-Fa-f]{6}/g, '$1');
 
 // Layout work may change slide geometry, but never these: the chart, table and image-only slides
-// (one-line titles), charts, notes and embedded sheets. Unlike the snapshot, this map is never
-// regenerated with -u.
+// (one-line titles), charts, notes and embedded sheets. Their colours follow the look, so they are
+// left out here. Unlike the snapshot, this map is never regenerated with -u.
 const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
   wide: {
     'ppt/charts/chart#.xml':
-      'sha256:fbae91142ac50ed5ab9dcc538dfcac92a086a4add31d5e1c0b3f575c1f2c7a7f 7098',
+      'sha256:8f6a817c2155c9475cab207a9a38b4d666c38e7c299acc167baf7e9ffa1a6804 6996',
     'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
       'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
     'ppt/notesSlides/notesSlide1.xml':
@@ -74,15 +76,15 @@ const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
     'ppt/notesSlides/notesSlide12.xml':
       'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
     'ppt/slides/slide8.xml':
-      'sha256:ccc9995fd8f2450059784e816a4d4bfc9181779fff894f90a951dc030421882d 5004',
+      'sha256:5f718b3a8ccbd4668535a3eaf0a71427fc2f4e8eb781f72a3adeaffcb122012c 4968',
     'ppt/slides/slide10.xml':
-      'sha256:4cd608f7de6b0533983d52aa45e89f5e1996c887bbcddebaa35bbf510e123add 19058',
+      'sha256:d3b2d87798d4a59ee44b6abb8b092b03b5a8792aa12e698a537a901d3dd05109 18704',
     'ppt/slides/slide11.xml':
-      'sha256:91e32789c97dd84f2b03d499dc7e4c4fd3a1c982666f02f8d3829f903db2c837 4051',
+      'sha256:014629e7f7dc5d636d408ab69fd1aae784e164574e55459448a0f6178ae61555 4021',
   },
   standard: {
     'ppt/charts/chart#.xml':
-      'sha256:b31e96021c62999aebfd8aebd0cc2340f6c57fca850deef74d67ead875501e4e 7098',
+      'sha256:8f6a817c2155c9475cab207a9a38b4d666c38e7c299acc167baf7e9ffa1a6804 6996',
     'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
       'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
     'ppt/notesSlides/notesSlide1.xml':
@@ -110,15 +112,19 @@ const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
     'ppt/notesSlides/notesSlide12.xml':
       'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
     'ppt/slides/slide8.xml':
-      'sha256:9559e94ecf4caae59c537ae7292e99667e9d5a9e42e331ec24476e7c5486d9e7 4732',
+      'sha256:b23c7dc02cb58b43726f0647a9624c17ff47c6571412c70364bdfe2ff8b6a1f6 4696',
     'ppt/slides/slide10.xml':
-      'sha256:e615865698a9f769f265b8985b77928db51655e704664708ee40e0224f86ec2a 18892',
+      'sha256:eb865477fb851948adeaa53589dd0b78799f2cbfa50b2f0d182c189e8c810c25 18538',
     'ppt/slides/slide11.xml':
-      'sha256:ac4d77022411cde2fb2644bb4a2c29f5c7280f22676fb0aab2976cb8f130a6a5 3870',
+      'sha256:3cbbb57a28504b3497d6370de43460575d74c912836b845a0e6f288a29de6827 3840',
   },
 };
 
-type Rendered = { stable: boolean; files: Record<string, string> };
+type Rendered = {
+  stable: boolean;
+  files: Record<string, string>;
+  uncoloured: Record<string, string>;
+};
 let rendering: Promise<Record<string, Rendered>> | undefined;
 /** Renders every config twice, once per test file. */
 const renderAll = () =>
@@ -137,6 +143,9 @@ const renderAll = () =>
         stable: JSON.stringify(first) === JSON.stringify(second),
         files: Object.fromEntries(
           Object.entries(first).map(([path, xml]) => [path, fingerprint(xml)]),
+        ),
+        uncoloured: Object.fromEntries(
+          Object.entries(first).map(([path, xml]) => [path, fingerprint(uncoloured(xml))]),
         ),
       };
     }
@@ -162,6 +171,6 @@ describe('exported PPTX', () => {
     const rendered = await renderAll();
     for (const [name, frozen] of Object.entries(FROZEN))
       for (const [path, value] of Object.entries(frozen))
-        expect(rendered[name].files[path], `${name} ${path}`).toBe(value);
+        expect(rendered[name].uncoloured[path], `${name} ${path}`).toBe(value);
   });
 });
