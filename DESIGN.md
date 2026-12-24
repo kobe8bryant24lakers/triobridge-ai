@@ -399,6 +399,17 @@ The page itself has no card. On its ground sit the starters, the live result, th
 
 In Word and Excel, only a formula asks before writing: when its target cell already holds a formula or value, and always for 填充到下方…. The native dialog is an Office dialog: its title asks the action as a question (写入公式？), and its buttons sit on the right, 返回检查 then 确认写入. It shows the named target and before/after content (目标当前内容, 即将写入的结果). Comparison regions have 100px minimum and 260px maximum heights, reduced to a 170px maximum in narrow panes. Their `tabIndex=0` and the `brand` focus ring make scrollable content reachable from the keyboard. The dialog initially focuses “返回检查”, cycles through its focus targets, and restores focus to what opened it on close: the main write button, or the split button's toggle when the write came from its menu, including WebKit where mouse clicks do not focus buttons. Busy and error states govern the action buttons. The ways to write (the formula's single cell or a column fill) appear as a 写入方式 radio group after the comparison, with the column fill chosen for 填充到下方…, each with its detail and warning beneath its label; the checked radio joins the focus cycle. PowerPoint's slide structure changes ask inside the card's footer instead (see PowerPoint cards).
 
+## The website
+
+The homepage ([docs/index.html](docs/index.html), [docs/zh-CN.html](docs/zh-CN.html), [docs/site.css](docs/site.css)) wears the same porcelain, with room to show it ([design](docs/superpowers/specs/2026-12-24-product-pages-design.md)). It is light only, has no script and loads nothing from other sites.
+
+- **The arches** are its one ornament: the icon's three, as wide as the page, with one app's real result in each. A double line, 3px and 1px, runs around them and under them, and returns above the downloads and the footer.
+- **Type.** Headings are in TrioBridge Display, cut from Source Serif 4 and Noto Serif SC. After changing a Chinese heading, run `scripts/cut-display-type.py`; a test says when a character is missing. Everything else is in the system font.
+- **Colour** is the brand on `#fcfdff`, with the Excel chapter on solid brand and the downloads on a night of `#14205a`. No other hue, and none of the hosts' colours.
+- **Pictures** show the real interface or slides from the app's own renderer, over the guides' fictional workshop, in the page's language. A caption says that they are fictional.
+- **Motion** happens once: the arches draw themselves and the cards rise. With reduced motion everything is simply there.
+- Both languages keep one structure, and `tests/pages.test.mjs` compares them.
+
 ## Do's and Don'ts
 
 ### Do:

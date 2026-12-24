@@ -11,32 +11,47 @@
     />
     <title>TrioBridge AI — Features and installation guide</title>
     <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link
+      rel="preload"
+      href="./assets/fonts/display-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="./site.css" />
     <link rel="alternate" hreflang="en" href="./" />
     <link rel="alternate" hreflang="zh-CN" href="./zh-CN.html" />
     <link rel="alternate" hreflang="x-default" href="./" />
   </head>
   <body>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" />
+      </symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14" /></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24">
+        <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" />
+      </symbol>
+    </svg>
     <a class="skip-link" href="#main">Skip to main content</a>
     <header class="site-header">
       <div class="header-inner wrap">
         <a class="brand" href="#top" aria-label="TrioBridge AI home">
           <img src="./assets/icon.svg" width="36" height="36" alt="" />
-          <span
-            ><strong>TrioBridge <span>AI</span></strong
-            ><small>三桥 AI</small></span
-          >
+          <span><strong>TrioBridge AI</strong><small>三桥 AI</small></span>
         </a>
         <nav class="primary-nav" aria-label="Main navigation">
           <a href="#features">Features</a>
-          <a href="#install">Install</a>
           <a href="#guide">Guide</a>
+          <a href="#install">Install</a>
           <a href="#compatibility">Compatibility</a>
         </nav>
         <a class="header-link" href="https://github.com/kobe8bryant24lakers/triobridge-ai"
-          >GitHub
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path d="M6 18 18 6M8 6h10v10" /></svg
+          >GitHub<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
         ></a>
         <nav class="language-switch" aria-label="Language">
           <a href="./index.html" lang="en" hreflang="en" aria-current="page">English</a
@@ -47,481 +62,470 @@
 
     <main id="main">
       <section class="hero" id="top" aria-labelledby="hero-title">
-        <div class="hero-grid wrap">
-          <div class="hero-copy">
-            <h1 id="hero-title">Connect Office<br /><em>to your AI models</em></h1>
+        <div class="hero-copy wrap">
+          <h1 id="hero-title">Connect Office <span>to your AI models</span></h1>
+          <div class="hero-aside">
             <p class="hero-description">
               Select a passage, a table, or slides, and say what you need in one box. Check the
               result, then write it into your file.
             </p>
             <div class="actions">
               <a class="button primary" href="#install"
-                ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                  <path
-                    d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                  /></svg
-                >Download and install</a
+                ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Download and
+                install</a
               >
               <a class="text-link" href="#guide"
-                >View workbench<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
+                >See how it works<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
               ></a>
             </div>
             <p class="hero-note">
-              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                <rect x="3" y="4" width="18" height="13" rx="2" />
-                <path d="M8 21h8m-4-4v4" /></svg
-              >Mac and Windows<span aria-hidden="true">·</span
-              ><a href="#compatibility">Office requirements</a>
+              Mac and Windows <span aria-hidden="true">·</span>
+              <a href="#compatibility">Office requirements</a>
             </p>
           </div>
-          <fieldset class="showcase">
-            <legend class="sr-only">Preview an Office app</legend>
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-word"
-              aria-describedby="word-caption"
-              checked
-            />
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-excel"
-              aria-describedby="excel-caption"
-            />
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-powerpoint"
-              aria-describedby="powerpoint-caption"
-            />
-            <div class="studio" aria-hidden="true">
-              <div class="desk-grid"></div>
-              <img
-                class="model word-model"
-                src="./assets/office-word.webp"
-                width="856"
-                height="628"
-                alt=""
-                fetchpriority="high"
-              />
-              <img
-                class="model excel-model"
-                src="./assets/office-excel.webp"
-                width="866"
-                height="588"
-                alt=""
-              />
-              <img
-                class="model powerpoint-model"
-                src="./assets/office-powerpoint.webp"
-                width="878"
-                height="600"
-                alt=""
-              />
-            </div>
-            <div class="model-controls">
-              <label for="show-word">Word</label>
-              <label for="show-excel">Excel</label>
-              <label for="show-powerpoint">PowerPoint</label>
-            </div>
-            <p class="model-captions">
-              <a id="word-caption" href="#word"
-                >Ask for a rewrite in Word<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-              <a id="excel-caption" href="#excel"
-                >Ask for a formula in Excel<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-              <a id="powerpoint-caption" href="#powerpoint"
-                >Ask for a deck in PowerPoint<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-            </p>
-          </fieldset>
         </div>
-      </section>
-      <div class="hero-principles wrap" role="group" aria-label="How it works">
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path
-              d="m13.5 6.5 4 4M16 4l-3 3m7 1-3 3M6.5 12.5l5 5m-2.5-7.5 5.5 5.5-2 2a4 4 0 0 1-5.5-5.5l2-2ZM7.5 16.5 4 20"
-            /></svg
-          ><strong>Your own models</strong
-          ><span>DeepSeek, Qwen, OpenAI, Claude, OpenRouter, or a model on your computer</span>
-        </p>
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path
-              d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3M8 10h8m-8 4h5"
-            /></svg
-          ><strong>Visible context</strong
-          ><span>Each message shows what it read from your file</span>
-        </p>
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <rect x="3" y="3" width="18" height="18" rx="4" />
-            <path d="m7.5 12 3 3 6-6" /></svg
-          ><strong>Check, then write</strong
-          ><span>Review the card, write in one click, and undo in Office</span>
-        </p>
-      </div>
 
-      <section class="section wrap" id="features" aria-labelledby="features-title">
-        <div class="section-heading">
-          <h2 id="features-title">One box for your words,<br />tables, and slides</h2>
+        <ul class="arcade" aria-label="What it does in each app">
+          <li class="bay bay-word">
+            <a href="#word">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <div class="paper">
+                      <b>Writing workshop recap</b>
+                      <mark
+                        >The writing workshop ran three sessions with 18, 24 and 30 attendees. We
+                        collected 50 feedback forms. Next time, we will allow more time for group
+                        practice and send review materials afterward.</mark
+                      >
+                    </div>
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 410">
+                  <path pathLength="1" d="M0 410V200a200 200 0 0 1 400 0v210" />
+                  <path pathLength="1" d="M10 410V200a190 190 0 0 1 380 0v210" />
+                </svg>
+                <img
+                  class="piece"
+                  src="./assets/word-card-en.webp"
+                  width="792"
+                  height="532"
+                  alt=""
+                  fetchpriority="high"
+                />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">Word</strong>
+                <span
+                  >Rewrite a passage and check every
+                  <span class="keep"
+                    >change<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+          <li class="bay bay-excel">
+            <a href="#excel">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <div class="cells">
+                      <i></i><i>A</i><i>B</i><i></i><i></i><b>Session</b><b>Attendance</b
+                      ><b>Forms</b><i>2</i><span>Session 1</span><span>18</span><span>12</span
+                      ><i>3</i><span>Session 2</span><span>24</span><span>16</span><i>4</i
+                      ><span>Session 3</span><span>30</span><span>22</span><i>5</i><span></span
+                      ><span></span><span></span><i>6</i><span>Total</span
+                      ><span class="target"></span><span></span><i>7</i><span></span><span></span
+                      ><span></span>
+                    </div>
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 486">
+                  <path pathLength="1" d="M0 486V200a200 200 0 0 1 400 0v286" />
+                  <path pathLength="1" d="M10 486V200a190 190 0 0 1 380 0v286" />
+                </svg>
+                <img
+                  class="piece"
+                  src="./assets/excel-card-en.webp"
+                  width="792"
+                  height="364"
+                  alt=""
+                />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">Excel</strong>
+                <span
+                  >Ask for a formula and see where it
+                  <span class="keep"
+                    >goes<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+          <li class="bay bay-powerpoint">
+            <a href="#powerpoint">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <img
+                      class="behind"
+                      src="./assets/slide-before-en.webp"
+                      width="1200"
+                      height="675"
+                      alt=""
+                    />
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 356">
+                  <path pathLength="1" d="M0 356V200a200 200 0 0 1 400 0v156" />
+                  <path pathLength="1" d="M10 356V200a190 190 0 0 1 380 0v156" />
+                </svg>
+                <img
+                  class="piece"
+                  src="./assets/slide-after-en.webp"
+                  width="1440"
+                  height="810"
+                  alt=""
+                />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">PowerPoint</strong>
+                <span
+                  >Turn a crowded slide into a clear
+                  <span class="keep"
+                    >one<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <dl class="principles wrap">
+        <div>
+          <dt class="display">Your own models</dt>
+          <dd>DeepSeek, Qwen, OpenAI, Claude, OpenRouter, or a model on your computer</dd>
+        </div>
+        <div>
+          <dt class="display">Visible context</dt>
+          <dd>Each message shows what it read from your file</dd>
+        </div>
+        <div>
+          <dt class="display">Check, then write</dt>
+          <dd>Review the card, write in one click, and undo in Office</dd>
+        </div>
+      </dl>
+
+      <section class="features" id="features" aria-labelledby="features-title">
+        <div class="section-heading wrap">
+          <h2 id="features-title">One box for your words, tables, and slides</h2>
           <p>
             Type what you need, or start from a suggestion. Auto picks the action from your words
             and your selection, and all three apps share one model setup. The workbench follows
             Office’s light or dark theme.
           </p>
         </div>
-        <div class="feature-columns">
-          <article class="feature" id="word">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                  <path d="M14 2v6h6M8 13h8M8 17h8" /></svg
-              ></span>
+
+        <article class="chapter chapter-word" id="word">
+          <div class="chapter-inner wrap">
+            <div class="chapter-copy">
               <h3>Word</h3>
+              <p class="chapter-lead">Turn your text into the next draft</p>
+              <dl class="abilities">
+                <div>
+                  <dt>Rewrite</dt>
+                  <dd>Ask for clearer or shorter text, and review it as tracked changes</dd>
+                </div>
+                <div>
+                  <dt>Summarize</dt>
+                  <dd>Get the key points, one sentence, or just the action items</dd>
+                </div>
+                <div>
+                  <dt>Translate</dt>
+                  <dd>Preserve terminology, numbers, and structure</dd>
+                </div>
+                <div>
+                  <dt>Draft</dt>
+                  <dd>Say who it is for and what it needs, and get a first draft</dd>
+                </div>
+                <div>
+                  <dt>Reports</dt>
+                  <dd>Add your files, agree an outline, and cite each section’s sources</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>Check, then write.</strong> Accept or reject each change in a rewrite, and a
+                check on this device lists any numbers it lost or added. Replace the selection or
+                insert at the cursor; Undo in Word reverses it, and headings, lists, and tables stay
+                editable.
+              </p>
             </div>
-            <p class="feature-intro">Turn your text into the next draft</p>
-            <ul class="feature-list">
-              <li>
-                <strong>Rewrite</strong
-                ><span>Ask for clearer or shorter text, and review it as tracked changes</span>
-              </li>
-              <li>
-                <strong>Summarize</strong
-                ><span>Get the key points, one sentence, or just the action items</span>
-              </li>
-              <li>
-                <strong>Translate</strong><span>Preserve terminology, numbers, and structure</span>
-              </li>
-              <li>
-                <strong>Draft</strong
-                ><span>Say who it is for and what it needs, and get a first draft</span>
-              </li>
-              <li>
-                <strong>Reports</strong
-                ><span>Add your files, agree an outline, and cite each section’s sources</span>
-              </li>
-            </ul>
-            <p class="writeback">
-              <strong>Check, then write</strong>Accept or reject each change in a rewrite, and a
-              check on this device lists any numbers it lost or added. Replace the selection or
-              insert at the cursor; Undo in Word reverses it, and headings, lists, and tables stay
-              editable.
-            </p>
-          </article>
-          <article class="feature" id="excel">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <path d="M3 9h18M9 3v18M15 9v12M3 15h18" /></svg
-              ></span>
+            <figure class="scene">
+              <div class="stage">
+                <div class="paper" aria-hidden="true">
+                  <b>Writing workshop recap</b>
+                  <p>
+                    Three 90-minute sessions for colleagues in every team, on rewriting, summaries
+                    and report structure.
+                  </p>
+                  <p>
+                    <mark
+                      >The writing workshop ran three sessions with 18, 24 and 30 attendees. We
+                      collected 50 feedback forms. Next time, we will allow more time for group
+                      practice and send review materials afterward.</mark
+                    >
+                  </p>
+                  <p>The next date and room are still open and need a word with each team first.</p>
+                </div>
+                <img
+                  class="pane"
+                  src="./assets/word-pane-en.webp"
+                  width="840"
+                  height="1280"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The TrioBridge AI pane in Word: a request to make a passage more concise and keep every figure, and a card with the draft as two tracked changes, a note that all 4 figures were kept, and a Replace selection button."
+                />
+              </div>
+              <figcaption>Actual interface, fictional text and reply</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="chapter chapter-excel" id="excel">
+          <div class="chapter-inner wrap">
+            <figure class="scene">
+              <div class="stage">
+                <div class="cells" aria-hidden="true">
+                  <i></i><i>A</i><i>B</i><i>C</i><i>1</i><b>Session</b><b>Attendance</b
+                  ><b>Feedback forms</b><i>2</i><span>Session 1</span><span>18</span><span>12</span
+                  ><i>3</i><span>Session 2</span><span>24</span><span>16</span><i>4</i
+                  ><span>Session 3</span><span>30</span><span>22</span><i>5</i><span></span
+                  ><span></span><span></span><i>6</i><span>Total</span><span class="target"></span
+                  ><span></span><i>7</i><span></span><span></span><span></span><i>8</i><span></span
+                  ><span></span><span></span><i>9</i><span></span><span></span><span></span>
+                </div>
+                <img
+                  class="pane"
+                  src="./assets/excel-pane-en.webp"
+                  width="840"
+                  height="1120"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The TrioBridge AI pane in Excel: a request to total the attendance of three sessions, and a card with the target cell B6, the formula =SUM(B2:B4), and a button to write it to Sessions!B6."
+                />
+              </div>
+              <figcaption>Actual interface, fictional data and reply</figcaption>
+            </figure>
+            <div class="chapter-copy">
               <h3>Excel</h3>
+              <p class="chapter-lead">Understand your data and calculations</p>
+              <dl class="abilities">
+                <div>
+                  <dt>Formulas</dt>
+                  <dd>Ask for one in the selected cell, then write it or fill the column</dd>
+                </div>
+                <div>
+                  <dt>Explain</dt>
+                  <dd>Understand functions, references, and calculations</dd>
+                </div>
+                <div>
+                  <dt>Analyze</dt>
+                  <dd>Explore trends, anomalies, and possible next steps</dd>
+                </div>
+                <div>
+                  <dt>Tables</dt>
+                  <dd>Describe a sheet and get fitted columns, a totals row, and dropdowns</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>Check the target.</strong> The card names the cell a formula goes to. An
+                empty cell is written at once; a filled cell or a fill down asks first. A new sheet
+                leaves the current one as it is.
+              </p>
             </div>
-            <p class="feature-intro">Understand your data and calculations</p>
-            <ul class="feature-list">
-              <li>
-                <strong>Formulas</strong
-                ><span>Ask for one in the selected cell, then write it or fill the column</span>
-              </li>
-              <li>
-                <strong>Explain</strong
-                ><span>Understand functions, references, and calculations</span>
-              </li>
-              <li>
-                <strong>Analyze</strong
-                ><span>Explore trends, anomalies, and possible next steps</span>
-              </li>
-              <li>
-                <strong>Tables</strong
-                ><span>Describe a sheet and get fitted columns, a totals row, and dropdowns</span>
-              </li>
-            </ul>
-            <p class="writeback">
-              <strong>Check the target</strong>The card names the cell a formula goes to. An empty
-              cell is written at once; a filled cell or a fill down asks first. A new sheet leaves
-              the current one as it is.
-            </p>
-          </article>
-          <article class="feature" id="powerpoint">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M2 3h20M4 3v13h16V3M12 16v5M8 21l4-5 4 5M8 7h8M8 11h5" /></svg
-              ></span>
+          </div>
+        </article>
+
+        <article class="chapter chapter-powerpoint" id="powerpoint">
+          <div class="chapter-inner wrap">
+            <div class="chapter-copy">
               <h3>PowerPoint</h3>
+              <p class="chapter-lead">Make a deck, or improve the slides you select</p>
+              <dl class="abilities">
+                <div>
+                  <dt>Decks</dt>
+                  <dd>Plan the slides from your request and files, then build an editable deck</dd>
+                </div>
+                <div>
+                  <dt>Templates and styles</dt>
+                  <dd>
+                    Build inside your company template, or pick a classic, bold or minimal style
+                  </dd>
+                </div>
+                <div>
+                  <dt>Selected slides</dt>
+                  <dd>Ask for changes to the slides you select, and choose which to apply</dd>
+                </div>
+                <div>
+                  <dt>Redesign selected slides</dt>
+                  <dd>
+                    Give a crowded slide a new layout with cards and a chart, next to the original
+                  </dd>
+                </div>
+                <div>
+                  <dt>Native charts</dt>
+                  <dd>
+                    Write the figures, or take them from a slide, a file or a table, and edit the
+                    chart in PowerPoint
+                  </dd>
+                </div>
+                <div>
+                  <dt>More tools</dt>
+                  <dd>Page tools, a working copy, and the chart tool when you want them</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>Check, then add.</strong> Page through the preview and edit titles, text,
+                and notes, then add the slides to the open presentation. Reordering, adding,
+                splitting, or deleting slides asks first.
+              </p>
             </div>
-            <p class="feature-intro">Make a deck, or improve the slides you select</p>
-            <ul class="feature-list">
-              <li>
-                <strong>Decks</strong
-                ><span
-                  >Plan the slides from your request and files, then build an editable deck</span
-                >
-              </li>
-              <li>
-                <strong>Templates and styles</strong
-                ><span
-                  >Build inside your company template, or pick a classic, bold or minimal
-                  style</span
-                >
-              </li>
-              <li>
-                <strong>Selected slides</strong
-                ><span>Ask for changes to the slides you select, and choose which to apply</span>
-              </li>
-              <li>
-                <strong>Redesign selected slides</strong
-                ><span
-                  >Give a crowded slide a new layout with cards and a chart, next to the
-                  original</span
-                >
-              </li>
-              <li>
-                <strong>Native charts</strong
-                ><span
-                  >Write the figures, or take them from a slide, a file or a table, and edit the
-                  chart in PowerPoint</span
-                >
-              </li>
-              <li>
-                <strong>More tools</strong
-                ><span>Page tools, a working copy, and the chart tool when you want them</span>
-              </li>
-            </ul>
-            <p class="writeback">
-              <strong>Check, then add</strong>Page through the preview and edit titles, text, and
-              notes, then add the slides to the open presentation. Reordering, adding, splitting, or
-              deleting slides asks first.
-            </p>
-          </article>
-          <article class="feature" id="ask">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M4 5h16v11H10l-5 4V5Z" />
-                  <path d="M8 9h8M8 12.5h5" /></svg
-              ></span>
+            <div class="redesign">
+              <figure class="before">
+                <img
+                  src="./assets/slide-before-en.webp"
+                  width="1200"
+                  height="675"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The original slide: three totals, a table, and five lines of text in small type."
+                />
+                <figcaption>Before</figcaption>
+              </figure>
+              <figure class="after">
+                <img
+                  src="./assets/slide-after-en.webp"
+                  width="1440"
+                  height="810"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The redesigned slide: a headline, three totals on cards, a column chart of attendees and forms by session, and two takeaways."
+                />
+                <figcaption>After, with the same figures and a chart you can edit</figcaption>
+              </figure>
+            </div>
+            <figure class="deck">
+              <figcaption>
+                <strong>Make a deck</strong> “Make a 4-slide recap of the writing workshop for the
+                team meeting.”
+              </figcaption>
+              <div class="deck-row">
+                <img
+                  src="./assets/deck-1-en.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Slide 1, the cover: Writing workshop recap"
+                />
+                <img
+                  src="./assets/deck-2-en.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Slide 2: Each session drew more people, with 18, 24 and 30 on cards"
+                />
+                <img
+                  src="./assets/deck-3-en.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Slide 3: Next time, more group practice, in three points"
+                />
+                <img
+                  src="./assets/deck-4-en.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Slide 4, the close: Next step, set the date and places"
+                />
+              </div>
+            </figure>
+          </div>
+        </article>
+
+        <article class="chapter chapter-ask" id="ask">
+          <div class="chapter-inner wrap">
+            <figure class="scene">
+              <img
+                class="pane"
+                src="./assets/ask-pane-en.webp"
+                width="840"
+                height="1440"
+                loading="lazy"
+                decoding="async"
+                alt="A conversation in the pane: a question about the selected passage, an answer with two points, and a follow-up answered in one sentence."
+              />
+            </figure>
+            <div class="chapter-copy">
               <h3>Ask and follow up</h3>
+              <p class="chapter-lead">
+                In all three apps, ask about your work or just talk it through
+              </p>
+              <dl class="abilities">
+                <div>
+                  <dt>Ask</dt>
+                  <dd>
+                    Ask about the selected text, cells, or slides; answers leave your file as it is
+                  </dd>
+                </div>
+                <div>
+                  <dt>Chat</dt>
+                  <dd>Talk with your model without reading the document</dd>
+                </div>
+                <div>
+                  <dt>Follow up</dt>
+                  <dd>Keep asking: earlier questions and answers go with each follow-up</dd>
+                </div>
+              </dl>
             </div>
-            <p class="feature-intro">
-              In all three apps, ask about your work or just talk it through
-            </p>
-            <ul class="feature-list">
-              <li>
-                <strong>Ask</strong
-                ><span
-                  >Ask about the selected text, cells, or slides; answers leave your file as it
-                  is</span
-                >
-              </li>
-              <li>
-                <strong>Chat</strong><span>Talk with your model without reading the document</span>
-              </li>
-              <li>
-                <strong>Follow up</strong
-                ><span>Keep asking: earlier questions and answers go with each follow-up</span>
-              </li>
-            </ul>
-          </article>
-        </div>
+          </div>
+        </article>
       </section>
 
-      <section class="install-section" id="install" aria-labelledby="install-title">
-        <div class="section wrap">
+      <section id="guide" class="guide" aria-labelledby="guide-title">
+        <div class="wrap">
           <div class="section-heading">
-            <h2 id="install-title">Download and install</h2>
-            <p>
-              Choose your system and processor. The workbench runs on your computer, and the model
-              you connect can run there too, or online. It starts in Simplified Chinese: switch to
-              English with the language button in the top bar, or in the ⋯ menu of the task pane.
+            <h2 id="guide-title">From selection to result</h2>
+            <p class="guide-download">
+              <a class="text-link" href="./assets/TrioBridge-AI-User-Guide-en.pptx" download
+                ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Download the
+                illustrated user guide</a
+              >
+              <span>PowerPoint · 35 slides · English</span>
             </p>
           </div>
-          <div class="platforms">
-            <article class="download-block" aria-labelledby="install-windows">
-              <h3 id="install-windows">Windows</h3>
-              <p class="platform-hint">
-                Check System type in Settings → System → About. Intel and AMD PCs use x64.
-              </p>
-              <div class="download-actions">
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-x64.zip"
-                  >Windows x64<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-arm64.zip"
-                  >Windows ARM64<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-              </div>
-              <details class="installation-steps">
-                <summary aria-label="Windows installation steps">
-                  Installation steps<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M5 12h14m-7-7v14" />
-                  </svg>
-                </summary>
-                <p>
-                  Save your documents, quit all three Office apps, extract the ZIP, and double-click
-                  <code>Install.cmd</code>. Start Office normally under the same Windows account. On
-                  the 三桥 AI ribbon, choose 打开侧边栏 for the task pane or 打开独立窗口 for a
-                  separate window.
-                </p>
-              </details>
-            </article>
-            <article class="download-block" aria-labelledby="install-mac">
-              <h3 id="install-mac">Mac</h3>
-              <p class="platform-hint">
-                Open About This Mac in the Apple menu. M-series Macs use the Apple silicon download.
-              </p>
-              <div class="download-actions">
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-arm64.zip"
-                  >Mac · Apple silicon<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-x64.zip"
-                  >Mac · Intel<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-              </div>
-              <details class="installation-steps">
-                <summary aria-label="Mac installation steps">
-                  Installation steps<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M5 12h14m-7-7v14" />
-                  </svg>
-                </summary>
-                <p>
-                  Extract the ZIP and double-click <code>Install.command</code>. In the Word, Excel,
-                  or PowerPoint app menu, choose Services → 打开三桥 AI. On first use macOS may stop
-                  that entry, and then the workbench: each time, open System Settings → Privacy
-                  &amp; Security, choose Open Anyway, and try again. macOS may also ask permission
-                  to control the Office app.
-                </p>
-                <p>
-                  To add the optional task pane, quit Office, run
-                  <code>Enable-Embedded-Taskpane.command</code>, and trust the local certificate
-                  when prompted. Reopen Office and select 三桥 AI（本机共享） under My Add-ins. If
-                  the Home tab shows Open TrioBridge AI, use it to reopen the pane.
-                </p>
-              </details>
-            </article>
-          </div>
-        </div>
-      </section>
-      <section id="guide" class="section wrap" aria-labelledby="guide-title">
-        <div class="section-heading">
-          <h2 id="guide-title">From selection to result</h2>
-          <div class="guide-download">
-            <a class="text-link" href="./assets/TrioBridge-AI-User-Guide-en.pptx" download
-              ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                <path
-                  d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                /></svg
-              >Download the illustrated user guide</a
-            >
-            <span>PowerPoint · 35 slides · English</span>
-          </div>
-        </div>
-        <div class="guide-layout">
-          <figure class="workbench-figure">
-            <a
-              class="screenshot-link"
-              href="./assets/workbench-en.png"
-              aria-label="View the full workbench screenshot"
-            >
+          <figure class="workbench">
+            <a href="./assets/workbench-en.webp" aria-label="View the full workbench screenshot">
               <img
-                src="./assets/workbench-en.png"
-                width="1440"
-                height="877"
+                src="./assets/workbench-en.webp"
+                width="2304"
+                height="1404"
                 loading="lazy"
                 decoding="async"
                 alt="The TrioBridge AI window for Word: a request to make a passage more concise, marked Rewrite and showing the 192-character selection it read; below it, a card with the rewrite as tracked changes, a check that names the figure it changed, and Replace selection; then the box, ready for the next change."
               />
               <span class="zoom-mark"
-                ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                  <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" /></svg
+                ><svg class="icon" aria-hidden="true"><use href="#i-full" /></svg
               ></span>
             </a>
-            <figcaption>
-              <span>Actual workbench</span><span>Fictional text and reply</span>
-            </figcaption>
+            <figcaption>Actual workbench, fictional text and reply</figcaption>
           </figure>
-          <ol class="workflow-steps">
+          <ol class="steps">
             <li>
               <h3>Connect a model</h3>
               <p>
@@ -560,67 +564,146 @@
           </ol>
         </div>
       </section>
-      <section
-        id="compatibility"
-        class="section wrap privacy-section"
-        aria-labelledby="compatibility-title"
-      >
-        <div class="privacy-heading">
-          <h2 id="compatibility-title">System and model requirements</h2>
+
+      <section class="install" id="install" aria-labelledby="install-title">
+        <div class="wrap">
+          <div class="section-heading">
+            <h2 id="install-title">Download and install</h2>
+            <p>
+              Choose your system and processor. The workbench runs on your computer, and the model
+              you connect can run there too, or online. It starts in Simplified Chinese: switch to
+              English with the language button in the top bar, or in the ⋯ menu of the task pane.
+            </p>
+          </div>
+          <div class="platforms">
+            <article class="platform" aria-labelledby="install-windows">
+              <h3 id="install-windows">Windows</h3>
+              <p class="platform-hint">
+                Check System type in Settings → System → About. Intel and AMD PCs use x64.
+              </p>
+              <div class="actions">
+                <a
+                  class="button primary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-x64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Windows x64</a
+                >
+                <a
+                  class="button secondary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-arm64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Windows ARM64</a
+                >
+              </div>
+              <details>
+                <summary aria-label="Windows installation steps">
+                  Installation steps<svg class="icon" aria-hidden="true">
+                    <use href="#i-plus" />
+                  </svg>
+                </summary>
+                <p>
+                  Save your documents, quit all three Office apps, extract the ZIP, and double-click
+                  <code>Install.cmd</code>. Start Office normally under the same Windows account. On
+                  the 三桥 AI ribbon, choose 打开侧边栏 for the task pane or 打开独立窗口 for a
+                  separate window.
+                </p>
+              </details>
+            </article>
+            <article class="platform" aria-labelledby="install-mac">
+              <h3 id="install-mac">Mac</h3>
+              <p class="platform-hint">
+                See About This Mac in the Apple menu. M‑series Macs use Apple silicon.
+              </p>
+              <div class="actions">
+                <a
+                  class="button primary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-arm64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Mac · Apple
+                  silicon</a
+                >
+                <a
+                  class="button secondary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-x64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Mac · Intel</a
+                >
+              </div>
+              <details>
+                <summary aria-label="Mac installation steps">
+                  Installation steps<svg class="icon" aria-hidden="true">
+                    <use href="#i-plus" />
+                  </svg>
+                </summary>
+                <p>
+                  Extract the ZIP and double-click <code>Install.command</code>. In the Word, Excel,
+                  or PowerPoint app menu, choose Services → 打开三桥 AI. On first use macOS may stop
+                  that entry, and then the workbench: each time, open System Settings → Privacy
+                  &amp; Security, choose Open Anyway, and try again. macOS may also ask permission
+                  to control the Office app.
+                </p>
+                <p>
+                  To add the optional task pane, quit Office, run
+                  <code>Enable-Embedded-Taskpane.command</code>, and trust the local certificate
+                  when prompted. Reopen Office and select 三桥 AI（本机共享） under My Add-ins. If
+                  the Home tab shows Open TrioBridge AI, use it to reopen the pane.
+                </p>
+              </details>
+            </article>
+          </div>
         </div>
-        <dl class="privacy-list">
-          <div>
-            <dt>Desktop Office</dt>
-            <dd>
-              Perpetual editions are supported when the required capabilities are available. Use the
-              Windows ribbon to open either the task pane or a separate window. On a Mac, open the
-              separate window from Services, or use the optional pane from My Add-ins.
-            </dd>
-          </div>
-          <div>
-            <dt>Installation and permissions</dt>
-            <dd>
-              The standalone window and the Windows pane load their interface from the package. The
-              Windows pane needs WebView2, which nearly every PC has; if yours doesn’t, the pane
-              links to Microsoft’s download. The optional Mac pane uses a local HTTPS service and
-              downloads Office.js from Microsoft.
-            </dd>
-          </div>
-          <div>
-            <dt>Shared model profiles</dt>
-            <dd>
-              The three apps use the same models, and keys stay in the system’s credential vault for
-              the current user. A model on your computer must be running before you send.
-            </dd>
-          </div>
-          <div>
-            <dt>Verification</dt>
-            <dd>
-              Interactive Windows desktop Office acceptance is a manual check. See the project
-              verification notes for the scope of package and feature testing.
-            </dd>
-          </div>
-        </dl>
+      </section>
+
+      <section id="compatibility" class="requirements" aria-labelledby="compatibility-title">
+        <div class="wrap">
+          <h2 id="compatibility-title">System and model requirements</h2>
+          <dl>
+            <div>
+              <dt>Desktop Office</dt>
+              <dd>
+                Perpetual editions are supported when the required capabilities are available. Use
+                the Windows ribbon to open either the task pane or a separate window. On a Mac, open
+                the separate window from Services, or use the optional pane from My Add-ins.
+              </dd>
+            </div>
+            <div>
+              <dt>Installation and permissions</dt>
+              <dd>
+                The standalone window and the Windows pane load their interface from the package.
+                The Windows pane needs WebView2, which nearly every PC has; if yours doesn’t, the
+                pane links to Microsoft’s download. The optional Mac pane uses a local HTTPS service
+                and downloads Office.js from Microsoft.
+              </dd>
+            </div>
+            <div>
+              <dt>Shared model profiles</dt>
+              <dd>
+                The three apps use the same models, and keys stay in the system’s credential vault
+                for the current user. A model on your computer must be running before you send.
+              </dd>
+            </div>
+            <div>
+              <dt>Verification</dt>
+              <dd>
+                Interactive Windows desktop Office acceptance is a manual check. See the project
+                verification notes for the scope of package and feature testing.
+              </dd>
+            </div>
+          </dl>
+        </div>
       </section>
     </main>
     <footer class="site-footer">
       <div class="wrap footer-inner">
-        <a class="footer-brand" href="#top" aria-label="TrioBridge AI home">
-          <img src="./assets/icon.svg" width="28" height="28" alt="" /> TrioBridge AI
+        <a class="brand" href="#top" aria-label="TrioBridge AI home">
+          <img src="./assets/icon.svg" width="36" height="36" alt="" />
+          <span><strong>TrioBridge AI</strong><small>三桥 AI</small></span>
         </a>
         <nav aria-label="Project links">
           <a href="https://github.com/kobe8bryant24lakers/triobridge-ai"
-            >GitHub<svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M6 18 18 6M8 6h10v10" /></svg
+            >GitHub<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
+          ></a>
+          <a href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases"
+            >Releases<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
           ></a>
           <a href="https://github.com/kobe8bryant24lakers/triobridge-ai/blob/main/docs/TESTING.md"
-            >Verification notes<svg
-              class="icon"
-              aria-hidden="true"
-              focusable="false"
-              viewBox="0 0 24 24"
-            >
-              <path d="M6 18 18 6M8 6h10v10" /></svg
+            >Verification notes<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
           ></a>
         </nav>
       </div>
