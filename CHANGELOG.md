@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.1 — 2026-12-23
+
 - **New decks start in indigo.** A deck nobody has styled now takes the app's own indigo and ink on a nearly white page, instead of dark green. So does a chart card's slide. A theme, a template or a color you pick still comes first, and decks you already have don't change.
 - **Chart colors that can be told apart.** The default deck's six chart colors now differ enough for readers with red-green color blindness, next to each other and around a pie. Two of the old six looked the same to them.
 - **A chart taken from a slide looks like that slide.** It takes the slide's fonts, colors, background and footer, and the card shows it that way. It used to come in the default colors.
