@@ -101,7 +101,8 @@ test('the Mac installer unpacks the workbench before it touches what is installe
 
 test('nothing sends people to a WebView2 installer in the ZIP any more', async () => {
   for (const file of [
-    'offline/windows/TaskPane.cs',
+    'offline/windows/WebPage.cs',
+    'offline/windows/Setup.cs',
     'offline/windows/build-taskpane.mjs',
     'README.md',
     'README.zh-CN.md',
@@ -113,6 +114,6 @@ test('nothing sends people to a WebView2 installer in the ZIP any more', async (
       /RuntimeInstaller|(?:offline WebView2|WebView2 offline) installer|(?:内的|WebView2 )离线安装程序/;
     assert.equal(old.exec(text.replace(/\s+/g, ' '))?.[0], undefined, file);
   }
-  const pane = await readFile(new URL('../offline/windows/TaskPane.cs', import.meta.url), 'utf8');
+  const pane = await readFile(new URL('../offline/windows/WebPage.cs', import.meta.url), 'utf8');
   assert.match(pane, /https:\/\/go\.microsoft\.com\/fwlink\/p\/\?LinkId=2124703/);
 });

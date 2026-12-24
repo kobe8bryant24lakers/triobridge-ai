@@ -101,7 +101,6 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm ci --prefix offline/tooling
       - run: node --test tests/native-office-session.test.mjs tests/native-office-windows.test.mjs tests/native-word-richtext.test.mjs tests/pane-session.test.mjs
       - run: npm run build:installer
       - name: Prepare WebView2 for the registered task pane smoke test
@@ -143,7 +142,15 @@ jobs:
       - if: runner.os != 'Windows'
         run: npm run verify:installer
       - if: runner.os != 'Windows'
-        run: node offline/verify-ui.mjs --test-model
+        run: node offline/verify-ui.mjs
+      - name: Keep pictures of the packaged windows
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: pictures-${{ matrix.platform }}-${{ matrix.arch }}
+          path: build/native-*/pictures
+          if-no-files-found: ignore
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: installer-${{ matrix.platform }}-${{ matrix.arch }}

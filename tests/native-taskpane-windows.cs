@@ -137,7 +137,7 @@ internal static class TaskPaneTests
                             await Task.Delay(100);
                         string said = string.Join(" ", control.Controls.OfType<Label>().Select(item => item.Text));
                         var offered = control.Controls.OfType<Button>().ToDictionary(item => item.Text);
-                        Check(said.Contains("WebView2 Runtime") && offered.ContainsKey("从微软下载"),
+                        Check(said.Contains("WebView2 Runtime") && offered.ContainsKey("从微软下载 · Download from Microsoft"),
                               "A PC without WebView2 is not told where to get it: " + said);
                         Environment.SetEnvironmentVariable(folder, null);
                         offered["重新打开侧边栏"].PerformClick();

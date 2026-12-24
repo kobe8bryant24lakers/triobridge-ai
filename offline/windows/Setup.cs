@@ -171,7 +171,9 @@ class Setup
         string src = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Workbench");
         if (!Owned(src) || !File.Exists(Path.Combine(src, "TrioBridge AI.exe")) ||
             !File.Exists(PaneAssembly(src)) ||
+            !File.Exists(Path.Combine(src, "node.exe")) ||
             !File.Exists(Path.Combine(src, "resources", "app", "pane-worker.mjs")) ||
+            !File.Exists(Path.Combine(src, "resources", "app", "window-worker.mjs")) ||
             !File.Exists(Path.Combine(src, "TrioBridge.Ribbon.x86.dll")) ||
             !File.Exists(Path.Combine(src, "TrioBridge.Ribbon.x64.dll")))
             throw new IOException("请先完整解压安装包，再打开 Install。");
@@ -236,9 +238,10 @@ class Setup
                     "安装完成。打开 Word、Excel 或 PowerPoint，在“三桥 AI”功能区选择“打开侧边栏”或“打开独立窗口”。");
                 if (!HasRuntime())
                     Console.WriteLine(
-                        "侧边栏需要 Microsoft Edge WebView2 Runtime，这台电脑上没有。请从微软下载安装：" + RuntimeDownload +
+                        "三桥 AI 需要 Microsoft Edge WebView2 Runtime，这台电脑上没有。请从微软下载安装：" + RuntimeDownload +
                         "\n不能上网时，请在另一台电脑打开 developer.microsoft.com/microsoft-edge/webview2，" +
-                        "下载对应处理器的 Evergreen Standalone Installer，复制过来运行。独立窗口不需要它。");
+                        "下载对应处理器的 Evergreen Standalone Installer，复制过来运行。" +
+                        "\nTrioBridge AI needs Microsoft Edge WebView2 Runtime. Install it from the link above.");
             }
             else
                 return 2;

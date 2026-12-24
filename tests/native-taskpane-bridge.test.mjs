@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
 import { randomUUID } from 'node:crypto';
 
-// Exercise the exact script embedded in the compiled WinForms control. The only
+// Exercise the exact script embedded in the compiled pane and window. The only
 // C# interpolation is the validated host enum; no parallel bridge implementation.
-const source = await readFile(new URL('../offline/windows/TaskPane.cs', import.meta.url), 'utf8');
+const source = await readFile(new URL('../offline/windows/WebPage.cs', import.meta.url), 'utf8');
 const literal = source.match(/return @"(\(\(\) => \{[\s\S]+?\}\)\(\));";/)?.[1];
 assert.ok(literal, 'The embedded page bridge must remain available for contract tests.');
 const script = literal.replace('" + hostName + @"', 'word').replaceAll('""', '"') + ';';

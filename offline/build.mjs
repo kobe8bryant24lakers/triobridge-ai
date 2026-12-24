@@ -88,7 +88,7 @@ if (platform === 'darwin') {
     cwd: work,
   });
 } else {
-  await buildWindowsWorkbench({ root, work, payload, arch, stageApp });
+  await buildWindowsWorkbench({ root, work, payload, arch, version, stageApp });
   for (const [file, option] of Object.entries({
     'Install.cmd': '',
     'Uninstall.cmd': ' --uninstall',

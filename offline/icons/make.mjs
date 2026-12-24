@@ -36,8 +36,39 @@ head.write('icns', 'latin1');
 head.writeUInt32BE(body.length + 8, 4);
 await writeFile(join(here, 'TrioBridge.icns'), Buffer.concat([head, body]));
 
+/** The picture as Windows' own bitmap, which every program that shows an icon can read. */
+async function bitmap(picture, size) {
+  const page = await browser.newPage();
+  const pixels = await page.evaluate(
+    async ([data, size]) => {
+      const image = await createImageBitmap(await (await fetch(data)).blob());
+      const canvas = new OffscreenCanvas(size, size).getContext('2d');
+      canvas.drawImage(image, 0, 0);
+      return [...canvas.getImageData(0, 0, size, size).data];
+    },
+    ['data:image/png;base64,' + picture.toString('base64'), size],
+  );
+  await page.close();
+  const head = Buffer.alloc(40);
+  head.writeUInt32LE(40, 0);
+  head.writeInt32LE(size, 4);
+  head.writeInt32LE(size * 2, 8); // the picture, and a mask that its own transparency replaces
+  head.writeUInt16LE(1, 12);
+  head.writeUInt16LE(32, 14);
+  const rows = [];
+  for (let y = size - 1; y >= 0; y--)
+    for (let x = 0; x < size; x++) {
+      const [r, g, b, alpha] = pixels.slice((y * size + x) * 4, (y * size + x) * 4 + 4);
+      rows.push(b, g, r, alpha);
+    }
+  return Buffer.concat([head, Buffer.from(rows), Buffer.alloc(Math.ceil(size / 32) * 4 * size)]);
+}
 const sizes = [16, 20, 24, 32, 40, 48, 64, 256];
-const pictures = await Promise.all(sizes.map((size) => draw(size)));
+const pictures = [];
+for (const size of sizes) {
+  const picture = await draw(size);
+  pictures.push(size === 256 ? picture : await bitmap(picture, size));
+}
 const list = Buffer.alloc(6 + 16 * sizes.length);
 list.writeUInt16LE(1, 2);
 list.writeUInt16LE(sizes.length, 4);

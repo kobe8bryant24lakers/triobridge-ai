@@ -132,6 +132,7 @@ if (mac) {
           '/reference:System.Drawing.dll',
           ...sdk.map((dll) => '/reference:' + join(smokeDir, dll)),
           resolve('offline/windows/Office.cs'),
+          resolve('offline/windows/WebPage.cs'),
           resolve('offline/windows/TaskPane.cs'),
           resolve('tests/native-taskpane-windows.cs'),
         ],
