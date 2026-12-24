@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.18.2 — 2026-12-24
+
 - **Smaller downloads.** The Windows packages go from about 450 MB to under 140. The Mac packages go from 162 MB to 108 on Apple silicon, and from 170 to 119 on Intel. What runs is the same.
 - Windows: the package no longer carries Microsoft's 295 MB WebView2 installer, which nearly every PC has no use for. If WebView2 is missing, setup says so, and the pane has a button to Microsoft's download. It opens as soon as WebView2 is there, without closing Office. The separate window works without it.
 - Mac: the installer unpacks the app itself, so macOS no longer takes the Services entry and the workbench for downloads, and first use should need fewer approvals. A damaged or incomplete download says so instead of installing.

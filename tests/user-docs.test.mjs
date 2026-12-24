@@ -574,3 +574,18 @@ test("the changelog's 0.18.1 notes cover indigo decks and charts from slides in 
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.18.2 notes cover the smaller downloads and the homepage in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.18.2 — 2026-12-24').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/Smaller downloads/, /安装包更小/],
+    [/no longer carries Microsoft's 295 MB WebView2 installer/, /不再附带 295 MB 的微软 WebView2/],
+    [/first use should need fewer approvals/, /首次使用需要放行的次数应该更少/],
+    [/A new \[homepage\]/, /全新的\[主页\]/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
