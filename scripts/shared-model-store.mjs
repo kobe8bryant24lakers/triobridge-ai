@@ -359,6 +359,7 @@ export function createSharedModelStore({
   vault = createNativeModelVault(),
   fetcher = fetch,
   proxyTarget = process.env.MODEL_PROXY_TARGET,
+  patience = 5000,
 } = {}) {
   const file = join(directory, 'profiles.json');
   const lockFile = join(directory, 'profiles.lock');
@@ -481,47 +482,54 @@ export function createSharedModelStore({
       await unlink(temporary).catch(() => {});
     }
   }
+  /** Whether a lock was left by a program that has ended, and is out of the way now. */
+  async function clearedStaleLock() {
+    try {
+      const info = await lstat(lockFile);
+      if (!info.isFile() || info.isSymbolicLink()) fail('storage', '共享配置锁文件不安全。', 503);
+      let stale = Date.now() - info.mtimeMs > 60_000;
+      try {
+        const { pid } = JSON.parse(await readFile(lockFile, 'utf8'));
+        if (Number.isSafeInteger(pid) && pid > 0) {
+          stale = false;
+          try {
+            process.kill(pid, 0);
+          } catch (failure) {
+            stale = failure.code === 'ESRCH';
+          }
+        }
+      } catch {
+        // Its owner may be about to write it, so an unreadable one counts by its age.
+      }
+      if (!stale) return false;
+      const current = await lstat(lockFile);
+      if (current.ino !== info.ino || current.mtimeMs !== info.mtimeMs) return false;
+      await unlink(lockFile);
+      return true;
+    } catch (failure) {
+      if (failure instanceof SharedModelError) throw failure;
+      return failure.code === 'ENOENT';
+    }
+  }
+  /** One save at a time. Another window's, or this one's last, is over in a moment. */
   async function locked(operation) {
     await ensureDirectory();
     let handle;
-    for (let attempt = 0; attempt < 2 && !handle; attempt++) {
+    for (const end = Date.now() + patience; !handle;) {
       try {
         handle = await open(lockFile, 'wx', 0o600);
       } catch (error) {
-        if (error.code !== 'EEXIST') fail('storage', '无法锁定共享配置，请检查目录权限。', 503);
-        let stale = false;
-        let info;
-        try {
-          info = await lstat(lockFile);
-          if (!info.isFile() || info.isSymbolicLink())
-            fail('storage', '共享配置锁文件不安全。', 503);
-          try {
-            const lock = JSON.parse(await readFile(lockFile, 'utf8'));
-            if (Number.isSafeInteger(lock.pid) && lock.pid > 0) {
-              try {
-                process.kill(lock.pid, 0);
-              } catch (failure) {
-                stale = failure.code === 'ESRCH';
-              }
-            } else stale = Date.now() - info.mtimeMs > 60_000;
-          } catch {
-            stale = Date.now() - info.mtimeMs > 60_000;
-          }
-          if (stale && attempt === 0) {
-            const current = await lstat(lockFile);
-            if (current.ino === info.ino && current.mtimeMs === info.mtimeMs) {
-              await unlink(lockFile);
-              continue;
-            }
-          }
-        } catch (failure) {
-          if (failure instanceof SharedModelError) throw failure;
-          if (failure.code === 'ENOENT' && attempt === 0) continue;
-        }
-        fail('busy', '其他 Office 正在保存模型配置，请刷新后重试。', 409);
+        // Windows refuses a file that is just being removed in these ways.
+        const held =
+          error.code === 'EEXIST' ||
+          (process.platform === 'win32' && ['EPERM', 'EACCES', 'EBUSY'].includes(error.code));
+        if (held && (await clearedStaleLock())) continue;
+        if (held && Date.now() < end) await delay(50);
+        else if (error.code === 'EEXIST')
+          fail('busy', '其他 Office 正在保存模型配置，请刷新后重试。', 409);
+        else fail('storage', '无法锁定共享配置，请检查目录权限。', 503);
       }
     }
-    if (!handle) fail('busy', '共享配置正在更新，请重试。', 409);
     try {
       await handle.writeFile(
         JSON.stringify({ pid: process.pid, createdAt: new Date().toISOString() }),

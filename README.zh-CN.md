@@ -19,7 +19,7 @@
 
 **Windows** 保存文档，完全退出三款 Office，解压 ZIP，再双击 **Install.cmd**。安装后用同一 Windows 账户以普通权限打开文档，在“三桥 AI”功能区选择“打开侧边栏”或“打开独立窗口”。Intel / AMD 电脑选 x64，ARM 电脑选 ARM64。
 
-**Mac** 在“关于本机”确认芯片，解压 ZIP，双击 **Install.command**。在目标应用的菜单栏选择 **Word / Excel / PowerPoint → 服务 → 打开三桥 AI**。首次使用可能出现 macOS 自动化或钥匙串访问提示。
+**Mac** 在“关于本机”确认芯片，解压 ZIP，双击 **Install.command**。在目标应用的菜单栏选择 **Word / Excel / PowerPoint → 服务 → 打开三桥 AI**。首次使用时，macOS 可能询问是否允许访问对应的 Office 应用，以及是否允许 **node** 使用已保存的密钥。node 是三桥 AI 中负责连接模型的部分，请选“始终允许”，以后更新应该不会再问。Mac 需要 macOS 13.5 或更高版本。
 
 Mac 安装包未经 Apple 公证，首次使用时，macOS 可能先后拦截服务入口和工作台。每次都打开 **系统设置 → 隐私与安全性**，点 **仍要打开**，再从服务菜单重试。也可以直接打开个人目录下“应用程序”文件夹中的 TrioBridge AI，再选择正在使用的 Office 应用。
 

@@ -19,7 +19,7 @@ The workbench opens in Simplified Chinese by default. To switch to **English**, 
 
 **Windows** Save your documents, close all three desktop Office apps, extract the ZIP, then double-click **Install.cmd**. Open Office normally under the same Windows account and choose **打开侧边栏** (task pane) or **打开独立窗口** (separate window) on the **三桥 AI** ribbon.
 
-**Mac** Check your processor in About This Mac, extract the ZIP, and double-click **Install.command**. In Word, Excel, or PowerPoint, choose the application menu → **Services → 打开三桥 AI**. macOS may ask for Automation or Keychain access.
+**Mac** Check your processor in About This Mac, extract the ZIP, and double-click **Install.command**. In Word, Excel, or PowerPoint, choose the application menu → **Services → 打开三桥 AI**. macOS may ask for access to the Office app, and whether **node** may use your saved keys. Node is the part of TrioBridge AI that talks to your model: choose **Always Allow**, and later updates shouldn’t ask again. The Mac needs macOS 13.5 or later.
 
 The Mac package isn't notarized by Apple, so on first use macOS may stop the Services entry, and then the workbench. Each time, open **System Settings → Privacy & Security**, choose **Open Anyway**, and try the menu again. You can also open TrioBridge AI from the Applications folder in your home folder and pick the Office app you are using.
 

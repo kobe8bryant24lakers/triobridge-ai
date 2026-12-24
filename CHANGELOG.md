@@ -7,6 +7,7 @@
 - **On a Mac the workbench needs macOS 13.5 or later.** It asked for 13.0 before.
 - Saved deck themes, layout recipes and the last template's colors come along. Pick the template again once for its logos and backgrounds. The first use after updating, macOS asks once more for access to the saved keys and to Office. Choose **Always Allow** for the keys, and later updates shouldn't ask again.
 - The app has TrioBridge's icon, a Mac menu in both languages, and zoom with ⌘ or Ctrl and +, − and 0.
+- Two saves close together take turns. The second used to be refused as if another app had changed the settings, for example when you saved a model right after switching the language on Windows.
 
 ### 简体中文
 
@@ -15,6 +16,7 @@
 - **在 Mac 上，工作台需要 macOS 13.5 或更高版本。** 以前要求 13.0。
 - 已保存的演示稿主题、布局方案和上次所用模板的颜色会保留；模板的标志和背景需要重新选择一次模板。更新后首次使用时，macOS 会再次询问是否允许读取已保存的密钥和访问 Office。读取密钥时请选“始终允许”，以后更新应该不会再问。
 - 应用换上了三桥自己的图标，Mac 有中英文菜单，可用 ⌘ 或 Ctrl 加 +、−、0 缩放。
+- 相隔很近的两次保存会依次完成。以前第二次会被拒绝，并提示其他应用已更新配置，例如在 Windows 上切换语言后马上保存模型时。
 
 ## 0.18.2 — 2026-12-24
 
