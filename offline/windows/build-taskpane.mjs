@@ -1,11 +1,8 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { createWriteStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { pipeline } from 'node:stream/promises';
 import { unzipSync } from 'fflate';
-import { windowsPowerShellEnvironment } from '../../scripts/private-local-permissions.mjs';
 
 const version = '1.0.4370.26';
 const sdkSha256 = '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4';
@@ -46,7 +43,7 @@ export async function stageWebViewSdk(root, pane) {
   }
 }
 
-export async function addWindowsTaskPane({ root, payload, dest, arch }) {
+export async function addWindowsTaskPane({ root, dest }) {
   const pane = join(dest, 'pane');
   await stageWebViewSdk(root, pane);
   const refs = [
@@ -72,32 +69,5 @@ export async function addWindowsTaskPane({ root, payload, dest, arch }) {
       join(root, 'offline/windows/TaskPane.cs'),
     ],
     { stdio: 'inherit' },
-  );
-
-  // Ship Microsoft's full per-OS installer. Office and the application may use
-  // different CPU architectures. The loader above follows the Office process.
-  const file = 'MicrosoftEdgeWebView2RuntimeInstaller' + arch.toUpperCase() + '.exe';
-  const installer = join(payload, file);
-  const url =
-    'https://go.microsoft.com/fwlink/?linkid=' + { x64: '2124701', arm64: '2099616' }[arch];
-  const runtime = await fetch(url, { signal: AbortSignal.timeout(300000) });
-  if (
-    !runtime.ok ||
-    !new URL(runtime.url).pathname.toLowerCase().endsWith('/' + file.toLowerCase())
-  )
-    throw Error('Expected the Microsoft offline WebView2 installer for ' + arch);
-  await pipeline(runtime.body, createWriteStream(installer, { flags: 'wx' }));
-  execFileSync(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-Command',
-      [
-        '$signature = Get-AuthenticodeSignature -LiteralPath $env:TRIO_WEBVIEW_INSTALLER',
-        'if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.GetNameInfo("SimpleName", $false) -ne "Microsoft Corporation") { throw "Invalid WebView2 installer signature." }',
-      ].join('\n'),
-    ],
-    { env: { ...windowsPowerShellEnvironment(), TRIO_WEBVIEW_INSTALLER: installer }, stdio: 'inherit' },
   );
 }

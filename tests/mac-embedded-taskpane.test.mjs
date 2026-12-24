@@ -8,6 +8,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   addMacEmbeddedTaskpane,
+  EMBEDDED_ARCHIVE,
   EMBEDDED_COMMANDS,
   EMBEDDED_DIRECTORY,
   EMBEDDED_README,
@@ -25,7 +26,7 @@ async function temporary(t) {
 }
 
 test(
-  'embedded control commands invoke only their packaged installer, preserve exit status and quote paths',
+  'embedded control commands unpack and invoke only their packaged installer, leave nothing behind, preserve exit status and quote paths',
   {
     skip: process.platform === 'win32',
   },
@@ -40,22 +41,40 @@ test(
       '#!/bin/bash\nprintf "%s\\n" "$@"\nexit "${TRIO_TEST_EXIT:-0}"\n',
       { mode: 0o755 },
     );
+    const archive = join(directory, EMBEDDED_ARCHIVE);
+    await execute('tar', ['-cJf', archive, '-C', directory, EMBEDDED_DIRECTORY]);
+    await rm(join(directory, EMBEDDED_DIRECTORY), { recursive: true });
+    const scratch = join(directory, 'a scratch folder');
+    await mkdir(scratch);
+    const env = { ...process.env, TMPDIR: scratch };
     for (const [file, action] of Object.entries(EMBEDDED_COMMANDS)) {
       const launcher = join(directory, file);
       await writeFile(launcher, embeddedTaskpaneLauncher(action), { mode: 0o755 });
-      const { stdout } = await execute('/bin/bash', [launcher], { cwd: tmpdir() });
+      const { stdout } = await execute('/bin/bash', [launcher], { cwd: tmpdir(), env });
       assert.match(stdout, /共享|独立/);
-      assert.ok(
-        stdout.includes(join(directory, EMBEDDED_DIRECTORY, 'app/scripts/install-local.mjs')),
-      );
-      assert.match(stdout, new RegExp(`\\n${action}\\n$`));
+      const [, unpacked] = new RegExp(
+        `^(.+)/${EMBEDDED_DIRECTORY}/app/scripts/install-local\\.mjs\\n${action}\\n$`,
+        'm',
+      ).exec(stdout);
+      assert.ok(unpacked.startsWith(join(scratch, 'triobridge-pane.')), unpacked);
       await assert.rejects(
-        execute('/bin/bash', [launcher], {
-          env: { ...process.env, TRIO_TEST_EXIT: '17' },
-        }),
+        execute('/bin/bash', [launcher], { env: { ...env, TRIO_TEST_EXIT: '17' } }),
         (error) => error.code === 17,
       );
+      assert.deepEqual(await readdir(scratch), []);
     }
+    // A download that broke off, and a command taken out of the ZIP on its own, say so.
+    const [first] = Object.keys(EMBEDDED_COMMANDS);
+    const failsWith = (words) =>
+      assert.rejects(
+        execute('/bin/bash', [join(directory, first)], { env }),
+        (error) => error.code === 1 && error.stdout.includes(words),
+      );
+    await writeFile(archive, (await readFile(archive)).subarray(0, 60));
+    await failsWith('安装包已损坏或不完整，请重新下载。');
+    await rm(archive);
+    await failsWith('请先完整解压安装包');
+    assert.deepEqual(await readdir(scratch), []);
     assert.throws(() => embeddedTaskpaneLauncher('install; unexpected'), /Unknown/);
   },
 );
@@ -86,6 +105,25 @@ test(
       await readFile(join(payload, 'standalone-sentinel'), 'utf8'),
       'independent workbench',
     );
+    // It travels packed: only the commands, the README and one archive are in the ZIP.
+    assert.deepEqual(
+      (await readdir(payload)).sort(),
+      [
+        ...Object.keys(EMBEDDED_COMMANDS),
+        EMBEDDED_ARCHIVE,
+        'Embedded-Taskpane-README.txt',
+        'standalone-sentinel',
+      ].sort(),
+    );
+    // The real command with the real runtime, in a home folder that never had the pane, and
+    // unpacking where macOS does by default: a path with a link in it.
+    const { stdout: restarted } = await execute(
+      '/bin/bash',
+      [join(payload, 'Restart-Embedded-Taskpane.command')],
+      { env: { PATH: process.env.PATH, HOME: await temporary(t), TMPDIR: tmpdir() } },
+    );
+    assert.match(restarted, /未找到本机共享版安装/);
+    await execute('/usr/bin/tar', ['-xJf', join(payload, EMBEDDED_ARCHIVE), '-C', payload]);
     const component = join(payload, EMBEDDED_DIRECTORY);
     const metadata = await verifyPackage(component, 'darwin', process.arch);
     assert.equal(
