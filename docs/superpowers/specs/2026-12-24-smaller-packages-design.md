@@ -15,7 +15,7 @@ Measured in the published v0.18.1 ZIPs, compressed.
 | Chromium's WebGPU compiler | 10.2 | 9.4 | | |
 | TrioBridge itself | 2.6 | 2.5 | 2.8 | 3.0 |
 | **Total** | **456** | **443** | **162** | **170** |
-| **With this design** | **139** | **137** | **106** | **119** |
+| **With this design** | **139** | **137** | **108** | **119** |
 
 - **The WebView2 installer** is only for a PC that lacks WebView2, and it is never run for the person: the pane's message and the README say to find it in the ZIP. Windows 11 comes with WebView2. Microsoft says that "the vast majority of Windows 10 devices" have it, and Microsoft 365 installs it since version 2101. So nearly everyone downloads 295 MB that they never use.
 - **The Mac ZIP** holds two runtimes, Electron for the window and Node for the pane's local service, and ZIP compresses programs badly.
