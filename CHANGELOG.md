@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Mac: when the workbench has been removed but its Services entry is still there, choosing the entry shows one message, which says what to do. macOS used to add one of its own.
+
+### 简体中文
+
+- Mac：工作台已被移除、但服务入口还在时，选择该入口只会出现一条说明如何处理的提示。以前 macOS 还会同时弹出它自己的提示。
+
 ## 0.19.0 — 2026-12-24
 
 - **Much smaller again: about 26 MB on a Mac and under 40 MB on Windows.** The separate window used to bring a whole browser, Electron. It now opens in the web view that macOS and Windows already have, as the pane inside Office does. What the workbench can do is the same.

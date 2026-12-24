@@ -20,6 +20,11 @@ final class Opener {
             pass(arguments, to: running)
             return
         }
+        // Asked for an app that isn't there, macOS would put up a message of its own beside ours.
+        guard FileManager.default.fileExists(atPath: app.path) else {
+            explain(CocoaError(.fileNoSuchFile, userInfo: [NSFilePathErrorKey: app.path]))
+            return
+        }
         // Through the system, as from Finder: it asks about a new app, puts it in front, and
         // reports back.
         let configuration = NSWorkspace.OpenConfiguration()
