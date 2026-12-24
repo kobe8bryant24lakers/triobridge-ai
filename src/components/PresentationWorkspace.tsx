@@ -14,7 +14,7 @@ import { officeError } from '../office/bridge';
 import { MaterialsPicker, type MaterialLibrary } from './MaterialsPicker';
 import { PresentationEdit, type WorkingPresentation } from './PresentationEdit';
 import { DataChart } from './DataChart';
-import type { PresentationRuntime } from './presentation-runtime';
+import type { PresentationRuntime, Work } from './presentation-runtime';
 
 /** PowerPoint's More tools pages: 页面工具, 工作副本 and 图表工具. */
 export type PresentationMode = 'slides' | 'copy' | 'chart';
@@ -80,18 +80,16 @@ export function PresentationWorkspace({
     return () => onBusyChange(false);
   }, [busy, onBusyChange]);
   useEffect(() => setNotice(undefined), [mode]);
-  async function run(
-    label: string,
-    work: (signal: AbortSignal) => Promise<void>,
-    cancellable = false,
-  ) {
+  async function run(label: string, work: Work, cancellable = false) {
     if (operation.current) return;
     const controller = new AbortController();
     operation.current = controller;
     setBusy({ label, cancellable });
     setNotice(undefined);
     try {
-      await work(controller.signal);
+      await work(controller.signal, (step) => {
+        if (alive.current) setBusy({ label: step, cancellable });
+      });
       if (alive.current && controller.signal.aborted)
         setNotice({
           text: t(

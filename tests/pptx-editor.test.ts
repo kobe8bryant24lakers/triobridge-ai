@@ -292,3 +292,100 @@ describe('native PPTX working copy', () => {
     );
   });
 });
+
+describe('fills and outlines in a working copy', () => {
+  const shapeXml = (id: number, name: string, properties: string, style = '') =>
+    `<p:sp xmlns:p="${P}" xmlns:a="${A}"><p:nvSpPr><p:cNvPr id="${id}" name="${name}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1270000" cy="635000"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${properties}</p:spPr>${style}<p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr/><a:t>${name}</a:t></a:r></a:p></p:txBody></p:sp>`;
+  const styled = (fill: number, line: number) =>
+    `<p:style><a:lnRef idx="${line}"><a:schemeClr val="accent2"/></a:lnRef><a:fillRef idx="${fill}"><a:schemeClr val="accent1"/></a:fillRef><a:effectRef idx="0"><a:schemeClr val="accent1"/></a:effectRef><a:fontRef idx="minor"><a:schemeClr val="lt1"/></a:fontRef></p:style>`;
+  async function withShapes(...shapes: string[]) {
+    const pkg = new OfficePackage(unpack(await fixture(1)));
+    const path = 'ppt/slides/slide1.xml';
+    const doc = pkg.edit(path);
+    const tree = nodes(doc, P, 'spTree')[0];
+    for (const xml of shapes)
+      tree.append(
+        doc.importNode(new DOMParser().parseFromString(xml, 'text/xml').documentElement, true),
+      );
+    return pkg.pack();
+  }
+
+  it('reads the object’s own, then its style, and none for a plain text box', async () => {
+    const copy = new PptxWorkingCopy(
+      await withShapes(
+        shapeXml(
+          20,
+          'Own',
+          '<a:solidFill><a:srgbClr val="2447a8"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln>',
+        ),
+        shapeXml(21, 'Empty', '<a:noFill/><a:ln><a:noFill/></a:ln>'),
+        shapeXml(
+          22,
+          'Gradient',
+          '<a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="000000"/></a:gs></a:gsLst></a:gradFill>',
+        ),
+        shapeXml(23, 'Styled', '', styled(1, 2)),
+        shapeXml(24, 'Unstyled', '', styled(0, 0)),
+        shapeXml(
+          25,
+          'Tinted',
+          '<a:solidFill><a:schemeClr val="accent1"><a:lumMod val="20000"/><a:lumOff val="80000"/></a:schemeClr></a:solidFill>',
+        ),
+        shapeXml(26, 'Text only', ''),
+      ),
+    );
+    const [slide] = (await copy.read()).slides;
+    const colors = Object.fromEntries(slide.shapes.map((s) => [s.name, [s.fill, s.line]]));
+    expect(colors).toMatchObject({
+      Own: ['#2447A8', '#FF0000'],
+      Empty: ['none', 'none'],
+      Gradient: [null, 'none'],
+      Unstyled: ['none', 'none'],
+      Tinted: [null, 'none'],
+      'Text only': ['none', 'none'],
+    });
+    // The theme's accents, whichever they are.
+    for (const color of colors.Styled) expect(color).toMatch(/^#[0-9A-F]{6}$/);
+    const chart = slide.shapes.find((s) => s.chart)!;
+    expect('fill' in chart || 'line' in chart).toBe(false);
+  });
+
+  it('writes them where the format has them, and keeps the rest of the shape', async () => {
+    const copy = new PptxWorkingCopy(
+      await withShapes(
+        shapeXml(
+          20,
+          'Own',
+          '<a:gradFill><a:gsLst/></a:gradFill><a:ln w="38100"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="dash"/></a:ln><a:effectLst/>',
+        ),
+        shapeXml(21, 'Styled', '<a:effectLst/>', styled(1, 1)),
+      ),
+    );
+    const snap = await copy.read();
+    const slideId = snap.slides[0].id;
+    const { snapshot } = await copy.apply(snap, {
+      summary: '改颜色',
+      changes: [
+        { slideId, shapeId: '20', fillColor: '#2447A8', lineColor: '#112233' },
+        { slideId, shapeId: '21', fillColor: 'none', lineColor: '#112233' },
+      ],
+    });
+    const colors = snapshot.slides[0].shapes.filter(({ id }) => ['20', '21'].includes(id));
+    expect(colors.map((s) => [s.fill, s.line])).toEqual([
+      ['#2447A8', '#112233'],
+      ['none', '#112233'],
+    ]);
+    const pkg = new OfficePackage(unpack(await readBlob(await copy.backup())));
+    const own = nodes(pkg.doc('ppt/slides/slide1.xml'), P, 'sp').slice(-2);
+    const order = own.map((sp) =>
+      Array.from(nodes(sp, P, 'spPr')[0].children).map((c) => c.localName),
+    );
+    expect(order).toEqual([
+      ['xfrm', 'prstGeom', 'solidFill', 'ln', 'effectLst'],
+      ['xfrm', 'prstGeom', 'noFill', 'ln', 'effectLst'],
+    ]);
+    const line = nodes(own[0], A, 'ln')[0];
+    expect(line.getAttribute('w')).toBe('38100');
+    expect(Array.from(line.children).map((c) => c.localName)).toEqual(['solidFill', 'prstDash']);
+  });
+});

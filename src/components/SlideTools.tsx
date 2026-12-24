@@ -9,6 +9,7 @@ import type {
   PageEdit,
   PageSize,
   PresentationSnapshot,
+  ShapePatch,
   SlideBackground,
   SlideState,
 } from '../presentation/types';
@@ -666,6 +667,10 @@ function DataGrid({ data }: { data: ChartData }) {
     </div>
   );
 }
+/** A color to draw with: not for none, nor for a gradient or a picture. */
+const drawn = (color?: string | null) => (color && color !== 'none' ? color : undefined);
+
+/** A slide as boxes, lines and text, enough to see what a change does to it. */
 function SlideMap({
   slide,
   size,
@@ -688,8 +693,27 @@ function SlideMap({
       style={fillStyle(background, image)}
     >
       {slide.shapes.map((s) => {
-        if (s.width <= 0 || s.height <= 0) return null;
+        const [fill, line] = [drawn(s.fill), drawn(s.line)];
+        // Which way a slanted line runs isn't known, so only straight ones are drawn.
+        if (s.width <= 0 || s.height <= 0)
+          return (
+            line &&
+            (s.width > 0 || s.height > 0) && (
+              <line
+                key={s.id}
+                x1={s.left}
+                y1={s.top}
+                x2={s.left + Math.max(0, s.width)}
+                y2={s.top + Math.max(0, s.height)}
+                stroke={line}
+                strokeWidth="2"
+              />
+            )
+          );
         const picture = s.picturePart && image(s.picturePart);
+        // An empty box that is neither filled nor outlined can't be seen on the slide either.
+        const unseen = s.fill === 'none' && !line;
+        const inset = fill || line ? 7 : 0;
         return (
           <svg key={s.id} x={s.left} y={s.top} width={s.width} height={s.height} overflow="hidden">
             {s.id === focus && (
@@ -703,6 +727,16 @@ function SlideMap({
                 strokeWidth="4"
               />
             )}
+            {(fill || line) && !picture && (
+              // Half of the outline falls outside the box and isn't drawn.
+              <rect
+                width="100%"
+                height="100%"
+                fill={fill ?? 'none'}
+                stroke={line}
+                strokeWidth={line && 3}
+              />
+            )}
             {picture ? (
               <image
                 href={picture}
@@ -714,20 +748,20 @@ function SlideMap({
               s.text
                 .split('\n')
                 .slice(0, 6)
-                .map((line, i) => (
+                .map((words, i) => (
                   <text
                     key={i}
-                    x="1"
-                    y={(i + 1) * (s.font?.size || 16) * 1.12}
+                    x={1 + inset}
+                    y={(i + 1) * (s.font?.size || 16) * 1.12 + inset / 2}
                     fontSize={s.font?.size || 16}
                     fontFamily={s.font?.name || 'sans-serif'}
                     fontWeight={s.font?.bold ? 700 : 400}
                     fill={s.font?.color || DEFAULT_THEME.ink}
                   >
-                    {line}
+                    {words}
                   </text>
                 ))
-            ) : (
+            ) : fill || unseen ? null : (
               <rect
                 className="ppt-slide-map-object"
                 width="100%"
@@ -741,6 +775,16 @@ function SlideMap({
     </svg>
   );
 }
+const SEEN = [
+  'left',
+  'top',
+  'width',
+  'height',
+  'fillColor',
+  'lineColor',
+  'fontColor',
+] as const satisfies readonly (keyof ShapePatch)[];
+
 export function GeometryComparison({
   original,
   preview,
@@ -753,16 +797,11 @@ export function GeometryComparison({
   image: (id: string) => string | undefined;
 }) {
   const [page, setPage] = useState('');
+  // What can be seen in a drawing: a new place, size or color. Words are read in the list.
   const changed = new Set(
     proposal.changes
-      .filter(
-        (c) =>
-          c.left !== undefined ||
-          c.top !== undefined ||
-          c.width !== undefined ||
-          c.height !== undefined,
-      )
-      .map((c) => c.slideId),
+      .filter((change) => SEEN.some((key) => change[key] !== undefined))
+      .map((change) => change.slideId),
   );
   const slides = original.slides.filter((s) => changed.has(s.id));
   const before = slides.find((s) => s.id === page) || slides[0];
@@ -770,10 +809,7 @@ export function GeometryComparison({
   if (!original.size || !before || !after) return null;
   const size = original.size;
   return (
-    <section
-      className="ppt-geometry-review"
-      aria-label={t('布局前后对比', 'Before and after layout')}
-    >
+    <section className="ppt-geometry-review" aria-label={t('前后对比', 'Before and after')}>
       {slides.length > 1 ? (
         <label>
           {t('对比页面', 'Compare slide')}
@@ -786,7 +822,9 @@ export function GeometryComparison({
           </select>
         </label>
       ) : (
-        <h3>{t(`第 ${before.index + 1} 页布局对比`, `Slide ${before.index + 1} layout`)}</h3>
+        <h3>
+          {t(`第 ${before.index + 1} 页前后对比`, `Slide ${before.index + 1}, before and after`)}
+        </h3>
       )}
       <div className="ppt-map-pair">
         {[before, after].map((slide, i) => (
@@ -800,7 +838,7 @@ export function GeometryComparison({
             <figcaption>
               {i === 0
                 ? t('修改前', 'Before')
-                : t('所选改动（布局示意）', 'Selected changes (layout preview)')}
+                : t('应用所选改动后（示意）', 'With the selected changes (a sketch)')}
             </figcaption>
           </figure>
         ))}

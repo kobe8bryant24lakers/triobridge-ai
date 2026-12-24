@@ -39,6 +39,8 @@ test(
       assert.match(output, /Windows PowerPoint existing-slide theme passed/);
       assert.match(output, /Windows PowerPoint edits on the reviewed slides: 8 scenarios passed/);
       assert.match(output, /Windows PowerPoint thirty changes: 5 scenarios passed/);
+      assert.match(output, /Windows PowerPoint large decks: 9 scenarios passed/);
+      assert.match(output, /Windows PowerPoint colors and selection: 11 scenarios passed/);
       assert.match(output, /Windows PowerPoint tables and theme colours: 5 scenarios passed/);
       assert.match(
         output,

@@ -308,6 +308,20 @@ export function slideScope(text: string): 'selected' | 'all' {
   return WHOLE_DECK.test(text) ? 'all' : 'selected';
 }
 
+// With objects selected, words that mean the slide itself: 整页, 把这页翻译成英文, 页面背景. 这页的
+// 三个框, 这张图, 调整页脚 and "the boxes on this slide" still mean what is on it.
+const WHOLE_SLIDE =
+  /(?:^|[^调])整(?:个|张|份|套)?\s*(?:页面?|幻灯片|演示|PPT|稿)|全页|(?:这|本|该|此|当前)一?(?:页面?|张?(?:幻灯片|PPT))(?!\s*(?:面?(?:的|上|中|里|内)|选中))|(?:页面?|幻灯片)背景|\b(?:whole|entire|full)\s+(?:slide|page)\b|\b(?:slide|page)(?:['’]s)?\s+background\b/i;
+const THIS_SLIDE =
+  /\b(?:(on|in|of|from|at)\s+)?(?:this|the|my)\s+(?:current\s+)?(?:slide|page)\b(?!['’]s|\s+(?:titles?|headings?|headers?|footers?|text|numbers?|notes?|box(?:es)?|charts?|tables?|pictures?|images?)\b)/gi;
+
+/** Whether a request made with objects selected is about the whole slide all the same. */
+export function asksForWholeSlide(text: string): boolean {
+  if (WHOLE_SLIDE.test(text)) return true;
+  for (const [, place] of text.matchAll(THIS_SLIDE)) if (!place) return true;
+  return false;
+}
+
 // The slides a redesign names stand next to its verb: 重做第 4 页, 把第 4 页拆成两页, split slide 3,
 // or are the whole request. Others name the new slides: 拆成两页，第 2 页放图表.
 const NUMBERS_EN = '(\\d{1,3}(?:\\s*(?:,|&|and|to|through|[-–—~])\\s*(?:and\\s+)?\\d{1,3})*)';

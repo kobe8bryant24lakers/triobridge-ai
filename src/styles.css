@@ -296,19 +296,28 @@
   margin-top: 15px;
 }
 .change-row {
-  padding: 16px 0;
+  padding: 12px 0;
   border-top: 1px solid var(--line);
 }
+/* Names and values line up. A text is long, so it has its own lines under its name. */
 .change-row dl {
-  margin: 12px 0 0 26px;
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  align-items: baseline;
+  margin: 8px 0 0 26px;
   font-size: 12px;
 }
 .change-row dl > div {
-  margin: 10px 0;
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 4px;
+}
+.change-row dl > .change-value {
+  display: contents;
 }
 .change-row dt {
   color: var(--muted);
-  margin-bottom: 4px;
 }
 .change-row dd {
   display: grid;
@@ -316,6 +325,12 @@
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.change-value dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
 }
 .change-before {
   color: var(--muted);
@@ -327,6 +342,23 @@
   background: var(--brand-tint);
   padding: 7px 9px;
   border-radius: var(--radius);
+}
+.change-value .change-after {
+  padding: 1px 6px;
+  border-radius: var(--radius-small);
+}
+.change-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-inline-end: 5px;
+  border: 1px solid var(--control-stroke);
+  border-radius: 50%;
+}
+/* On a change that was applied. */
+.change-done {
+  color: var(--muted);
+  font-size: 12px;
 }
 @container (max-width: 350px) {
   .ppt-field-grid {
@@ -1587,6 +1619,8 @@ summary {
 }
 .ppt-map-pair figcaption {
   margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .theme-designer {

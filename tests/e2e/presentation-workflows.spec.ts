@@ -94,7 +94,7 @@ test('compares a saved slide using its embedded picture and follows the selected
   await page.getByRole('button', { name: '布局', exact: true }).click();
   await page.getByLabel('布局调整').selectOption('swap');
   await page.getByRole('button', { name: '预览布局改动' }).click();
-  const comparison = page.getByRole('region', { name: '布局前后对比' });
+  const comparison = page.getByRole('region', { name: '前后对比' });
   await expect(comparison.locator('image')).toHaveCount(2);
   const boxes = comparison.locator('image');
   const x = (index: number) => boxes.nth(index).locator('..').getAttribute('x');

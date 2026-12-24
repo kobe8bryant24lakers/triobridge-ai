@@ -304,7 +304,7 @@ test('native slide insertion uses a separate document target without reading a s
   assert.equal((await session.invoke('append', append)).ok, false);
 });
 
-test('a second slide edit requires a fresh token for the same document and selected pages', async () => {
+test('the slides of an edit can be edited again, and a page goes on from the ones after it', async () => {
   for (const change of ['none', 'document', 'selection', 'closed']) {
     let edits = 0;
     const session = createOfficeSession('powerpoint', '.', {
@@ -331,14 +331,16 @@ test('a second slide edit requires a fresh token for the same document and selec
       session.invoke('edit', { token, proposal: { changes: [] }, refresh: true });
     const second = await apply(first.token);
     assert.equal(second.ok, true);
-    assert.equal((await apply(first.token)).ok, false);
     assert.equal(edits, 1);
     if (change === 'none') {
       assert.equal(second.value.snapshot.slides[0].title, '1');
       assert.equal(second.value.documentId, first.documentId);
       assert.notEqual(second.value.token, first.token);
       assert.equal((await apply(second.value.token)).ok, true);
-      assert.equal(edits, 2);
+      // A card applies more of its changes, or the same ones again, to the slides it was read
+      // from. The helper checks each time that they are still in front.
+      assert.equal((await apply(first.token)).ok, true);
+      assert.equal(edits, 3);
     } else {
       // Nothing to go on with: only, for the same document, what the slide is like now.
       assert.equal(second.value.token, undefined);
@@ -409,7 +411,143 @@ test('an edit of which PowerPoint took nothing can be tried again', async () => 
   assert.deepEqual(value, { left: [{ slideId: '1', shapeId: '3', why: 'refused' }] });
   refuses = false;
   assert.equal((await edit()).ok, true);
-  assert.equal((await edit()).ok, false);
+});
+
+// A deck that is too much for one helper: 30 slides of 20 objects. `calls` is what it was asked.
+function largeDeck({ fail } = {}) {
+  const ids = Array.from({ length: 30 }, (_, i) => String(i + 1));
+  const guard = { doc: 'large.pptx' };
+  const shapes = Array.from({ length: 20 }, (_, n) => ({ id: String(n + 1), bold: false }));
+  const state = Object.fromEntries(ids.map((id) => [id, structuredClone(shapes)]));
+  const calls = [];
+  const run = async (_root, q) => {
+    calls.push(q);
+    if (fail?.(q, calls)) throw Error(fail(q, calls));
+    if (q.op === 'edit') {
+      for (const { slideId, shapeId, bold } of q.proposal.changes)
+        state[slideId][Number(shapeId) - 1].bold = bold;
+      return { left: [] };
+    }
+    const snapshot = { scope: q.scope, slideIds: ids, selectedShapeIds: [], size: null };
+    if (!q.ids) return { guard, sizes: ids.map((id) => ({ id, objects: 20 })), snapshot };
+    assert.deepEqual(q.guard, guard);
+    const slides = q.ids.map((id) => ({ id, shapes: structuredClone(state[id]) }));
+    return { guard, snapshot: { ...snapshot, slides, skipped: 1 } };
+  };
+  return { ids, calls, state, session: createOfficeSession('powerpoint', '.', { run }) };
+}
+const objectsIn = ({ snapshot, ids }) =>
+  ids ? ids.length * 20 : snapshot.slides.reduce((n, slide) => n + slide.shapes.length, 0);
+
+test('a deck too large for one helper is read in groups of slides', async () => {
+  const { ids, calls, session } = largeDeck();
+  const { value } = await session.invoke('presentation', { scope: 'all' });
+  assert.deepEqual(
+    value.snapshot.slides.map((slide) => slide.id),
+    ids,
+  );
+  assert.equal(value.snapshot.slides[29].shapes.length, 20);
+  assert.equal(value.snapshot.skipped, calls.length - 1);
+  assert.equal(value.sizes, undefined);
+  assert.ok(calls.length > 3);
+  for (const call of calls.slice(1)) assert.ok(objectsIn(call) <= 200);
+});
+
+test('and is edited in groups, only where it changes', async () => {
+  const { ids, calls, state, session } = largeDeck();
+  const { token } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const changed = ids.filter((id) => Number(id) % 2);
+  const changes = changed.flatMap((slideId) =>
+    ['1', '2'].map((shapeId) => ({ slideId, shapeId, bold: true })),
+  );
+  const actions = [
+    { kind: 'background', slideId: '1', fill: { kind: 'reference', sourceId: '30' } },
+  ];
+  calls.length = 0;
+  const { ok, value } = await session.invoke('edit', {
+    token,
+    proposal: { summary: '', changes, actions, slideOrder: ids },
+    refresh: true,
+  });
+  assert.equal(ok, true);
+  assert.deepEqual(value.left, []);
+  assert.ok(changed.every((id) => state[id][0].bold && state[id][1].bold && !state[id][2].bold));
+  const edits = calls.filter((q) => q.op === 'edit');
+  assert.ok(edits.length > 1);
+  assert.deepEqual(
+    edits.flatMap((q) => q.proposal.changes),
+    changes,
+  );
+  // The new order goes first and once, and a background's model slide goes with it.
+  assert.deepEqual(
+    edits.map((q) => q.proposal.slideOrder),
+    [ids, ...edits.slice(1).map(() => undefined)],
+  );
+  assert.ok(edits[0].snapshot.slides.some((slide) => slide.id === '30'));
+  assert.ok(edits.every((q) => objectsIn(q) <= 220));
+  // What became of the changes is read on the slides they were for.
+  assert.deepEqual(
+    value.after.slides.map((slide) => slide.id),
+    changed,
+  );
+  assert.equal(value.after.slides[0].shapes[0].bold, true);
+  assert.equal(value.token, undefined);
+});
+
+test('a group that fails after others were written is judged by what is there', async () => {
+  for (const [fail, readable] of [
+    [(q, calls) => q.op === 'edit' && calls.filter((c) => c.op === 'edit').length > 1, true],
+    [(_q, calls) => calls.filter((c) => c.op === 'edit').length > 1, false],
+  ]) {
+    const { ids, session } = largeDeck({ fail: (...args) => fail(...args) && 'Office 未响应。' });
+    const { token } = (await session.invoke('presentation', { scope: 'all' })).value;
+    const changes = ids.map((slideId) => ({ slideId, shapeId: '1', bold: true }));
+    const { ok, value } = await session.invoke('edit', {
+      token,
+      proposal: { summary: '', changes },
+      refresh: true,
+    });
+    assert.equal(ok, true);
+    if (readable) {
+      // The page compares: what isn't there wasn't applied.
+      assert.deepEqual(value.left, []);
+      assert.equal(value.after.slides.filter((slide) => slide.shapes[0].bold).length, 9);
+    } else {
+      assert.equal(value.after, undefined);
+      assert.equal(value.left.length, 21);
+      assert.ok(value.left.every(({ why }) => why === 'refused'));
+    }
+  }
+});
+
+test('nothing is written when the first group can’t be', async () => {
+  const { ids, session } = largeDeck({
+    fail: (q) => q.op === 'edit' && '文档、选区或内容已变化，请重新读取。',
+  });
+  const { token } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const changes = ids.map((slideId) => ({ slideId, shapeId: '1', bold: true }));
+  assert.deepEqual(await session.invoke('edit', { token, proposal: { summary: '', changes } }), {
+    ok: false,
+    message: '文档、选区或内容已变化，请重新读取。',
+  });
+});
+
+test('a group whose words were all edited since doesn’t stop the others', async () => {
+  const CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
+  let all = false;
+  const { ids, session } = largeDeck({
+    fail: (q) =>
+      q.op === 'edit' && (all || q.proposal.changes.some((c) => c.slideId === '1')) && CHANGED,
+  });
+  const { token } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const changes = ids.map((slideId) => ({ slideId, shapeId: '1', bold: true }));
+  const edit = () => session.invoke('edit', { token, proposal: { summary: '', changes } });
+  const { value } = await edit();
+  assert.equal(value.left.length, 9);
+  assert.ok(value.left.every(({ why }) => why === 'changed'));
+  // When that is so everywhere, nothing was written, and it is said as for one group.
+  all = true;
+  assert.deepEqual(await edit(), { ok: false, message: CHANGED });
 });
 
 test('a presentation is known again after another was in front', async () => {

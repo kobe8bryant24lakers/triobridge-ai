@@ -1,12 +1,17 @@
 import { t } from '../i18n';
 import type { PresentationAccess, PresentationSnapshot } from '../presentation/types';
-import { assertSnapshotUnchanged, reorderedIds, validateEdit } from '../presentation/editing';
+import { stillApplies } from '../presentation/apply-check';
+import { reorderedIds, validateEdit } from '../presentation/editing';
 
-export function createDemoPresentation(onWrite: (text: string) => void): PresentationAccess {
+/** The slides of the browser demo. In the `objects` sample the first one's three boxes are selected. */
+export function createDemoPresentation(
+  onWrite: (text: string) => void,
+  sample: 'slide' | 'objects' = 'slide',
+): PresentationAccess {
   const initialSnapshot = (): PresentationSnapshot => ({
     scope: 'selected',
     slideIds: ['demo-1', 'demo-2', 'demo-3'],
-    selectedShapeIds: ['body-1', 'body-2', 'body-3'],
+    selectedShapeIds: sample === 'objects' ? ['body-1', 'body-2', 'body-3'] : [],
     size: { width: 960, height: 540 },
     skipped: 0,
     slides: [
@@ -31,6 +36,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
           height: 60,
           font: { name: 'Arial', size: 32, color: '#333333', bold: true },
           alignment: 'Left',
+          fill: 'none',
+          line: 'none',
         },
         ...[
           t(
@@ -56,6 +63,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
             bold: false,
           },
           alignment: 'Left',
+          fill: '#F3F6FC',
+          line: '#C9D5EE',
         })),
       ],
     })),
@@ -88,8 +97,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
       }),
     apply: async (before, input) => {
       const snapshot = current();
-      assertSnapshotUnchanged(before, await read(before.scope));
       const plan = validateEdit(input, before);
+      const { changes, left } = stillApplies(before, await read('all'), plan);
       for (const a of plan.actions || []) {
         if (a.kind !== 'background')
           throw Error(t('请打开 PPTX 工作副本。', 'Open a PPTX working copy.'));
@@ -100,7 +109,7 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
             : a.fill;
         snapshot.slides.find((s) => s.id === a.slideId)!.background = structuredClone(source);
       }
-      for (const p of plan.changes) {
+      for (const p of changes) {
         const shape = snapshot.slides
           .find((s) => s.id === p.slideId)!
           .shapes.find((s) => s.id === p.shapeId)!;
@@ -110,6 +119,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
         if (p.fontSize !== undefined) shape.font!.size = p.fontSize;
         if (p.fontColor !== undefined) shape.font!.color = p.fontColor;
         if (p.bold !== undefined) shape.font!.bold = p.bold;
+        if (p.fillColor !== undefined) shape.fill = p.fillColor;
+        if (p.lineColor !== undefined) shape.line = p.lineColor;
       }
       if (plan.slideOrder) {
         snapshot.slideIds = reorderedIds(before, plan.slideOrder);
@@ -125,7 +136,7 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
 ${JSON.stringify(plan, null, 2)}`,
         ),
       );
-      return { snapshot: await read(before.scope), left: [], differs: [] };
+      return { snapshot: await read(before.scope), left, differs: [] };
     },
     insert: async (_base64, count, target, afterSlideId) => {
       const anchor = target.afterSlideId ?? afterSlideId;

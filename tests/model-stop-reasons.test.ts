@@ -50,6 +50,18 @@ describe('model stop reasons', () => {
     },
   );
 
+  it('keeps what was written when the length limit stops it, for a task that can go on', async () => {
+    const stopped = (text: string) =>
+      complete(profile, messages, undefined, async () => Response.json(claude('max_tokens', text)));
+    await expect(stopped('{"changes":[')).rejects.toMatchObject({
+      code: 'response',
+      message: expect.stringContaining('长度限制截断'),
+      cut: '{"changes":[',
+    });
+    // All of it went into thinking: there is nothing to go on from.
+    await expect(stopped('')).rejects.toMatchObject({ code: 'response', cut: undefined });
+  });
+
   it('reports context exhaustion as a connection warning, separately from output-token exhaustion', async () => {
     vi.stubGlobal(
       'fetch',

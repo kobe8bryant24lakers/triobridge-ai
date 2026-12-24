@@ -637,14 +637,8 @@ export async function readMaterials(
   return { materials, issues };
 }
 
-/** Packs the checked files for the model. `kind` words the limits and the data note for reports. */
-export function materialMessages(
-  context: MaterialContext,
-  system: string,
-  request: unknown,
-  kind: 'deck' | 'report' = 'deck',
-): ChatMessage[] {
-  const report = kind === 'report';
+/** The request and the checked files, as the text the model gets. */
+function packed(context: MaterialContext, request: unknown): string {
   const documents = context.materials.map((m) => ({
     id: m.id,
     name: m.name,
@@ -657,7 +651,22 @@ export function materialMessages(
   // Spreadsheet/CSV text already contains the same table. Avoid doubling large data in the prompt.
   for (const doc of documents)
     if (doc.tables.length && (doc.kind === 'spreadsheet' || doc.kind === 'text')) doc.text = '';
-  const text = JSON.stringify({ request, materials: documents });
+  return JSON.stringify({ request, materials: documents });
+}
+
+/** How long a request is with its files, against `MATERIAL_LIMITS.text`. */
+export const requestLength = (context: MaterialContext, request: unknown) =>
+  packed(context, request).length;
+
+/** Packs the checked files for the model. `kind` words the limits and the data note for reports. */
+export function materialMessages(
+  context: MaterialContext,
+  system: string,
+  request: unknown,
+  kind: 'deck' | 'report' = 'deck',
+): ChatMessage[] {
+  const report = kind === 'report';
+  const text = packed(context, request);
   if (text.length > MATERIAL_LIMITS.text)
     throw new Error(
       report

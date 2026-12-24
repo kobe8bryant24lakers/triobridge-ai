@@ -31,7 +31,7 @@ export function cardTask(kind: CardKind): TaskSpec {
       ...base,
       id: 'slides',
       label: t('修改选中的页', 'Change selected slides'),
-      description: t('改文字、位置、背景或顺序', 'Text, position, background, order'),
+      description: t('改整页，或只改选中的对象', 'The slide, or the objects you select'),
       needsInstruction: true,
     };
   if (kind === 'redesign')

@@ -28,8 +28,10 @@ export function text(value: unknown, max: number, label: string, empty = false):
     );
   return value;
 }
+/** A list of at most `max` values; Infinity for any number. */
 export function list(value: unknown, max: number, label: string): unknown[] {
-  if (!Array.isArray(value) || value.length > max)
+  if (!Array.isArray(value)) throw new Error(t(`${label}需要是列表。`, `${label} must be a list.`));
+  if (value.length > max)
     throw new Error(t(`${label}最多 ${max} 项。`, `${label} allows up to ${max} items.`));
   return value;
 }

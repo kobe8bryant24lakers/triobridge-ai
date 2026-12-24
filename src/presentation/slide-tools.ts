@@ -228,7 +228,11 @@ export function slideIssues(snapshot: PresentationSnapshot): SlideIssue[] {
           },
         });
       }
-      const bg = slide.effectiveBackground || slide.background;
+      // Words on a filled box are read on that, and on a gradient or a picture nobody knows.
+      const bg =
+        shape.fill === undefined || shape.fill === 'none'
+          ? slide.effectiveBackground || slide.background
+          : shape.fill && ({ kind: 'solid', color: shape.fill } as const);
       if (shape.font?.color && bg && (bg.kind === 'solid' || bg.kind === 'gradient')) {
         const colors = bg.kind === 'solid' ? [bg.color] : [bg.from, bg.to];
         const score = (c: string) => Math.min(...colors.map((b) => contrast(c, b)));
@@ -345,6 +349,8 @@ export function proposedSnapshot(
     if (!shape) continue;
     for (const k of ['text', 'left', 'top', 'width', 'height', 'alignment'] as const)
       if (p[k] !== undefined) Object.assign(shape, { [k]: p[k] });
+    if (p.fillColor !== undefined) shape.fill = p.fillColor;
+    if (p.lineColor !== undefined) shape.line = p.lineColor;
     if (shape.font) {
       if (p.fontName !== undefined) shape.font.name = p.fontName;
       if (p.fontSize !== undefined) shape.font.size = p.fontSize;

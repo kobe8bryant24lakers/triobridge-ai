@@ -50,6 +50,15 @@ export function slidesLabel(snapshot: PresentationSnapshot): string {
       );
 }
 
+/** What a change of the selected objects read, for its message: 选中的 3 个对象 · 第 4 页. */
+export function objectsLabel({ slides: [slide] }: PresentationSnapshot, objects: string[]): string {
+  const { length } = objects;
+  return t(
+    `选中的 ${length} 个对象 · 第 ${slide.index + 1} 页`,
+    `${englishCount(length, 'selected object')} · slide ${slide.index + 1}`,
+  );
+}
+
 /** A slide the words name that isn't there; the interface language translates it. */
 export const NO_SUCH_SLIDE = '演示稿里没有这一页。请选中要重做的页后再发送。';
 

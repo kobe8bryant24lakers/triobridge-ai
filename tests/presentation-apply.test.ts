@@ -18,6 +18,10 @@ interface Box {
   height: number;
   font: Record<string, unknown> & { size: number };
   align: string;
+  /** Its fill's type and color, and whether its outline shows and in which color. */
+  /** `clear` is how transparent it is, from 0 to 1. */
+  fill?: { type: string; color: string; clear?: number };
+  line?: { visible: boolean | null; color: string; clear?: number };
   /** Shrink text on overflow: the largest size at which its text fits. */
   fits?: number;
   /** Resize shape to fit text: the height its text needs. */
@@ -41,6 +45,8 @@ const boxes = (): Box[] =>
     height: 14,
     font: { name: 'Arial', size: 16, color: '#404040', bold: false },
     align: 'Left',
+    fill: { type: 'NoFill', color: '#FFFFFF' },
+    line: { visible: false, color: '#000000' },
   }));
 
 class Refusal extends Error {
@@ -49,7 +55,19 @@ class Refusal extends Error {
 
 function powerpoint() {
   const slides = ['256#1', '257#2'].map((id) => ({ id, boxes: id === '256#1' ? boxes() : [] }));
-  const state = { offline: false, sent: 0, replaced: [] as string[] };
+  // `most` is the most slides whose objects were asked for in one go.
+  const state = {
+    offline: false,
+    sent: 0,
+    replaced: [] as string[],
+    loading: 0,
+    most: 0,
+    selected: [] as string[],
+    /** The text PowerPoint calls selected, if any, or that it can't say. */
+    selectedText: null as string | null | { unknown: true },
+    /** Kinds of object that have no colors of their own to load. */
+    colorless: ['Table', 'Group', 'Chart'],
+  };
   const settle = (box: Box) => {
     if (box.fits) box.font.size = Math.min(box.font.size, box.fits);
     if (box.needs) box.height = box.needs;
@@ -61,6 +79,8 @@ function powerpoint() {
   };
   function context() {
     const queue: (() => void)[] = [];
+    // Loading changes nothing, but what can't be loaded fails the step it is in.
+    const loads: (() => void)[] = [];
     const load = () => {};
     // An object asked for twice is the same one, as after a load in Office.js.
     const known = new Map<string, unknown>();
@@ -121,15 +141,66 @@ function powerpoint() {
         },
       });
       Object.defineProperty(range, 'text', Object.getOwnPropertyDescriptor(text(), 'text')!);
+      const colors = (key: 'fill' | 'line') => () =>
+        loads.push(() => {
+          if (state.colorless.includes(box().type)) throw new Refusal(`No ${key} here.`);
+        });
+      const setLine = (value: Partial<NonNullable<Box['line']>>) =>
+        queue.push(() => set(box(), 'line', () => Object.assign(box().line!, value)));
       return Object.defineProperties(
         {
           id,
+          fill: {
+            load: colors('fill'),
+            get type() {
+              return box().fill!.type;
+            },
+            get foregroundColor() {
+              return box().fill!.color;
+            },
+            get transparency() {
+              return box().fill!.clear ?? 0;
+            },
+            set transparency(clear: number) {
+              queue.push(() => set(box(), 'fill', () => Object.assign(box().fill!, { clear })));
+            },
+            setSolidColor: (color: string) =>
+              queue.push(() =>
+                set(box(), 'fill', () => Object.assign(box().fill!, { type: 'Solid', color })),
+              ),
+            clear: () =>
+              queue.push(() =>
+                set(box(), 'fill', () => Object.assign(box().fill!, { type: 'NoFill' })),
+              ),
+          },
+          lineFormat: {
+            load: colors('line'),
+            get visible() {
+              return box().line!.visible;
+            },
+            set visible(visible: boolean | null) {
+              setLine({ visible });
+            },
+            get color() {
+              return box().line!.color;
+            },
+            set color(color: string) {
+              setLine({ color });
+            },
+            get transparency() {
+              return box().line!.clear ?? 0;
+            },
+            set transparency(clear: number) {
+              setLine({ clear });
+            },
+          },
           get name() {
             return box().name;
           },
           get type() {
             return box().type;
           },
+          placeholderFormat: { load, type: 'Body' },
           textFrame: {
             load,
             get hasText() {
@@ -151,7 +222,7 @@ function powerpoint() {
     const newSlide = (id: string) => ({
       id,
       shapes: {
-        load,
+        load: () => void state.loading++,
         get items() {
           return slides.find((s) => s.id === id)!.boxes.map((b) => shape(id, b.id));
         },
@@ -170,10 +241,26 @@ function powerpoint() {
         },
         pageSetup: { slideWidth: 960, slideHeight: 540, load },
         getSelectedSlides: () => ({ items: [slide('256#1')], load }),
-        getSelectedShapes: () => ({ items: [], load }),
+        getSelectedShapes: () => ({
+          get items() {
+            return state.selected.map((id) => shape('256#1', id));
+          },
+          load,
+        }),
+        getSelectedTextRangeOrNullObject: () => {
+          const { selectedText } = state;
+          if (selectedText && typeof selectedText === 'object')
+            loads.push(() => {
+              throw new Refusal('Not here.');
+            });
+          return { load, text: selectedText, isNullObject: selectedText === null };
+        },
       },
       sync: async () => {
         if (state.offline) throw new Refusal('The add-in is no longer connected.');
+        state.most = Math.max(state.most, state.loading);
+        state.loading = 0;
+        for (const check of loads.splice(0)) check();
         if (queue.length) state.sent++;
         for (const run of queue.splice(0)) run();
       },
@@ -405,5 +492,165 @@ describe('about thirty changes to one slide in the task pane', () => {
       ),
     ).rejects.toThrow('页面或内容已变化');
     expect(f.state.sent).toBe(0);
+  });
+});
+
+describe('a whole deck in the task pane', () => {
+  beforeEach(() => {
+    f.slides.splice(
+      0,
+      f.slides.length,
+      ...Array.from({ length: 90 }, (_, i) => ({ id: `${i + 1}#1`, boxes: boxes() })),
+    );
+  });
+
+  it('is read whole, a few slides at a time', async () => {
+    const { slides, slideIds } = await access.read('all');
+    expect(slideIds).toHaveLength(90);
+    expect(slides.map(({ id }) => id)).toEqual(slideIds);
+    expect(slides.map(({ index }) => index)).toEqual(slideIds.map((_, i) => i));
+    expect(slides.every(({ shapes }) => shapes.length === COUNT)).toBe(true);
+    expect(f.state.most).toBeLessThanOrEqual(25);
+  });
+
+  it('takes a change to every object on it, in one step to undo', async () => {
+    const snapshot = await access.read('all');
+    const changes = snapshot.slides.flatMap((slide) =>
+      slide.shapes.map((shape) => ({ slideId: slide.id, shapeId: shape.id, fontSize: 14 })),
+    );
+    expect(changes).toHaveLength(2700);
+    const made = await access.apply(snapshot, { summary: '统一字号', changes });
+    expect(made.left).toEqual([]);
+    expect(f.state.sent).toBe(1);
+    expect(f.slides[89].boxes[29].font.size).toBe(14);
+  });
+
+  it('still has to be one that can be opened: up to 500 slides', async () => {
+    f.slides.push(
+      ...Array.from({ length: 411 }, (_, i) => ({ id: `${i + 91}#1`, boxes: [] as Box[] })),
+    );
+    await expect(access.read('all')).rejects.toThrow('演示稿超过 500 页，请拆分后再编辑。');
+  });
+});
+
+describe('colors and the selection in the task pane', () => {
+  const read = async () => (await access.read('selected')).slides[0].shapes;
+  const kind = (n: number, type: string, more: Partial<Box> = {}) =>
+    Object.assign(box(n), { type, ...more });
+
+  it('reads fills and outlines of what has its own', async () => {
+    kind(1, 'GeometricShape', {
+      fill: { type: 'Solid', color: '#2447a8' },
+      line: { visible: true, color: 'FFA500' },
+    });
+    kind(2, 'GeometricShape', { fill: { type: 'Gradient', color: '#2447A8' } });
+    kind(3, 'Line', { line: { visible: true, color: '#111111' } });
+    kind(4, 'Image', { text: '' });
+    kind(5, 'Table', { text: '' });
+    kind(6, 'TextBox', { line: { visible: null, color: '#111111' } });
+    // What is fully transparent can't be seen.
+    kind(7, 'GeometricShape', {
+      fill: { type: 'Solid', color: '#2447A8', clear: 1 },
+      line: { visible: true, color: '#111111', clear: 1 },
+    });
+    const colors = (await read()).slice(0, 8).map(({ fill, line }) => [fill, line]);
+    expect(colors).toEqual([
+      ['#2447A8', '#FFA500'],
+      [null, 'none'],
+      [undefined, '#111111'],
+      [undefined, 'none'],
+      [undefined, undefined],
+      ['none', null],
+      ['none', 'none'],
+      ['none', 'none'],
+    ]);
+  });
+
+  it('reads the slides without the colors PowerPoint won’t give', async () => {
+    kind(1, 'Placeholder');
+    f.state.colorless = ['Placeholder'];
+    const shapes = await read();
+    // It still gives them for plain shapes and text boxes.
+    expect(shapes.slice(0, 2).map(({ fill }) => fill)).toEqual([undefined, 'none']);
+    f.state.colorless = ['Placeholder', 'TextBox'];
+    const bare = await read();
+    expect(bare).toHaveLength(COUNT);
+    expect(bare.every((shape) => !('fill' in shape) && !('line' in shape))).toBe(true);
+    expect(bare[0].text).toBe('第 1 条');
+  });
+
+  it('changes them, and takes them away', async () => {
+    kind(3, 'GeometricShape', {
+      fill: { type: 'Solid', color: '#2447A8' },
+      line: { visible: true, color: '#111111' },
+    });
+    const paint = (clear: number) => ({
+      fill: { type: 'Solid', color: '#F3F6FC', clear },
+      line: { visible: true, color: '#111111', clear },
+    });
+    kind(4, 'GeometricShape', paint(1));
+    kind(5, 'GeometricShape', paint(0.5));
+    const snapshot = await access.read('selected');
+    const at = (n: number) => ({ slideId: '256#1', shapeId: String(n + 1) });
+    const { left, differs } = await access.apply(snapshot, {
+      summary: '改颜色',
+      changes: [
+        { ...at(1), fillColor: '#2447A8', fontColor: '#FFFFFF' },
+        { ...at(2), lineColor: '#2447A8' },
+        { ...at(3), fillColor: 'none', lineColor: 'none' },
+        ...[4, 5].map((n) => ({ ...at(n), fillColor: '#2447A8', lineColor: '#2447A8' })),
+      ],
+    });
+    expect([left, differs]).toEqual([[], []]);
+    expect(box(1).fill).toMatchObject({ type: 'Solid', color: '#2447A8' });
+    expect(box(2).line).toMatchObject({ visible: true, color: '#2447A8' });
+    // A color that nobody could see is no color. One that lets the page through still does.
+    for (const [n, clear] of [
+      [4, 0],
+      [5, 0.5],
+    ])
+      expect([box(n).fill, box(n).line]).toEqual([
+        { type: 'Solid', color: '#2447A8', clear },
+        { visible: true, color: '#2447A8', clear },
+      ]);
+    expect([box(3).fill!.type, box(3).line!.visible]).toEqual(['NoFill', false]);
+  });
+
+  it('names a color PowerPoint left as it was', async () => {
+    box(1).ignores = ['fill'];
+    const snapshot = await access.read('selected');
+    const { left } = await access.apply(snapshot, {
+      summary: '改颜色',
+      changes: [1, 2].map((n) => ({
+        slideId: '256#1',
+        shapeId: String(n + 1),
+        fillColor: '#2447A8',
+      })),
+    });
+    expect(left).toEqual([{ slideId: '256#1', shapeId: '2', why: 'refused' }]);
+  });
+
+  it('says which objects are selected, and whether someone was typing in one', async () => {
+    f.state.selected = ['2', '3', '4'];
+    expect(await access.read('selected')).toMatchObject({ selectedShapeIds: ['2', '3', '4'] });
+    expect((await access.read('selected')).typing).toBeUndefined();
+    f.state.selected = ['2'];
+    const typing = async (selectedText: typeof f.state.selectedText) => {
+      f.state.selectedText = selectedText;
+      const read = await access.read('selected');
+      expect([read.selectedShapeIds, read.slides[0].shapes.length]).toEqual([['2'], COUNT]);
+      return read.typing;
+    };
+    // A box selected by its border answers with all of its text, on a Mac at least, and a bare
+    // cursor with the word it is in, or with nothing on the web (office-js issue 6839).
+    expect(await typing('第 1 条')).toBeUndefined();
+    // The same words with other breaks or spaces are still all of them.
+    expect(await typing('第 1 条\r')).toBeUndefined();
+    expect(await typing('第\u00a01\v条')).toBeUndefined();
+    expect(await typing('条')).toBe(true);
+    expect(await typing('')).toBe(true);
+    // Without an answer the object counts as selected.
+    expect(await typing(null)).toBeUndefined();
+    expect(await typing({ unknown: true })).toBeUndefined();
   });
 });

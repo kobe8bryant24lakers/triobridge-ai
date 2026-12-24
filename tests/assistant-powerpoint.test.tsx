@@ -83,7 +83,7 @@ describe('the PowerPoint box', () => {
     ).toHaveAccessibleDescription('先看规划，再生成整套');
     expect(
       within(starters).getByRole('button', { name: '修改选中的页' }),
-    ).toHaveAccessibleDescription('改文字、位置、背景或顺序');
+    ).toHaveAccessibleDescription('改整页，或只改选中的对象');
     expect(
       within(starters).getByRole('button', { name: '重做选中的页' }),
     ).toHaveAccessibleDescription('换成新版式，原页保留');

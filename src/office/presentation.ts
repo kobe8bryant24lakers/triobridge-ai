@@ -24,6 +24,11 @@ import { reorderedIds, UnsupportedEditError, validateEdit } from '../presentatio
 const supports = (version: string) =>
   Office.context.requirements.isSetSupported('PowerPointApi', version);
 const textTypes = new Set(['TextBox', 'GeometricShape', 'Placeholder']);
+// What has a fill of its own, and what has only a line: a picture's border, or a line itself.
+// The parts of a table, a chart or a group have theirs.
+const PLAIN = ['TextBox', 'GeometricShape'];
+const FILLED = [...PLAIN, 'Placeholder', 'Freeform', 'Callout'];
+const LINED = [...FILLED, 'Line', 'Image'];
 const round = (n: number) => Math.round(n * 100) / 100;
 
 async function loadInsertTarget(
@@ -81,6 +86,78 @@ function loadSelection(ctx: PowerPoint.RequestContext) {
   return { slides, shapes };
 }
 
+/** How many slides are asked for in one go, so that a whole deck is no single huge request. */
+const SLIDES_AT_ONCE = 25;
+
+/** The text PowerPoint calls selected, when there is one object it can be in. */
+async function selectedText(
+  ctx: PowerPoint.RequestContext,
+  { shapes }: ReturnType<typeof loadSelection>,
+): Promise<string | undefined> {
+  if (shapes.items.length !== 1) return undefined;
+  try {
+    const text = ctx.presentation.getSelectedTextRangeOrNullObject();
+    text.load('text');
+    await ctx.sync();
+    return text.isNullObject ? undefined : text.text;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether someone was typing in the one object that is selected. Selected by its border, a box
+ * answers with all of its text; a cursor with the word it is in, or with nothing. So less than
+ * all of its words is typing, and without an answer the object counts as selected.
+ */
+function isTyping({ slides, selectedShapeIds: [id] }: PresentationSnapshot, text?: string) {
+  const all = slides.flatMap(({ shapes }) => shapes).find((shape) => shape.id === id)?.text;
+  const words = (value: string) => value.replace(/\s/g, '');
+  return text !== undefined && all !== undefined && words(text) !== words(all);
+}
+
+/** A color as #RRGGBB, or null for one PowerPoint names or doesn't have. */
+const hex = (color: string | null | undefined) => {
+  const digits = /^#?([0-9a-f]{6})$/i.exec(color ?? '')?.[1];
+  return digits ? `#${digits.toUpperCase()}` : null;
+};
+
+/**
+ * The fills and outlines of objects that have their own. What is fully transparent can't be seen,
+ * so it is none. It is a step apart, because PowerPoint refuses the whole step when one object has
+ * none: then only plain shapes and text boxes are asked, and without an answer the slides are read
+ * without colors.
+ */
+async function readColors(ctx: PowerPoint.RequestContext, shapes: PowerPoint.Shape[]) {
+  const colors = new Map<PowerPoint.Shape, Pick<ShapeState, 'fill' | 'line'>>();
+  for (const types of [LINED, PLAIN]) {
+    const asked = shapes.filter(({ type }) => types.includes(type));
+    try {
+      for (const shape of asked) {
+        if (FILLED.includes(shape.type)) shape.fill.load('type,foregroundColor,transparency');
+        shape.lineFormat.load('visible,color,transparency');
+      }
+      await ctx.sync();
+      for (const shape of asked) {
+        const { visible, color, transparency } = shape.lineFormat;
+        const found: Pick<ShapeState, 'fill' | 'line'> = {
+          line: visible === false || transparency === 1 ? 'none' : visible ? hex(color) : null,
+        };
+        if (FILLED.includes(shape.type)) {
+          const { type, foregroundColor, transparency: clear } = shape.fill;
+          const none = type === 'NoFill' || clear === 1;
+          found.fill = none ? 'none' : type === 'Solid' ? hex(foregroundColor) : null;
+        }
+        colors.set(shape, found);
+      }
+      return colors;
+    } catch {
+      colors.clear();
+    }
+  }
+  return colors;
+}
+
 async function readPresentation(
   scope: 'selected' | 'all',
   fixedIds?: string[],
@@ -102,116 +179,137 @@ async function readPresentation(
     const slideIds = all.items.map((s) => s.id),
       ids = fixedIds || (selection ? selection.slides.items.map((s) => s.id) : slideIds);
     if (!ids.length) throw new Error('请在左侧缩略图中选中至少一页。');
-    if (ids.length > 60 || slideIds.length > 500)
-      throw new Error('一次最多读取 60 页，演示稿最多 500 页。请缩小选区或拆分演示稿。');
-    const slides = all.items.filter((s) => ids.includes(s.id));
+    if (slideIds.length > 500) throw new Error('演示稿超过 500 页，请拆分后再编辑。');
+    const wanted = new Set(ids);
+    const slides = all.items.filter((s) => wanted.has(s.id));
     if (slides.length !== ids.length) throw new Error('目标页面已经删除，请重新读取。');
-    const backgrounds = new Map(
-      slides
-        .filter((s) => supports('1.10') && s.background)
-        .map((s) => {
-          const bg = s.background;
-          bg.load('isMasterBackgroundFollowed');
-          bg.fill.load('type');
-          const solid = bg.fill.getSolidFillOrNullObject();
-          solid.load('color,transparency');
-          const image = bg.fill.getPictureOrTextureFillOrNullObject();
-          image.load('transparency');
-          return [s.id, { bg, solid, image }] as const;
-        }),
-    );
-    slides.forEach((s) =>
-      s.shapes.load('items/id,items/name,items/type,items/left,items/top,items/width,items/height'),
-    );
-    await ctx.sync();
-    if (slides.reduce((n, s) => n + s.shapes.items.length, 0) > 1500)
-      throw new Error('所选页超过 1,500 个对象，请缩小范围。');
-    const texts = slides.flatMap((s) => s.shapes.items.filter((sh) => textTypes.has(sh.type)));
-    texts.forEach((s) => s.textFrame.load('hasText'));
-    const placeholders = supports('1.8') ? texts.filter((s) => s.type === 'Placeholder') : [];
-    placeholders.forEach((s) => s.placeholderFormat.load('type'));
-    await ctx.sync();
-    const filled = texts.filter((s) => s.textFrame.hasText);
-    filled.forEach((s) => {
-      s.textFrame.textRange.load('text');
-      s.textFrame.textRange.font.load('name,size,color,bold');
-      s.textFrame.textRange.paragraphFormat.load('horizontalAlignment');
-    });
-    await ctx.sync();
-    let skipped = 0;
     const result: PresentationSnapshot = {
       scope,
       slideIds,
       size: pageSize ? { width: pageSize.slideWidth, height: pageSize.slideHeight } : null,
       selectedShapeIds: selection?.shapes.items.map((s) => s.id) || [],
       skipped: 0,
-      slides: slides.map((slide) => {
-        const shapes: ShapeState[] = slide.shapes.items.map((s) => {
-          const shape: ShapeState = {
-            id: s.id,
-            name: s.name,
-            type: s.type,
-            left: round(s.left),
-            top: round(s.top),
-            width: round(s.width),
-            height: round(s.height),
-          };
-          if (filled.includes(s)) {
-            const t = s.textFrame.textRange,
-              placeholder = placeholders.includes(s) ? s.placeholderFormat.type : '';
-            shape.text = t.text;
-            shape.font = {
-              name: t.font.name,
-              size: t.font.size,
-              color: t.font.color?.toUpperCase() || null,
-              bold: t.font.bold,
-            };
-            shape.alignment = t.paragraphFormat.horizontalAlignment;
-            shape.role =
-              /Footer|Header|SlideNumber|Date/.test(placeholder) ||
-              s.name === 'TrioBridge Footer' ||
-              (s.top >= (pageSize?.slideHeight || 540) * 0.88 && (t.font.size || 0) <= 14)
-                ? 'footer'
-                : /Title/.test(placeholder) ||
-                    s.name === 'TrioBridge Title' ||
-                    ((t.font.size || 0) >= 22 && s.top < (pageSize?.slideHeight || 540) * 0.24)
-                  ? 'title'
-                  : 'body';
-          } else if (['Group', 'Table', 'Chart', 'SmartArt'].includes(s.type)) skipped++;
-          return shape;
-        });
-        const fill = backgrounds.get(slide.id);
-        let background: SlideBackground | undefined;
-        if (fill) {
-          if (fill.bg.isMasterBackgroundFollowed) background = { kind: 'master' };
-          else if (!fill.solid.isNullObject && !fill.solid.transparency)
-            background = { kind: 'solid', color: fill.solid.color.toUpperCase() };
-          else if (!fill.image.isNullObject)
-            background = {
-              kind: 'image',
-              imageId: 'office:' + slide.id,
-              transparency: Math.round(fill.image.transparency * 100),
-            };
-          else background = { kind: 'other', label: fill.bg.fill.type };
-        }
-        return {
-          ...(background ? { background } : {}),
-          id: slide.id,
-          index: slideIds.indexOf(slide.id),
-          title:
-            shapes.find((s) => s.role === 'title')?.text ||
-            shapes.find((s) => s.text)?.text?.slice(0, 80) ||
-            // Keep a synthetic title stable across interface-language changes during verification.
-            prior?.slides.find((previous) => previous.id === slide.id)?.title ||
-            t(`第 ${slideIds.indexOf(slide.id) + 1} 页`, `Slide ${slideIds.indexOf(slide.id) + 1}`),
-          shapes,
-        };
-      }),
+      slides: [],
     };
-    result.skipped = skipped;
-    if (JSON.stringify(result).length > 150_000) throw new Error('所选页面内容过多，请缩小范围。');
+    const text = selection ? await selectedText(ctx, selection) : undefined;
+    for (let at = 0; at < slides.length; at += SLIDES_AT_ONCE) {
+      const read = await readSlides(ctx, slides.slice(at, at + SLIDES_AT_ONCE), result, prior);
+      result.slides.push(...read.slides);
+      result.skipped += read.skipped;
+    }
+    if (isTyping(result, text)) result.typing = true;
     return result;
   });
+}
+
+/** Reads a few slides with their backgrounds, objects and texts. */
+async function readSlides(
+  ctx: PowerPoint.RequestContext,
+  slides: PowerPoint.Slide[],
+  { slideIds, size }: Pick<PresentationSnapshot, 'slideIds' | 'size'>,
+  prior?: PresentationSnapshot,
+): Promise<Pick<PresentationSnapshot, 'slides' | 'skipped'>> {
+  const backgrounds = new Map(
+    slides
+      .filter((s) => supports('1.10') && s.background)
+      .map((s) => {
+        const bg = s.background;
+        bg.load('isMasterBackgroundFollowed');
+        bg.fill.load('type');
+        const solid = bg.fill.getSolidFillOrNullObject();
+        solid.load('color,transparency');
+        const image = bg.fill.getPictureOrTextureFillOrNullObject();
+        image.load('transparency');
+        return [s.id, { bg, solid, image }] as const;
+      }),
+  );
+  slides.forEach((s) =>
+    s.shapes.load('items/id,items/name,items/type,items/left,items/top,items/width,items/height'),
+  );
+  await ctx.sync();
+  const texts = slides.flatMap((s) => s.shapes.items.filter((sh) => textTypes.has(sh.type)));
+  texts.forEach((s) => s.textFrame.load('hasText'));
+  const placeholders = supports('1.8') ? texts.filter((s) => s.type === 'Placeholder') : [];
+  placeholders.forEach((s) => s.placeholderFormat.load('type'));
+  await ctx.sync();
+  const filled = texts.filter((s) => s.textFrame.hasText);
+  filled.forEach((s) => {
+    s.textFrame.textRange.load('text');
+    s.textFrame.textRange.font.load('name,size,color,bold');
+    s.textFrame.textRange.paragraphFormat.load('horizontalAlignment');
+  });
+  await ctx.sync();
+  const colors = await readColors(
+    ctx,
+    slides.flatMap((s) => s.shapes.items),
+  );
+  const height = size?.height || 540;
+  let skipped = 0;
+  const read = slides.map((slide) => {
+    const shapes: ShapeState[] = slide.shapes.items.map((s) => {
+      const shape: ShapeState = {
+        id: s.id,
+        name: s.name,
+        type: s.type,
+        left: round(s.left),
+        top: round(s.top),
+        width: round(s.width),
+        height: round(s.height),
+        ...colors.get(s),
+      };
+      if (filled.includes(s)) {
+        const t = s.textFrame.textRange,
+          placeholder = placeholders.includes(s) ? s.placeholderFormat.type : '';
+        shape.text = t.text;
+        shape.font = {
+          name: t.font.name,
+          size: t.font.size,
+          color: t.font.color?.toUpperCase() || null,
+          bold: t.font.bold,
+        };
+        shape.alignment = t.paragraphFormat.horizontalAlignment;
+        shape.role =
+          /Footer|Header|SlideNumber|Date/.test(placeholder) ||
+          s.name === 'TrioBridge Footer' ||
+          (s.top >= height * 0.88 && (t.font.size || 0) <= 14)
+            ? 'footer'
+            : /Title/.test(placeholder) ||
+                s.name === 'TrioBridge Title' ||
+                ((t.font.size || 0) >= 22 && s.top < height * 0.24)
+              ? 'title'
+              : 'body';
+      } else if (['Group', 'Table', 'Chart', 'SmartArt'].includes(s.type)) skipped++;
+      return shape;
+    });
+    const fill = backgrounds.get(slide.id);
+    let background: SlideBackground | undefined;
+    if (fill) {
+      if (fill.bg.isMasterBackgroundFollowed) background = { kind: 'master' };
+      else if (!fill.solid.isNullObject && !fill.solid.transparency)
+        background = { kind: 'solid', color: fill.solid.color.toUpperCase() };
+      else if (!fill.image.isNullObject)
+        background = {
+          kind: 'image',
+          imageId: 'office:' + slide.id,
+          transparency: Math.round(fill.image.transparency * 100),
+        };
+      else background = { kind: 'other', label: fill.bg.fill.type };
+    }
+    const index = slideIds.indexOf(slide.id);
+    return {
+      ...(background ? { background } : {}),
+      id: slide.id,
+      index,
+      title:
+        shapes.find((s) => s.role === 'title')?.text ||
+        shapes.find((s) => s.text)?.text?.slice(0, 80) ||
+        // Keep a synthetic title stable across interface-language changes during verification.
+        prior?.slides.find((previous) => previous.id === slide.id)?.title ||
+        t(`第 ${index + 1} 页`, `Slide ${index + 1}`),
+      shapes,
+    };
+  });
+  return { slides: read, skipped };
 }
 
 const ACCENTS = ['Accent1', 'Accent2', 'Accent3', 'Accent4', 'Accent5', 'Accent6'] as const;
@@ -273,16 +371,19 @@ async function refreshSelection(
 ): Promise<PresentationSnapshot | undefined> {
   try {
     return await PowerPoint.run(async (ctx) => {
-      const { slides, shapes } = loadSelection(ctx);
+      const selection = loadSelection(ctx);
+      const { slides, shapes } = selection;
       await ctx.sync();
       const ids = new Set(verified.slides.map((slide) => slide.id));
       if (slides.items.length !== ids.size || slides.items.some((slide) => !ids.has(slide.id)))
         return;
-      return {
+      const now: PresentationSnapshot = {
         ...verified,
-        scope: 'selected' as const,
+        scope: 'selected',
         selectedShapeIds: shapes.items.map((s) => s.id),
       };
+      if (isTyping(now, await selectedText(ctx, selection))) now.typing = true;
+      return now;
     });
   } catch {
     return;
@@ -350,6 +451,18 @@ function queueChange(ctx: PowerPoint.RequestContext, patch: ShapePatch, current:
   if (values.bold !== undefined) range().font.bold = values.bold;
   if (values.alignment !== undefined)
     range().paragraphFormat.horizontalAlignment = values.alignment;
+  // One that couldn't be seen may have been there, fully transparent.
+  if (values.fillColor === 'none') shape.fill.clear();
+  else if (values.fillColor !== undefined) {
+    shape.fill.setSolidColor(values.fillColor);
+    if (current.fill === 'none') shape.fill.transparency = 0;
+  }
+  if (values.lineColor === 'none') shape.lineFormat.visible = false;
+  else if (values.lineColor !== undefined) {
+    shape.lineFormat.visible = true;
+    shape.lineFormat.color = values.lineColor;
+    if (current.line === 'none') shape.lineFormat.transparency = 0;
+  }
   for (const key of ['left', 'top', 'width', 'height'] as const)
     if (values[key] !== undefined) shape[key] = values[key];
 }

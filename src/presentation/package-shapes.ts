@@ -70,6 +70,47 @@ function geometry(xfrm?: Element) {
     height: Number(ext?.getAttribute('cy')) / emu,
   };
 }
+const FILLS = ['noFill', 'solidFill', 'gradFill', 'blipFill', 'pattFill', 'grpFill'];
+const paintIn = (parent?: Element) =>
+  parent && Array.from(parent.children).find((c) => FILLS.includes(c.localName));
+/**
+ * The colors an object is filled and outlined with: its own, then its placeholder's, then its
+ * style's. A gradient, a picture or a color that is mixed from another is null.
+ */
+function readColors(pkg: OfficePackage, parts: string[], family: Element[]) {
+  const [e] = family;
+  const color = (c?: Element | null) => {
+    const found = c && !c.children.length ? themeColor(pkg, parts, c) : undefined;
+    return found ? '#' + found.toUpperCase() : null;
+  };
+  const paint = (part: (properties?: Element) => Element | undefined, style: string) => {
+    const own = family.map((s) => paintIn(part(child(s, P, 'spPr')))).find(Boolean);
+    if (own?.localName === 'noFill') return 'none';
+    if (own) return own.localName === 'solidFill' ? color(own.firstElementChild) : null;
+    const ref = child(child(e, P, 'style'), A, style);
+    const index = ref?.getAttribute('idx') ?? '0';
+    if (index === '0') return 'none';
+    // A theme's first fill is its plain one. The others are gradients.
+    return style === 'lnRef' || index === '1' ? color(ref!.firstElementChild) : null;
+  };
+  return {
+    ...(e.localName === 'sp' && { fill: paint((properties) => properties, 'fillRef') }),
+    line: paint((properties) => child(properties, A, 'ln'), 'lnRef'),
+  };
+}
+/** Puts a color, or none, in place of what fills an object or its outline. */
+function setPaint(parent: Element, color: string, before: string[]) {
+  paintIn(parent)?.remove();
+  const paint = element(parent.ownerDocument, A, color === 'none' ? 'a:noFill' : 'a:solidFill');
+  if (color !== 'none')
+    paint.append(element(parent.ownerDocument, A, 'a:srgbClr', { val: color.slice(1) }));
+  parent.insertBefore(
+    paint,
+    Array.from(parent.children).find((c) => !before.includes(c.localName)) || null,
+  );
+}
+const GEOMETRY = ['xfrm', 'custGeom', 'prstGeom'];
+
 export function readShape(pkg: OfficePackage, path: string, e: Element): ShapeState {
   const family = placeholderFamily(pkg, path, e),
     name = identity(e)?.getAttribute('name') || '',
@@ -88,6 +129,8 @@ export function readShape(pkg: OfficePackage, path: string, e: Element): ShapeSt
     ...geometry(family.map(transform).find(Boolean)),
   };
   if (chart) shape.chart = readChart(pkg, chart);
+  if (['sp', 'pic', 'cxnSp'].includes(e.localName))
+    Object.assign(shape, readColors(pkg, hierarchy(pkg, path), family));
   if (e.localName === 'pic') {
     const blip = child(child(e, P, 'blipFill'), A, 'blip');
     const part = pkg.target(path, blip?.getAttributeNS(R, 'embed') ?? null);
@@ -253,6 +296,21 @@ export function writeShape(e: Element, p: ShapePatch, state: ShapeState) {
     ] as const)
       if (p[key] !== undefined)
         need(xfrm, A, 'a:' + target).setAttribute(attr, String(Math.round(p[key]! * emu)));
+  }
+  const properties = child(e, P, 'spPr');
+  if (p.fillColor !== undefined && properties) setPaint(properties, p.fillColor, GEOMETRY);
+  if (p.lineColor !== undefined && properties) {
+    let line = child(properties, A, 'ln');
+    if (!line) {
+      line = element(e.ownerDocument, A, 'a:ln');
+      properties.insertBefore(
+        line,
+        Array.from(properties.children).find(
+          (c) => ![...GEOMETRY, ...FILLS].includes(c.localName),
+        ) || null,
+      );
+    }
+    setPaint(line, p.lineColor, []);
   }
   if ([p.bold, p.fontName, p.fontSize, p.fontColor, p.alignment].every((x) => x === undefined))
     return;

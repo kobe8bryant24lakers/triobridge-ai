@@ -12,12 +12,12 @@ import { parseDeck } from '../src/presentation/content';
 import {
   alignProposal,
   assertSnapshotUnchanged,
-  parseEdit,
   reorderedIds,
   replaceProposal,
   styleProposal,
   validateEdit,
 } from '../src/presentation/editing';
+import { readEdit } from '../src/presentation/edit-reading';
 import { DEFAULT_THEME, renderDeck, WIDE } from '../src/presentation/render';
 import { createDemoPresentation } from '../src/office/presentation-demo';
 import type { DeckContent, MaterialContext } from '../src/presentation/types';
@@ -286,7 +286,7 @@ describe('scoped edits and stale target protection', () => {
   it('rejects unknown IDs/properties and off-slide geometry before writes', async () => {
     const snap = await createDemoPresentation(() => {}).read('selected');
     expect(() =>
-      parseEdit(
+      readEdit(
         '{"summary":"x","changes":[{"slideId":"other","shapeId":"title","text":"x"}]}',
         snap,
       ),
@@ -321,14 +321,18 @@ describe('scoped edits and stale target protection', () => {
     const subset = { ...snap, slides: [snap.slides[0], snap.slides[2]] };
     expect(reorderedIds(subset, ['demo-3', 'demo-1'])).toEqual(['demo-3', 'demo-2', 'demo-1']);
   });
-  it('produces actual style/replace/alignment changes and disallows reapplying an old snapshot', async () => {
-    const bridge = createDemoPresentation(() => {}),
+  it('produces actual style/replace/alignment changes, and applies them to the same slides again', async () => {
+    const bridge = createDemoPresentation(() => {}, 'objects'),
       snapshot = await bridge.read('selected');
     expect(styleProposal(snapshot, 'Aptos', '#28604A').changes.length).toBeGreaterThan(0);
     expect(alignProposal(snapshot, 'left').changes).toHaveLength(2);
     const plan = replaceProposal(snapshot, '24 小时', '12 小时');
     expect(plan.changes).toHaveLength(1);
     await bridge.apply(snapshot, plan);
-    await expect(bridge.apply(snapshot, plan)).rejects.toThrow('已变化');
+    // What is there is what was asked for: applying it once more changes nothing.
+    expect((await bridge.apply(snapshot, plan)).left).toEqual([]);
+    // Words edited since, here by another change, are never overwritten.
+    const other = replaceProposal(snapshot, '24 小时', '6 小时');
+    await expect(bridge.apply(snapshot, other)).rejects.toThrow('已变化');
   });
 });

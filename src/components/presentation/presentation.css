@@ -21,6 +21,46 @@
   margin-top: -8px;
 }
 
+/* What is said about a proposal or a deck, over what it holds. */
+.ppt-result > .ui-message-bar {
+  margin-bottom: 12px;
+}
+
+/* What a change was kept to, under its summary. */
+.ppt-only {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* The changes of a card that applied some, folded under one line. */
+.ppt-again > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  color: var(--brand);
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.ppt-again > summary::-webkit-details-marker {
+  display: none;
+}
+.ppt-again > summary::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border: solid currentcolor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.ppt-again[open] > summary::after {
+  margin-top: 3px;
+  transform: rotate(225deg);
+}
+
 /* What to do next, before there is anything to show. */
 .ppt-empty {
   margin: 0;
