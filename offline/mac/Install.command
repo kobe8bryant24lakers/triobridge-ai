@@ -11,7 +11,7 @@ verify_bundle() {
 }
 verify_bundle "$app" ai.triobridge.workbench
 verify_bundle "$provider" ai.triobridge.workbench.service
-if [ ! -f Workbench.tar.xz ]; then
+if [ ! -f TrioBridge.tar.xz ]; then
   echo '请先完整解压安装包，再双击其中的 Install.command。'; exit 1
 fi
 if /usr/bin/pgrep -x 'TrioBridge AI' >/dev/null; then
@@ -20,7 +20,7 @@ fi
 stage=$(/usr/bin/mktemp -d "$apps/.triobridge-install.XXXXXX")
 trap '/bin/rm -rf "$stage"' EXIT
 echo '正在解压…'
-if ! /usr/bin/tar -xJf Workbench.tar.xz -C "$stage"; then
+if ! /usr/bin/tar -xJf TrioBridge.tar.xz -C "$stage"; then
   echo '安装包已损坏或不完整，请重新下载。'; exit 1
 fi
 # Without its suffix, macOS doesn't take the copy for an app of its own.

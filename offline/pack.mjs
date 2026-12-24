@@ -4,7 +4,9 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 
 /** The largest an installer may be, in bytes: a little above what each system needs. */
-export const SIZE_LIMITS = { win32: 150e6, darwin: 125e6 };
+export const SIZE_LIMITS = { win32: 45e6, darwin: 35e6 };
+/** What the Mac commands unpack: the window, the Services entry and the pane. */
+export const MAC_ARCHIVE = 'TrioBridge.tar.xz';
 
 /**
  * Packs files of `directory` into one .tar.xz and removes them. A ZIP compresses programs badly;

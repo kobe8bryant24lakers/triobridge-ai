@@ -73,6 +73,32 @@ async function extract(archive, target) {
   else await exec('tar', ['-xf', archive, '-C', target]);
 }
 
+const runtimeLock = async () =>
+  JSON.parse(await readFile(join(root, 'scripts/local-runtime-lock.json'), 'utf8'));
+
+/** Puts the pinned Node program and its license where a package wants them. */
+export async function addNodeRuntime(platform, arch, { program, license }) {
+  const { baseUrl, artifacts } = await runtimeLock();
+  const { file, sha256 } = artifacts[`${platform}-${arch}`];
+  const archive = join(root, '.cache/local-runtime', file);
+  await download(
+    baseUrl + file,
+    `sha256-${Buffer.from(sha256, 'hex').toString('base64')}`,
+    archive,
+  );
+  const unpacked = await mkdtemp(join(tmpdir(), 'triobridge-node-'));
+  try {
+    await extract(archive, unpacked);
+    const folder = join(unpacked, file.replace(/\.(tar\.gz|zip)$/, ''));
+    for (const target of [program, license]) await mkdir(dirname(target), { recursive: true });
+    await copyFile(join(folder, platform === 'win32' ? 'node.exe' : 'bin/node'), program);
+    await chmod(program, 0o755);
+    await copyFile(join(folder, 'LICENSE'), license);
+  } finally {
+    await rm(unpacked, { recursive: true, force: true });
+  }
+}
+
 export async function packageFiles(directory, prefix = '') {
   const files = [];
   for (const name of (await readdir(join(directory, prefix))).sort()) {
@@ -101,7 +127,7 @@ export async function buildLocalInstaller(
 ) {
   if (!['darwin', 'win32'].includes(platform) || !['arm64', 'x64'].includes(arch))
     throw new Error('Supported local packages: macOS or Windows, arm64 or x64.');
-  const lock = JSON.parse(await readFile(join(root, 'scripts/local-runtime-lock.json'), 'utf8'));
+  const lock = await runtimeLock();
   const packages = JSON.parse(await readFile(join(root, 'package-lock.json'), 'utf8')).packages;
   const { version } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
   const stage = await mkdtemp(join(tmpdir(), 'triobridge-local-package-'));
@@ -110,7 +136,6 @@ export async function buildLocalInstaller(
   const cache = join(root, '.cache', 'local-runtime');
   try {
     await mkdir(join(directory, 'app/scripts'), { recursive: true });
-    await mkdir(join(directory, 'runtime'), { recursive: true });
     await cp(webRoot, join(directory, 'app/dist'), { recursive: true });
     for (const script of runtimeScripts) {
       const target = join(directory, 'app/scripts', script);
@@ -157,23 +182,10 @@ export async function buildLocalInstaller(
         recursive: true,
       });
     }
-    const runtime = lock.artifacts[`${platform}-${arch}`];
-    const archive = join(cache, runtime.file);
-    await download(
-      lock.baseUrl + runtime.file,
-      `sha256-${Buffer.from(runtime.sha256, 'hex').toString('base64')}`,
-      archive,
-    );
-    const unpacked = join(stage, 'node');
-    await extract(archive, unpacked);
-    const nodeRoot = join(unpacked, runtime.file.replace(/\.(tar\.gz|zip)$/, ''));
-    const nodeName = platform === 'win32' ? 'node.exe' : 'node';
-    await copyFile(
-      join(nodeRoot, platform === 'win32' ? 'node.exe' : 'bin/node'),
-      join(directory, 'runtime', nodeName),
-    );
-    await chmod(join(directory, 'runtime', nodeName), 0o755);
-    await copyFile(join(nodeRoot, 'LICENSE'), join(directory, 'runtime/LICENSE'));
+    await addNodeRuntime(platform, arch, {
+      program: join(directory, 'runtime', platform === 'win32' ? 'node.exe' : 'node'),
+      license: join(directory, 'runtime/LICENSE'),
+    });
     for (const [name, action] of [
       ['Install', 'install'],
       ['Restart', 'restart'],

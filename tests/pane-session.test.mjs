@@ -80,3 +80,46 @@ test('pane model completion and cancellation use the shared model transport', as
     await rpc.close();
   }
 });
+test("a window's worker reaches Office by itself, and says how the window should start", async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const messages = createInterface({ input: output })[Symbol.asyncIterator]();
+  const asked = [];
+  const closed = servePane({
+    host: 'excel',
+    root: '/app',
+    input,
+    output,
+    native: async (root, request) => {
+      asked.push([root, request]);
+      return { text: '[]', guard: { cell: 'B6' }, writable: false };
+    },
+    start: async () => ({ english: true, stored: { theme: '1' } }),
+  });
+  const send = (message) => input.write(JSON.stringify(message) + '\n');
+  const read = async () => JSON.parse((await messages.next()).value);
+  try {
+    send({ id: 1, method: 'start' });
+    assert.deepEqual(await read(), {
+      id: 1,
+      ok: true,
+      value: { english: true, stored: { theme: '1' } },
+    });
+    // No call goes out to a host: this one isn't inside Office.
+    send({ id: 2, method: 'office', action: 'selection', data: {} });
+    assert.equal((await read()).value.value.text, '[]');
+    assert.deepEqual(asked, [['/app', { host: 'excel', op: 'selection', kind: 'replace' }]]);
+  } finally {
+    input.end();
+    await closed;
+  }
+});
+test('a pane has no start of its own', async () => {
+  const rpc = pane('word');
+  try {
+    rpc.send({ id: 1, method: 'start' });
+    assert.equal((await rpc.read()).ok, false);
+  } finally {
+    await rpc.close();
+  }
+});

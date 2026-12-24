@@ -1,8 +1,6 @@
 {
   "name": "triobridge-local-workbench",
-  "productName": "TrioBridge AI",
   "version": "0.18.2",
   "type": "module",
-  "main": "main.mjs",
   "private": true
 }

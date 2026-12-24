@@ -19,11 +19,11 @@ declare global {
     trioWorkbench?: NativeWorkbench;
   }
 }
+/** Where the packaged page is: in the pane and the window on Windows, and in the Mac window. */
+const PAGES = ['https://triobridge.local/offline.html', 'triobridge://app/offline.html'];
 export function nativeWorkbench() {
   if (typeof window === 'undefined' || window.top !== window) return undefined;
-  const { protocol, href } = window.location;
-  if (protocol === 'file:' || href.split('#')[0] === 'https://triobridge.local/offline.html')
-    return window.trioWorkbench;
+  if (PAGES.includes(window.location.href.split('#')[0])) return window.trioWorkbench;
 }
 export const modelTransport: typeof fetch = async (url, options) => {
   const native = nativeWorkbench();

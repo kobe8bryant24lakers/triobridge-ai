@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifyPackage } from '../scripts/local-install-files.mjs';
-import { SIZE_LIMITS } from './pack.mjs';
+import { MAC_ARCHIVE, SIZE_LIMITS } from './pack.mjs';
 import { verifyPaneWorker } from './verify-pane-worker.mjs';
 import { verifyService } from './verify-service.mjs';
 const mac = process.platform === 'darwin';
@@ -26,8 +26,7 @@ await mkdir(extracted, { recursive: true });
 if (mac) {
   execFileSync('/usr/bin/ditto', ['-x', '-k', archive, extracted]);
   // What the commands in the ZIP unpack for themselves.
-  for (const packed of ['Workbench.tar.xz', 'Embedded-Taskpane.tar.xz'])
-    execFileSync('/usr/bin/tar', ['-xJf', join(bundle, packed), '-C', bundle]);
+  execFileSync('/usr/bin/tar', ['-xJf', join(bundle, MAC_ARCHIVE), '-C', bundle]);
 } else {
   const listing = execFileSync('tar.exe', ['-tf', archive], { encoding: 'utf8' });
   const archivePaths = listing
@@ -52,7 +51,6 @@ const app = join(bundle, mac ? 'TrioBridge AI.app' : 'Workbench');
 const resources = mac ? join(app, 'Contents/Resources/app') : join(app, 'resources/app');
 const { wordMarkdownHtml } = await import(pathToFileURL(join(resources, 'word-markdown.mjs')).href);
 assert.match(wordMarkdownHtml('## 标题'), /<h2\b/);
-assert.equal(JSON.parse(await readFile(join(resources, 'package.json'))).main, 'main.mjs');
 const page = await readFile(join(resources, 'ui/offline.html'), 'utf8');
 for (const path of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
   assert.ok(path[1].startsWith('./'));
@@ -61,14 +59,16 @@ for (const path of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
 assert.ok(!page.includes('office.js'));
 assert.ok(!(await readdir(resources)).includes('.env'));
 await stat(join(resources, 'LICENSE'));
-await stat(join(app, mac ? 'Contents/Resources' : '', 'LICENSES.chromium.html'));
+await stat(join(app, mac ? 'Contents/Resources' : '', 'LICENSE.node.txt'));
 await stat(join(resources, 'ui/THIRD-PARTY-NOTICES.md'));
-await verifyPaneWorker(
-  mac ? join(app, 'Contents/MacOS/TrioBridge AI') : join(app, 'TrioBridge AI.exe'),
-  join(resources, 'pane-worker.mjs'),
-);
+const node = mac ? join(app, 'Contents/Helpers/node') : join(app, 'node.exe');
+await verifyPaneWorker(node, join(resources, 'pane-worker.mjs'));
 if (mac) {
   execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
+  // Node is still its maker's: the keychain goes by that when it is asked for a key.
+  const maker =
+    '=identifier node and anchor apple generic and certificate leaf[subject.OU] = HX7739G8FX';
+  execFileSync('/usr/bin/codesign', ['--verify', '-R', maker, node]);
   execFileSync('/usr/bin/codesign', [
     '--verify',
     '--strict',
@@ -169,7 +169,7 @@ async function verifyMacInstall(folder) {
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', installed]);
     execFileSync('/usr/bin/codesign', ['--verify', '--strict', entry]);
     await verifyPaneWorker(
-      join(installed, 'Contents/MacOS/TrioBridge AI'),
+      join(installed, 'Contents/Helpers/node'),
       join(installed, 'Contents/Resources/app/pane-worker.mjs'),
     );
     // Nothing of the unpacking or of the version before is left.

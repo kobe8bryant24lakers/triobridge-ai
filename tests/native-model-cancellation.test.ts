@@ -18,7 +18,7 @@ it('releases a cancelled native completion while a credential dialog still owns 
     get top() {
       return this;
     },
-    location: { protocol: 'file:', href: 'file:///workbench/offline.html' },
+    location: { href: 'triobridge://app/offline.html' },
     trioWorkbench: native,
   };
   vi.stubGlobal('window', workbenchWindow);

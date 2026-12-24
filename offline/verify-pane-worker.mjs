@@ -9,7 +9,6 @@ export async function verifyPaneWorker(executable, worker) {
   const child = spawn(executable, [worker, 'word'], {
     stdio: ['pipe', 'pipe', 'inherit'],
     windowsHide: true,
-    env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
   });
   const exit = once(child, 'exit');
   const lines = createInterface({ input: child.stdout });
