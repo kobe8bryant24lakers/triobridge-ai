@@ -81,9 +81,18 @@ internal sealed class WorkbenchWindow : Form
         Text = "三桥 AI · 本地工作台";
         ClientSize = new Size(1000, 750);
         MinimumSize = new Size(390, 530);
-        StartPosition = FormStartPosition.CenterScreen;
+        StartPosition = FormStartPosition.Manual;
         Icon = Mark();
         Controls.Add(new WindowPage(host, title => Text = title));
+    }
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        // By now it has its size for this screen's resolution. On a small screen it would reach
+        // below the taskbar, and the request box is at the bottom.
+        Rectangle area = Screen.FromPoint(Cursor.Position).WorkingArea;
+        Size = new Size(Math.Min(Width, area.Width), Math.Min(Height, area.Height));
+        Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
     }
     /// The icon in every size, for the title bar and the taskbar at any resolution.
     internal static Icon Mark()

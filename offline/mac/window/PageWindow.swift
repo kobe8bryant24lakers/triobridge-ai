@@ -94,6 +94,14 @@ final class PageWindow: NSObject {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.delegate = self
+        // On a small screen the request box, at the bottom, would be out of view.
+        if let area = NSScreen.main?.visibleFrame.size {
+            let size = window.frame.size
+            window.setFrame(
+                NSRect(
+                    x: 0, y: 0, width: min(size.width, area.width),
+                    height: min(size.height, area.height)), display: false)
+        }
         window.center()
         ask = { [weak window] panel, done in
             guard let window else { return done([]) }

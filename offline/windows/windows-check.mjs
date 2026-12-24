@@ -69,10 +69,13 @@ export async function packagedWindows({ unpacked, work, home }) {
       evaluate: (script) => page.evaluate(script),
       picture: (path) => page.screenshot({ path, fullPage: true }),
       close: async () => {
-        // As when the person closes it: Windows asks the window to.
-        await execute('taskkill.exe', ['/PID', String(child.pid)]);
+        // As when the person closes them: Windows asks one window after the other to.
+        let code = 'still running';
+        for (let left = 20; left && code === 'still running'; left--) {
+          await execute('taskkill.exe', ['/PID', String(child.pid)]).catch(() => {});
+          code = await Promise.race([exit, pause(1000, 'still running')]);
+        }
         await browser.close().catch(() => {});
-        const code = await Promise.race([exit, pause(20000, 'still running')]);
         if (code === 'still running') child.kill();
         return code === 0 && until(async () => !(await workers()), 'the worker to end', 15);
       },
@@ -90,6 +93,13 @@ export async function packagedWindows({ unpacked, work, home }) {
       await start();
       const excel = await until(() => window.pages()[1], 'a second window in the first program');
       await excel.evaluate(inPage((page) => page.see('heading', 'Excel 工作台').then(() => true)));
+      const { inside, screen } = await excel.evaluate(
+        inPage(async (page) => {
+          const box = (await page.see('field', '输入要求')).getBoundingClientRect();
+          return { inside: window.screenY + box.bottom, screen: window.screen.availHeight };
+        }),
+      );
+      assert.ok(inside <= screen, `The request box ends at ${inside} of ${screen}.`);
       await start();
       await pause(1500);
       assert.equal(window.pages().length, 2, 'A window that is open is used again.');
