@@ -81,13 +81,13 @@ describe('a chart on its card', () => {
     render(<ChartPreview data={data(['a', 'b'])} kind="doughnut" theme={theme} large />).container;
 
   it.each([
-    ['a page nearly as white as the card is no box in it', undefined, '#FFFFFF'],
+    ['a page nearly as white as the card is no box in it', undefined, undefined],
     ['any other page is drawn', DARK, DARK.background],
   ])('has the words and the page of its slide: %s', (_, theme, page) => {
     const { ink, accent } = theme ?? DEFAULT_THEME;
     const figure = draw(theme).querySelector('figure')!;
-    expect(figure).toHaveStyle({ backgroundColor: page });
-    expect(figure.querySelector('circle')).toHaveAttribute('fill', page);
+    expect(figure.style.background).toBe(page ? 'rgb(20, 32, 46)' : '');
+    expect(figure.querySelector('circle')).toHaveAttribute('fill', page ?? '#FFFFFF');
     expect(figure.querySelector('path')).toHaveAttribute('fill', accent);
     expect(figure.querySelector('figcaption')).toHaveStyle({ color: ink });
   });

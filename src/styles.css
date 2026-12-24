@@ -175,10 +175,14 @@
 }
 /* The chart is drawn for a light slide, so it keeps a light page in dark mode. */
 .chart-preview {
-  margin: 4px 0 2px;
+  margin: 12px 0;
+  background: var(--bg);
+}
+/* A page that isn't the card's own color needs room at its edges: a slide's, or white in the dark. */
+.chart-preview.on-page,
+:root[data-theme='dark'] .ppt-result > .chart-preview {
   padding: 8px 0 10px;
   border-radius: var(--radius);
-  background: var(--bg);
 }
 .chart-preview svg {
   display: block;

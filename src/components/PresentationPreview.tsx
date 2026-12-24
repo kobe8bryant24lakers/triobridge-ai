@@ -74,8 +74,8 @@ export function ChartPreview({
   box?: { width: number; height: number };
 }) {
   const { ink: labelColor, background } = theme;
-  // On a card, a page that is nearly white would only be a faint box: it is drawn white.
-  const page = !box && contrast(background, '#FFFFFF') < 1.05 ? '#FFFFFF' : background;
+  // On a card, a page that is nearly white would only be a faint box, so it has the card's white.
+  const page = !box && contrast(background, '#FFFFFF') >= 1.05;
   const palette = chartPalette(theme);
   const pie = kind === 'pie' || kind === 'doughnut';
   // The exported chart has a legend only where colours need one.
@@ -150,9 +150,9 @@ export function ChartPreview({
   let angle = -Math.PI / 2;
   return (
     <figure
-      className="chart-preview"
+      className={'chart-preview' + (page ? ' on-page' : '')}
       data-theme="light"
-      style={box ? undefined : { background: page }}
+      style={page ? { background } : undefined}
     >
       <svg
         viewBox={`0 0 ${at.width} ${at.height}`}
@@ -379,7 +379,14 @@ export function ChartPreview({
             )}
           </>
         )}
-        {kind === 'doughnut' && <circle cx={at.width / 2} cy={at.centre} r={at.hole} fill={page} />}
+        {kind === 'doughnut' && (
+          <circle
+            cx={at.width / 2}
+            cy={at.centre}
+            r={at.hole}
+            fill={box || page ? background : '#FFFFFF'}
+          />
+        )}
       </svg>
       {legend && (
         <figcaption style={{ color: labelColor, ...(box && { fontSize }) }}>
