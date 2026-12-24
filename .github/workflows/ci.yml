@@ -112,8 +112,14 @@ jobs:
             Where-Object { $_ } |
             ForEach-Object { Get-Item (Join-Path $_ 'Microsoft/EdgeWebView/Application/*/msedgewebview2.exe') -ErrorAction SilentlyContinue }
           if (-not $installed) {
-            $installer = Get-Item 'build/native-win32-*/bundle/MicrosoftEdgeWebView2RuntimeInstaller*.exe'
-            $result = Start-Process $installer.FullName -ArgumentList '/silent','/install' -Wait -PassThru
+            # The link that setup and the pane give people whose PC has no WebView2.
+            $installer = Join-Path $env:RUNNER_TEMP 'MicrosoftEdgeWebview2Setup.exe'
+            Invoke-WebRequest 'https://go.microsoft.com/fwlink/p/?LinkId=2124703' -OutFile $installer
+            $signature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.GetNameInfo('SimpleName', $false) -ne 'Microsoft Corporation') {
+              throw 'Invalid WebView2 installer signature.'
+            }
+            $result = Start-Process $installer -ArgumentList '/silent','/install' -Wait -PassThru
             if ($result.ExitCode -ne 0) { throw "WebView2 installation failed ($($result.ExitCode))." }
           }
       - name: Set up WinRAR for manual Windows ZIP acceptance

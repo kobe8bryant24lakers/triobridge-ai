@@ -38,6 +38,8 @@ public interface ITaskPane
 public sealed class TaskPane : UserControl, ITaskPane
 {
     internal const string PageUrl = "https://triobridge.local/offline.html";
+    // Microsoft's own web installer for the WebView2 Runtime, about 2 MB.
+    internal const string RuntimeDownload = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     static readonly string PaneDirectory = Path.GetDirectoryName(typeof(TaskPane).Assembly.Location);
     static readonly object LoaderLock = new object();
     static bool loaderConfigured;
@@ -252,9 +254,11 @@ public sealed class TaskPane : UserControl, ITaskPane
         catch (WebView2RuntimeNotFoundException)
         {
             if (session != generation) return;
-            Fail("缺少 Microsoft Edge WebView2 Runtime。请关闭 Office，运行原 ZIP 根目录的 " +
-                 "MicrosoftEdgeWebView2RuntimeInstallerX64.exe（ARM64 安装包使用 " +
-                 "MicrosoftEdgeWebView2RuntimeInstallerARM64.exe），然后重新打开侧边栏。");
+            Fail("侧边栏需要 Microsoft Edge WebView2 Runtime，这台电脑上没有。" +
+                 "请点“从微软下载”，运行下载的程序，装好后点“重新打开侧边栏”。\n\n" +
+                 "不能上网时，请在另一台电脑打开 developer.microsoft.com/microsoft-edge/webview2，" +
+                 "下载对应处理器的 Evergreen Standalone Installer，复制过来运行。\n\n" +
+                 "独立窗口不需要它，可以照常使用。", RuntimeDownload);
         }
         catch (Exception e)
         {
@@ -569,7 +573,7 @@ public sealed class TaskPane : UserControl, ITaskPane
         Controls.Add(label);
         label.BringToFront();
     }
-    void Fail(string message)
+    void Fail(string message, string download = null)
     {
         if (stopped != 0) return;
         Post(new { type = "disconnect", message = message });
@@ -588,6 +592,14 @@ public sealed class TaskPane : UserControl, ITaskPane
         };
         Controls.Add(retry);
         retry.BringToFront();
+        if (download == null) return;
+        var open = new Button { Text = "从微软下载", Dock = DockStyle.Bottom, Height = 38 };
+        open.Click += (sender, e) => {
+            try { Process.Start(new ProcessStartInfo(download) { UseShellExecute = true }); }
+            catch (Exception) { open.Text = "请在浏览器中打开 " + download; }
+        };
+        Controls.Add(open);
+        open.BringToFront();
     }
     IEnumerable<Control> ControlItems()
     {

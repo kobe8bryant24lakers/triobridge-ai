@@ -3,9 +3,11 @@ import { promisify } from 'node:util';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { buildLocalInstaller } from '../../scripts/build-local-installers.mjs';
+import { packTogether } from '../pack.mjs';
 
 const execute = promisify(execFile);
 export const EMBEDDED_DIRECTORY = 'Embedded-Taskpane';
+export const EMBEDDED_ARCHIVE = EMBEDDED_DIRECTORY + '.tar.xz';
 export const EMBEDDED_COMMANDS = {
   'Enable-Embedded-Taskpane.command': 'install',
   'Disable-Embedded-Taskpane.command': 'remove',
@@ -27,8 +29,18 @@ package_root=$(cd "$(dirname "$0")" && pwd)
 cat <<'TRIOBRIDGE_NOTICE'
 ${introduction}
 TRIOBRIDGE_NOTICE
+if [ ! -f "$package_root/${EMBEDDED_ARCHIVE}" ]; then
+  echo '请先完整解压安装包，再双击其中的命令。'; exit 1
+fi
+unpacked=$(/usr/bin/mktemp -d "\${TMPDIR:-/tmp}/triobridge-pane.XXXXXX")
+trap '/bin/rm -rf "$unpacked"' EXIT
+# macOS's folder for temporary files is behind a link, and the installer goes by its real path.
+unpacked=$(cd "$unpacked" && pwd -P)
+if ! /usr/bin/tar -xJf "$package_root/${EMBEDDED_ARCHIVE}" -C "$unpacked"; then
+  echo '安装包已损坏或不完整，请重新下载。'; exit 1
+fi
 set +e
-"$package_root/${EMBEDDED_DIRECTORY}/runtime/node" "$package_root/${EMBEDDED_DIRECTORY}/app/scripts/install-local.mjs" ${action}
+"$unpacked/${EMBEDDED_DIRECTORY}/runtime/node" "$unpacked/${EMBEDDED_DIRECTORY}/app/scripts/install-local.mjs" ${action}
 result=$?
 set -e
 if [ -t 0 ]; then read -r -p '按回车关闭此窗口…' || true; fi
@@ -102,6 +114,7 @@ export async function addMacEmbeddedTaskpane({ root, payload, arch }) {
       webRoot,
       unpackedDirectory: join(payload, EMBEDDED_DIRECTORY),
     });
+    await packTogether(payload, join(payload, EMBEDDED_ARCHIVE), [EMBEDDED_DIRECTORY]);
     for (const [file, action] of Object.entries(EMBEDDED_COMMANDS))
       await writeFile(join(payload, file), embeddedTaskpaneLauncher(action), { mode: 0o755 });
     await writeFile(join(payload, 'Embedded-Taskpane-README.txt'), EMBEDDED_README);

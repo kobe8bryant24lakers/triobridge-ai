@@ -14,6 +14,9 @@ class Setup
     const string Clsid = @"Software\Classes\CLSID\" + Id, ProgKey = @"Software\Classes\" + Prog;
     const string PaneId = "{640D4723-A40B-46E5-A862-30C4254606D4}", PaneProg = "TrioBridge.TaskPane";
     const string PaneClsid = @"Software\Classes\CLSID\" + PaneId, PaneProgKey = @"Software\Classes\" + PaneProg;
+    // Where Microsoft says to look for the WebView2 Runtime, and its own 2 MB web installer.
+    const string Runtime = @"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}";
+    const string RuntimeDownload = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
     static readonly string[] Hosts = { "Word", "Excel", "PowerPoint" };
     static readonly string Parent = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrioBridgeAI");
@@ -152,6 +155,17 @@ class Setup
                 throw new IOException(
                     "请保存文档，完全退出 Word、Excel、PowerPoint 和三桥 AI，然后重新运行安装或卸载。");
     }
+    static bool HasRuntime()
+    {
+        foreach (var hive in new[] { RegistryHive.LocalMachine, RegistryHive.CurrentUser })
+            using (var root = RegistryKey.OpenBaseKey(hive, RegistryView.Registry32))
+            using (var key = root.OpenSubKey(Runtime))
+            {
+                string version = key == null ? null : key.GetValue("pv") as string;
+                if (!string.IsNullOrEmpty(version) && version != "0.0.0.0") return true;
+            }
+        return false;
+    }
     static void Install()
     {
         string src = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Workbench");
@@ -220,6 +234,11 @@ class Setup
                 Install();
                 Console.WriteLine(
                     "安装完成。打开 Word、Excel 或 PowerPoint，在“三桥 AI”功能区选择“打开侧边栏”或“打开独立窗口”。");
+                if (!HasRuntime())
+                    Console.WriteLine(
+                        "侧边栏需要 Microsoft Edge WebView2 Runtime，这台电脑上没有。请从微软下载安装：" + RuntimeDownload +
+                        "\n不能上网时，请在另一台电脑打开 developer.microsoft.com/microsoft-edge/webview2，" +
+                        "下载对应处理器的 Evergreen Standalone Installer，复制过来运行。独立窗口不需要它。");
             }
             else
                 return 2;

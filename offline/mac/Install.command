@@ -11,15 +11,23 @@ verify_bundle() {
 }
 verify_bundle "$app" ai.triobridge.workbench
 verify_bundle "$provider" ai.triobridge.workbench.service
-verify_bundle 'TrioBridge AI.app' ai.triobridge.workbench
-verify_bundle 'TrioBridge AI.service' ai.triobridge.workbench.service
+if [ ! -f Workbench.tar.xz ]; then
+  echo '请先完整解压安装包，再双击其中的 Install.command。'; exit 1
+fi
 if /usr/bin/pgrep -x 'TrioBridge AI' >/dev/null; then
   echo '请先关闭三桥 AI 工作台，再重新双击安装。'; exit 1
 fi
 stage=$(/usr/bin/mktemp -d "$apps/.triobridge-install.XXXXXX")
 trap '/bin/rm -rf "$stage"' EXIT
-/usr/bin/ditto 'TrioBridge AI.app' "$stage/app"
-/usr/bin/ditto 'TrioBridge AI.service' "$stage/service"
+echo '正在解压…'
+if ! /usr/bin/tar -xJf Workbench.tar.xz -C "$stage"; then
+  echo '安装包已损坏或不完整，请重新下载。'; exit 1
+fi
+# Without its suffix, macOS doesn't take the copy for an app of its own.
+mv "$stage/TrioBridge AI.app" "$stage/app"
+mv "$stage/TrioBridge AI.service" "$stage/service"
+verify_bundle "$stage/app" ai.triobridge.workbench
+verify_bundle "$stage/service" ai.triobridge.workbench.service
 /usr/bin/codesign --verify --deep --strict "$stage/app"
 /usr/bin/codesign --verify --strict "$stage/service"
 moved_app=0; moved_service=0; installed_app=0; installed_service=0
@@ -42,6 +50,6 @@ lsregister='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 /System/Library/CoreServices/pbs -update
 trap - ERR
 echo '安装完成。在 Word、Excel 或 PowerPoint 的应用菜单中选择“服务 → 打开三桥 AI”。'
-echo '安装包未经 Apple 公证。首次使用时，macOS 可能先后拦截服务入口和工作台：每次都打开“系统设置 → 隐私与安全性”，点“仍要打开”，再从服务菜单重试。'
+echo '安装包未经 Apple 公证。首次使用时，如果 macOS 拦截服务入口或工作台，请打开“系统设置 → 隐私与安全性”，点“仍要打开”，再从服务菜单重试。'
 echo '也可以直接打开“应用程序”文件夹（个人目录下）中的 TrioBridge AI，再选择正在使用的 Office 应用。'
 echo '如需 Office 内嵌窗格，请另行运行 Enable-Embedded-Taskpane.command；该入口需要本机 HTTPS 证书和联网加载微软 Office.js。'

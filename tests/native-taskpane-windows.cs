@@ -128,8 +128,20 @@ internal static class TaskPaneTests
                 form.Shown += async (sender, e) => {
                     try
                     {
+                        // A PC without WebView2, as its loader sees one, until it is installed.
+                        const string folder = "WEBVIEW2_BROWSER_EXECUTABLE_FOLDER";
+                        Environment.SetEnvironmentVariable(folder, Path.Combine(directory, "none"));
                         instance.GetType().InvokeMember("Attach", BindingFlags.InvokeMethod, null, instance,
                                                         new object[] { application, window, "word" });
+                        for (int attempt = 0; attempt < 100 && !control.Controls.OfType<Button>().Any(); attempt++)
+                            await Task.Delay(100);
+                        string said = string.Join(" ", control.Controls.OfType<Label>().Select(item => item.Text));
+                        var offered = control.Controls.OfType<Button>().ToDictionary(item => item.Text);
+                        Check(said.Contains("WebView2 Runtime") && offered.ContainsKey("从微软下载"),
+                              "A PC without WebView2 is not told where to get it: " + said);
+                        Environment.SetEnvironmentVariable(folder, null);
+                        offered["重新打开侧边栏"].PerformClick();
+                        Console.WriteLine("The pane without WebView2 offers Microsoft's download and opens once it is there.");
                         DateTime deadline = DateTime.UtcNow.AddSeconds(40);
                         bool ready = false, requested = false;
                         while (DateTime.UtcNow < deadline)

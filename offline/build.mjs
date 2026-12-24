@@ -5,6 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { packager } from './tooling/node_modules/@electron/packager/dist/index.js';
 import { addMacEmbeddedTaskpane } from './mac/embedded-taskpane.mjs';
 import { buildSwift, OLDEST_MACOS } from './mac/swift.mjs';
+import { packTogether } from './pack.mjs';
+import { trimElectron } from './trim-electron.mjs';
 import { addWindowsTaskPane } from './windows/build-taskpane.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
   platform = process.platform,
@@ -103,6 +105,7 @@ const [packed] = await packager({
   prune: false,
   overwrite: true,
   asar: false,
+  afterExtract: [({ buildPath }) => trimElectron(buildPath, platform)],
   extendInfo: {
     NSAppleEventsUsageDescription: '读取你选择的 Office 内容，并在确认后写入当前文档。',
   },
@@ -125,7 +128,7 @@ const [packed] = await packager({
 if (platform === 'win32') {
   const dest = join(payload, 'Workbench');
   await cp(packed, dest, { recursive: true });
-  await addWindowsTaskPane({ root, payload, dest, arch });
+  await addWindowsTaskPane({ root, dest });
   // Desktop Office uses its own bitness, independent of the installed Electron architecture.
   for (const [target, archName] of [
     ['Win32', 'x86'],
@@ -191,6 +194,10 @@ if (platform === 'win32') {
     arch,
   );
   run('/usr/bin/codesign', ['--force', '--sign', '-', dirname(service)]);
+  await packTogether(payload, join(payload, 'Workbench.tar.xz'), [
+    name + '.app',
+    name + '.service',
+  ]);
   for (const f of ['Install.command', 'Uninstall.command']) {
     await copy(join(root, 'offline/mac', f), join(payload, f));
     await chmod(join(payload, f), 0o755);

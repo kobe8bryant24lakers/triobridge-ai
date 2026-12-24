@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { copyFile, mkdir, rm, stat, readFile, readdir } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { verifyPackage } from '../scripts/local-install-files.mjs';
+import { SIZE_LIMITS } from './pack.mjs';
 import { verifyPaneWorker } from './verify-pane-worker.mjs';
 import { verifyService } from './verify-service.mjs';
 const mac = process.platform === 'darwin';
@@ -14,10 +16,19 @@ const archive = resolve(
   'dist-install',
   'TrioBridge-AI-' + (mac ? 'Mac' : 'Windows') + '-' + process.arch + '.zip',
 );
+const { size } = await stat(archive);
+assert.ok(
+  size <= SIZE_LIMITS[process.platform],
+  `${Math.round(size / 1e6)} MB is over the limit of ${SIZE_LIMITS[process.platform] / 1e6} MB.`,
+);
 await rm(extracted, { recursive: true, force: true });
 await mkdir(extracted, { recursive: true });
-if (mac) execFileSync('/usr/bin/ditto', ['-x', '-k', archive, extracted]);
-else {
+if (mac) {
+  execFileSync('/usr/bin/ditto', ['-x', '-k', archive, extracted]);
+  // What the commands in the ZIP unpack for themselves.
+  for (const packed of ['Workbench.tar.xz', 'Embedded-Taskpane.tar.xz'])
+    execFileSync('/usr/bin/tar', ['-xJf', join(bundle, packed), '-C', bundle]);
+} else {
   const listing = execFileSync('tar.exe', ['-tf', archive], { encoding: 'utf8' });
   const archivePaths = listing
     .trimEnd()
@@ -50,6 +61,7 @@ for (const path of page.matchAll(/(?:src|href)="([^"]+)"/g)) {
 assert.ok(!page.includes('office.js'));
 assert.ok(!(await readdir(resources)).includes('.env'));
 await stat(join(resources, 'LICENSE'));
+await stat(join(app, mac ? 'Contents/Resources' : '', 'LICENSES.chromium.html'));
 await stat(join(resources, 'ui/THIRD-PARTY-NOTICES.md'));
 await verifyPaneWorker(
   mac ? join(app, 'Contents/MacOS/TrioBridge AI') : join(app, 'TrioBridge AI.exe'),
@@ -69,19 +81,19 @@ if (mac) {
     const script = await stat(join(bundle, operation + '-Embedded-Taskpane.command'));
     assert.ok(script.mode & 0o100);
   }
+  // Installs for the account it runs in, so only on a machine that is thrown away afterwards.
+  if (process.env.RUNNER_ENVIRONMENT === 'github-hosted') await verifyMacInstall(bundle);
 } else {
   const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'pipe', encoding: 'utf8' });
   const setup = join(bundle, 'Setup.exe');
   const paneProgId = 'HKCU\\Software\\Classes\\TrioBridge.TaskPane';
   const paneClass = 'HKCU\\Software\\Classes\\CLSID\\{640D4723-A40B-46E5-A862-30C4254606D4}';
-  await stat(
-    join(bundle, 'MicrosoftEdgeWebView2RuntimeInstaller' + process.arch.toUpperCase() + '.exe'),
-  );
   for (const arch of ['x64', 'x86', 'arm64'])
     await stat(join(app, 'pane/runtimes/win-' + arch + '/native/WebView2Loader.dll'));
   try {
     run(setup, []);
-    run(setup, []);
+    // The runner has WebView2, so setup finds it and has nothing to say about it.
+    assert.doesNotMatch(run(setup, []), /WebView2/);
     for (const host of ['Word', 'Excel', 'PowerPoint'])
       for (const view of ['32', ...(process.arch === 'ia32' ? [] : ['64'])]) {
         const val = run('reg.exe', [
@@ -146,4 +158,34 @@ if (mac) {
     for (const key of [paneClass, paneProgId])
       assert.throws(() => run('reg.exe', ['query', key, '/reg:' + view]), { status: 1 });
 }
-console.log('Verified packaged page, platform integration, and install payload.');
+/** Runs the commands from the ZIP: install, install again over it, uninstall. */
+async function verifyMacInstall(folder) {
+  const command = (name) =>
+    execFileSync('/bin/bash', [join(folder, name)], { cwd: '/', encoding: 'utf8' });
+  const installed = join(homedir(), 'Applications/TrioBridge AI.app');
+  const entry = join(homedir(), 'Library/Services/TrioBridge AI.service');
+  for (let time = 0; time < 2; time++) {
+    assert.match(command('Install.command'), /安装完成/);
+    execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', installed]);
+    execFileSync('/usr/bin/codesign', ['--verify', '--strict', entry]);
+    await verifyPaneWorker(
+      join(installed, 'Contents/MacOS/TrioBridge AI'),
+      join(installed, 'Contents/Resources/app/pane-worker.mjs'),
+    );
+    // Nothing of the unpacking or of the version before is left.
+    assert.deepEqual(
+      (await readdir(dirname(installed))).filter((name) => name.startsWith('.triobridge')),
+      [],
+    );
+  }
+  // The pane's commands unpack their own runtime. This account has no pane, and enabling one
+  // would wait for someone to trust its certificate.
+  assert.match(command('Restart-Embedded-Taskpane.command'), /未找到本机共享版安装/);
+  assert.match(command('Uninstall.command'), /已移除/);
+  await assert.rejects(stat(installed), { code: 'ENOENT' });
+  await assert.rejects(stat(entry), { code: 'ENOENT' });
+  console.log('Installed, reinstalled and removed the workbench with its own commands.');
+}
+console.log(
+  `Verified packaged page, platform integration, and install payload (${Math.round(size / 1e6)} MB).`,
+);
