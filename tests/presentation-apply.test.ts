@@ -609,6 +609,9 @@ describe('colors and the selection in the task pane', () => {
     // A box selected by its border answers with all of its text, on a Mac at least, and a bare
     // cursor with the word it is in, or with nothing on the web (office-js issue 6839).
     expect(await typing('第 1 条')).toBeUndefined();
+    // The same words with other breaks or spaces are still all of them.
+    expect(await typing('第 1 条\r')).toBeUndefined();
+    expect(await typing('第\u00a01\v条')).toBeUndefined();
     expect(await typing('条')).toBe(true);
     expect(await typing('')).toBe(true);
     // Without an answer the object counts as selected.

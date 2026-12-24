@@ -108,11 +108,12 @@ async function selectedText(
 /**
  * Whether someone was typing in the one object that is selected. Selected by its border, a box
  * answers with all of its text; a cursor with the word it is in, or with nothing. So less than
- * all of it is typing, and without an answer the object counts as selected.
+ * all of its words is typing, and without an answer the object counts as selected.
  */
 function isTyping({ slides, selectedShapeIds: [id] }: PresentationSnapshot, text?: string) {
   const all = slides.flatMap(({ shapes }) => shapes).find((shape) => shape.id === id)?.text;
-  return text !== undefined && all !== undefined && text !== all;
+  const words = (value: string) => value.replace(/\s/g, '');
+  return text !== undefined && all !== undefined && words(text) !== words(all);
 }
 
 /** A color as #RRGGBB, or null for one PowerPoint names or doesn't have. */
