@@ -604,3 +604,34 @@ test("the changelog's 0.19.0 notes cover the new window, what it needs and what 
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.20.0 notes cover the selected objects, colors, applying again and large decks in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.20.0 — 2026-12-24').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/change only the objects you select/, /可以只改选中的对象/],
+    [/\*\*Change the whole slide\*\*/, /\*\*改整页\*\*/],
+    [/fill and outline colors/, /填充和边框颜色/],
+    [/the same changes again after an undo/, /撤销后再次应用同样的改动/],
+    [/any size up to 500 slides/, /最多 500 页的演示稿/],
+    [/stops at its own length limit/, /因输出长度上限中断回复/],
+    [
+      /separate window now knows which objects are selected/,
+      /独立窗口现在能识别 PowerPoint 里选中的对象/,
+    ],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
+
+test('page 24 of both guides shows a change of three selected objects', () => {
+  for (const [lang, words] of [
+    ['en', ['Select slides or objects', 'only some objects on one', 'Apply 3 selected changes']],
+    ['zh-CN', ['选中页面或对象', '或只选一页上的几个对象', '应用所选 3 项改动']],
+  ]) {
+    const { text } = readDeck(GUIDES[lang], lang).slides[23];
+    for (const word of words) assert.ok(text.includes(word), `${lang}: ${word}`);
+  }
+});
