@@ -172,6 +172,9 @@ describe('a slide change with objects selected', () => {
       await within(found).findByText('只改选中的 3 个对象，没有采用对其他内容的 1 项改动。'),
     ).toBeVisible();
     expect(within(found).queryByRole('button', { name: /^应用所选/ })).toBeNull();
+    // The summary is there already: the note under it doesn't say it again.
+    expect(within(found).getByText('没有需要应用的改动。')).toBeVisible();
+    expect(within(found).getAllByText(/标题不在选中的对象里/)).toHaveLength(1);
     expect(screen.getByRole('button', { name: '改整页' })).toBeEnabled();
   });
 

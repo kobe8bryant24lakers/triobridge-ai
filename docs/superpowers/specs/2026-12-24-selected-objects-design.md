@@ -25,9 +25,9 @@ Every connection reads which objects are selected, and the request to the model 
 
 - A read says `selectedShapeIds`, as today, and `typing` when only the cursor or a piece of text is selected in one object.
   - Windows and Mac: the selection's own type.
-  - Task pane: `getSelectedTextRangeOrNullObject`. What it answers for a bare cursor isn't documented. If it calls that no text, one object counts as selected, and 改整页 is the way out.
+  - Task pane: `getSelectedTextRangeOrNullObject`. Microsoft doesn't document what it answers for a selected box or a bare cursor. A report on PowerPoint for Mac 16.114 ([office-js #6839](https://github.com/OfficeDev/office-js/issues/6839)) says all of the text for a box selected by its border, and the word around the cursor otherwise. So less than all of the box's text is typing. In a box of one word a cursor counts as a selection, and 改整页 is the way out.
 - On a Mac the selected objects are found by their place in the pile (`z order position`), and by name only if PowerPoint won't say.
-- An object inside a group is read as its group, which can be moved and sized.
+- On Windows and on a Mac an object inside a group counts as its group, which can be moved and sized. If the task pane names the part instead, the change is about the slide, and the message says so.
 
 `objectsToChange(snapshot, words)` in `src/presentation/selected-objects.ts` decides: the selected objects on the slides read, or nothing when the whole slide is meant. The words are checked by `asksForWholeSlide` beside `slideScope` in `src/core/intent.ts`. 这页的三个框 and "the boxes on this slide" still mean the objects.
 
@@ -47,6 +47,7 @@ Every connection reads which objects are selected, and the request to the model 
 - **Mac window.** The fill has `visible`, its type and its color, and all objects can be asked at once. The outline has a color and a transparency but no `visible`, so the window can't tell a shape without an outline. Outlines are left to the task pane until that has been tried in PowerPoint itself.
 - **Working copy.** `spPr` first, then the placeholder's layout and master, then the shape's style. A color with modifiers reads as null.
 - The slide drawings in the card draw fills, outlines and straight lines. They appear for changes of color as well as of place.
+- The layout review compares a text with the box it is on, and with the page only when the box isn't filled.
 
 ### More tools
 

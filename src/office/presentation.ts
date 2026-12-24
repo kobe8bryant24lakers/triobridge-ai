@@ -89,18 +89,30 @@ function loadSelection(ctx: PowerPoint.RequestContext) {
 /** How many slides are asked for in one go, so that a whole deck is no single huge request. */
 const SLIDES_AT_ONCE = 25;
 
-/** Whether only a cursor or a piece of text is selected, in the one object that is. */
-async function isTyping(ctx: PowerPoint.RequestContext, objects: number): Promise<boolean> {
-  if (objects !== 1) return false;
+/** The text PowerPoint calls selected, when there is one object it can be in. */
+async function selectedText(
+  ctx: PowerPoint.RequestContext,
+  { shapes }: ReturnType<typeof loadSelection>,
+): Promise<string | undefined> {
+  if (shapes.items.length !== 1) return undefined;
   try {
     const text = ctx.presentation.getSelectedTextRangeOrNullObject();
     text.load('text');
     await ctx.sync();
-    return !text.isNullObject;
+    return text.isNullObject ? undefined : text.text;
   } catch {
-    // It can't say: the object counts as selected.
-    return false;
+    return undefined;
   }
+}
+
+/**
+ * Whether someone was typing in the one object that is selected. Selected by its border, a box
+ * answers with all of its text; a cursor with the word it is in, or with nothing. So less than
+ * all of it is typing, and without an answer the object counts as selected.
+ */
+function isTyping({ slides, selectedShapeIds: [id] }: PresentationSnapshot, text?: string) {
+  const all = slides.flatMap(({ shapes }) => shapes).find((shape) => shape.id === id)?.text;
+  return text !== undefined && all !== undefined && text !== all;
 }
 
 /** A color as #RRGGBB, or null for one PowerPoint names or doesn't have. */
@@ -176,12 +188,13 @@ async function readPresentation(
       skipped: 0,
       slides: [],
     };
-    if (selection && (await isTyping(ctx, selection.shapes.items.length))) result.typing = true;
+    const text = selection ? await selectedText(ctx, selection) : undefined;
     for (let at = 0; at < slides.length; at += SLIDES_AT_ONCE) {
       const read = await readSlides(ctx, slides.slice(at, at + SLIDES_AT_ONCE), result, prior);
       result.slides.push(...read.slides);
       result.skipped += read.skipped;
     }
+    if (isTyping(result, text)) result.typing = true;
     return result;
   });
 }
@@ -355,18 +368,19 @@ async function refreshSelection(
 ): Promise<PresentationSnapshot | undefined> {
   try {
     return await PowerPoint.run(async (ctx) => {
-      const { slides, shapes } = loadSelection(ctx);
+      const selection = loadSelection(ctx);
+      const { slides, shapes } = selection;
       await ctx.sync();
       const ids = new Set(verified.slides.map((slide) => slide.id));
       if (slides.items.length !== ids.size || slides.items.some((slide) => !ids.has(slide.id)))
         return;
-      const typing = await isTyping(ctx, shapes.items.length);
-      return {
+      const now: PresentationSnapshot = {
         ...verified,
-        scope: 'selected' as const,
+        scope: 'selected',
         selectedShapeIds: shapes.items.map((s) => s.id),
-        ...(typing && { typing }),
       };
+      if (isTyping(now, await selectedText(ctx, selection))) now.typing = true;
+      return now;
     });
   } catch {
     return;

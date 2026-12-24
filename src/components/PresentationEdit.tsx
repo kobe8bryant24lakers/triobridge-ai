@@ -327,7 +327,11 @@ export function PresentationEdit({
     setPlanStamp(stamp);
     setShowAll(false);
     if (!plan.changes.length && !plan.actions?.length && !plan.slideOrder)
-      notify(t(`没有需要应用的改动。${plan.summary}`, `No changes to apply. ${plan.summary}`));
+      // A card shows the summary itself.
+      notify(
+        t('没有需要应用的改动。', 'No changes to apply.') +
+          (card ? '' : t(plan.summary, ` ${plan.summary}`)),
+      );
   }
   /**
    * Asks the model about slides: once, or part by part when they are too many for one request.
@@ -1153,7 +1157,10 @@ export function PresentationEdit({
               disabled={
                 needsRead ||
                 snapshot.scope !== scope ||
-                Boolean(proposal && (chosen.size || actionSelection.size || proposal.slideOrder))
+                Boolean(
+                  proposal &&
+                  (chosen.size || actionSelection.size || (includeOrder && proposal.slideOrder)),
+                )
               }
               samples={themeSamples(snapshot.slides)}
               onApply={async (style, onlySlideId) => {

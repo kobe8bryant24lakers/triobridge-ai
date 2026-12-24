@@ -62,8 +62,8 @@ function powerpoint() {
     loading: 0,
     most: 0,
     selected: [] as string[],
-    /** A cursor or a piece of text is selected, or this PowerPoint can't say. */
-    typing: false as boolean | 'unknown',
+    /** The text PowerPoint calls selected, if any, or that it can't say. */
+    selectedText: null as string | null | { unknown: true },
     /** Kinds of object that have no colors of their own to load. */
     colorless: ['Table', 'Group', 'Chart'],
   };
@@ -235,11 +235,12 @@ function powerpoint() {
           load,
         }),
         getSelectedTextRangeOrNullObject: () => {
-          if (state.typing === 'unknown')
+          const { selectedText } = state;
+          if (selectedText && typeof selectedText === 'object')
             loads.push(() => {
               throw new Refusal('Not here.');
             });
-          return { load, isNullObject: !state.typing };
+          return { load, text: selectedText, isNullObject: selectedText === null };
         },
       },
       sync: async () => {
@@ -599,12 +600,19 @@ describe('colors and the selection in the task pane', () => {
     expect(await access.read('selected')).toMatchObject({ selectedShapeIds: ['2', '3', '4'] });
     expect((await access.read('selected')).typing).toBeUndefined();
     f.state.selected = ['2'];
-    expect((await access.read('selected')).typing).toBeUndefined();
-    f.state.typing = true;
-    expect(await access.read('selected')).toMatchObject({ selectedShapeIds: ['2'], typing: true });
-    // One that can't say: the object counts as selected.
-    f.state.typing = 'unknown';
-    const { typing, slides } = await access.read('selected');
-    expect([typing, slides[0].shapes.length]).toEqual([undefined, COUNT]);
+    const typing = async (selectedText: typeof f.state.selectedText) => {
+      f.state.selectedText = selectedText;
+      const read = await access.read('selected');
+      expect([read.selectedShapeIds, read.slides[0].shapes.length]).toEqual([['2'], COUNT]);
+      return read.typing;
+    };
+    // A box selected by its border answers with all of its text, on a Mac at least, and a bare
+    // cursor with the word it is in, or with nothing on the web (office-js issue 6839).
+    expect(await typing('第 1 条')).toBeUndefined();
+    expect(await typing('条')).toBe(true);
+    expect(await typing('')).toBe(true);
+    // Without an answer the object counts as selected.
+    expect(await typing(null)).toBeUndefined();
+    expect(await typing({ unknown: true })).toBeUndefined();
   });
 });

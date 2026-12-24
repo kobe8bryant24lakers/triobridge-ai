@@ -6,7 +6,7 @@ import { missing, outcome } from '../src/presentation/apply-check';
 import { joinReadings, readEdit } from '../src/presentation/edit-reading';
 import { editMessages, originalValue, validateEdit } from '../src/presentation/editing';
 import { objectsToChange } from '../src/presentation/selected-objects';
-import { proposedSnapshot } from '../src/presentation/slide-tools';
+import { proposedSnapshot, slideIssues } from '../src/presentation/slide-tools';
 import type { MaterialContext, PresentationSnapshot } from '../src/presentation/types';
 
 const NO_FILES: MaterialContext = { materials: [], includeImages: false };
@@ -41,6 +41,8 @@ describe('the words that mean the whole slide', () => {
     '全部改成 20 磅',
     '背景改成蓝色',
     '给这张图加边框',
+    '调整页脚的颜色',
+    '调整一下位置',
     '底色深一点',
     'Make these three boxes blue',
     'Align the boxes on this slide',
@@ -178,6 +180,23 @@ describe('fill and outline colors', () => {
     // A gradient or a picture can be replaced by a color.
     table.slides[0].shapes[1].fill = null;
     expect(edit({ fillColor: '#2447A8' }, table).changes).toHaveLength(1);
+  });
+
+  it('are what text is read on: white words on a blue box can be read', () => {
+    const contrast = (fill: string | null | undefined, color: string) => {
+      const page = structuredClone(snapshot);
+      const [slide] = page.slides;
+      slide.background = { kind: 'solid', color: '#FFFFFF' };
+      slide.shapes = [{ ...slide.shapes[1], fill, font: { ...slide.shapes[1].font!, color } }];
+      return slideIssues(page).filter(({ type }) => type === 'contrast').length;
+    };
+    expect(contrast('#2447A8', '#FFFFFF')).toBe(0);
+    expect(contrast('#2447A8', '#333333')).toBe(1);
+    // On no fill of its own it is read on the page.
+    expect(contrast('none', '#FFFFFF')).toBe(1);
+    expect(contrast(undefined, '#FFFFFF')).toBe(1);
+    // What a gradient or a picture does to it isn't known.
+    expect(contrast(null, '#FFFFFF')).toBe(0);
   });
 
   it('are offered to the model, with the text kept readable', () => {

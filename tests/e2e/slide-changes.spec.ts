@@ -1,5 +1,5 @@
-// Changes to slides that are there: a card's list fits the narrowest pane, and its changes can be
-// applied more than once.
+// Changes to slides that are there: a card's list fits the narrowest pane, its changes can be
+// applied more than once, and with objects selected it is about those.
 import { expect, test, type Page } from '@playwright/test';
 import {
   chooseApp,
@@ -109,4 +109,75 @@ for (const language of ['zh-CN', 'en'] as const)
         card.getByText(say(language, '还有 1 项没有应用', '1 change not applied yet')),
       ).toBeVisible();
       await expect(rows.nth(3)).toContainText(say(language, '已应用', 'Applied'));
+    });
+
+for (const language of ['zh-CN', 'en'] as const)
+  for (const scheme of ['light', 'dark'] as const)
+    test(`a change of the selected objects shows them in their new colors (${language}, ${scheme})`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 320, height: 720 });
+      await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+      await useLanguage(page, language);
+      await useTestModel(
+        page,
+        JSON.stringify({
+          summary: 'OK',
+          changes: [
+            ...[1, 2, 3].map((n) => ({
+              slideId: 'demo-1',
+              shapeId: `body-${n}`,
+              fillColor: '#2447A8',
+              lineColor: 'none',
+              fontColor: '#FFFFFF',
+            })),
+            { slideId: 'demo-1', shapeId: 'title', text: 'Not selected' },
+          ],
+        }),
+      );
+      await page.goto('/');
+      await chooseApp(page, 'PowerPoint');
+      await page
+        .getByRole('combobox', { name: say(language, '示例文档', 'Sample document') })
+        .selectOption({ label: say(language, '选中三个文本框', 'Three text boxes selected') });
+      await useWideFont(page);
+      await send(page, say(language, '改成蓝色', 'Make them blue'));
+      const card = page.getByRole('region', {
+        name: say(language, '幻灯片修改', 'Slide changes'),
+        exact: true,
+      });
+      await expect(card.locator('.change-row')).toHaveCount(3);
+      const log = page.getByRole('log');
+      await expect(
+        log.getByText(say(language, '选中的 3 个对象 · 第 1 页', '3 selected objects · slide 1')),
+      ).toBeVisible();
+      await expect(
+        card.getByText(
+          say(
+            language,
+            '只改选中的 3 个对象，没有采用对其他内容的 1 项改动。',
+            'Only the 3 selected objects. 1 change to anything else was left out.',
+          ),
+        ),
+      ).toBeVisible();
+      const drawings = card.locator('.ppt-map-pair svg.ppt-slide-map');
+      const fills = (n: number) =>
+        drawings
+          .nth(n)
+          .locator('rect')
+          .evaluateAll((rects) => rects.map((rect) => rect.getAttribute('fill')));
+      expect(await fills(0)).toEqual(Array(3).fill('#F3F6FC'));
+      expect(await fills(1)).toEqual(Array(3).fill('#2447A8'));
+      // A box that isn't ticked keeps its color in the drawing.
+      await card.locator('.change-row').first().getByRole('checkbox').uncheck();
+      expect(await fills(1)).toEqual(['#F3F6FC', '#2447A8', '#2447A8']);
+      expect(await tooWide(page)).toEqual([]);
+      expect(await lowContrast(page)).toEqual([]);
+      await page
+        .getByRole('button', { name: say(language, '改整页', 'Change the whole slide') })
+        .click();
+      await expect(card.locator('.change-row')).toHaveCount(4);
+      await expect(
+        log.getByText(say(language, '选中的 1 页 · 4 个对象', '1 selected slide · 4 objects')),
+      ).toBeVisible();
     });

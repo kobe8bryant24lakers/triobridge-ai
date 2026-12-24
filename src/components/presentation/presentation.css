@@ -21,6 +21,13 @@
   margin-top: -8px;
 }
 
+/* What a change was kept to, under its summary. */
+.ppt-only {
+  margin: -4px 0 10px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 /* The changes of a card that applied some, folded under one line. */
 .ppt-again > summary {
   display: flex;

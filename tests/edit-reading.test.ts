@@ -85,6 +85,16 @@ describe('reading a model’s changes one by one', () => {
     });
   });
 
+  it('keeps the first of two slides to insert after the same one, and names the other', () => {
+    const insert = (title: string) => ({ kind: 'insert', slideId: 'demo-1', title, body: '' });
+    const { proposal, omitted } = readEdit(
+      reply([], { actions: [insert('第一张'), insert('第二张')] }),
+      snapshot,
+    );
+    expect(proposal.actions).toEqual([insert('第一张')]);
+    expect(omitted).toEqual([{ slideId: 'demo-1', why: '页面改动重复。' }]);
+  });
+
   it('takes a summary that is too long or missing', () => {
     expect(
       readEdit(reply([title], { summary: '长'.repeat(900) }), snapshot).proposal.summary,

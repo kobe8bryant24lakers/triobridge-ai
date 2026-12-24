@@ -342,9 +342,9 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 
 下载完整 PPT is an icon in the header. From 960px the tools are in the header instead, download is named in the footer, and the card has two columns (see Layout). A draft made from files, a brief or a model that has since changed says so above the slide. A reply in the box refines the whole draft.
 
-**The slide-change card.** 修改选中的页 reads the selected slides on Send, or the whole deck when the words ask for it; the message shows which, such as 选中的 2 页 · 14 个对象. The card, 幻灯片修改, shows the proposal:
+**The slide-change card.** 修改选中的页 reads the selected slides on Send, or the whole deck when the words ask for it; the message shows which, such as 选中的 2 页 · 14 个对象. With objects selected on the slide it is about those alone, and the message says 选中的 3 个对象 · 第 4 页. Under the summary the card says 只改选中的 3 个对象, in `muted`, and how many changes to anything else it left out. A chip, 改整页, sends the same words for the whole slide; words that mean the whole slide (整页, 这页) do so by themselves, and a cursor in a text isn't a selection. The card, 幻灯片修改, shows the proposal:
 - its summary, and closed under it 有 1 项改动做不到，已略过, with each change the reply asked for that can't be made and why;
-- the page previews, before and with what is ticked;
+- the slide drawn before and with what is ticked, when something changes place, size or color. The drawing has fills, outlines, straight lines and text, and is a sketch;
 - each change with a checkbox. A short value takes one line, its name, what it was and what it becomes, with a dot of the color beside a color; a text has lines of its own;
 - a slide-order change with its own checkbox, and structure actions.
 

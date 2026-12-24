@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { editRequest, validateEdit, type EditPart } from './editing';
 import { MATERIAL_LIMITS, requestLength } from './materials';
+import { actionKey } from './page-edits';
 import type { EditProposal, MaterialContext, PresentationSnapshot, SlideState } from './types';
 import { json } from './validation';
 
@@ -22,14 +23,12 @@ export interface EditReading {
 const MOST_SUMMARY = 600;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-const keyOf = (value: unknown) =>
-  isObject(value) ? JSON.stringify([value.kind, value.slideId, value.shapeId]) : undefined;
 
 /** Two entries for one object are one: what the later one says goes. */
 function merged(values: unknown[]): unknown[] {
   const found = new Map<unknown, unknown>();
   for (const value of values) {
-    const key = keyOf(value) ?? value;
+    const key = isObject(value) ? JSON.stringify([value.slideId, value.shapeId]) : value;
     const earlier = found.get(key);
     found.set(key, isObject(earlier) && isObject(value) ? { ...earlier, ...value } : value);
   }
@@ -76,8 +75,13 @@ export function readEdit(
   for (const change of merged(changes))
     take({ changes: [change] }, change, (checked) => proposal.changes.push(...checked.changes));
   const pages: NonNullable<EditProposal['actions']> = [];
-  for (const action of Array.isArray(actions) ? merged(actions) : [])
-    take({ actions: [action] }, action, (checked) => pages.push(...(checked.actions ?? [])));
+  for (const action of Array.isArray(actions) ? actions : [])
+    take({ actions: [action] }, action, ({ actions: [page] = [] }) => {
+      // Two slides to insert after the same one, or two charts for one: only one can be meant.
+      if (page && pages.some((other) => actionKey(other) === actionKey(page)))
+        throw new Error(t('页面改动重复。', 'Duplicate slide edit.'));
+      if (page) pages.push(page);
+    });
   if (pages.length) proposal.actions = pages;
   if (slideOrder !== undefined)
     take({ slideOrder }, undefined, (checked) => {
