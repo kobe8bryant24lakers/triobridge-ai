@@ -126,7 +126,7 @@ export function actionKey(a: PageEdit) {
 }
 export function parseActions(value: unknown, snapshot: PresentationSnapshot): PageEdit[] {
   const seen = new Set<string>();
-  return list(value, 600, t('页面改动', 'Slide edits'))
+  return list(value, Infinity, t('页面改动', 'Slide edits'))
     .map((input): PageEdit => {
       const v = object(input, 'edit'),
         slide = snapshot.slides.find((s) => s.id === v.slideId);

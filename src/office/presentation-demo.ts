@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import type { PresentationAccess, PresentationSnapshot } from '../presentation/types';
-import { assertSnapshotUnchanged, reorderedIds, validateEdit } from '../presentation/editing';
+import { stillApplies } from '../presentation/apply-check';
+import { reorderedIds, validateEdit } from '../presentation/editing';
 
 export function createDemoPresentation(onWrite: (text: string) => void): PresentationAccess {
   const initialSnapshot = (): PresentationSnapshot => ({
@@ -88,8 +89,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
       }),
     apply: async (before, input) => {
       const snapshot = current();
-      assertSnapshotUnchanged(before, await read(before.scope));
       const plan = validateEdit(input, before);
+      const { changes, left } = stillApplies(before, await read('all'), plan);
       for (const a of plan.actions || []) {
         if (a.kind !== 'background')
           throw Error(t('请打开 PPTX 工作副本。', 'Open a PPTX working copy.'));
@@ -100,7 +101,7 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
             : a.fill;
         snapshot.slides.find((s) => s.id === a.slideId)!.background = structuredClone(source);
       }
-      for (const p of plan.changes) {
+      for (const p of changes) {
         const shape = snapshot.slides
           .find((s) => s.id === p.slideId)!
           .shapes.find((s) => s.id === p.shapeId)!;
@@ -125,7 +126,7 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
 ${JSON.stringify(plan, null, 2)}`,
         ),
       );
-      return { snapshot: await read(before.scope), left: [], differs: [] };
+      return { snapshot: await read(before.scope), left, differs: [] };
     },
     insert: async (_base64, count, target, afterSlideId) => {
       const anchor = target.afterSlideId ?? afterSlideId;

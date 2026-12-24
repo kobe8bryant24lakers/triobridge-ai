@@ -27,14 +27,23 @@ import {
   editMessages,
   inspectSlides,
   originalValue,
-  parseEdit,
   PATCH_LABELS,
   replaceProposal,
   styleProposal,
   UnsupportedEditError,
   validateEdit,
+  type EditPart,
 } from '../presentation/editing';
-import { mergeProposals } from '../presentation/page-edits';
+import {
+  editParts,
+  joinReadings,
+  onSlides,
+  partOf,
+  readEdit,
+  type EditReading,
+  type Omitted,
+} from '../presentation/edit-reading';
+import { actionKey, mergeProposals } from '../presentation/page-edits';
 import {
   localBackgroundRequest,
   parseBackgroundClauses,
@@ -44,7 +53,13 @@ import { PptxWorkingCopy } from '../presentation/pptx-editor';
 import { base64 } from '../presentation/package-xml';
 import { useBackgroundPictures } from './SlideBackground';
 import { GeometryComparison, PageChange, SlideTools } from './SlideTools';
-import { displayValue, editOutcome, OutcomeNotes, type EditOutcome } from './EditOutcome';
+import {
+  displayValue,
+  editOutcome,
+  OmittedNotes,
+  OutcomeNotes,
+  type EditOutcome,
+} from './EditOutcome';
 import { downloadBlob } from '../presentation/render';
 import type { PresentationRuntime } from './presentation-runtime';
 import {
@@ -81,6 +96,36 @@ export async function openWorkingPresentation(
     id: crypto.randomUUID(),
     name: name.replace(/\.pptx$/i, ''),
   };
+}
+
+/** What a change, a slide edit or a new order is known by, across one Apply and the next. */
+const changeKey = ({ slideId, shapeId }: { slideId: string; shapeId: string }) =>
+  `${slideId}/${shapeId}`;
+const ORDER = 'order';
+const keysOf = ({ changes, actions = [], slideOrder }: EditProposal) => [
+  ...changes.map(changeKey),
+  ...actions.map(actionKey),
+  ...(slideOrder ? [ORDER] : []),
+];
+
+/** The fixed answer of the demo model: a shorter first title. */
+function demoEdit({ slides: [first] }: PresentationSnapshot) {
+  const title = first.shapes.find((s) => s.role === 'title') || first.shapes.find((s) => s.text);
+  return JSON.stringify({
+    summary: t(
+      '固定演示：修改首个标题，体验改动预览与应用。真实模型会依据你的要求和素材生成方案。',
+      'This demo changes the first title. A connected model can use your instructions and sources to propose edits.',
+    ),
+    changes: title
+      ? [
+          {
+            slideId: first.id,
+            shapeId: title.id,
+            text: t(`${title.text} · 精简版`, `${title.text} · Short version`),
+          },
+        ]
+      : [],
+  });
 }
 
 export function PresentationEdit({
@@ -193,6 +238,9 @@ export function PresentationEdit({
   // What a card applied, for its summary, and what the last Apply didn't do as asked.
   const [applied, setApplied] = useState<{ count: number; summary: string }>(),
     [outcome, setOutcome] = useState<EditOutcome>();
+  // The changes a card has applied so far, and what the reply asked for that can't be made.
+  const [made, setMade] = useState<ReadonlySet<string>>(new Set()),
+    [omitted, setOmitted] = useState<Omitted[]>([]);
   const fingerprint = JSON.stringify([
     brief,
     context.materials.map((m) => [m.id, m.name, m.text, m.tables, m.image?.modelData]),
@@ -202,7 +250,8 @@ export function PresentationEdit({
   const outdated =
     needsRead ||
     Boolean(snapshot && scope !== snapshot.scope) ||
-    Boolean(planStamp && planStamp !== fingerprint);
+    // Once applied, the changes stand: other files or another model don't unmake them.
+    Boolean(!applied && planStamp && planStamp !== fingerprint);
   function selectedPlan(): EditProposal {
     return {
       summary: proposal?.summary || '',
@@ -226,9 +275,10 @@ export function PresentationEdit({
       reviewHeading.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [proposal]);
-  function preview(plan: EditProposal, stamp = '', combined = false) {
+  function preview(plan: EditProposal, stamp = '', combined = false, left: Omitted[] = []) {
     setCombined(combined);
     setOutcome(undefined);
+    setOmitted(left);
     setProposal(plan);
     setChosen(new Set(plan.changes.map((_, i) => i)));
     setActionSelection(new Set(plan.actions?.map((_, i) => i) || []));
@@ -238,6 +288,36 @@ export function PresentationEdit({
     setShowAll(false);
     if (!plan.changes.length && !plan.actions?.length && !plan.slideOrder)
       notify(t(`没有需要应用的改动。${plan.summary}`, `No changes to apply. ${plan.summary}`));
+  }
+  /**
+   * Asks the model about slides: once, or part by part when they are too many for one request.
+   * `finished` outlives a failed run, so 重试 goes on from the part that failed.
+   */
+  async function askInParts(
+    parts: PresentationSnapshot[],
+    finished: EditReading[],
+    ask: (part: PresentationSnapshot, note?: EditPart) => Promise<string>,
+    signal: AbortSignal,
+    progress?: (label: string) => void,
+  ): Promise<EditReading | undefined> {
+    for (let at = finished.length; at < parts.length; at++) {
+      const part = parts[at];
+      const several = parts.length > 1;
+      if (several) {
+        const { slides, slideIds } = part;
+        const [from, to] = [slides[0].index + 1, slides[slides.length - 1].index + 1];
+        progress?.(
+          t(
+            `处理第 ${from === to ? from : `${from}–${to}`} 页（共 ${slideIds.length} 页）`,
+            `Working on ${from === to ? `slide ${from}` : `slides ${from}–${to}`} of ${slideIds.length}`,
+          ),
+        );
+      }
+      const raw = await ask(part, several ? partOf(part, finished[0]?.proposal) : undefined);
+      if (signal.aborted) return;
+      finished.push(readEdit(raw, part));
+    }
+    return joinReadings(finished);
   }
   async function read() {
     await run(
@@ -351,29 +431,35 @@ export function PresentationEdit({
     await run(
       t('按批注生成方案', 'Preparing comment edit'),
       async (signal) => {
-        const result =
-          localBackgroundRequest(instruction, target) ||
-          parseEdit(
-            await request(
-              editMessages(context, target, instruction),
-              signal,
-              JSON.stringify({
-                summary: t(
-                  '请连接模型以处理此条批注。',
-                  'Connect a model to interpret this comment.',
-                ),
-                changes: [],
-              }),
-            ),
-            target,
-          );
+        const local = localBackgroundRequest(instruction, target);
+        const reading = local
+          ? { proposal: local, omitted: [] }
+          : readEdit(
+              await request(
+                editMessages(context, target, instruction),
+                signal,
+                JSON.stringify({
+                  summary: t(
+                    '请连接模型以处理此条批注。',
+                    'Connect a model to interpret this comment.',
+                  ),
+                  changes: [],
+                }),
+              ),
+              target,
+            );
         if (!signal.aborted)
           preview(
             validateEdit(
-              mergeProposals(outdated ? { summary: '', changes: [] } : selectedPlan(), result),
+              mergeProposals(
+                outdated ? { summary: '', changes: [] } : selectedPlan(),
+                reading.proposal,
+              ),
               snapshot,
             ),
             fingerprint,
+            false,
+            reading.omitted,
           );
       },
       true,
@@ -381,9 +467,10 @@ export function PresentationEdit({
   }
   async function generate() {
     if (!snapshot) return;
+    const finished: EditReading[] = [];
     await run(
       t('生成已有页面的编辑方案', 'Generating a slide edit proposal'),
-      async (signal) => {
+      async (signal, progress) => {
         const clauses = parseBackgroundClauses(brief);
         const needsAll =
           clauses &&
@@ -414,35 +501,25 @@ export function PresentationEdit({
           }
         }
         if (signal.aborted) return;
-        const first = target.slides[0],
-          title = first.shapes.find((s) => s.role === 'title') || first.shapes.find((s) => s.text);
-        const demo = {
-          summary: t(
-            '固定演示：修改首个标题，体验改动预览与应用。真实模型会依据你的要求和素材生成方案。',
-            'This demo changes the first title. A connected model can use your instructions and sources to propose edits.',
-          ),
-          changes: title
-            ? [
-                {
-                  slideId: first.id,
-                  shapeId: title.id,
-                  text: t(`${title.text} · 精简版`, `${title.text} · Short version`),
-                },
-              ]
-            : [],
-        };
         const local = clauses && localBackgroundRequest(brief, target, clauses);
-        const raw = local
-          ? JSON.stringify(local)
-          : await request(editMessages(context, target, brief), signal, JSON.stringify(demo));
-        if (signal.aborted) return;
-        const result = parseEdit(raw, target);
+        const reading = local
+          ? { proposal: local, omitted: [] }
+          : await askInParts(
+              editParts(context, target, brief),
+              finished,
+              (part, note) =>
+                request(editMessages(context, part, brief, note), signal, demoEdit(part)),
+              signal,
+              progress,
+            );
+        if (signal.aborted || !reading) return;
+        const result = reading.proposal;
         if (target !== snapshot) {
           setScope(target.scope);
           setSnapshot(target);
           setNeedsRead(false);
         }
-        preview(result, fingerprint);
+        preview(result, fingerprint, false, reading.omitted);
         setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
         setInitialInstruction(brief);
         setFollowUp('');
@@ -468,12 +545,14 @@ export function PresentationEdit({
   async function refine(words = followUp) {
     const instruction = words.trim();
     if (!snapshot || !proposal || outdated || busy || !instruction) return;
+    const finished: EditReading[] = [];
     await run(
       t('根据对话调整修改方案', 'Refining the edit proposal'),
-      async (signal) => {
+      async (signal, progress) => {
         // Revisions remain a complete proposal against the original read snapshot.
         // Unchecked changes are absent from the current draft sent to the model.
-        const current = JSON.stringify(selectedPlan());
+        const plan = selectedPlan();
+        const current = JSON.stringify(plan);
         const direct = localBackgroundRequest(instruction, draftView || snapshot);
         if (!direct && explicitlyRead.current?.scope === 'selected' && snapshot.scope === 'all')
           throw Error(
@@ -487,21 +566,32 @@ export function PresentationEdit({
                   'The cross-slide background preview was prepared locally. Choose Read slides again to share the entire deck with the model, then resend your request.',
                 ),
           );
-        const raw = direct
-          ? JSON.stringify(mergeProposals(selectedPlan(), direct))
-          : await request(
-              buildEditingFollowUp(
-                editMessages(context, snapshot, initialInstruction),
-                turns,
-                current,
-                instruction,
-              ),
+        const parts = direct ? [] : editParts(context, snapshot, initialInstruction);
+        const reading = direct
+          ? { proposal: validateEdit(mergeProposals(plan, direct), snapshot), omitted: [] }
+          : await askInParts(
+              parts,
+              finished,
+              (part, note) => {
+                // In parts, each has its own changes. The earlier turns were about all of them.
+                const draft = note ? JSON.stringify(onSlides(plan, part.slides)) : current;
+                return request(
+                  buildEditingFollowUp(
+                    editMessages(context, part, initialInstruction, note),
+                    note ? [] : turns,
+                    draft,
+                    instruction,
+                  ),
+                  signal,
+                  draft,
+                );
+              },
               signal,
-              current,
+              progress,
             );
-        if (signal.aborted) return;
-        const result = parseEdit(raw, snapshot);
-        preview(result, fingerprint);
+        if (signal.aborted || !reading) return;
+        const result = reading.proposal;
+        preview(result, fingerprint, false, reading.omitted);
         setTurns((previous) =>
           appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
         );
@@ -521,16 +611,24 @@ export function PresentationEdit({
       true,
     );
   }
+  /** After a write on a page: it goes on from the slides as they are now, and the changes left
+      unticked stay in the preview. */
   function finishWrite(plan: EditProposal, result: AppliedEdit) {
     const fresh = result.snapshot;
     setOutcome(editOutcome(snapshot!, plan, result));
+    setOmitted([]);
     // Only an explicit read authorizes sending this scope to the model. A local
     // cross-slide command may have read a wider range solely for its preview.
     const ready = !!fresh && fresh.scope === explicitlyRead.current?.scope;
     explicitlyRead.current = ready ? fresh : undefined;
     if (fresh) setSnapshot(fresh);
     setNeedsRead(!ready);
-    setProposal(undefined);
+    const rest = ready && proposal ? leftUnticked(proposal, fresh!) : undefined;
+    setProposal(rest);
+    setChosen(new Set());
+    setActionSelection(new Set());
+    setIncludeOrder(false);
+    setCombined(false);
     setConfirmed(false);
     setPlanStamp('');
     setThumbnail('');
@@ -539,9 +637,45 @@ export function PresentationEdit({
     setInitialInstruction('');
     return ready;
   }
+  /** The changes of a proposal that weren't chosen, for the slides as they are after the others. */
+  function leftUnticked(all: EditProposal, now: PresentationSnapshot): EditProposal | undefined {
+    const done = new Set(keysOf(selectedPlan()));
+    const actions = all.actions?.filter((action) => !done.has(actionKey(action)));
+    const rest: EditProposal = {
+      summary: all.summary,
+      changes: all.changes.filter((change) => !done.has(changeKey(change))),
+      ...(actions?.length ? { actions } : {}),
+      ...(all.slideOrder && !done.has(ORDER) ? { slideOrder: all.slideOrder } : {}),
+    };
+    if (!keysOf(rest).length) return undefined;
+    try {
+      const checked = validateEdit(rest, now);
+      return keysOf(checked).length ? checked : undefined;
+    } catch {
+      // A slide they were for is gone.
+      return undefined;
+    }
+  }
+  /** After a write from a card: it keeps the slides and the changes as they were, with nothing
+      ticked, so that any of them can be applied, and after an undo applied again. */
+  function finishCard(plan: EditProposal, result: AppliedEdit, count: number) {
+    setOutcome(editOutcome(snapshot!, plan, result));
+    const out = new Set(
+      result.left.map(({ slideId, shapeId }) =>
+        shapeId
+          ? changeKey({ slideId, shapeId })
+          : actionKey({ kind: 'background', slideId, fill: { kind: 'master' } }),
+      ),
+    );
+    setMade((before) => new Set([...before, ...keysOf(plan).filter((key) => !out.has(key))]));
+    setChosen(new Set());
+    setActionSelection(new Set());
+    setIncludeOrder(false);
+    setOmitted([]);
+    setApplied({ count: count - result.left.length, summary: proposal!.summary });
+  }
   async function apply() {
     if (!snapshot || !proposal || !access || outdated) return;
-    const summary = proposal.summary;
     const count = selectedCount;
     await run(t('应用并核对页面改动', 'Applying and verifying slide edits'), async () => {
       const selected = validateEdit(selectedPlan(), snapshot);
@@ -558,12 +692,11 @@ export function PresentationEdit({
         if (!(error instanceof UnsupportedEditError)) setNeedsRead(true);
         throw error;
       }
-      const ready = finishWrite(selected, result);
       if (card) {
-        // The card is done; the next request in the box reads the slides again.
-        setApplied({ count: count - result.left.length, summary });
+        finishCard(selected, result, count);
         return;
       }
+      const ready = finishWrite(selected, result);
       notify(
         ready
           ? t(
@@ -616,7 +749,8 @@ export function PresentationEdit({
     : 0;
   const status: CardStatus | undefined = card
     ? {
-        ready: Boolean(proposal && snapshot && !outdated),
+        // Once applied, the next request is a new one, and reads the slides again.
+        ready: Boolean(proposal && snapshot && !outdated && !applied),
         written: Boolean(applied),
         title: t('幻灯片修改', 'Slide changes'),
         count: applied
@@ -726,8 +860,7 @@ export function PresentationEdit({
       ),
     };
   const bar: InsertBarProps | undefined =
-    applying ??
-    (card && applied
+    applied && !selectedCount
       ? {
           label: t('应用改动', 'Apply changes'),
           written: t(
@@ -735,7 +868,212 @@ export function PresentationEdit({
             `${englishCount(applied.count, 'change')} applied`,
           ),
         }
-      : undefined);
+      : applying;
+  /** On a change that was applied: it can be ticked and applied again. */
+  const done = (key: string) =>
+    made.has(key) && (
+      <>
+        {' '}
+        <span className="change-done">{t('已应用', 'Applied')}</span>
+      </>
+    );
+  const changeList = proposal && snapshot && (
+    <>
+      {outdated && (
+        <MessageBar intent="warning">
+          {card
+            ? // A refused or failed Apply leaves the proposal; the next Send reads the slides.
+              needsRead
+              ? t(
+                  '方案已过期。请重新选中页面后再发送。',
+                  'This proposal is out of date. Select the slides again and send.',
+                )
+              : t(
+                  '方案已过期：文件或模型已变化。请重新发送修改要求。',
+                  'This proposal is out of date: the files or the model changed. Send your request again.',
+                )
+            : t(
+                '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
+                'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
+              )}
+        </MessageBar>
+      )}
+      {draftView && !outdated && (
+        <GeometryComparison
+          original={snapshot}
+          preview={draftView}
+          proposal={proposal}
+          image={(id) =>
+            working?.file.image(id) || visualContext.materials.find((m) => m.id === id)?.image?.data
+          }
+        />
+      )}
+      {proposal.changes.length > 0 && (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            disabled={busy || outdated}
+            checked={chosen.size === proposal.changes.length}
+            onChange={(e) => {
+              setChosen(e.target.checked ? new Set(proposal.changes.map((_, i) => i)) : new Set());
+              setConfirmed(false);
+            }}
+          />
+          {t('选择全部对象改动', 'Select all changes')}
+        </label>
+      )}
+      {proposal.actions?.length ? (
+        <div className="change-list">
+          <label className="checkbox-label">
+            <input
+              type="checkbox"
+              aria-label={t('选择全部页面操作', 'Select all slide edits')}
+              disabled={busy || outdated}
+              checked={actionSelection.size === proposal.actions.length}
+              onChange={(e) => {
+                setActionSelection(
+                  e.target.checked ? new Set(proposal.actions!.map((_, i) => i)) : new Set(),
+                );
+                setConfirmed(false);
+              }}
+            />
+            {t('选择全部页面操作', 'Select all slide edits')}
+          </label>
+          {proposal.actions.map((a, i) => {
+            const sl = snapshot.slides.find((s) => s.id === a.slideId)!;
+            const labels = {
+              background: t('页面背景', 'Background'),
+              chart: t('刷新图表', 'Chart data'),
+              insert: t('在此页后插入', 'Insert after slide'),
+              split: t('拆分正文', 'Split body'),
+            };
+            return (
+              <article className="change-row" key={i}>
+                <label className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={actionSelection.has(i)}
+                    disabled={busy || outdated}
+                    onChange={(e) => {
+                      const next = new Set(actionSelection);
+                      if (e.target.checked) next.add(i);
+                      else next.delete(i);
+                      setActionSelection(next);
+                      setConfirmed(false);
+                    }}
+                  />
+                  <strong>
+                    {t('第 ' + (sl.index + 1) + ' 页', 'Slide ' + (sl.index + 1))} ·{' '}
+                    {labels[a.kind]}
+                  </strong>
+                  {done(actionKey(a))}
+                </label>
+                <PageChange
+                  size={snapshot.size}
+                  current={draftView?.slides.find((s) => s.id === sl.id)}
+                  action={a}
+                  slide={sl}
+                  slides={snapshot.slides}
+                  image={(id) =>
+                    visualContext.materials.find((m) => m.id === id)?.image?.data ||
+                    working?.file.image(id)
+                  }
+                />
+              </article>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="change-list">
+        {proposal.changes.slice(0, showAll ? undefined : 50).map((patch, i) => {
+          const slide = snapshot.slides.find((s) => s.id === patch.slideId)!,
+            shape = slide.shapes.find((s) => s.id === patch.shapeId)!;
+          return (
+            <article className="change-row" key={`${patch.slideId}/${patch.shapeId}`}>
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={chosen.has(i)}
+                  disabled={busy || outdated}
+                  onChange={(e) => {
+                    const next = new Set(chosen);
+                    if (e.target.checked) next.add(i);
+                    else next.delete(i);
+                    setChosen(next);
+                    setConfirmed(false);
+                  }}
+                />
+                <strong>
+                  {t('第 ', 'Slide ')}
+                  {slide.index + 1}
+                  {t(' 页 · ', ' · ')}
+                  {shape.name || shape.id}
+                </strong>
+                {done(changeKey(patch))}
+              </label>
+              <dl>
+                {Object.keys(PATCH_LABELS)
+                  .filter((k) => Object.prototype.hasOwnProperty.call(patch, k))
+                  .map((key) => (
+                    <div key={key}>
+                      <dt>{PATCH_LABELS[key]}</dt>
+                      <dd>
+                        <span className="change-before">
+                          {displayValue(
+                            originalValue(shape, key),
+                            t('混合样式', 'Mixed formatting'),
+                          )}
+                        </span>
+                        <span className="change-after">
+                          {displayValue(
+                            (patch as unknown as Record<string, unknown>)[key],
+                            t('（清空）', '(clear)'),
+                          )}
+                        </span>
+                      </dd>
+                    </div>
+                  ))}
+              </dl>
+            </article>
+          );
+        })}
+      </div>
+      {!showAll && proposal.changes.length > 50 && (
+        <button className="text-button" onClick={() => setShowAll(true)}>
+          {t('显示其余 ', 'Show ')}
+          {proposal.changes.length - 50}
+          {t(' 个改动', ' more changes')}
+        </button>
+      )}
+      {proposal.slideOrder && (
+        <label className="checkbox-label">
+          <input
+            type="checkbox"
+            checked={includeOrder}
+            disabled={busy || outdated}
+            onChange={(e) => {
+              setIncludeOrder(e.target.checked);
+              setConfirmed(false);
+            }}
+          />
+          <span>
+            {t('调整页序：', 'New slide order: ')}
+            {proposal.slideOrder
+              .map((id) =>
+                t(
+                  `原第 ${snapshot.slides.find((s) => s.id === id)!.index + 1} 页`,
+                  `Original slide ${snapshot.slides.find((s) => s.id === id)!.index + 1}`,
+                ),
+              )
+              .join(' → ')}
+          </span>
+          {done(ORDER)}
+        </label>
+      )}
+    </>
+  );
+  // Of a card's changes, those no Apply has made yet.
+  const remaining = proposal ? keysOf(proposal).filter((key) => !made.has(key)).length : 0;
   const flow = (
     <div className="ppt-flow" ref={flowTop}>
       {!card && snapshot && (
@@ -1243,8 +1581,21 @@ export function PresentationEdit({
           )}
         </section>
       )}
-      {card && applied && !proposal && <p className="ppt-applied">{applied.summary}</p>}
-      {!proposal && outcome && <OutcomeNotes outcome={outcome} />}
+      {applied && <p className="ppt-applied">{applied.summary}</p>}
+      {outcome && <OutcomeNotes outcome={outcome} />}
+      {applied && changeList && (
+        <details className="ppt-again">
+          <summary>
+            {remaining
+              ? t(
+                  `还有 ${remaining} 项没有应用`,
+                  `${englishCount(remaining, 'change')} not applied yet`,
+                )
+              : t('再次应用…', 'Apply again…')}
+          </summary>
+          {changeList}
+        </details>
+      )}
       {!card && !waiting && !(proposal && snapshot) && (
         <p className="ppt-empty">
           {t(
@@ -1253,7 +1604,7 @@ export function PresentationEdit({
           )}
         </p>
       )}
-      {proposal && snapshot && (
+      {proposal && snapshot && !applied && (
         <section className="ppt-result" aria-label={t('改动预览', 'Change preview')}>
           <div className="section-heading">
             <h2 ref={reviewHeading} tabIndex={-1}>
@@ -1274,6 +1625,7 @@ export function PresentationEdit({
             </span>
           </div>
           {!combined && <p>{proposal.summary}</p>}
+          <OmittedNotes omitted={omitted} snapshot={snapshot} />
           {selectedCount > 0 ? (
             <p>
               {t(
@@ -1296,197 +1648,7 @@ export function PresentationEdit({
                 )}
               </p>
             )}
-          {outdated && (
-            <MessageBar intent="warning">
-              {card
-                ? // A refused or failed Apply leaves the proposal; the next Send reads the slides.
-                  needsRead
-                  ? t(
-                      '方案已过期。请重新选中页面后再发送。',
-                      'This proposal is out of date. Select the slides again and send.',
-                    )
-                  : t(
-                      '方案已过期：文件或模型已变化。请重新发送修改要求。',
-                      'This proposal is out of date: the files or the model changed. Send your request again.',
-                    )
-                : t(
-                    '方案已过期或已尝试写入。请重新读取页面并生成方案，避免重复覆盖。',
-                    'This proposal is stale or a write was attempted. Read the slides again and generate a new proposal.',
-                  )}
-            </MessageBar>
-          )}
-          {draftView && !outdated && (
-            <GeometryComparison
-              original={snapshot}
-              preview={draftView}
-              proposal={proposal}
-              image={(id) =>
-                working?.file.image(id) ||
-                visualContext.materials.find((m) => m.id === id)?.image?.data
-              }
-            />
-          )}
-          {proposal.changes.length > 0 && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                disabled={busy || outdated}
-                checked={chosen.size === proposal.changes.length}
-                onChange={(e) => {
-                  setChosen(
-                    e.target.checked ? new Set(proposal.changes.map((_, i) => i)) : new Set(),
-                  );
-                  setConfirmed(false);
-                }}
-              />
-              {t('选择全部对象改动', 'Select all changes')}
-            </label>
-          )}
-          {proposal.actions?.length ? (
-            <div className="change-list">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  aria-label={t('选择全部页面操作', 'Select all slide edits')}
-                  disabled={busy || outdated}
-                  checked={actionSelection.size === proposal.actions.length}
-                  onChange={(e) => {
-                    setActionSelection(
-                      e.target.checked ? new Set(proposal.actions!.map((_, i) => i)) : new Set(),
-                    );
-                    setConfirmed(false);
-                  }}
-                />
-                {t('选择全部页面操作', 'Select all slide edits')}
-              </label>
-              {proposal.actions.map((a, i) => {
-                const sl = snapshot.slides.find((s) => s.id === a.slideId)!;
-                const labels = {
-                  background: t('页面背景', 'Background'),
-                  chart: t('刷新图表', 'Chart data'),
-                  insert: t('在此页后插入', 'Insert after slide'),
-                  split: t('拆分正文', 'Split body'),
-                };
-                return (
-                  <article className="change-row" key={i}>
-                    <label className="checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={actionSelection.has(i)}
-                        disabled={busy || outdated}
-                        onChange={(e) => {
-                          const next = new Set(actionSelection);
-                          if (e.target.checked) next.add(i);
-                          else next.delete(i);
-                          setActionSelection(next);
-                          setConfirmed(false);
-                        }}
-                      />
-                      <strong>
-                        {t('第 ' + (sl.index + 1) + ' 页', 'Slide ' + (sl.index + 1))} ·{' '}
-                        {labels[a.kind]}
-                      </strong>
-                    </label>
-                    <PageChange
-                      size={snapshot.size}
-                      current={draftView?.slides.find((s) => s.id === sl.id)}
-                      action={a}
-                      slide={sl}
-                      slides={snapshot.slides}
-                      image={(id) =>
-                        visualContext.materials.find((m) => m.id === id)?.image?.data ||
-                        working?.file.image(id)
-                      }
-                    />
-                  </article>
-                );
-              })}
-            </div>
-          ) : null}
-          <div className="change-list">
-            {proposal.changes.slice(0, showAll ? undefined : 50).map((patch, i) => {
-              const slide = snapshot.slides.find((s) => s.id === patch.slideId)!,
-                shape = slide.shapes.find((s) => s.id === patch.shapeId)!;
-              return (
-                <article className="change-row" key={`${patch.slideId}/${patch.shapeId}`}>
-                  <label className="checkbox-label">
-                    <input
-                      type="checkbox"
-                      checked={chosen.has(i)}
-                      disabled={busy || outdated}
-                      onChange={(e) => {
-                        const next = new Set(chosen);
-                        if (e.target.checked) next.add(i);
-                        else next.delete(i);
-                        setChosen(next);
-                        setConfirmed(false);
-                      }}
-                    />
-                    <strong>
-                      {t('第 ', 'Slide ')}
-                      {slide.index + 1}
-                      {t(' 页 · ', ' · ')}
-                      {shape.name || shape.id}
-                    </strong>
-                  </label>
-                  <dl>
-                    {Object.keys(PATCH_LABELS)
-                      .filter((k) => Object.prototype.hasOwnProperty.call(patch, k))
-                      .map((key) => (
-                        <div key={key}>
-                          <dt>{PATCH_LABELS[key]}</dt>
-                          <dd>
-                            <span className="change-before">
-                              {displayValue(
-                                originalValue(shape, key),
-                                t('混合样式', 'Mixed formatting'),
-                              )}
-                            </span>
-                            <span className="change-after">
-                              {displayValue(
-                                (patch as unknown as Record<string, unknown>)[key],
-                                t('（清空）', '(clear)'),
-                              )}
-                            </span>
-                          </dd>
-                        </div>
-                      ))}
-                  </dl>
-                </article>
-              );
-            })}
-          </div>
-          {!showAll && proposal.changes.length > 50 && (
-            <button className="text-button" onClick={() => setShowAll(true)}>
-              {t('显示其余 ', 'Show ')}
-              {proposal.changes.length - 50}
-              {t(' 个改动', ' more changes')}
-            </button>
-          )}
-          {proposal.slideOrder && (
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={includeOrder}
-                disabled={busy || outdated}
-                onChange={(e) => {
-                  setIncludeOrder(e.target.checked);
-                  setConfirmed(false);
-                }}
-              />
-              <span>
-                {t('调整页序：', 'New slide order: ')}
-                {proposal.slideOrder
-                  .map((id) =>
-                    t(
-                      `原第 ${snapshot.slides.find((s) => s.id === id)!.index + 1} 页`,
-                      `Original slide ${snapshot.slides.find((s) => s.id === id)!.index + 1}`,
-                    ),
-                  )
-                  .join(' → ')}
-              </span>
-            </label>
-          )}
+          {changeList}
           {!card && (
             <EditingConversation
               id={initialCopy ? 'generated-copy-conversation' : 'slides-conversation'}

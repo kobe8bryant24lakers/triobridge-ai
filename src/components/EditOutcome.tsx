@@ -1,6 +1,7 @@
 import { t } from '../i18n';
 import { askedOf, shapeOf } from '../presentation/apply-check';
 import { PATCH_LABELS } from '../presentation/editing';
+import type { Omitted } from '../presentation/edit-reading';
 import type {
   AppliedEdit,
   EditProposal,
@@ -54,6 +55,50 @@ export function editOutcome(
       };
     }),
   };
+}
+
+/** Over the changes of a proposal: what the reply asked for that can't be made, and why. */
+export function OmittedNotes({
+  omitted,
+  snapshot,
+}: {
+  omitted: Omitted[];
+  snapshot: PresentationSnapshot;
+}) {
+  if (!omitted.length) return null;
+  const at = ({ slideId, shapeId }: Omitted) => {
+    const slide = snapshot.slides.find(({ id }) => id === slideId);
+    const object = slide?.shapes.find(({ id }) => id === shapeId);
+    return [
+      slide &&
+        (snapshot.slides.length > 1 || !object) &&
+        t(`第 ${slide.index + 1} 页`, `Slide ${slide.index + 1}`),
+      object?.name,
+    ]
+      .filter(Boolean)
+      .join(' · ');
+  };
+  return (
+    <details className="edit-adjusted">
+      <summary>
+        <Info size={16} />
+        {t(
+          `有 ${omitted.length} 项改动做不到，已略过`,
+          omitted.length === 1
+            ? '1 change can’t be made and was left out'
+            : `${omitted.length} changes can’t be made and were left out`,
+        )}
+      </summary>
+      <ul>
+        {omitted.map((change, i) => (
+          <li key={i}>
+            {at(change) && `${at(change)}${t('：', ': ')}`}
+            {change.why}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
 }
 
 const MOST = 5;

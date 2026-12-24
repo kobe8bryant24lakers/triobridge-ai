@@ -2,7 +2,7 @@ import { useRef, useState, type MutableRefObject } from 'react';
 import { complete } from '../../../core/model-client';
 import type { RuntimeModelProfile } from '../../../core/types';
 import type { MaterialContext, PresentationAccess } from '../../../presentation/types';
-import type { PresentationRuntime } from '../../presentation-runtime';
+import type { PresentationRuntime, Work } from '../../presentation-runtime';
 import type { RunFailure } from '../../workbench/failure';
 
 /** What a card's runs look like from the thread: what runs, what failed and the last notice. */
@@ -15,8 +15,6 @@ export interface CardRunState {
   /** What the last run did, such as 已规划 10 页。 */
   notice?: string;
 }
-
-type Work = (signal: AbortSignal) => Promise<void>;
 
 export interface RuntimeOptions {
   context: MaterialContext;
@@ -74,7 +72,9 @@ export function usePresentationRuntime(options: RuntimeOptions): {
       retry,
     });
     try {
-      await work(current.signal);
+      await work(current.signal, (step) => {
+        if (!disposed.current) setState((previous) => ({ ...previous, label: step }));
+      });
       if (current.signal.aborted) error = failed();
     } catch (thrown) {
       error = failed(thrown);

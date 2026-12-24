@@ -1,16 +1,15 @@
 import type { ChatMessage, CompletionPurpose } from '../core/types';
 import type { MaterialContext, PresentationAccess } from '../presentation/types';
+export type Work = (signal: AbortSignal, progress?: (label: string) => void) => Promise<void>;
+
 export interface PresentationRuntime {
   context: MaterialContext;
   access?: PresentationAccess;
   busy: boolean;
   demo: boolean;
   modelStamp: string;
-  run: (
-    label: string,
-    work: (signal: AbortSignal) => Promise<void>,
-    cancellable?: boolean,
-  ) => Promise<void>;
+  /** Runs a step. `progress` renames it on the way, such as 处理第 9–16 页（共 40 页）. */
+  run: (label: string, work: Work, cancellable?: boolean) => Promise<void>;
   request: (
     messages: ChatMessage[],
     signal: AbortSignal,
