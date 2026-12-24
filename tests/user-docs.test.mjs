@@ -559,3 +559,18 @@ test("the changelog's 0.18.0 notes cover the look, setup and PowerPoint in both 
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.18.1 notes cover indigo decks and charts from slides in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.18.1 — 2026-12-23').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/New decks start in indigo/, /新演示稿默认使用靛蓝色/],
+    [/Chart colors that can be told apart/, /图表颜色更容易分辨/],
+    [/A chart taken from a slide looks like that slide/, /由某一页生成的图表，沿用这一页的样式/],
+    [/stay green with it/, /仍保持绿色/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
