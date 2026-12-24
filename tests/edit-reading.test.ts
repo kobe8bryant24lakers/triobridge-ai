@@ -95,6 +95,22 @@ describe('reading a model’s changes one by one', () => {
     expect(omitted).toEqual([{ slideId: 'demo-1', why: '页面改动重复。' }]);
   });
 
+  it('takes null for a value that stays as it is', () => {
+    const { proposal, omitted } = readEdit(
+      reply([
+        { ...title, fontSize: null, fontColor: null, left: null, bold: null },
+        { slideId: 'demo-1', shapeId: 'body-1', text: null, fontSize: 24 },
+        { slideId: 'demo-1', shapeId: 'body-2', text: null },
+      ]),
+      snapshot,
+    );
+    expect(proposal.changes).toEqual([
+      title,
+      { slideId: 'demo-1', shapeId: 'body-1', fontSize: 24 },
+    ]);
+    expect(omitted).toEqual([]);
+  });
+
   it('takes a summary that is too long or missing', () => {
     expect(
       readEdit(reply([title], { summary: '长'.repeat(900) }), snapshot).proposal.summary,

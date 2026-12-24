@@ -21,6 +21,11 @@
   margin-top: -8px;
 }
 
+/* What is said about a proposal or a deck, over what it holds. */
+.ppt-result > .ui-message-bar {
+  margin-bottom: 12px;
+}
+
 /* What a change was kept to, under its summary. */
 .ppt-only {
   margin: -4px 0 10px;

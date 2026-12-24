@@ -132,6 +132,8 @@ describe('a request for the selected objects', () => {
       outside: 1,
     });
     expect(joinReadings([readEdit(raw, snapshot, only), other]).outside).toBe(6);
+    // No proposal at all is still an error.
+    expect(() => readEdit('{"summary":"x"}', snapshot, only)).toThrow('对象改动');
   });
 });
 

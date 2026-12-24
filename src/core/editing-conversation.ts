@@ -131,3 +131,31 @@ export function buildEditingFollowUp(
   }
   return [...messages, ...recent];
 }
+
+/**
+ * Asks for the rest of a reply that stopped at the model's length limit. `received` is what it had
+ * finished, in the format of the task. Undefined when there is no room to ask.
+ */
+export function buildContinuation(
+  asked: readonly ChatMessage[],
+  received: string,
+): ChatMessage[] | undefined {
+  const messages = [...asked];
+  const more: ChatMessage[] = [
+    { role: 'assistant', content: received },
+    {
+      role: 'user',
+      content: t(
+        '你的上一条回复因长度上限中断，以上部分已经收到。请用同样的 JSON 格式只返回还没有写出的部分，不要重复已收到的内容；没有其余内容时返回空的 changes。',
+        'Your last reply stopped at the length limit. The part above was received. In the same JSON format, return only the part you haven’t written yet, and don’t repeat what was received. If nothing is left, return an empty changes list.',
+      ),
+    },
+  ];
+  const fits = () =>
+    messages.length + more.length <= MAX_MESSAGES &&
+    [...messages, ...more].reduce((sum, message) => sum + textLength(message), 0) <=
+      MAX_REQUEST_TEXT_LENGTH;
+  // The oldest turns make room. The task stays, and so does the last request.
+  while (!fits() && messages.length > 4) messages.splice(2, 2);
+  return fits() ? [...messages, ...more] : undefined;
+}

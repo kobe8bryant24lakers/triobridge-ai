@@ -34,6 +34,8 @@ export class ModelError extends Error {
     public readonly status?: number,
     /** This computer's shared service turned it down before any model was asked. */
     public readonly local = false,
+    /** What the model had written when it reached its length limit. A task may go on from it. */
+    public readonly cut?: string,
   ) {
     super(message);
     this.name = 'ModelError';
@@ -188,11 +190,16 @@ async function requestModel(
       return { content: '', ...(warning ? { warning } : {}) };
     }
     const choice = data.choices?.[0];
-    if (choice?.finish_reason === 'length')
+    if (choice?.finish_reason === 'length') {
+      const written = choice.message?.content;
       throw new ModelError(
         '模型输出被长度限制截断，请缩短任务或调整服务端输出上限后重试。',
         'response',
+        undefined,
+        false,
+        typeof written === 'string' && written.trim() ? written : undefined,
       );
+    }
     if (choice?.finish_reason === 'context_length')
       throw new ModelError(
         '模型上下文空间已用尽，输出被截断。请减少输入内容，或在服务端增大上下文窗口后重试。',

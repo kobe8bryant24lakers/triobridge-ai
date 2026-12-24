@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
-import { complete } from '../src/core/model-client';
+import { complete, ModelError } from '../src/core/model-client';
 import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
@@ -224,6 +224,46 @@ describe('a change that can’t be made', () => {
     await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
     expect(await within(card).findByText('已应用 1 项改动')).toBeInTheDocument();
     expect(apply.mock.calls[0][1].changes).toEqual([change('title', { text: '回顾' })]);
+  });
+});
+
+describe('a reply longer than the model writes at once', () => {
+  const cutAfter = (text: string, last: string) =>
+    new ModelError(
+      '模型输出被长度限制截断，请缩短任务或调整服务端输出上限后重试。',
+      'response',
+      undefined,
+      false,
+      text.slice(0, text.indexOf(last)),
+    );
+
+  it('is one list, as if it had come at once', async () => {
+    const user = userEvent.setup();
+    const { apply } = renderPpt();
+    let finish = (_rest: string) => {};
+    reply.mockRejectedValueOnce(cutAfter(three, '"body-2"'));
+    reply.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    say('更清楚');
+    const card = await changesCard();
+    await within(card).findByText('正在生成已有页面的编辑方案，已收到 2 项改动');
+    finish(answer(change('body-2', { fontSize: 24 })));
+    await user.click(await within(card).findByRole('button', { name: '应用所选 3 项改动' }));
+    expect(await within(card).findByText('已应用 3 项改动')).toBeInTheDocument();
+    expect(apply.mock.calls[0][1].changes).toEqual(JSON.parse(three).changes);
+  });
+
+  it('is shown as far as it came, with a note, when the model gets no further', async () => {
+    const user = userEvent.setup();
+    reply.mockRejectedValue(cutAfter(three, '"body-2"'));
+    renderPpt();
+    say('更清楚');
+    const card = await changesCard();
+    const button = await within(card).findByRole('button', { name: '应用所选 2 项改动' });
+    const note = /^模型没有写完，这里只有已收到的改动。/;
+    expect(within(card).getByText(note)).toBeVisible();
+    await user.click(button);
+    expect(await within(card).findByText('已应用 2 项改动')).toBeInTheDocument();
+    expect(within(card).queryByText(note)).toBeNull();
   });
 });
 

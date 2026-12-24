@@ -18,16 +18,21 @@ export interface EditReading {
   omitted: Omitted[];
   /** How many changes weren't for the selected objects, when only those may be changed. */
   outside?: number;
+  /** The model stopped before it had said everything. */
+  unfinished?: boolean;
 }
 
 const MOST_SUMMARY = 600;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
-/** Two entries for one object are one: what the later one says goes. */
+/** Two entries for one object are one: what the later one says goes. A null says nothing. */
 function merged(values: unknown[]): unknown[] {
   const found = new Map<unknown, unknown>();
-  for (const value of values) {
+  for (const entry of values) {
+    const value = isObject(entry)
+      ? Object.fromEntries(Object.entries(entry).filter(([, field]) => field !== null))
+      : entry;
     const key = isObject(value) ? JSON.stringify([value.slideId, value.shapeId]) : value;
     const earlier = found.get(key);
     found.set(key, isObject(earlier) && isObject(value) ? { ...earlier, ...value } : value);
@@ -42,15 +47,15 @@ function merged(values: unknown[]): unknown[] {
  * used.
  */
 export function readEdit(
-  raw: string,
+  raw: string | Record<string, unknown>,
   snapshot: PresentationSnapshot,
   only?: string[],
 ): EditReading {
-  const data = json(raw);
-  if (only) return forObjects(data, snapshot, only);
+  const data = typeof raw === 'string' ? json(raw) : raw;
   const { changes, actions, slideOrder } = data;
   // Not a proposal at all: said as it always was.
   if (!Array.isArray(changes)) return { proposal: validateEdit(data, snapshot), omitted: [] };
+  if (only) return forObjects(data, changes, snapshot, only);
   const summary =
     typeof data.summary === 'string' && data.summary.trim()
       ? data.summary
@@ -94,20 +99,20 @@ export function readEdit(
 
 /** Reads a reply that may only change these objects of the one slide it is about. */
 function forObjects(
-  { summary, changes, actions, slideOrder }: Record<string, unknown>,
+  { summary, actions, slideOrder }: Record<string, unknown>,
+  changes: unknown[],
   snapshot: PresentationSnapshot,
   only: string[],
 ): EditReading {
-  const all = Array.isArray(changes) ? changes : [];
-  const theirs = all.filter(
+  const theirs = changes.filter(
     (change) =>
       isObject(change) &&
       change.slideId === snapshot.slides[0].id &&
       only.includes(String(change.shapeId)),
   );
-  const reading = readEdit(JSON.stringify({ summary, changes: theirs }), snapshot);
+  const reading = readEdit({ summary, changes: theirs }, snapshot);
   const pages = (Array.isArray(actions) ? actions.length : 0) + (slideOrder === undefined ? 0 : 1);
-  return { ...reading, outside: all.length - theirs.length + pages };
+  return { ...reading, outside: changes.length - theirs.length + pages };
 }
 
 /** What one of several requests holds: enough to see a few slides together, and a reply that fits
@@ -177,6 +182,7 @@ export function joinReadings(readings: EditReading[]): EditReading {
     ...(readings.some(({ outside }) => outside !== undefined) && {
       outside: readings.reduce((total, { outside = 0 }) => total + outside, 0),
     }),
+    ...(readings.some(({ unfinished }) => unfinished) && { unfinished: true }),
   };
 }
 

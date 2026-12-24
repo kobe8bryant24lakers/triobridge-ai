@@ -32,17 +32,9 @@ import {
   styleProposal,
   UnsupportedEditError,
   validateEdit,
-  type EditPart,
 } from '../presentation/editing';
-import {
-  editParts,
-  joinReadings,
-  onSlides,
-  partOf,
-  readEdit,
-  type EditReading,
-  type Omitted,
-} from '../presentation/edit-reading';
+import { askAboutSlides, type EditAnswer } from '../presentation/edit-asking';
+import { editParts, onSlides, type EditReading } from '../presentation/edit-reading';
 import { actionKey, mergeProposals } from '../presentation/page-edits';
 import {
   localBackgroundRequest,
@@ -98,6 +90,10 @@ export async function openWorkingPresentation(
     name: name.replace(/\.pptx$/i, ''),
   };
 }
+
+/** What a card says about a reply besides its changes: what was left out of it, or is missing. */
+type ReplyNotes = Omit<EditReading, 'proposal'>;
+const NOTHING_TO_SAY: ReplyNotes = { omitted: [] };
 
 /** What a change, a slide edit or a new order is known by, across one Apply and the next. */
 const changeKey = ({ slideId, shapeId }: { slideId: string; shapeId: string }) =>
@@ -252,13 +248,13 @@ export function PresentationEdit({
   // What a card applied, for its summary, and what the last Apply didn't do as asked.
   const [applied, setApplied] = useState<{ count: number; summary: string }>(),
     [outcome, setOutcome] = useState<EditOutcome>();
-  // The changes a card has applied so far, and what the reply asked for that can't be made.
+  // The changes a card has applied so far, and what is to be said about the reply.
   const [made, setMade] = useState<ReadonlySet<string>>(new Set()),
-    [omitted, setOmitted] = useState<Omitted[]>([]);
+    [replyNotes, setReplyNotes] = useState<ReplyNotes>(NOTHING_TO_SAY);
+  const { omitted, outside, unfinished } = replyNotes;
   // Only the selected objects may change: on a card as its message says, on a page while its box
-  // is ticked. `outside` counts what the reply had for anything else.
-  const [onlySelected, setOnlySelected] = useState(true),
-    [outside, setOutside] = useState<number>();
+  // is ticked.
+  const [onlySelected, setOnlySelected] = useState(true);
   const selectedObjects = card ? entry?.objects : snapshot && objectsToChange(snapshot);
   const only = card || onlySelected ? selectedObjects : undefined;
   const fingerprint = JSON.stringify([
@@ -309,16 +305,10 @@ export function PresentationEdit({
       reviewHeading.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [proposal]);
-  function preview(
-    plan: EditProposal,
-    stamp = '',
-    combined = false,
-    { omitted: left, outside: others }: Omit<EditReading, 'proposal'> = { omitted: [] },
-  ) {
+  function preview(plan: EditProposal, stamp = '', combined = false, notes = NOTHING_TO_SAY) {
     setCombined(combined);
     setOutcome(undefined);
-    setOmitted(left);
-    setOutside(others);
+    setReplyNotes(notes);
     setProposal(plan);
     setChosen(new Set(plan.changes.map((_, i) => i)));
     setActionSelection(new Set(plan.actions?.map((_, i) => i) || []));
@@ -332,36 +322,6 @@ export function PresentationEdit({
         t('没有需要应用的改动。', 'No changes to apply.') +
           (card ? '' : t(plan.summary, ` ${plan.summary}`)),
       );
-  }
-  /**
-   * Asks the model about slides: once, or part by part when they are too many for one request.
-   * `finished` outlives a failed run, so 重试 goes on from the part that failed.
-   */
-  async function askInParts(
-    parts: PresentationSnapshot[],
-    finished: EditReading[],
-    ask: (part: PresentationSnapshot, note?: EditPart) => Promise<string>,
-    signal: AbortSignal,
-    progress?: (label: string) => void,
-  ): Promise<EditReading | undefined> {
-    for (let at = finished.length; at < parts.length; at++) {
-      const part = parts[at];
-      const several = parts.length > 1;
-      if (several) {
-        const { slides, slideIds } = part;
-        const [from, to] = [slides[0].index + 1, slides[slides.length - 1].index + 1];
-        progress?.(
-          t(
-            `处理第 ${from === to ? from : `${from}–${to}`} 页（共 ${slideIds.length} 页）`,
-            `Working on ${from === to ? `slide ${from}` : `slides ${from}–${to}`} of ${slideIds.length}`,
-          ),
-        );
-      }
-      const raw = await ask(part, several ? partOf(part, finished[0]?.proposal) : undefined);
-      if (signal.aborted) return;
-      finished.push(readEdit(raw, part, only));
-    }
-    return joinReadings(finished);
   }
   async function read() {
     await run(
@@ -472,27 +432,33 @@ export function PresentationEdit({
       ...snapshot,
       slides: [{ ...slide, shapes: slide.shapes.filter((s) => !shapeId || s.id === shapeId) }],
     };
+    const answer: EditAnswer = { readings: [] };
+    const label = t('按批注生成方案', 'Preparing comment edit');
     await run(
-      t('按批注生成方案', 'Preparing comment edit'),
-      async (signal) => {
+      label,
+      async (signal, progress) => {
         const local = localBackgroundRequest(instruction, target);
         const reading = local
           ? { proposal: local, omitted: [] }
-          : readEdit(
-              await request(
-                editMessages(context, target, instruction),
-                signal,
-                JSON.stringify({
-                  summary: t(
-                    '请连接模型以处理此条批注。',
-                    'Connect a model to interpret this comment.',
-                  ),
-                  changes: [],
-                }),
-              ),
-              target,
-            );
-        if (!signal.aborted)
+          : await askAboutSlides([target], answer, {
+              label,
+              messages: (part) => editMessages(context, part, instruction),
+              request: (messages) =>
+                request(
+                  messages,
+                  signal,
+                  JSON.stringify({
+                    summary: t(
+                      '请连接模型以处理此条批注。',
+                      'Connect a model to interpret this comment.',
+                    ),
+                    changes: [],
+                  }),
+                ),
+              signal,
+              progress,
+            });
+        if (!signal.aborted && reading)
           preview(
             validateEdit(
               mergeProposals(
@@ -511,9 +477,10 @@ export function PresentationEdit({
   }
   async function generate() {
     if (!snapshot) return;
-    const finished: EditReading[] = [];
+    const answer: EditAnswer = { readings: [] };
+    const label = t('生成已有页面的编辑方案', 'Generating a slide edit proposal');
     await run(
-      t('生成已有页面的编辑方案', 'Generating a slide edit proposal'),
+      label,
       async (signal, progress) => {
         // A background, with objects selected, is theirs and not the page's.
         const clauses = only ? undefined : parseBackgroundClauses(brief);
@@ -549,18 +516,14 @@ export function PresentationEdit({
         const local = clauses && localBackgroundRequest(brief, target, clauses);
         const reading = local
           ? { proposal: local, omitted: [] }
-          : await askInParts(
-              editParts(context, target, brief),
-              finished,
-              (part, note) =>
-                request(
-                  editMessages(context, part, brief, note, only),
-                  signal,
-                  demoEdit(part, only),
-                ),
+          : await askAboutSlides(editParts(context, target, brief), answer, {
+              label,
+              messages: (part, note) => editMessages(context, part, brief, note, only),
+              request: (messages, part) => request(messages, signal, demoEdit(part, only)),
+              only,
               signal,
               progress,
-            );
+            });
         if (signal.aborted || !reading) return;
         const result = reading.proposal;
         if (target !== snapshot) {
@@ -594,9 +557,10 @@ export function PresentationEdit({
   async function refine(words = followUp) {
     const instruction = words.trim();
     if (!snapshot || !proposal || outdated || busy || !instruction) return;
-    const finished: EditReading[] = [];
+    const answer: EditAnswer = { readings: [] };
+    const label = t('根据对话调整修改方案', 'Refining the edit proposal');
     await run(
-      t('根据对话调整修改方案', 'Refining the edit proposal'),
+      label,
       async (signal, progress) => {
         // Revisions remain a complete proposal against the original read snapshot.
         // Unchecked changes are absent from the current draft sent to the model.
@@ -618,28 +582,25 @@ export function PresentationEdit({
                 ),
           );
         const parts = direct ? [] : editParts(context, snapshot, initialInstruction);
+        const draftFor = ({ slides }: PresentationSnapshot) =>
+          parts.length > 1 ? JSON.stringify(onSlides(plan, slides)) : current;
         const reading = direct
           ? { proposal: validateEdit(mergeProposals(plan, direct), snapshot), omitted: [] }
-          : await askInParts(
-              parts,
-              finished,
-              (part, note) => {
-                // In parts, each has its own changes. The earlier turns were about all of them.
-                const draft = note ? JSON.stringify(onSlides(plan, part.slides)) : current;
-                return request(
-                  buildEditingFollowUp(
-                    editMessages(context, part, initialInstruction, note, only),
-                    note ? [] : turns,
-                    draft,
-                    instruction,
-                  ),
-                  signal,
-                  draft,
-                );
-              },
+          : await askAboutSlides(parts, answer, {
+              label,
+              messages: (part, note) =>
+                buildEditingFollowUp(
+                  editMessages(context, part, initialInstruction, note, only),
+                  // In parts, each has its own changes. The earlier turns were about all of them.
+                  note ? [] : turns,
+                  draftFor(part),
+                  instruction,
+                ),
+              request: (messages, part) => request(messages, signal, draftFor(part)),
+              only,
               signal,
               progress,
-            );
+            });
         if (signal.aborted || !reading) return;
         const result = reading.proposal;
         preview(result, fingerprint, false, reading);
@@ -667,7 +628,7 @@ export function PresentationEdit({
   function finishWrite(plan: EditProposal, result: AppliedEdit) {
     const fresh = result.snapshot;
     setOutcome(editOutcome(snapshot!, plan, result));
-    setOmitted([]);
+    setReplyNotes(NOTHING_TO_SAY);
     // Only an explicit read authorizes sending this scope to the model. A local
     // cross-slide command may have read a wider range solely for its preview.
     const ready = !!fresh && fresh.scope === explicitlyRead.current?.scope;
@@ -722,7 +683,7 @@ export function PresentationEdit({
     setChosen(new Set());
     setActionSelection(new Set());
     setIncludeOrder(false);
-    setOmitted([]);
+    setReplyNotes(NOTHING_TO_SAY);
     setApplied({ count: count - result.left.length, summary: proposal!.summary });
   }
   async function apply() {
@@ -1705,6 +1666,14 @@ export function PresentationEdit({
             </div>
           )}
           {!combined && <p>{proposal.summary}</p>}
+          {unfinished && (
+            <MessageBar intent="warning">
+              {t(
+                '模型没有写完，这里只有已收到的改动。应用后可再发一次，改其余部分。',
+                'The model stopped early, so this is only part of the changes. Apply them, then send your request again for the rest.',
+              )}
+            </MessageBar>
+          )}
           {only && outside !== undefined && (
             <p className="ppt-only">
               {t(
