@@ -123,9 +123,10 @@ const hex = (color: string | null | undefined) => {
 };
 
 /**
- * The fills and outlines of objects that have their own. It is a step apart, because PowerPoint
- * refuses the whole step when one object has none: then only plain shapes and text boxes are
- * asked, and without an answer the slides are read without colors.
+ * The fills and outlines of objects that have their own. What is fully transparent can't be seen,
+ * so it is none. It is a step apart, because PowerPoint refuses the whole step when one object has
+ * none: then only plain shapes and text boxes are asked, and without an answer the slides are read
+ * without colors.
  */
 async function readColors(ctx: PowerPoint.RequestContext, shapes: PowerPoint.Shape[]) {
   const colors = new Map<PowerPoint.Shape, Pick<ShapeState, 'fill' | 'line'>>();
@@ -133,18 +134,19 @@ async function readColors(ctx: PowerPoint.RequestContext, shapes: PowerPoint.Sha
     const asked = shapes.filter(({ type }) => types.includes(type));
     try {
       for (const shape of asked) {
-        if (FILLED.includes(shape.type)) shape.fill.load('type,foregroundColor');
-        shape.lineFormat.load('visible,color');
+        if (FILLED.includes(shape.type)) shape.fill.load('type,foregroundColor,transparency');
+        shape.lineFormat.load('visible,color,transparency');
       }
       await ctx.sync();
       for (const shape of asked) {
-        const { visible, color } = shape.lineFormat;
+        const { visible, color, transparency } = shape.lineFormat;
         const found: Pick<ShapeState, 'fill' | 'line'> = {
-          line: visible === false ? 'none' : visible ? hex(color) : null,
+          line: visible === false || transparency === 1 ? 'none' : visible ? hex(color) : null,
         };
         if (FILLED.includes(shape.type)) {
-          const { type, foregroundColor } = shape.fill;
-          found.fill = type === 'NoFill' ? 'none' : type === 'Solid' ? hex(foregroundColor) : null;
+          const { type, foregroundColor, transparency: clear } = shape.fill;
+          const none = type === 'NoFill' || clear === 1;
+          found.fill = none ? 'none' : type === 'Solid' ? hex(foregroundColor) : null;
         }
         colors.set(shape, found);
       }
@@ -449,12 +451,17 @@ function queueChange(ctx: PowerPoint.RequestContext, patch: ShapePatch, current:
   if (values.bold !== undefined) range().font.bold = values.bold;
   if (values.alignment !== undefined)
     range().paragraphFormat.horizontalAlignment = values.alignment;
+  // One that couldn't be seen may have been there, fully transparent.
   if (values.fillColor === 'none') shape.fill.clear();
-  else if (values.fillColor !== undefined) shape.fill.setSolidColor(values.fillColor);
-  if (values.lineColor !== undefined) {
-    const visible = values.lineColor !== 'none';
-    shape.lineFormat.visible = visible;
-    if (visible) shape.lineFormat.color = values.lineColor;
+  else if (values.fillColor !== undefined) {
+    shape.fill.setSolidColor(values.fillColor);
+    if (current.fill === 'none') shape.fill.transparency = 0;
+  }
+  if (values.lineColor === 'none') shape.lineFormat.visible = false;
+  else if (values.lineColor !== undefined) {
+    shape.lineFormat.visible = true;
+    shape.lineFormat.color = values.lineColor;
+    if (current.line === 'none') shape.lineFormat.transparency = 0;
   }
   for (const key of ['left', 'top', 'width', 'height'] as const)
     if (values[key] !== undefined) shape[key] = values[key];

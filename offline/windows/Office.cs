@@ -377,11 +377,18 @@ internal class Office
     // has only a line (lines, linked and embedded pictures). The parts of a table, a chart or a group
     // have theirs.
     static readonly int[] Filled = { 1, 2, 5, 14, 17 }, LineOnly = { 9, 11, 13 };
+    // What is fully transparent can't be seen, so it counts as none.
+    static bool Clear(dynamic paint)
+    {
+        try { return Convert.ToDouble(paint.Transparency) >= 0.999; }
+        catch (Exception) { return false; }
+    }
     // A color, "none", or null for a gradient, a picture or several colors.
     static object PaintColor(dynamic paint, bool solid)
     {
         int visible = I(paint.Visible);
-        return visible == 0 ? "none" : visible == -1 && solid ? Hex(I(paint.ForeColor.RGB)) : null;
+        if (visible == 0 || visible == -1 && Clear(paint)) return "none";
+        return visible == -1 && solid ? Hex(I(paint.ForeColor.RGB)) : null;
     }
     static void ReadColors(dynamic sh, Dictionary<string, object> shape)
     {
@@ -399,12 +406,17 @@ internal class Office
     static void SetPaint(dynamic paint, string color, bool fill, Stack<Action> undo)
     {
         int visible = I(paint.Visible), old = I(paint.ForeColor.RGB);
-        bool solid = !fill || I(paint.Type) == 1;
+        bool solid = !fill || I(paint.Type) == 1, clear = Clear(paint);
         undo.Push(() => { paint.Visible = visible; });
         if (color == "none") { paint.Visible = 0; return; }
         paint.Visible = -1;
         if (solid) undo.Push(() => { paint.ForeColor.RGB = old; });
         else paint.Solid();
+        if (clear)
+        {
+            undo.Push(() => { paint.Transparency = 1f; });
+            paint.Transparency = 0f;
+        }
         paint.ForeColor.RGB = Rgb(color);
     }
     // How many objects are read in one go. More, over several slides, are asked for by slide: the

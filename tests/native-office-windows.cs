@@ -44,12 +44,14 @@ public class TestThemeShape
 public class TestShapeFill
 {
     public int Visible, Type = 1;
+    public double Transparency;
     public TestColor ForeColor = new TestColor();
     public void Solid() { Type = 1; }
 }
 public class TestShapeLine
 {
     public int Visible;
+    public double Transparency;
     public TestColor ForeColor = new TestColor();
 }
 // What only slides that are made again read: a table's cells, by row and column from one.
@@ -873,9 +875,13 @@ internal class WindowsOfficeTests
             make(3, 1, new TestShapeFill { Visible = -1, Type = 3 }, lined(0)),// a gradient
             make(4, 13, filled(0), new TestShapeLine()),                       // a picture
             make(5, 19, null, null),                                           // a table
-            make(6, 1, filled(0), lined(0x112233))                             // a connector
+            make(6, 1, filled(0), lined(0x112233)),                            // a connector
+            make(7, 1, filled(0xA84724), lined(0)),                            // a box nobody can see
+            make(8, 1, filled(0xA84724), lined(0))                             // one that lets the page through
         };
         shapes[5].Connector = -1;
+        shapes[6].Fill.Transparency = shapes[6].Line.Transparency = 1;
+        shapes[7].Fill.Transparency = shapes[7].Line.Transparency = 0.5;
         shapes[1].HasTextFrame = -1;
         shapes[1].TextFrame = new TestFrame();
         slides[1].ThemeShapes = new object[0];
@@ -888,8 +894,8 @@ internal class WindowsOfficeTests
         var snapshot = (Dictionary<string, object>)captured["snapshot"];
         Func<string, string> colors = key => string.Join(" ", ((object[])((Dictionary<string, object>)((object[])snapshot["slides"])[0])["shapes"])
             .Cast<Dictionary<string, object>>().Select(shape => shape.ContainsKey(key) ? (string)shape[key] ?? "null" : "-"));
-        Check(colors("fill") == "#2447A8 none null - - -", "Fills must be read: " + colors("fill"));
-        Check(colors("line") == "#FF0000 none #000000 none - #332211", "Outlines must be read: " + colors("line"));
+        Check(colors("fill") == "#2447A8 none null - - - none #2447A8", "Fills must be read: " + colors("fill"));
+        Check(colors("line") == "#FF0000 none #000000 none - #332211 none #000000", "Outlines must be read: " + colors("line"));
         Check(string.Join(" ", (object[])snapshot["selectedShapeIds"]) == "1 2" && !snapshot.ContainsKey("typing"), "Both selected objects must be read.");
         // A cursor in a text selects its box too, but someone was typing there.
         app.ActiveWindow.Selected.Type = 3;
@@ -901,7 +907,9 @@ internal class WindowsOfficeTests
             new { slideId = "257", shapeId = "2", fontColor = "#FFFFFF", fillColor = "#2447A8", lineColor = "#112233" },
             new { slideId = "257", shapeId = "3", fillColor = "#2447A8" },
             new { slideId = "257", shapeId = "4", left = 50, lineColor = "#112233" },
-            new { slideId = "257", shapeId = "6", lineColor = "#2447A8" } } }));
+            new { slideId = "257", shapeId = "6", lineColor = "#2447A8" },
+            new { slideId = "257", shapeId = "7", fillColor = "#112233", lineColor = "#112233" },
+            new { slideId = "257", shapeId = "8", fillColor = "#112233", lineColor = "#112233" } } }));
         shapes[3].Line.ForeColor.Locked = true;
         var left = ((object[])call("edit", captured)["left"]).Cast<Dictionary<string, object>>().Select(item => item["shapeId"] + " " + item["why"]);
         Check(string.Join(", ", left) == "4 refused", "Only what PowerPoint refused must be left out: " + string.Join(", ", left));
@@ -911,7 +919,11 @@ internal class WindowsOfficeTests
         Check(shapes[2].Fill.Type == 1 && shapes[2].Fill.ForeColor.RGB == 0xA84724, "A gradient must give way to a color.");
         Check(shapes[3].Left == 0 && shapes[3].Line.Visible == 0, "A refused object must be put back, its outline too.");
         Check(shapes[5].Line.ForeColor.RGB == 0xA84724, "A connector must change its line.");
-        Console.WriteLine("Windows PowerPoint colors and selection: 9 scenarios passed.");
+        Check(shapes[6].Fill.ForeColor.RGB == 0x332211 && shapes[6].Fill.Transparency == 0 && shapes[6].Line.Transparency == 0,
+              "A color must be seen where there was none to see.");
+        Check(shapes[7].Fill.ForeColor.RGB == 0x332211 && shapes[7].Fill.Transparency == 0.5 && shapes[7].Line.Transparency == 0.5,
+              "What lets the page through must still do so.");
+        Console.WriteLine("Windows PowerPoint colors and selection: 11 scenarios passed.");
     }
     static void DetailScenarios()
     {

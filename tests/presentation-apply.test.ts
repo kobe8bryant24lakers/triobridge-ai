@@ -19,8 +19,9 @@ interface Box {
   font: Record<string, unknown> & { size: number };
   align: string;
   /** Its fill's type and color, and whether its outline shows and in which color. */
-  fill?: { type: string; color: string };
-  line?: { visible: boolean | null; color: string };
+  /** `clear` is how transparent it is, from 0 to 1. */
+  fill?: { type: string; color: string; clear?: number };
+  line?: { visible: boolean | null; color: string; clear?: number };
   /** Shrink text on overflow: the largest size at which its text fits. */
   fits?: number;
   /** Resize shape to fit text: the height its text needs. */
@@ -157,9 +158,15 @@ function powerpoint() {
             get foregroundColor() {
               return box().fill!.color;
             },
+            get transparency() {
+              return box().fill!.clear ?? 0;
+            },
+            set transparency(clear: number) {
+              queue.push(() => set(box(), 'fill', () => Object.assign(box().fill!, { clear })));
+            },
             setSolidColor: (color: string) =>
               queue.push(() =>
-                set(box(), 'fill', () => Object.assign(box(), { fill: { type: 'Solid', color } })),
+                set(box(), 'fill', () => Object.assign(box().fill!, { type: 'Solid', color })),
               ),
             clear: () =>
               queue.push(() =>
@@ -179,6 +186,12 @@ function powerpoint() {
             },
             set color(color: string) {
               setLine({ color });
+            },
+            get transparency() {
+              return box().line!.clear ?? 0;
+            },
+            set transparency(clear: number) {
+              setLine({ clear });
             },
           },
           get name() {
@@ -535,7 +548,12 @@ describe('colors and the selection in the task pane', () => {
     kind(4, 'Image', { text: '' });
     kind(5, 'Table', { text: '' });
     kind(6, 'TextBox', { line: { visible: null, color: '#111111' } });
-    const colors = (await read()).slice(0, 7).map(({ fill, line }) => [fill, line]);
+    // What is fully transparent can't be seen.
+    kind(7, 'GeometricShape', {
+      fill: { type: 'Solid', color: '#2447A8', clear: 1 },
+      line: { visible: true, color: '#111111', clear: 1 },
+    });
+    const colors = (await read()).slice(0, 8).map(({ fill, line }) => [fill, line]);
     expect(colors).toEqual([
       ['#2447A8', '#FFA500'],
       [null, 'none'],
@@ -543,6 +561,7 @@ describe('colors and the selection in the task pane', () => {
       [undefined, 'none'],
       [undefined, undefined],
       ['none', null],
+      ['none', 'none'],
       ['none', 'none'],
     ]);
   });
@@ -565,6 +584,12 @@ describe('colors and the selection in the task pane', () => {
       fill: { type: 'Solid', color: '#2447A8' },
       line: { visible: true, color: '#111111' },
     });
+    const paint = (clear: number) => ({
+      fill: { type: 'Solid', color: '#F3F6FC', clear },
+      line: { visible: true, color: '#111111', clear },
+    });
+    kind(4, 'GeometricShape', paint(1));
+    kind(5, 'GeometricShape', paint(0.5));
     const snapshot = await access.read('selected');
     const at = (n: number) => ({ slideId: '256#1', shapeId: String(n + 1) });
     const { left, differs } = await access.apply(snapshot, {
@@ -573,11 +598,21 @@ describe('colors and the selection in the task pane', () => {
         { ...at(1), fillColor: '#2447A8', fontColor: '#FFFFFF' },
         { ...at(2), lineColor: '#2447A8' },
         { ...at(3), fillColor: 'none', lineColor: 'none' },
+        ...[4, 5].map((n) => ({ ...at(n), fillColor: '#2447A8', lineColor: '#2447A8' })),
       ],
     });
     expect([left, differs]).toEqual([[], []]);
-    expect(box(1).fill).toEqual({ type: 'Solid', color: '#2447A8' });
-    expect(box(2).line).toEqual({ visible: true, color: '#2447A8' });
+    expect(box(1).fill).toMatchObject({ type: 'Solid', color: '#2447A8' });
+    expect(box(2).line).toMatchObject({ visible: true, color: '#2447A8' });
+    // A color that nobody could see is no color. One that lets the page through still does.
+    for (const [n, clear] of [
+      [4, 0],
+      [5, 0.5],
+    ])
+      expect([box(n).fill, box(n).line]).toEqual([
+        { type: 'Solid', color: '#2447A8', clear },
+        { visible: true, color: '#2447A8', clear },
+      ]);
     expect([box(3).fill!.type, box(3).line!.visible]).toEqual(['NoFill', false]);
   });
 
