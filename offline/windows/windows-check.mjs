@@ -67,7 +67,7 @@ export async function packagedWindows({ unpacked, work, home }) {
       env,
       pages,
       evaluate: (script) => page.evaluate(script),
-      picture: (path) => page.screenshot({ path }),
+      picture: (path) => page.screenshot({ path, fullPage: true }),
       close: async () => {
         // As when the person closes it: Windows asks the window to.
         await execute('taskkill.exe', ['/PID', String(child.pid)]);

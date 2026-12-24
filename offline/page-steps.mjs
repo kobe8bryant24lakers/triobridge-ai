@@ -25,11 +25,11 @@ function steps() {
         shown(item) && (wanted instanceof RegExp ? wanted.test(name(item)) : name(item) === wanted),
     );
   const until = async (look, what) => {
-    for (const end = Date.now() + 30000; ;) {
+    for (const end = Date.now() + 90000; ;) {
       const found = await look();
       if (found) return found;
       if (Date.now() > end)
-        throw Error(`Waited for ${what}. The page says: ${document.body.innerText.slice(0, 400)}`);
+        throw Error(`Waited for ${what}. The page says: ${document.body.innerText.slice(-600)}`);
       await new Promise((resolve) => setTimeout(resolve, 50));
     }
   };

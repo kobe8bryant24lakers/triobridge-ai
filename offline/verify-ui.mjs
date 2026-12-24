@@ -116,6 +116,7 @@ try {
       });
       if (host !== 'powerpoint') {
         const claude = host === 'excel';
+        const began = Date.now();
         await run(
           async (page, { claude, address, key }) => {
             // With no model yet the page opens on the list of services; later ones start from 新增.
@@ -150,6 +151,9 @@ try {
             }
           },
           { claude, address, key: claude && !mac ? key : undefined },
+        );
+        console.log(
+          `${host}: a model added and tested in ${((Date.now() - began) / 1000).toFixed(1)} s.`,
         );
         assert.deepEqual(requests.at(-1), [
           claude ? 'acceptance-second' : 'acceptance-local',
