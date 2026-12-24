@@ -2,14 +2,14 @@
 
 ## Unreleased
 
-- **Smaller downloads.** The Windows packages go from about 450 MB to 138, and the Mac packages from about 165 to 110. What runs is the same.
+- **Smaller downloads.** The Windows packages go from about 450 MB to under 140. The Mac packages go from 162 MB to 106 on Apple silicon, and from 170 to 119 on Intel. What runs is the same.
 - Windows: the package no longer carries Microsoft's 295 MB WebView2 installer, which nearly every PC has no use for. If WebView2 is missing, setup says so, and the pane has a button to Microsoft's download. It opens as soon as WebView2 is there, without closing Office. The separate window works without it.
 - Mac: the installer unpacks the app itself, so macOS no longer takes the Services entry and the workbench for downloads, and first use should need fewer approvals. A damaged or incomplete download says so instead of installing.
 - Both: Chromium's own texts in languages other than Chinese and English are left out, and on Windows a compiler for a graphics feature that nothing here uses. The Mac app now carries Chromium's licenses, as the Windows package does.
 
 ### 简体中文
 
-- **安装包更小。** Windows 安装包由约 450 MB 减到 138 MB，Mac 安装包由约 165 MB 减到 110 MB。运行的程序没有变化。
+- **安装包更小。** Windows 安装包由约 450 MB 减到 140 MB 以内。Mac 安装包在 Apple 芯片上由 162 MB 减到 106 MB，在 Intel 上由 170 MB 减到 119 MB。运行的程序没有变化。
 - Windows：安装包不再附带 295 MB 的微软 WebView2 安装程序，绝大多数电脑用不到它。如果缺少 WebView2，安装程序会说明，侧边栏会提供从微软下载的按钮；装好后不用关闭 Office 即可打开。独立窗口不需要 WebView2。
 - Mac：由安装程序解压应用，macOS 不再把服务入口和工作台当作下载的文件，首次使用需要放行的次数应该更少。下载不完整或已损坏时会直接说明，不会安装。
 - 去掉了 Chromium 自带的中英文以外的语言，以及 Windows 上一个用不到的图形编译组件。Mac 应用现在也附带 Chromium 的许可证，与 Windows 安装包一致。

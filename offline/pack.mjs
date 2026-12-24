@@ -16,6 +16,9 @@ export async function packTogether(directory, archive, names) {
     [
       '--no-xattrs',
       '--no-mac-metadata',
+      // Some versions of macOS report a file they have just written as full of holes, and tar
+      // would believe it. The checks after the build would notice, but the build would fail.
+      '--no-read-sparse',
       ...['--uid', '0', '--gid', '0', '--uname', '', '--gname', ''],
       ...['--options', 'xz:compression-level=9'],
       ...['-cJf', archive, '-C', directory, '--', ...names],
