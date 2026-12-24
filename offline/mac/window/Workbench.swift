@@ -57,6 +57,16 @@ final class Workbench: NSObject, NSApplicationDelegate {
     private var windows: [String: PageWindow] = [:]
     private var choosing = false
 
+    /// Settings for the whole program, before it does anything.
+    static func prepare() {
+        // A worker that has just ended must not take the window with it.
+        signal(SIGPIPE, SIG_IGN)
+        // What is typed goes to a model or into a formula as it is: no curly quotes, no
+        // corrections. These are WebKit's names for what a Mac does to typed text.
+        let typing = ["QuoteSubstitution", "DashSubstitution", "SpellingCorrection", "TextReplacement"]
+        for name in typing { UserDefaults.standard.register(defaults: ["WebAutomatic\(name)Enabled": false]) }
+    }
+
     /// The Office app named by a start's `--office=word`.
     static func host(in arguments: [String]) -> String? {
         hosts.first { arguments.contains("--office=" + $0) }
@@ -73,6 +83,7 @@ final class Workbench: NSObject, NSApplicationDelegate {
         open(first)
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
 
     func open(_ host: String?) {
         guard let host else { return choose() }

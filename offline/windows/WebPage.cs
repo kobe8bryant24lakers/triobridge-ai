@@ -257,7 +257,7 @@ public abstract class WebPage : UserControl
                  "不能上网时，请在另一台电脑打开 developer.microsoft.com/microsoft-edge/webview2，" +
                  "下载对应处理器的 Evergreen Standalone Installer，复制过来运行。\n\n" +
                  "TrioBridge AI needs Microsoft Edge WebView2 Runtime, which this PC doesn’t have. " +
-                 "Choose the lower button to download it from Microsoft, run it, then choose the other one.",
+                 "Choose Download from Microsoft, run it, then choose Open again.",
                  RuntimeDownload);
         }
         catch (Exception e)
@@ -599,7 +599,7 @@ public abstract class WebPage : UserControl
         Post(new { type = "disconnect", message = message });
         Stop(false);
         SetStatus(message);
-        var retry = new Button { Text = "重新打开" + Place, Dock = DockStyle.Bottom, Height = 38 };
+        var retry = new Button { Text = "重新打开" + Place + " · Open again", Dock = DockStyle.Bottom, Height = 38 };
         retry.Click += (sender, e) => {
             if (!Bound) return;
             stopped = 0;

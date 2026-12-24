@@ -51,6 +51,7 @@ export async function openWindow(program, app, host, env = process.env) {
     /** What the next file dialogs answer. */
     choose: (...files) => ask({ files }),
     asked: async () => (await ask({ asked: true })).value,
+    type: (text) => ask({ type: text }),
     picture: (path) => ask({ picture: path }),
     close: async () => {
       child.stdin.end();

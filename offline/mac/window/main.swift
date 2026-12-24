@@ -1,7 +1,6 @@
 import AppKit
 
-// A worker that has just ended must not take the window with it.
-signal(SIGPIPE, SIG_IGN)
+Workbench.prepare()
 let host = Workbench.host(in: CommandLine.arguments)
 guard Handover.isFirst() else {
     Handover.passOn(host)

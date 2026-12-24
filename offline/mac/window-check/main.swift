@@ -5,7 +5,7 @@ import WebKit
 // and does what offline/mac/window-driver.mjs asks for, one line of JSON at a time. WKWebView
 // can't be driven from outside, and the shipped program should have no way to be. Nothing shows
 // on the screen.
-signal(SIGPIPE, SIG_IGN)
+if ProcessInfo.processInfo.environment["UNPREPARED"] == nil { Workbench.prepare() }
 if CommandLine.arguments[1] == "--windows" {
     // How many windows of a program are on the screen: the shipped one is only watched.
     let all = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], 0)
@@ -46,6 +46,11 @@ func handle(_ message: [String: Any]) {
         answer(id, [:])
     } else if message["asked"] != nil {
         answer(id, ["value": offered])
+    } else if let text = message["type"] as? String {
+        page.window.makeFirstResponder(page.view)
+        // One key after another: that is when a Mac changes what was typed.
+        for key in text { page.view.insertText(String(key)) }
+        answer(id, [:])
     } else if let path = message["picture"] as? String {
         page.view.takeSnapshot(with: nil) { image, error in
             let bitmap = image?.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:))

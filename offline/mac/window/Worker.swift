@@ -61,8 +61,8 @@ final class Worker {
         self.process = nil
         let input = self.input
         self.input = nil
-        waiting.removeAll()
         writing.async { try? input?.close() }
+        giveUp()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             if process.isRunning { process.terminate() }
         }
@@ -132,6 +132,11 @@ final class Worker {
         guard process === self.process else { return }
         self.process = nil
         input = nil
+        giveUp()
+    }
+
+    /// Whoever is still waiting hears that no answer will come.
+    private func giveUp() {
         let replies = waiting.values
         waiting.removeAll()
         for reply in replies { reply(nil, ["message": Self.stopped]) }

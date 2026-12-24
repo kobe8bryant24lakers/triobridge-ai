@@ -43,6 +43,7 @@ export async function packagedWindows({ unpacked, work, home }) {
     open,
     async extra(host, window, run) {
       if (host === 'word') await files(window, run, join(home, 'files'));
+      if (host === 'excel') await typing(window, run);
       if (host === 'powerpoint') await savedWork(open, join(home, 'before'));
     },
     // The system makes these for every program with a web view, in the account's own Library.
@@ -141,6 +142,26 @@ async function files(window, run, folder) {
   assert.deepEqual(await pick({ webkitdirectory: '' }), [['inner/b.csv', '2']]);
   assert.equal((await window.asked()).folders, true);
   console.log('Downloads replace a file or leave it, and files and folders can be chosen.');
+}
+
+/** A Mac makes quotes curly and joins dashes in what people type, which breaks a formula. */
+async function typing(window, run) {
+  const typed = `=IF(A1="x", "it's" -- 5)`;
+  await run(() => {
+    const field = document.body.appendChild(document.createElement('textarea'));
+    field.id = 'typed';
+    field.style = 'position: fixed; inset: 50px; z-index: 99';
+    field.focus();
+  });
+  await window.type(typed);
+  await pause(500);
+  const arrived = await run(() => {
+    const field = document.getElementById('typed');
+    field.remove();
+    return field.value;
+  });
+  assert.equal(arrived, typed);
+  console.log('What is typed arrives as it was typed.');
 }
 
 /** What the window up to v0.18.2 had saved is in the new one. */
