@@ -330,6 +330,60 @@ test('Mac Apply never takes one object for another when the pile changed', async
   });
 });
 
+test('Mac Apply makes the same changes again, as they are and after an undo', () => {
+  const f = crowded(4);
+  const changes = all(4, (i) => ({ text: `精简 ${i + 1}`, fontSize: 14, left: 60 + i }));
+  const undone = structuredClone(f.boxes);
+  assert.deepEqual(f.apply(changes).left, []);
+  // Both the words and the place are other than when it was read, and are the ones asked for.
+  assert.deepEqual(f.apply(changes).left, []);
+  f.boxes.forEach((box, i) => Object.assign(box, undone[i]));
+  assert.deepEqual(f.apply(changes).left, []);
+  assert.deepEqual(
+    f.boxes.map((box) => [box.text, box.left]),
+    all(4, (i) => [`精简 ${i + 1}`, 60 + i]),
+  );
+  // An object that was moved and rewritten by hand is still another one.
+  Object.assign(f.boxes[1], { text: '我刚改过的话', left: 300 });
+  assert.deepEqual(f.apply(changes).left, [{ slideId: '256', shapeId: '2', why: 'changed' }]);
+});
+
+test('Mac PowerPoint says how large each slide is when they are too much for one read', () => {
+  const ids = Array.from({ length: 120 }, (_, i) => 300 + i);
+  const f = deck({ ids });
+  const read = (more) =>
+    JSON.parse(JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'all', ...more })));
+  const { guard, sizes, snapshot } = read();
+  assert.equal(sizes.length, 120);
+  assert.deepEqual(sizes[1], { id: '301', objects: 2 });
+  assert.deepEqual(snapshot.slideIds, ids.map(String));
+  assert.deepEqual(snapshot.size, { width: 720, height: 405 });
+  assert.equal(snapshot.slides, undefined);
+  // The slides themselves are asked for by ID, in the same presentation.
+  const part = read({ ids: ['301', '305'], guard });
+  assert.equal(part.sizes, undefined);
+  assert.deepEqual(
+    part.snapshot.slides.map((one) => [one.id, one.index, one.shapes.length]),
+    [
+      ['301', 1, 2],
+      ['305', 5, 2],
+    ],
+  );
+  assert.throws(() => read({ ids: ['301'], guard: { doc: 'other.pptx' } }), {
+    message: '文档、选区或内容已发生变化。请重新读取并确认写入位置。',
+  });
+  // More than sixty slides are read at once when there is little on them.
+  assert.equal(
+    powerpoint(deck({ ids: ids.slice(0, 70) }).app, { op: 'presentation', scope: 'all' }).snapshot
+      .slides.length,
+    70,
+  );
+});
+
+test('Mac PowerPoint reads one slide whole, however much is on it', () => {
+  assert.equal(crowded(400).apply(all(400, () => ({ left: 60 }))).left.length, 0);
+});
+
 // What PowerPoint 16.115 for Mac answered on 2026-12-23: a whole range's colour is black when its
 // last paragraph mark has none of its own, or when it has several. Its runs say one colour, or
 // black for several. Values that belong to an object itself can be asked for all at once.

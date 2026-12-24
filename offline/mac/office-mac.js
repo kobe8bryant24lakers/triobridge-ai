@@ -596,6 +596,9 @@ function pptTextColor(range) {
 // says the same, and neither names the selection: Apply does not read it.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 const SLIDE_DELETED = '目标页面已经删除，请重新读取。';
+// How many objects are read in one go. More, over several slides, are asked for by slide: a
+// helper has 95 seconds, and an object takes about a twelfth of one.
+const ONE_READ = 350;
 function pptSnapshot(a, scope, reviewed, guard, tooLong) {
   const doc = a.activePresentation,
     window = a.activeWindow;
@@ -613,16 +616,21 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
     ids = pptSelectedSlideIds(window);
     if (!ids.length) fail('无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。');
   }
-  if (ids.length > 60) fail('每次最多处理 60 页，请在 PowerPoint 中缩小选区。');
-  let skipped = 0,
-    count = 0;
-  const slides = ids.map((id) => {
+  const sizes = ids.map((id) => {
     const index = slideIds.indexOf(id);
     if (index < 0) fail('无法识别所选页面。');
-    const slide = doc.slides[index],
-      n = slide.shapes.length;
-    count += n;
-    if (count > 350) fail('选区对象过多，请减少选中的页面。');
+    return { id, objects: doc.slides[index].shapes.length };
+  });
+  if (!reviewed && ids.length > 1 && sizes.reduce((n, s) => n + s.objects + 2, 0) > ONE_READ)
+    return {
+      guard: documentKey(doc),
+      sizes,
+      snapshot: { scope, slideIds, selectedShapeIds, size: pptPageSize(doc) },
+    };
+  let skipped = 0;
+  const slides = sizes.map(({ id, objects: n }) => {
+    const index = slideIds.indexOf(id),
+      slide = doc.slides[index];
     const selectedNames =
       !reviewed && scope === 'selected' && ids.length === 1
         ? optional(() => window.selection.shapeRange.shapes.name(), [])
@@ -701,15 +709,18 @@ function pptLines(text) {
 function pptConflict(p, before, pile, shapes) {
   const found = shapes[Number(p.shapeId) - 1];
   if (!found) return 'deleted';
+  // As it was read, or as this change made it the last time it was applied.
   const kinds = (list) => JSON.stringify(list.slice(0, pile.length).map((s) => [s.name, s.type])),
-    words = pptLines(found.text) === pptLines(before.text),
-    place = found.left === before.left && found.top === before.top;
+    asked = p.text !== undefined && pptLines(found.text) === pptLines(p.text),
+    words = asked || pptLines(found.text) === pptLines(before.text),
+    at = (key) =>
+      found[key] === before[key] ||
+      (p[key] !== undefined && Math.abs(found[key] - p[key]) <= 0.15),
+    place = at('left') && at('top');
   if (found.name !== before.name || found.type !== before.type) return 'changed';
   if (kinds(shapes) === kinds(pile) ? !words && !place : !words || !place) return 'changed';
   // Words edited since are never overwritten, unless they are the ones asked for.
-  return p.text === undefined || words || pptLines(found.text) === pptLines(p.text)
-    ? undefined
-    : 'changed';
+  return p.text === undefined || words ? undefined : 'changed';
 }
 function pptChange(obj, p, undo) {
   const r = obj.textFrame.textRange;
@@ -791,7 +802,7 @@ function powerpoint(a, q) {
     a.activate();
     return;
   }
-  if (q.op === 'presentation') return pptSnapshot(a, q.scope, q.ids);
+  if (q.op === 'presentation') return pptSnapshot(a, q.scope, q.ids, q.guard);
   if (q.op === 'presentationCopy') {
     const current = a.activePresentation,
       path = String(current.fullName());
@@ -804,6 +815,7 @@ function powerpoint(a, q) {
   const doc = a.activePresentation;
   if (q.op === 'selection') {
     const data = pptSnapshot(a, 'selected', undefined, undefined, BOX_TOO_LONG);
+    if (data.sizes) fail('选区对象过多，请减少选中的页面。');
     const text = data.snapshot.slides
       .map((s) =>
         s.shapes

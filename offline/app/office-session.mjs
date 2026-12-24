@@ -53,6 +53,28 @@ export function runOffice(root, input) {
   });
 }
 
+// A helper has 95 seconds, and PowerPoint for Mac takes about a twelfth of one for each object it
+// reads. What is too much for one helper is asked for in groups of slides of about this many
+// objects, which leaves room for a slower Mac and for the writing.
+const GROUP = 200;
+const leftOut = ({ slideId, shapeId }, why) => ({ slideId, shapeId, why });
+function inGroups(sizes) {
+  const groups = [];
+  let total = 0;
+  for (const { id, objects } of sizes) {
+    const size = objects + 2;
+    if (!groups.length || total + size > GROUP) {
+      groups.push([]);
+      total = 0;
+    }
+    groups[groups.length - 1].push(id);
+    total += size;
+  }
+  return groups;
+}
+// What a helper says when every change it was given is for words edited since.
+const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
+
 export function createOfficeSession(
   host,
   root,
@@ -78,9 +100,9 @@ export function createOfficeSession(
     }
     return known.id;
   }
-  function bindPresentation(guard, snapshot) {
+  function bindPresentation({ guard, snapshot, grouped }) {
     return {
-      token: remember({ guard, snapshot, kind: 'presentation' }),
+      token: remember({ guard, snapshot, grouped, kind: 'presentation' }),
       documentId: documentId(guard),
       snapshot,
     };
@@ -96,6 +118,57 @@ export function createOfficeSession(
     let temp;
     try {
       const office = (op, body = {}) => run(root, { host, op, ...body });
+      const slidesById = async (guard, scope, sizes) => {
+        const slides = [];
+        let skipped = 0;
+        for (const ids of inGroups(sizes)) {
+          const { snapshot } = await office('presentation', { scope, ids, guard });
+          slides.push(...snapshot.slides);
+          skipped += snapshot.skipped ?? 0;
+        }
+        return { slides, skipped };
+      };
+      // Too many slides for one helper: it says how many objects each has, and nothing more.
+      const readSlides = async (view) => {
+        const read = await office('presentation', view);
+        if (!read.sizes) return read;
+        const { guard, sizes, snapshot } = read;
+        const slides = await slidesById(guard, snapshot.scope, sizes);
+        return { guard, snapshot: { ...snapshot, ...slides }, grouped: true };
+      };
+      // The slides after an edit, once it has been written: reading them may fail.
+      const afterEdit = async ({ guard, snapshot, grouped }, sizes) => {
+        // Of a deck this large, only the slides that changed are read again.
+        if (grouped) {
+          const slides = await slidesById(guard, 'all', sizes).catch(() => undefined);
+          return slides ? { after: { ...snapshot, ...slides } } : {};
+        }
+        const { scope, slides, slideIds } = snapshot;
+        const ids = slides.map((slide) => slide.id);
+        const sameIds = (a, b) => isDeepStrictEqual([...a].sort(), [...b].sort());
+        const reread = async (read) => {
+          // The write succeeded even if the user closed the deck before readback.
+          const now = await read().catch(() => undefined);
+          return now && isDeepStrictEqual(now.guard, guard) ? now : undefined;
+        };
+        // The next edit can start from these only when they are the same slides of the same
+        // document, even when a second deck has identical IDs.
+        const now = await reread(() => readSlides({ scope }));
+        if (
+          now &&
+          now.snapshot.scope === scope &&
+          sameIds(
+            now.snapshot.slides.map((slide) => slide.id),
+            ids,
+          ) &&
+          sameIds(now.snapshot.slideIds, slideIds)
+        )
+          return bindPresentation(now);
+        // Something else is selected by now. The edited slides are read by ID, only to say what
+        // became of the changes.
+        const after = (await reread(() => office('presentation', { scope: 'all', ids })))?.snapshot;
+        return after ? { after } : {};
+      };
       if (action === 'selection' || action === 'target') {
         const kind = action === 'selection' ? 'replace' : data.kind;
         if (action === 'target' && !hosts[host].includes(kind))
@@ -109,8 +182,7 @@ export function createOfficeSession(
         host === 'powerpoint' &&
         ['all', 'selected'].includes(data.scope)
       ) {
-        const { guard, snapshot } = await office(action, { scope: data.scope });
-        return bindPresentation(guard, snapshot);
+        return bindPresentation(await readSlides({ scope: data.scope }));
       }
       if (action === 'presentationCopy' && host === 'powerpoint') {
         temp = await mkdtemp(join(tmpdir(), 'triobridge-copy-'));
@@ -192,45 +264,65 @@ export function createOfficeSession(
       }
       if (host === 'powerpoint' && action === 'edit' && entry.kind === 'presentation') {
         const { proposal } = data;
-        if (!proposal || !Array.isArray(proposal.changes) || proposal.changes.length > 600)
-          throw Error('幻灯片改动无效。');
-        const { left = [] } =
-          (await office('edit', {
-            guard: entry.guard,
-            snapshot: entry.snapshot,
-            proposal,
-          })) ?? {};
-        const asked =
-          proposal.changes.length + (proposal.actions?.length ?? 0) + (proposal.slideOrder ? 1 : 0);
-        // PowerPoint took nothing, so the slides are still the ones this token was given for.
+        if (!proposal || !Array.isArray(proposal.changes)) throw Error('幻灯片改动无效。');
+        const { changes, actions = [], slideOrder, ...rest } = proposal;
+        const { guard, snapshot } = entry;
+        const touched = new Set([...changes, ...actions].map(({ slideId }) => slideId));
+        const sizes = snapshot.slides
+          .filter(({ id }) => touched.has(id))
+          .map(({ id, shapes = [] }) => ({ id, objects: shapes.length }));
+        // A new order alone has no slide to go with.
+        const groups = touched.size ? inGroups(sizes) : [[]];
+        const left = [];
+        let written = false,
+          conflict,
+          untried = [];
+        for (const [at, ids] of groups.entries()) {
+          const on = ({ slideId }) => ids.includes(slideId);
+          const part = { ...rest, changes: changes.filter(on) };
+          if (actions.length) part.actions = actions.filter(on);
+          if (slideOrder && !at) part.slideOrder = slideOrder;
+          // A background taken from another slide needs that one too.
+          const needed = [...ids, ...(part.actions ?? []).map(({ fill }) => fill?.sourceId)];
+          const slides = snapshot.slides.filter(({ id }) => needed.includes(id));
+          try {
+            const reply = await office('edit', {
+              guard,
+              snapshot: { ...snapshot, slides },
+              proposal: part,
+            });
+            left.push(...(reply?.left ?? []));
+            written = true;
+          } catch (error) {
+            const edited = error.message === SLIDES_CHANGED && !part.slideOrder;
+            if (edited && groups.length > 1) {
+              conflict = error;
+              left.push(...part.changes.map((change) => leftOut(change, 'changed')));
+              continue;
+            }
+            if (!written) throw error;
+            // What the groups before made stays. This one, and what follows it, is judged below.
+            untried = groups.slice(at).flat();
+            break;
+          }
+        }
+        if (conflict && !written) throw conflict;
+        const asked = changes.length + actions.length + (slideOrder ? 1 : 0);
+        // The slides are still the ones this token was given for, or become them again with an
+        // undo: more of the proposal, or the same again, can follow.
         if (asked && left.length === asked) return { left };
-        targets.delete(data.token);
-        if (!data.refresh) return { left };
-        const { scope, slides, slideIds } = entry.snapshot;
-        const ids = slides.map((slide) => slide.id);
-        const sameIds = (a, b) => isDeepStrictEqual([...a].sort(), [...b].sort());
-        const reread = async (view) => {
-          // The write succeeded even if the user closed the deck before readback.
-          const now = await office('presentation', view).catch(() => undefined);
-          return now && isDeepStrictEqual(now.guard, entry.guard) ? now : undefined;
+        const reply = data.refresh ? await afterEdit(entry, sizes) : {};
+        const lost = ({ slideId }) => untried.includes(slideId);
+        const seen = reply.snapshot ?? reply.after;
+        return {
+          ...reply,
+          left: [
+            ...left,
+            // The page compares each object with what was asked for, where they could be read.
+            ...(seen ? [] : changes.filter(lost)).map((change) => leftOut(change, 'refused')),
+            ...actions.filter(lost).map(({ slideId }) => ({ slideId, why: 'refused' })),
+          ],
         };
-        // A successful edit consumes the old token. Bind the next one only to the
-        // same document and slides, even when a second deck has identical IDs.
-        const now = await reread({ scope });
-        if (
-          now &&
-          now.snapshot.scope === scope &&
-          sameIds(
-            now.snapshot.slides.map((slide) => slide.id),
-            ids,
-          ) &&
-          sameIds(now.snapshot.slideIds, slideIds)
-        )
-          return { ...bindPresentation(now.guard, now.snapshot), left };
-        // Something else is selected by now. The edited slides are read by ID, only to say what
-        // became of the changes.
-        const after = (await reread({ scope: 'all', ids }))?.snapshot;
-        return { left, ...(after && { after }) };
       }
       if (
         host === 'powerpoint' &&

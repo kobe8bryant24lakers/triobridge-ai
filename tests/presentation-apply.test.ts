@@ -49,7 +49,8 @@ class Refusal extends Error {
 
 function powerpoint() {
   const slides = ['256#1', '257#2'].map((id) => ({ id, boxes: id === '256#1' ? boxes() : [] }));
-  const state = { offline: false, sent: 0, replaced: [] as string[] };
+  // `most` is the most slides whose objects were asked for in one go.
+  const state = { offline: false, sent: 0, replaced: [] as string[], loading: 0, most: 0 };
   const settle = (box: Box) => {
     if (box.fits) box.font.size = Math.min(box.font.size, box.fits);
     if (box.needs) box.height = box.needs;
@@ -151,7 +152,7 @@ function powerpoint() {
     const newSlide = (id: string) => ({
       id,
       shapes: {
-        load,
+        load: () => void state.loading++,
         get items() {
           return slides.find((s) => s.id === id)!.boxes.map((b) => shape(id, b.id));
         },
@@ -174,6 +175,8 @@ function powerpoint() {
       },
       sync: async () => {
         if (state.offline) throw new Refusal('The add-in is no longer connected.');
+        state.most = Math.max(state.most, state.loading);
+        state.loading = 0;
         if (queue.length) state.sent++;
         for (const run of queue.splice(0)) run();
       },
@@ -405,5 +408,43 @@ describe('about thirty changes to one slide in the task pane', () => {
       ),
     ).rejects.toThrow('页面或内容已变化');
     expect(f.state.sent).toBe(0);
+  });
+});
+
+describe('a whole deck in the task pane', () => {
+  beforeEach(() => {
+    f.slides.splice(
+      0,
+      f.slides.length,
+      ...Array.from({ length: 90 }, (_, i) => ({ id: `${i + 1}#1`, boxes: boxes() })),
+    );
+  });
+
+  it('is read whole, a few slides at a time', async () => {
+    const { slides, slideIds } = await access.read('all');
+    expect(slideIds).toHaveLength(90);
+    expect(slides.map(({ id }) => id)).toEqual(slideIds);
+    expect(slides.map(({ index }) => index)).toEqual(slideIds.map((_, i) => i));
+    expect(slides.every(({ shapes }) => shapes.length === COUNT)).toBe(true);
+    expect(f.state.most).toBeLessThanOrEqual(25);
+  });
+
+  it('takes a change to every object on it, in one step to undo', async () => {
+    const snapshot = await access.read('all');
+    const changes = snapshot.slides.flatMap((slide) =>
+      slide.shapes.map((shape) => ({ slideId: slide.id, shapeId: shape.id, fontSize: 14 })),
+    );
+    expect(changes).toHaveLength(2700);
+    const made = await access.apply(snapshot, { summary: '统一字号', changes });
+    expect(made.left).toEqual([]);
+    expect(f.state.sent).toBe(1);
+    expect(f.slides[89].boxes[29].font.size).toBe(14);
+  });
+
+  it('still has to be one that can be opened: up to 500 slides', async () => {
+    f.slides.push(
+      ...Array.from({ length: 411 }, (_, i) => ({ id: `${i + 91}#1`, boxes: [] as Box[] })),
+    );
+    await expect(access.read('all')).rejects.toThrow('演示稿超过 500 页，请拆分后再编辑。');
   });
 });

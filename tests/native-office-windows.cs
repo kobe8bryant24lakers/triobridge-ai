@@ -791,6 +791,53 @@ internal class WindowsOfficeTests
         Check(read.Length == 1 && (string)((Dictionary<string, object>)read[0])["id"] == "257", "Slides must be read by ID.");
         Console.WriteLine("Windows PowerPoint thirty changes: 5 scenarios passed.");
     }
+    // A deck that is too much for one read: it is said how large each slide is, and the slides are
+    // asked for by ID. The same changes can be made to them more than once.
+    static void LargeDeckScenarios()
+    {
+        var app = App();
+        var slides = app.ActivePresentation.Slides;
+        for (int id = 258; id < 266; id++) slides.Add(id);
+        foreach (TestSlide slide in slides)
+            slide.ThemeShapes = Enumerable.Range(1, 40).Select(i => new TestThemeShape {
+                Id = i, Type = 17, Name = "TextBox " + i, HasTextFrame = -1, TextFrame = new TestFrame() }).ToArray();
+        app.ActiveWindow.Selected = new TestSlideSelection { SlideRange = slides.Items.ToArray() };
+        Func<string, Dictionary<string, object>, Dictionary<string, object>> call = (op, input) =>
+            (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(app, op, input)));
+        foreach (string scope in new[] { "all", "selected" })
+        {
+            var large = call("presentation", new Dictionary<string, object> {{"scope",scope}});
+            var sizes = ((object[])large["sizes"]).Cast<Dictionary<string, object>>().ToArray();
+            Check(sizes.Length == 10 && (string)sizes[2]["id"] == "258" && (int)sizes[2]["objects"] == 40,
+                  "Every slide's number of objects must be said.");
+            var brief = (Dictionary<string, object>)large["snapshot"];
+            Check(!brief.ContainsKey("slides") && !brief.ContainsKey("sizes") && ((object[])brief["slideIds"]).Length == 10,
+                  "Nothing else is read for a deck that large.");
+        }
+        var part = call("presentation", new Dictionary<string, object> {{"scope","all"},{"ids",new object[] {"257","265"}},
+            {"guard",new Dictionary<string, object> {{"name","Synthetic.pptx"},{"window","Synthetic.pptx"}}}});
+        var read = ((object[])((Dictionary<string, object>)part["snapshot"])["slides"]).Cast<Dictionary<string, object>>().ToArray();
+        Check(read.Length == 2 && (string)read[1]["id"] == "265" && ((object[])read[1]["shapes"]).Length == 40, "Slides must be read by ID.");
+        bool refused = false;
+        try { call("presentation", new Dictionary<string, object> {{"scope","all"},{"ids",new object[] {"257"}},
+            {"guard",new Dictionary<string, object> {{"name","Other.pptx"},{"window","Other.pptx"}}}}); }
+        catch (InvalidOperationException) { refused = true; }
+        Check(refused, "Slides must not be read from another presentation.");
+        part["proposal"] = Json.DeserializeObject(Json.Serialize(new {
+            changes = new[] { new { slideId = "265", shapeId = "7", text = "Shorter", left = 60 } } }));
+        var box = (TestThemeShape)slides[10].ThemeShapes[6];
+        foreach (string time in new[] { "first", "again", "after an undo" })
+        {
+            if (time == "after an undo") { box.TextFrame.TextRange.Text = "Original heading"; box.Left = 0; }
+            Check(((object[])call("edit", part)["left"]).Length == 0, "Nothing must be left out: " + time);
+            Check(box.TextFrame.TextRange.Text == "Shorter" && box.Left == 60, "The change must be made: " + time);
+        }
+        slides[1].ThemeShapes = Enumerable.Range(1, 400).Select(i => new TestThemeShape { Id = i, Type = 1, Name = "Dot " + i }).ToArray();
+        app.ActiveWindow.Selected.SlideRange = new[] { slides[1] };
+        var one = (Dictionary<string, object>)call("presentation", new Dictionary<string, object> {{"scope","selected"}})["snapshot"];
+        Check(((object[])((Dictionary<string, object>)((object[])one["slides"])[0])["shapes"]).Length == 400, "One slide is read whole.");
+        Console.WriteLine("Windows PowerPoint large decks: 9 scenarios passed.");
+    }
     static void DetailScenarios()
     {
         var app = App();
@@ -893,6 +940,7 @@ internal class WindowsOfficeTests
         ExistingThemeScenario();
         ReviewedSlideScenarios();
         ManyChangeScenarios();
+        LargeDeckScenarios();
         DetailScenarios();
         OutlineScenarios();
         WordScenarios();

@@ -373,6 +373,17 @@ internal class Office
     // says the same, and neither names the selection: Apply does not read it.
     const string SlidesChanged = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
     const string SlideDeleted = "目标页面已经删除，请重新读取。";
+    // How many objects are read in one go. More, over several slides, are asked for by slide: the
+    // process has 95 seconds.
+    const int OneRead = 350;
+    static int CountShapes(dynamic slide)
+    {
+        int count = 0;
+        foreach (object shape in slide.Shapes)
+            count++;
+        return count;
+    }
+    // The slides as they are, or for too many of them, only `sizes`: how many objects each has.
     static Dictionary<string, object> Snapshot(dynamic app, string scope, List<string> reviewed = null)
     {
         dynamic doc = app.ActivePresentation, win = app.ActiveWindow;
@@ -394,7 +405,21 @@ internal class Office
             chosen = SelectedSlideIds(win);
             Check(chosen.Count > 0 && chosen.All(id => ids.Contains(id)), "无法识别选中页，请在 PowerPoint 的缩略图中选择目标页。");
         }
-        Check(chosen.Count <= 60, "每次最多编辑 60 页。");
+        var size = new { width = (double)doc.PageSetup.SlideWidth, height = (double)doc.PageSetup.SlideHeight };
+        if (reviewed == null && chosen.Count > 1)
+        {
+            var sizes = new List<object>();
+            int all = 0;
+            foreach (string id in chosen)
+            {
+                int objects = CountShapes(doc.Slides.FindBySlideID(I(id)));
+                all += objects + 2;
+                sizes.Add(new { id, objects });
+            }
+            if (all > OneRead)
+                return new Dictionary<string, object> { { "scope", scope }, { "slideIds", ids },
+                    { "selectedShapeIds", new List<string>() }, { "size", size }, { "sizes", sizes } };
+        }
         var selected = new List<string>();
         if (reviewed == null && scope == "selected" && chosen.Count == 1 &&
             (win.Selection.Type == 2 || win.Selection.Type == 3))
@@ -409,7 +434,7 @@ internal class Office
             }
         }
         var slides = new List<object>();
-        int skipped = 0, count = 0;
+        int skipped = 0;
         foreach (string id in chosen)
         {
             dynamic sl = doc.Slides.FindBySlideID(I(id));
@@ -417,7 +442,6 @@ internal class Office
             string title = null, first = null;
             foreach (dynamic sh in sl.Shapes)
             {
-                Check(++count <= 350, "选中的对象过多，请缩小范围。");
                 var shape = new Dictionary<string, object> { { "id", S(sh.Id) },
                                                              { "name", S(sh.Name) },
                                                              { "type", S(sh.Type) },
@@ -458,9 +482,7 @@ internal class Office
                                                 { "slideIds", ids },
                                                 { "selectedShapeIds", selected },
                                                 { "skipped", skipped },
-                                                { "size",
-                                                  new { width = (double)doc.PageSetup.SlideWidth,
-                                                        height = (double)doc.PageSetup.SlideHeight } } };
+                                                { "size", size } };
     }
     static object PresentationTarget(dynamic app, dynamic doc, bool selected)
     {
@@ -554,11 +576,19 @@ internal class Office
         if (op == "presentation")
         {
             List<string> only = q.ContainsKey("ids") ? A(q["ids"]).Select(S).ToList() : null;
-            return new { guard, snapshot = Snapshot(app, S(q["scope"]), only) };
+            if (q.ContainsKey("guard"))
+                Same(q["guard"], guard);
+            Dictionary<string, object> read = Snapshot(app, S(q["scope"]), only);
+            if (!read.ContainsKey("sizes"))
+                return new { guard, snapshot = read };
+            object sizes = read["sizes"];
+            read.Remove("sizes");
+            return new { guard, sizes, snapshot = read };
         }
         if (op == "selection")
         {
             Dictionary<string, object> snap = Snapshot(app, "selected");
+            Check(!snap.ContainsKey("sizes"), "选中的对象过多，请缩小范围。");
             var canonical = D(Json.DeserializeObject(Json.Serialize(snap)));
             var texts = from sl in A(canonical["slides"]) from sh in A(D(sl)["shapes"])
                 where D(sh).ContainsKey("text") select S(D(sh)["text"]);

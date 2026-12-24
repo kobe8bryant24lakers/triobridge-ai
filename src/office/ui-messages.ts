@@ -16,8 +16,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'Redesign up to 5 slides at a time. Select fewer and send again.',
   '选中的页没有可读取的文字，图片和图表里的内容无法读取。请选中有文字的页后再发送。':
     'There is no text to read on the selected slides. Text in pictures and charts can’t be read. Select slides with text and send again.',
-  '一次最多读取 60 页，演示稿最多 500 页。请缩小选区或拆分演示稿。':
-    'Read up to 60 slides at a time from a deck of up to 500 slides. Select fewer slides or split the deck.',
   '目标页面已经删除，请重新读取。': 'The target slide was deleted. Read the slides again.',
   '页面或内容已变化，尚未应用改动。请重新读取并生成方案。':
     'The slides or their content changed. No changes were applied. Read the slides again and generate a new proposal.',
@@ -28,10 +26,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'The slides or their content changed. No changes were applied. Select the slides again and send.',
   '演示稿或插入位置已变化，尚未插入。请检查页面后再试。':
     'The presentation or the insertion point changed. Nothing was inserted. Check the slides and try again.',
-  '所选页超过 1,500 个对象，请缩小范围。':
-    'The selected slides contain more than 1,500 objects. Select fewer slides.',
-  '所选页面内容过多，请缩小范围。':
-    'The selected slides contain too much content. Select fewer slides.',
   '当前 PowerPoint 不支持页面重排，请更新 Office。':
     'This version of PowerPoint cannot reorder slides. Update Office.',
   '页面顺序核对未通过。': 'The slide order could not be verified.',
@@ -198,7 +192,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'Select one continuous range of up to 2,000 cells.',
   '请选择可编辑的普通单元格。': 'Select a regular, editable cell.',
   '演示稿超过 500 页。': 'The presentation exceeds 500 slides.',
-  '每次最多编辑 60 页。': 'Edit up to 60 slides at a time.',
   '选中的对象过多，请缩小范围。': 'Too many objects selected. Reduce the selection.',
   '所选页面没有可读取的文字。': 'The selected slides contain no readable text.',
   'PowerPoint · 所选页面': 'PowerPoint · selected slides',
@@ -277,8 +270,6 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '请选择普通单元格，不能覆盖合并区域或数组公式。':
     'Select a regular cell. Merged cells and array formulas cannot be overwritten.',
   '演示稿超过 500 页，请拆分后再编辑。': 'The deck exceeds 500 slides. Split it before editing.',
-  '每次最多处理 60 页，请在 PowerPoint 中缩小选区。':
-    'Process up to 60 slides at a time. Select fewer slides in PowerPoint.',
   '无法识别所选页面。': 'The selected slides could not be identified.',
   '选区对象过多，请减少选中的页面。':
     'The selection contains too many objects. Select fewer slides.',
