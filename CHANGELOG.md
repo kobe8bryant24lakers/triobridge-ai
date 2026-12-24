@@ -8,7 +8,7 @@
 - **PowerPoint: any number of changes, on a deck of any size up to 500 slides.** A request for a whole deck used to stop at about 20 slides, a read at 350 objects in the desktop windows, and a proposal at 600 changes. Slides that don't fit in one request now go to the model in parts, and the wait says which slides it is at. If a part fails, **Try again** goes on from there. A long reply that a model stops at its own length limit is no longer thrown away: the changes it had finished are kept, and the rest is asked for.
 - PowerPoint: one change that can't be made, such as a box moved off the slide, no longer refuses the others. The card names it with the reason.
 - PowerPoint: the list of changes is about a third as long. A short value takes one line, colors are shown beside their codes, and bold and alignment are in words.
-- Mac: the separate window now knows which objects are selected in PowerPoint. It never did, so **More tools → Slide tools** couldn't align them there and said that none were selected.
+- Mac: the separate window now knows which objects are selected in PowerPoint. It never did, so **More tools → Slide tools** couldn't align them there.
 - Mac: when the workbench has been removed but its Services entry is still there, choosing the entry shows one message, which says what to do. macOS used to add one of its own.
 
 ### 简体中文
@@ -19,7 +19,7 @@
 - **PowerPoint：改动数量不设上限，适用于最多 500 页的演示稿。** 以前涉及整份演示稿的要求大约到 20 页就会被拒绝，独立窗口一次最多读取 350 个对象，一份方案最多 600 项改动。现在一次放不下的页面会分几部分发送给模型，等待时显示正在处理第几页；某一部分失败时，点**重试**从那里继续。模型因输出长度上限中断回复时，不再整份作废：已写完的改动会保留，并继续要其余部分。
 - PowerPoint：某一项改动做不到（例如会移出页面）时，不再影响其他改动，卡片会列出它和原因。
 - PowerPoint：改动清单缩短到大约三分之一。较短的数值只占一行，颜色旁边显示色块，加粗和对齐用文字说明。
-- Mac：独立窗口现在能识别 PowerPoint 里选中的对象。以前一直识别不到，所以**更多工具 → 页面工具**在那里不能对齐，并提示没有选中对象。
+- Mac：独立窗口现在能识别 PowerPoint 里选中的对象。以前一直识别不到，所以**更多工具 → 页面工具**在那里不能对齐选中的对象。
 - Mac：工作台已被移除、但服务入口还在时，选择该入口只会出现一条说明如何处理的提示。以前 macOS 还会同时弹出它自己的提示。
 
 ## 0.19.0 — 2026-12-24
