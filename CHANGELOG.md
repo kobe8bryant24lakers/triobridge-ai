@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0 — 2026-12-24
+
 - **Much smaller again: about 26 MB on a Mac and under 40 MB on Windows.** The separate window used to bring a whole browser, Electron. It now opens in the web view that macOS and Windows already have, as the pane inside Office does. What the workbench can do is the same.
 - **On Windows the separate window now needs WebView2,** like the pane. Windows 11 and nearly every Windows 10 PC have it. Without it, the window has a button to Microsoft's download.
 - **On a Mac the workbench needs macOS 13.5 or later.** It asked for 13.0 before.

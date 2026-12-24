@@ -589,3 +589,18 @@ test("the changelog's 0.18.2 notes cover the smaller downloads and the homepage 
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.19.0 notes cover the new window, what it needs and what carries over in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.19.0 — 2026-12-24').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/about 26 MB on a Mac and under 40 MB on Windows/, /Mac 约 26 MB，Windows 不到 40 MB/],
+    [/separate window now needs WebView2/, /独立窗口现在也需要 WebView2/],
+    [/needs macOS 13\.5 or later/, /需要 macOS 13\.5 或更高版本/],
+    [/Choose \*\*Always Allow\*\* for the keys/, /请选“始终允许”/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
