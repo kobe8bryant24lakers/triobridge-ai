@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.20.0 — 2026-12-24
 
 - **PowerPoint: change only the objects you select.** Select a few shapes or text boxes on a slide, then say what to change, such as “make these three blue with white text”. Only those change, and the rest of the slide is context. Your message shows what it is about (**3 selected objects · slide 4**), and **Change the whole slide** sends the same words for all of it. This used to be up to the model.
 - **PowerPoint: fill and outline colors.** A change can now set or remove them, for the selected objects or a whole slide, and a picture shows the slide before and after.
