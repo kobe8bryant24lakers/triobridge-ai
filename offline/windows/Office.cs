@@ -373,6 +373,40 @@ internal class Office
     // says the same, and neither names the selection: Apply does not read it.
     const string SlidesChanged = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
     const string SlideDeleted = "目标页面已经删除，请重新读取。";
+    // What has a fill of its own (shapes, callouts, freeforms, placeholders and text boxes), and what
+    // has only a line (lines, linked and embedded pictures). The parts of a table, a chart or a group
+    // have theirs.
+    static readonly int[] Filled = { 1, 2, 5, 14, 17 }, LineOnly = { 9, 11, 13 };
+    // A color, "none", or null for a gradient, a picture or several colors.
+    static object PaintColor(dynamic paint, bool solid)
+    {
+        int visible = I(paint.Visible);
+        return visible == 0 ? "none" : visible == -1 && solid ? Hex(I(paint.ForeColor.RGB)) : null;
+    }
+    static void ReadColors(dynamic sh, Dictionary<string, object> shape)
+    {
+        int type = I(sh.Type);
+        bool fills = Filled.Contains(type);
+        if (!fills && !LineOnly.Contains(type)) return;
+        try
+        {
+            shape["line"] = PaintColor(sh.Line, true);
+            if (fills && I(sh.Connector) == 0)
+                shape["fill"] = PaintColor(sh.Fill, I(sh.Fill.Type) == 1);
+        }
+        catch (Exception) { }
+    }
+    static void SetPaint(dynamic paint, string color, bool fill, Stack<Action> undo)
+    {
+        int visible = I(paint.Visible), old = I(paint.ForeColor.RGB);
+        bool solid = !fill || I(paint.Type) == 1;
+        undo.Push(() => { paint.Visible = visible; });
+        if (color == "none") { paint.Visible = 0; return; }
+        paint.Visible = -1;
+        if (solid) undo.Push(() => { paint.ForeColor.RGB = old; });
+        else paint.Solid();
+        paint.ForeColor.RGB = Rgb(color);
+    }
     // How many objects are read in one go. More, over several slides, are asked for by slide: the
     // process has 95 seconds.
     const int OneRead = 350;
@@ -421,6 +455,7 @@ internal class Office
                     { "selectedShapeIds", new List<string>() }, { "size", size }, { "sizes", sizes } };
         }
         var selected = new List<string>();
+        bool typing = false;
         if (reviewed == null && scope == "selected" && chosen.Count == 1 &&
             (win.Selection.Type == 2 || win.Selection.Type == 3))
         {
@@ -428,6 +463,8 @@ internal class Office
             {
                 foreach (dynamic sh in win.Selection.ShapeRange)
                     selected.Add(S(sh.Id));
+                // A cursor in a text selects its box as well.
+                typing = win.Selection.Type == 3 && selected.Count == 1;
             }
             catch (COMException)
             {
@@ -449,6 +486,7 @@ internal class Office
                                                              { "top", (double)sh.Top },
                                                              { "width", (double)sh.Width },
                                                              { "height", (double)sh.Height } };
+                ReadColors(sh, shape);
                 if (sh.HasTextFrame == -1)
                 {
                     dynamic r = sh.TextFrame.TextRange;
@@ -477,12 +515,14 @@ internal class Office
             slides.Add(new { id, index = ids.IndexOf(id),
                              title = title ?? first ?? ("第 " + sl.SlideIndex + " 页"), shapes, background = Background(sl) });
         }
-        return new Dictionary<string, object> { { "scope", scope },
+        var read = new Dictionary<string, object> { { "scope", scope },
                                                 { "slides", slides },
                                                 { "slideIds", ids },
                                                 { "selectedShapeIds", selected },
                                                 { "skipped", skipped },
                                                 { "size", size } };
+        if (typing) read["typing"] = true;
+        return read;
     }
     static object PresentationTarget(dynamic app, dynamic doc, bool selected)
     {
@@ -854,6 +894,9 @@ internal class Office
             shape.Height = Convert.ToSingle(p["height"]);
             undo.Push(() => { shape.Height = old; });
         }
+        // Last: a gradient or a picture that gave way to a color can't be put back from here.
+        if (p.ContainsKey("lineColor")) SetPaint(shape.Line, S(p["lineColor"]), false, undo);
+        if (p.ContainsKey("fillColor")) SetPaint(shape.Fill, S(p["fillColor"]), true, undo);
     }
     internal static bool SameInstance(object left, object right)
     {

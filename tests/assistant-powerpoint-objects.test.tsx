@@ -79,6 +79,26 @@ describe('a slide change with objects selected', () => {
     expect(slides[0].shapes.map(({ fill }) => fill)).toEqual(['none', ...Array(3).fill('#2447A8')]);
   });
 
+  it('says no color and a mixed one in words', async () => {
+    reply.mockResolvedValueOnce(
+      JSON.stringify({
+        summary: '去掉填充，加边框',
+        changes: [change('body-1', { fillColor: 'none', lineColor: '#2447A8' })],
+      }),
+    );
+    const { access, read } = renderPpt();
+    const real = await access.read('selected');
+    real.slides[0].shapes[1].line = null;
+    read.mockResolvedValueOnce(real);
+    say('去掉填充，加个蓝色边框');
+    const found = await card();
+    await within(found).findByRole('button', { name: '应用所选 1 项改动' });
+    const value = (label: string) =>
+      within(found).getByText(label, { selector: 'dt' }).parentElement!;
+    expect(value('填充颜色')).toHaveTextContent('填充颜色#F3F6FC无');
+    expect(value('边框颜色')).toHaveTextContent('边框颜色其他样式#2447A8');
+  });
+
   it('can be sent for the whole slide with one click', async () => {
     const user = userEvent.setup();
     reply
@@ -171,5 +191,38 @@ describe('a slide change with objects selected', () => {
     ).toBeVisible();
     expect(within(found).getByRole('button', { name: 'Apply 1 selected change' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Change the whole slide' })).toBeEnabled();
+  });
+});
+
+describe('More tools › slide tools with objects selected', () => {
+  it('has a box to keep to them, ticked', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValue(blue(change('title', { text: '回顾' })));
+    renderPpt();
+    await user.click(screen.getByRole('button', { name: '添加内容' }));
+    await user.click(screen.getByRole('menuitem', { name: '更多工具…' }));
+    const tools = screen.getByRole('region', { name: '更多工具' });
+    await user.click(within(tools).getByRole('button', { name: '读取页面与对象' }));
+    const keep = await within(tools).findByRole('checkbox', { name: '只改选中的 3 个对象' });
+    expect(keep).toBeChecked();
+    fireEvent.change(within(tools).getByLabelText('编辑要求'), {
+      target: { value: '这页改成蓝色' },
+    });
+    const generate = within(tools).getByRole('button', { name: '生成局部修改方案' });
+    await user.click(generate);
+    // The box rules, not the words.
+    expect(await within(tools).findByText('3 个对象')).toBeInTheDocument();
+    expect(within(tools).getByText(/没有采用对其他内容的 1 项改动/)).toBeVisible();
+    expect(system(0)).toContain('选中了 3 个对象');
+    await user.click(keep);
+    await user.click(generate);
+    expect(await within(tools).findByText('4 个对象')).toBeInTheDocument();
+    expect(system(1)).not.toContain('只能包含这些对象');
+    // The whole deck has no selected objects to keep to.
+    await user.selectOptions(within(tools).getByRole('combobox', { name: '页面范围' }), 'all');
+    await user.click(within(tools).getByRole('button', { name: '重新读取页面' }));
+    await waitFor(() =>
+      expect(within(tools).queryByRole('checkbox', { name: /只改选中的/ })).toBeNull(),
+    );
   });
 });

@@ -10,10 +10,12 @@ import type {
 } from '../presentation/types';
 import { AlertCircle, Info } from '../ui/icons';
 
-const ALIGNMENTS: Record<string, () => string> = {
+const WORDS: Record<string, () => string> = {
   Left: () => t('左对齐', 'Left'),
   Center: () => t('居中', 'Center'),
   Right: () => t('右对齐', 'Right'),
+  // No fill, or no outline.
+  none: () => t('无', 'None'),
 };
 
 /** A value in the list of changes, or `empty` for one that is mixed, missing or cleared. */
@@ -22,7 +24,7 @@ export function displayValue(value: unknown, empty: string) {
     return t(`${Number(value.toFixed(2))} 磅`, `${Number(value.toFixed(2))} pt`);
   if (typeof value === 'boolean') return value ? t('是', 'Yes') : t('否', 'No');
   if (value === null || value === undefined || value === '') return empty;
-  return ALIGNMENTS[String(value)]?.() ?? String(value);
+  return WORDS[String(value)]?.() ?? String(value);
 }
 
 /** The same with its color beside it, for a color. */

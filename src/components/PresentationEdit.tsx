@@ -1073,7 +1073,11 @@ export function PresentationEdit({
                         <span className="change-before">
                           <ChangeValue
                             value={originalValue(shape, key)}
-                            empty={t('混合样式', 'Mixed formatting')}
+                            empty={
+                              key === 'fillColor' || key === 'lineColor'
+                                ? t('其他样式', 'Other')
+                                : t('混合样式', 'Mixed formatting')
+                            }
                           />
                         </span>
                         <span className="change-after">

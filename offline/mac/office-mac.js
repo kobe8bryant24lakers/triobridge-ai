@@ -592,6 +592,45 @@ function pptTextColor(range) {
     if (pptHex(optional(() => runs[i].font.fontColor(), null)) !== found) return null;
   return found;
 }
+// What has a fill of its own. The parts of a table, a chart or a group have theirs.
+const FILLED = /^shape type (auto|callout|free form|place holder|text box)$/;
+// The color something is filled with, 'none', or null for a gradient, a picture or a pattern. An
+// outline has a color here too, but nothing that says whether it shows, so none is read.
+function pptFillColor(fill) {
+  if (fill.visible === false) return 'none';
+  return fill.visible === true && String(fill.fillFormatType) === 'fill solid'
+    ? pptHex(fill.foreColor)
+    : null;
+}
+function pptSetFill(app, fill, color, undo) {
+  const visible = fill.visible(),
+    old = fill.foreColor(),
+    solid = String(fill.fillFormatType()) === 'fill solid';
+  undo.push(() => {
+    fill.visible = visible;
+  });
+  if (color === 'none') {
+    fill.visible = false;
+    return;
+  }
+  fill.visible = true;
+  if (!solid) app.solid(fill);
+  else
+    undo.push(() => {
+      fill.foreColor = old;
+    });
+  fill.foreColor = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+}
+// Which objects on the slide in view are selected, by their place in the pile. Several can have one
+// name, as the boxes of a deck made here do, so a name counts only when the places aren't said.
+function pptSelected(window, slide, n) {
+  const selected = () => window.selection.shapeRange.shapes,
+    places = optional(() => selected().zOrderPosition(), null),
+    all = Array.isArray(places) && optional(() => slide.shapes.zOrderPosition(), null);
+  if (Array.isArray(all) && all.length === n) return (k) => places.includes(all[k]);
+  const names = optional(() => selected().name(), []);
+  return (_k, name) => names.includes(name);
+}
 // What Apply says when the slides a proposal was made from changed or were deleted. Office.js
 // says the same, and neither names the selection: Apply does not read it.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
@@ -627,14 +666,13 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
       sizes,
       snapshot: { scope, slideIds, selectedShapeIds, size: pptPageSize(doc) },
     };
-  let skipped = 0;
+  let skipped = 0,
+    typing = false;
   const slides = sizes.map(({ id, objects: n }) => {
     const index = slideIds.indexOf(id),
       slide = doc.slides[index];
-    const selectedNames =
-      !reviewed && scope === 'selected' && ids.length === 1
-        ? optional(() => window.selection.shapeRange.shapes.name(), [])
-        : [];
+    const selected =
+      !reviewed && scope === 'selected' && ids.length === 1 ? pptSelected(window, slide, n) : null;
     // Every question takes PowerPoint about a sixtieth of a second. What belongs to the objects
     // themselves is asked for all of them at once, and what belongs to a text's font together.
     const asked = {},
@@ -643,6 +681,11 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
         const all = asked[key];
         return Array.isArray(all) && all.length === n ? all[k] : slide.shapes[k][key]();
       };
+    const fills = optional(() => slide.shapes.fillFormat.properties(), null),
+      fillOf = (k) =>
+        Array.isArray(fills) && fills.length === n
+          ? fills[k]
+          : optional(() => slide.shapes[k].fillFormat.properties(), null);
     const shapes = [];
     for (let k = 0; k < n; k++) {
       const s = slide.shapes[k],
@@ -656,7 +699,9 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
           width: of('width', k),
           height: of('height', k),
         };
-      if (selectedNames.includes(name)) selectedShapeIds.push(shape.id);
+      if (selected && selected(k, name)) selectedShapeIds.push(shape.id);
+      const fill = FILLED.test(shape.type) ? fillOf(k) : null;
+      if (fill) shape.fill = pptFillColor(fill);
       const value = optional(() => s.textFrame.textRange.content(), null);
       if (typeof value === 'string') {
         const r = s.textFrame.textRange,
@@ -684,6 +729,10 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
       } else skipped++;
       shapes.push(shape);
     }
+    // A cursor in a text selects its box as well.
+    typing =
+      selectedShapeIds.length === 1 &&
+      /text/.test(String(optional(() => window.selection.selectionType(), '')));
     return {
       id,
       index,
@@ -696,7 +745,15 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
   });
   return {
     guard: documentKey(doc),
-    snapshot: { scope, slides, slideIds, selectedShapeIds, skipped, size: pptPageSize(doc) },
+    snapshot: {
+      scope,
+      slides,
+      slideIds,
+      selectedShapeIds,
+      ...(typing && { typing }),
+      skipped,
+      size: pptPageSize(doc),
+    },
   };
 }
 // A model writes \n. PowerPoint has \r between paragraphs and \v within one.
@@ -722,7 +779,7 @@ function pptConflict(p, before, pile, shapes) {
   // Words edited since are never overwritten, unless they are the ones asked for.
   return p.text === undefined || words ? undefined : 'changed';
 }
-function pptChange(obj, p, undo) {
+function pptChange(app, obj, p, undo) {
   const r = obj.textFrame.textRange;
   function set(target, key, v) {
     const old = target[key]();
@@ -745,6 +802,8 @@ function pptChange(obj, p, undo) {
     set(r.paragraphFormat, 'alignment', 'paragraph align ' + p.alignment.toLowerCase());
   for (const key of ['left', 'top', 'width', 'height'])
     if (p[key] !== undefined) set(obj, key === 'left' ? 'leftPosition' : key, p[key]);
+  // Last: a gradient or a picture that gave way to a color can't be put back from here.
+  if (p.fillColor !== undefined) pptSetFill(app, obj.fillFormat, p.fillColor, undo);
 }
 // What the snapshot leaves out, for slides that are made again: their tables' cells and the theme's
 // colours. What PowerPoint won't say is left out, and nothing is changed.
@@ -911,7 +970,7 @@ function powerpoint(a, q) {
     const { index } = now.snapshot.slides.find((s) => s.id === p.slideId),
       undo = [];
     try {
-      pptChange(namedDoc.slides[index].shapes[Number(p.shapeId) - 1], p, undo);
+      pptChange(a, namedDoc.slides[index].shapes[Number(p.shapeId) - 1], p, undo);
     } catch (_) {
       // This object is put back and left out. The others go on.
       for (const back of undo.reverse()) optional(back, null);

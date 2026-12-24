@@ -24,6 +24,11 @@ import { reorderedIds, UnsupportedEditError, validateEdit } from '../presentatio
 const supports = (version: string) =>
   Office.context.requirements.isSetSupported('PowerPointApi', version);
 const textTypes = new Set(['TextBox', 'GeometricShape', 'Placeholder']);
+// What has a fill of its own, and what has only a line: a picture's border, or a line itself.
+// The parts of a table, a chart or a group have theirs.
+const PLAIN = ['TextBox', 'GeometricShape'];
+const FILLED = [...PLAIN, 'Placeholder', 'Freeform', 'Callout'];
+const LINED = [...FILLED, 'Line', 'Image'];
 const round = (n: number) => Math.round(n * 100) / 100;
 
 async function loadInsertTarget(
@@ -84,6 +89,60 @@ function loadSelection(ctx: PowerPoint.RequestContext) {
 /** How many slides are asked for in one go, so that a whole deck is no single huge request. */
 const SLIDES_AT_ONCE = 25;
 
+/** Whether only a cursor or a piece of text is selected, in the one object that is. */
+async function isTyping(ctx: PowerPoint.RequestContext, objects: number): Promise<boolean> {
+  if (objects !== 1) return false;
+  try {
+    const text = ctx.presentation.getSelectedTextRangeOrNullObject();
+    text.load('text');
+    await ctx.sync();
+    return !text.isNullObject;
+  } catch {
+    // It can't say: the object counts as selected.
+    return false;
+  }
+}
+
+/** A color as #RRGGBB, or null for one PowerPoint names or doesn't have. */
+const hex = (color: string | null | undefined) => {
+  const digits = /^#?([0-9a-f]{6})$/i.exec(color ?? '')?.[1];
+  return digits ? `#${digits.toUpperCase()}` : null;
+};
+
+/**
+ * The fills and outlines of objects that have their own. It is a step apart, because PowerPoint
+ * refuses the whole step when one object has none: then only plain shapes and text boxes are
+ * asked, and without an answer the slides are read without colors.
+ */
+async function readColors(ctx: PowerPoint.RequestContext, shapes: PowerPoint.Shape[]) {
+  const colors = new Map<PowerPoint.Shape, Pick<ShapeState, 'fill' | 'line'>>();
+  for (const types of [LINED, PLAIN]) {
+    const asked = shapes.filter(({ type }) => types.includes(type));
+    try {
+      for (const shape of asked) {
+        if (FILLED.includes(shape.type)) shape.fill.load('type,foregroundColor');
+        shape.lineFormat.load('visible,color');
+      }
+      await ctx.sync();
+      for (const shape of asked) {
+        const { visible, color } = shape.lineFormat;
+        const found: Pick<ShapeState, 'fill' | 'line'> = {
+          line: visible === false ? 'none' : visible ? hex(color) : null,
+        };
+        if (FILLED.includes(shape.type)) {
+          const { type, foregroundColor } = shape.fill;
+          found.fill = type === 'NoFill' ? 'none' : type === 'Solid' ? hex(foregroundColor) : null;
+        }
+        colors.set(shape, found);
+      }
+      return colors;
+    } catch {
+      colors.clear();
+    }
+  }
+  return colors;
+}
+
 async function readPresentation(
   scope: 'selected' | 'all',
   fixedIds?: string[],
@@ -117,6 +176,7 @@ async function readPresentation(
       skipped: 0,
       slides: [],
     };
+    if (selection && (await isTyping(ctx, selection.shapes.items.length))) result.typing = true;
     for (let at = 0; at < slides.length; at += SLIDES_AT_ONCE) {
       const read = await readSlides(ctx, slides.slice(at, at + SLIDES_AT_ONCE), result, prior);
       result.slides.push(...read.slides);
@@ -163,6 +223,10 @@ async function readSlides(
     s.textFrame.textRange.paragraphFormat.load('horizontalAlignment');
   });
   await ctx.sync();
+  const colors = await readColors(
+    ctx,
+    slides.flatMap((s) => s.shapes.items),
+  );
   const height = size?.height || 540;
   let skipped = 0;
   const read = slides.map((slide) => {
@@ -175,6 +239,7 @@ async function readSlides(
         top: round(s.top),
         width: round(s.width),
         height: round(s.height),
+        ...colors.get(s),
       };
       if (filled.includes(s)) {
         const t = s.textFrame.textRange,
@@ -295,10 +360,12 @@ async function refreshSelection(
       const ids = new Set(verified.slides.map((slide) => slide.id));
       if (slides.items.length !== ids.size || slides.items.some((slide) => !ids.has(slide.id)))
         return;
+      const typing = await isTyping(ctx, shapes.items.length);
       return {
         ...verified,
         scope: 'selected' as const,
         selectedShapeIds: shapes.items.map((s) => s.id),
+        ...(typing && { typing }),
       };
     });
   } catch {
@@ -367,6 +434,13 @@ function queueChange(ctx: PowerPoint.RequestContext, patch: ShapePatch, current:
   if (values.bold !== undefined) range().font.bold = values.bold;
   if (values.alignment !== undefined)
     range().paragraphFormat.horizontalAlignment = values.alignment;
+  if (values.fillColor === 'none') shape.fill.clear();
+  else if (values.fillColor !== undefined) shape.fill.setSolidColor(values.fillColor);
+  if (values.lineColor !== undefined) {
+    const visible = values.lineColor !== 'none';
+    shape.lineFormat.visible = visible;
+    if (visible) shape.lineFormat.color = values.lineColor;
+  }
   for (const key of ['left', 'top', 'width', 'height'] as const)
     if (values[key] !== undefined) shape[key] = values[key];
 }

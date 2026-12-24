@@ -67,6 +67,8 @@ function deck({ name = 'deck.pptx', ids = [256, 257] } = {}) {
               if (!state.shapes.length) throw Error('No shapes are selected.');
               return state.shapes;
             },
+            // Where they are in the pile, when a test says so.
+            ...(state.places && { zOrderPosition: () => state.places }),
           },
         },
       };
@@ -212,6 +214,7 @@ function crowded(count) {
     top: 20 + 15 * i,
     width: 400,
     height: 14,
+    fill: { visible: false, type: 'fill solid', color: [255, 255, 255] },
   }));
   const refused = [];
   const property = (target, key, box, field) =>
@@ -230,20 +233,50 @@ function crowded(count) {
     property(font, 'fontSize', box, 'size');
     const range = { font, paragraphFormat: { alignment: () => 'paragraph align left' } };
     property(range, 'content', box, 'text');
+    const { fill } = box;
+    const fillFormat = {
+      properties: () => ({
+        visible: fill.visible,
+        fillFormatType: fill.type,
+        foreColor: fill.color,
+      }),
+      get visible() {
+        return () => fill.visible;
+      },
+      set visible(value) {
+        fill.visible = value;
+      },
+      fillFormatType: () => fill.type,
+      get foreColor() {
+        return () => fill.color;
+      },
+      set foreColor(value) {
+        if (box.refuses === 'fill') throw Error('PowerPoint got an error: Can’t set it.');
+        fill.color = value;
+      },
+      paintSolid() {
+        fill.type = 'fill solid';
+      },
+    };
     const object = {
       name: () => box.name,
-      shapeType: () => 'shape type text box',
+      shapeType: () => box.kind ?? 'shape type text box',
       textFrame: { textRange: range },
+      fillFormat,
     };
     property(object, 'leftPosition', box, 'left');
     for (const key of ['top', 'width', 'height']) property(object, key, box, key);
     return object;
   };
   const f = deck();
-  Object.defineProperty(f.slides[0], 'shapes', { get: () => boxes.map(shape) });
-  const read = JSON.parse(
-    JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'selected' })),
-  );
+  f.app.solid = (fill) => fill.paintSolid();
+  Object.defineProperty(f.slides[0], 'shapes', {
+    get: () =>
+      Object.assign(boxes.map(shape), { zOrderPosition: () => boxes.map((_, i) => i + 1) }),
+  });
+  const send = () =>
+    JSON.parse(JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'selected' })));
+  const read = send();
   const apply = (changes) =>
     JSON.parse(
       JSON.stringify(
@@ -262,7 +295,7 @@ function crowded(count) {
         }),
       ),
     );
-  return { ...f, boxes, refused, apply };
+  return { ...f, boxes, refused, apply, send };
 }
 const all = (count, change) => Array.from({ length: count }, (_, i) => change(i));
 
@@ -346,6 +379,58 @@ test('Mac Apply makes the same changes again, as they are and after an undo', ()
   // An object that was moved and rewritten by hand is still another one.
   Object.assign(f.boxes[1], { text: '我刚改过的话', left: 300 });
   assert.deepEqual(f.apply(changes).left, [{ slideId: '256', shapeId: '2', why: 'changed' }]);
+});
+
+test('Mac PowerPoint tells objects with one name apart, and typing from selecting', () => {
+  const f = crowded(6);
+  const pick = (kind, places) =>
+    Object.assign(f.state, {
+      kind: `selection type ${kind}`,
+      slides: [],
+      shapes: places.map(() => 'TrioBridge Content'),
+      places,
+      view: f.slides[0],
+    });
+  pick('shapes', [2, 5]);
+  let { snapshot } = f.send();
+  assert.deepEqual([snapshot.selectedShapeIds, snapshot.typing], [['2', '5'], undefined]);
+  pick('text', [3]);
+  ({ snapshot } = f.send());
+  assert.deepEqual([snapshot.selectedShapeIds, snapshot.typing], [['3'], true]);
+  // A PowerPoint that doesn't say where they are: by name, as before.
+  pick('shapes', [2]);
+  delete f.state.places;
+  f.boxes[1].name = 'Only one';
+  f.state.shapes = ['Only one'];
+  assert.deepEqual(f.send().snapshot.selectedShapeIds, ['2']);
+});
+
+test('Mac PowerPoint reads fills, changes them and takes them away', () => {
+  const f = crowded(5);
+  const blue = [36, 71, 168];
+  f.boxes[1].fill = { visible: true, type: 'fill solid', color: blue };
+  f.boxes[2].fill = { visible: true, type: 'fill gradient', color: blue };
+  f.boxes[3].kind = 'shape type table';
+  f.boxes[4].refuses = 'fill';
+  const shapes = () => f.send().snapshot.slides[0].shapes;
+  assert.deepEqual(
+    shapes().map(({ fill }) => fill),
+    ['none', '#2447A8', null, undefined, 'none'],
+  );
+  // Whether a shape has an outline can't be asked here, so none is offered.
+  assert.ok(shapes().every((shape) => !('line' in shape)));
+  const { left } = f.apply([
+    { fillColor: '#2447A8', fontSize: 14 },
+    { fillColor: 'none' },
+    { fillColor: '#FFFFFF' },
+    { shapeId: '5', fillColor: '#2447A8', left: 60 },
+  ]);
+  assert.deepEqual(left, [{ slideId: '256', shapeId: '5', why: 'refused' }]);
+  assert.deepEqual(
+    shapes().map(({ fill }) => fill),
+    ['#2447A8', 'none', '#FFFFFF', undefined, 'none'],
+  );
+  assert.deepEqual([f.boxes[4].left, f.boxes[4].fill.visible], [40, false]);
 });
 
 test('Mac PowerPoint says how large each slide is when they are too much for one read', () => {
@@ -470,6 +555,15 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
     top: { value: once([20, 80, 200]) },
     width: { value: once([400, 401, 402]) },
     height: { value: once([30, 31, 32]) },
+    fillFormat: {
+      value: {
+        properties: once([
+          { visible: true, fillFormatType: 'fill solid', foreColor: [36, 71, 168] },
+          { visible: false, fillFormatType: 'fill solid', foreColor: [255, 255, 255] },
+          { visible: false, fillFormatType: 'fill solid', foreColor: [255, 255, 255] },
+        ]),
+      },
+    },
   });
   f.slides[0].shapes = shapes;
   const { snapshot } = powerpoint(f.app, { op: 'presentation', scope: 'selected' });
@@ -486,6 +580,7 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
       role: 'title',
       font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
       alignment: 'Center',
+      fill: '#2447A8',
     },
     {
       id: '2',
@@ -499,6 +594,7 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
       role: 'body',
       font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
       alignment: 'Center',
+      fill: 'none',
     },
     {
       id: '3',
@@ -510,8 +606,8 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
       height: 32,
     },
   ]);
-  // Six for all of them, four for each text, and one that found no text.
-  assert.equal(asked, 6 + 2 * 4 + 1);
+  // Seven for all of them, four for each text, and one that found no text.
+  assert.equal(asked, 7 + 2 * 4 + 1);
 });
 
 test('Mac PowerPoint reads slides by ID, whatever is selected', () => {
