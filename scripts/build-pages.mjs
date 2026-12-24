@@ -6,19 +6,34 @@ export const SITE_URL = 'https://kobe8bryant24lakers.github.io/triobridge-ai/';
 export const APP_BASE = '/triobridge-ai/app/';
 export const APP_URL = new URL('app/', SITE_URL).href;
 export const HOSTED_MANIFEST_ID = '9d977989-12ea-46cf-920e-b54a12b4d728';
-export const SITE_FILES = [
-  ['docs/index.html', 'index.html'],
-  ['docs/zh-CN.html', 'zh-CN.html'],
-  ['docs/site.css', 'site.css'],
-  ['docs/assets/icon.svg', 'assets/icon.svg'],
-  ['docs/assets/office-word.webp', 'assets/office-word.webp'],
-  ['docs/assets/office-excel.webp', 'assets/office-excel.webp'],
-  ['docs/assets/office-powerpoint.webp', 'assets/office-powerpoint.webp'],
-  ['docs/assets/workbench.png', 'assets/workbench.png'],
-  ['docs/assets/workbench-en.png', 'assets/workbench-en.png'],
-  ['docs/assets/TrioBridge-AI-User-Guide-en.pptx', 'assets/TrioBridge-AI-User-Guide-en.pptx'],
-  ['docs/assets/TrioBridge-AI-User-Guide-zh-CN.pptx', 'assets/TrioBridge-AI-User-Guide-zh-CN.pptx'],
+// Each picture comes in Chinese and, with -en, in English.
+const PICTURES = [
+  'word-card',
+  'word-pane',
+  'excel-card',
+  'excel-pane',
+  'slide-before',
+  'slide-after',
+  'deck-1',
+  'deck-2',
+  'deck-3',
+  'deck-4',
+  'ask-pane',
+  'workbench',
 ];
+export const SITE_FILES = [
+  'index.html',
+  'zh-CN.html',
+  'site.css',
+  'assets/icon.svg',
+  ...PICTURES.flatMap((name) => [`assets/${name}.webp`, `assets/${name}-en.webp`]),
+  'assets/fonts/display-latin.woff2',
+  'assets/fonts/display-han.woff2',
+  'assets/fonts/OFL-Source-Serif-4.txt',
+  'assets/fonts/OFL-Noto-Serif-SC.txt',
+  'assets/TrioBridge-AI-User-Guide-en.pptx',
+  'assets/TrioBridge-AI-User-Guide-zh-CN.pptx',
+].map((file) => [`docs/${file}`, file]);
 export const APP_ICONS = ['icon.svg', 'icon-32.png', 'icon-80.png'];
 const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 

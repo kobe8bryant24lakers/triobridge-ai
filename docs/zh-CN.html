@@ -11,454 +11,495 @@
     />
     <title>TrioBridge AI · 三桥 AI — 功能与安装指南</title>
     <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+    <link
+      rel="preload"
+      href="./assets/fonts/display-latin.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link
+      rel="preload"
+      href="./assets/fonts/display-han.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="./site.css" />
     <link rel="alternate" hreflang="en" href="./" />
     <link rel="alternate" hreflang="zh-CN" href="./zh-CN.html" />
     <link rel="alternate" hreflang="x-default" href="./" />
   </head>
   <body>
+    <svg class="sprite" aria-hidden="true" focusable="false">
+      <symbol id="i-arrow" viewBox="0 0 24 24">
+        <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" />
+      </symbol>
+      <symbol id="i-out" viewBox="0 0 24 24"><path d="M6 18 18 6M8 6h10v10" /></symbol>
+      <symbol id="i-down" viewBox="0 0 24 24">
+        <path d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14m-7-7v14" /></symbol>
+      <symbol id="i-full" viewBox="0 0 24 24">
+        <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" />
+      </symbol>
+    </svg>
     <a class="skip-link" href="#main">跳到主要内容</a>
     <header class="site-header">
       <div class="header-inner wrap">
         <a class="brand" href="#top" aria-label="TrioBridge AI 三桥 AI 首页">
           <img src="./assets/icon.svg" width="36" height="36" alt="" />
-          <span
-            ><strong>TrioBridge <span>AI</span></strong
-            ><small>三桥 AI</small></span
-          >
+          <span><strong>TrioBridge AI</strong><small>三桥 AI</small></span>
         </a>
         <nav class="primary-nav" aria-label="主要导航">
           <a href="#features">功能</a>
-          <a href="#install">安装</a>
           <a href="#guide">上手指南</a>
+          <a href="#install">安装</a>
           <a href="#compatibility">兼容范围</a>
         </nav>
         <a class="header-link" href="https://github.com/kobe8bryant24lakers/triobridge-ai"
-          >GitHub
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path d="M6 18 18 6M8 6h10v10" /></svg
+          >GitHub<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
         ></a>
         <nav class="language-switch" aria-label="语言切换">
-          <a href="./index.html" lang="en" hreflang="en">English</a>
-          <a href="./zh-CN.html" lang="zh-CN" hreflang="zh-CN" aria-current="page">中文</a>
+          <a href="./index.html" lang="en" hreflang="en">English</a
+          ><a href="./zh-CN.html" lang="zh-CN" hreflang="zh-CN" aria-current="page">中文</a>
         </nav>
       </div>
     </header>
 
     <main id="main">
       <section class="hero" id="top" aria-labelledby="hero-title">
-        <div class="hero-grid wrap">
-          <div class="hero-copy">
-            <h1 id="hero-title">让 Office<br /><em>接上你的 AI 模型</em></h1>
+        <div class="hero-copy wrap">
+          <h1 id="hero-title">让 Office <span>接上你的 AI 模型</span></h1>
+          <div class="hero-aside">
             <p class="hero-description">
               选中一段文字、一张表格或几页幻灯片，在一个输入框里说出要求。先核对结果，再写入文件。
             </p>
             <div class="actions">
               <a class="button primary" href="#install"
-                ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                  <path
-                    d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                  /></svg
-                >下载并安装</a
+                ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>下载并安装</a
               >
               <a class="text-link" href="#guide"
-                >查看工作台<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
+                >看看怎么用<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg
               ></a>
             </div>
             <p class="hero-note">
-              <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                <rect x="3" y="4" width="18" height="13" rx="2" />
-                <path d="M8 21h8m-4-4v4" /></svg
-              >Mac 与 Windows<span aria-hidden="true">·</span
-              ><a href="#compatibility">Office 兼容范围</a>
+              Mac 与 Windows <span aria-hidden="true">·</span>
+              <a href="#compatibility">Office 兼容范围</a>
             </p>
           </div>
-          <fieldset class="showcase">
-            <legend class="sr-only">选择要预览的 Office 应用</legend>
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-word"
-              aria-describedby="word-caption"
-              checked
-            />
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-excel"
-              aria-describedby="excel-caption"
-            />
-            <input
-              class="model-choice sr-only"
-              type="radio"
-              name="model"
-              id="show-powerpoint"
-              aria-describedby="powerpoint-caption"
-            />
-            <div class="studio" aria-hidden="true">
-              <div class="desk-grid"></div>
-              <img
-                class="model word-model"
-                src="./assets/office-word.webp"
-                width="856"
-                height="628"
-                alt=""
-                fetchpriority="high"
-              />
-              <img
-                class="model excel-model"
-                src="./assets/office-excel.webp"
-                width="866"
-                height="588"
-                alt=""
-              />
-              <img
-                class="model powerpoint-model"
-                src="./assets/office-powerpoint.webp"
-                width="878"
-                height="600"
-                alt=""
-              />
-            </div>
-            <div class="model-controls">
-              <label for="show-word">Word</label>
-              <label for="show-excel">Excel</label>
-              <label for="show-powerpoint">PowerPoint</label>
-            </div>
-            <p class="model-captions">
-              <a id="word-caption" href="#word"
-                >在 Word 里请它改写一段文字<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-              <a id="excel-caption" href="#excel"
-                >在 Excel 里请它写公式<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-              <a id="powerpoint-caption" href="#powerpoint"
-                >在 PowerPoint 里请它做演示稿<svg
-                  class="icon"
-                  aria-hidden="true"
-                  focusable="false"
-                  viewBox="0 0 24 24"
-                >
-                  <path d="M4.5 12h14m-5.5-5.5 5.5 5.5-5.5 5.5" /></svg
-              ></a>
-            </p>
-          </fieldset>
         </div>
-      </section>
-      <div class="hero-principles wrap" role="group" aria-label="工作方式">
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path
-              d="m13.5 6.5 4 4M16 4l-3 3m7 1-3 3M6.5 12.5l5 5m-2.5-7.5 5.5 5.5-2 2a4 4 0 0 1-5.5-5.5l2-2ZM7.5 16.5 4 20"
-            /></svg
-          ><strong>自己的模型</strong
-          ><span>DeepSeek、通义千问、OpenAI、Claude、OpenRouter，或本机模型</span>
-        </p>
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <path
-              d="M8 4H5a1 1 0 0 0-1 1v3m12-4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3m8 0h3a1 1 0 0 0 1-1v-3M8 10h8m-8 4h5"
-            /></svg
-          ><strong>可见的上下文</strong><span>每条消息都标明读取了什么</span>
-        </p>
-        <p>
-          <svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-            <rect x="3" y="3" width="18" height="18" rx="4" />
-            <path d="m7.5 12 3 3 6-6" /></svg
-          ><strong>先核对，再写入</strong><span>核对卡片，一键写入，在 Office 中可撤销</span>
-        </p>
-      </div>
 
-      <section class="section wrap" id="features" aria-labelledby="features-title">
-        <div class="section-heading">
+        <ul class="arcade" aria-label="在每个应用里能做什么">
+          <li class="bay bay-word">
+            <a href="#word">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <div class="paper">
+                      <b>写作工作坊复盘</b>
+                      <mark
+                        >写作工作坊举办了三场活动，参与人数依次为 18、24 和 30 人次。共收回 50
+                        份反馈。下次活动将增加小组练习时间，并在结束后发送复习材料。</mark
+                      >
+                    </div>
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 410">
+                  <path pathLength="1" d="M0 410V200a200 200 0 0 1 400 0v210" />
+                  <path pathLength="1" d="M10 410V200a190 190 0 0 1 380 0v210" />
+                </svg>
+                <img
+                  class="piece"
+                  src="./assets/word-card.webp"
+                  width="792"
+                  height="480"
+                  alt=""
+                  fetchpriority="high"
+                />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">Word</strong>
+                <span
+                  >改写一段文字，逐处核对<span class="keep"
+                    >修改<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+          <li class="bay bay-excel">
+            <a href="#excel">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <div class="cells">
+                      <i></i><i>A</i><i>B</i><i></i><i></i><b>场次</b><b>参与人数</b><b>反馈份数</b
+                      ><i>2</i><span>第 1 场</span><span>18</span><span>12</span><i>3</i
+                      ><span>第 2 场</span><span>24</span><span>16</span><i>4</i><span>第 3 场</span
+                      ><span>30</span><span>22</span><i>5</i><span></span><span></span><span></span
+                      ><i>6</i><span>合计</span><span class="target"></span><span></span><i>7</i
+                      ><span></span><span></span><span></span>
+                    </div>
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 486">
+                  <path pathLength="1" d="M0 486V200a200 200 0 0 1 400 0v286" />
+                  <path pathLength="1" d="M10 486V200a190 190 0 0 1 380 0v286" />
+                </svg>
+                <img class="piece" src="./assets/excel-card.webp" width="792" height="364" alt="" />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">Excel</strong>
+                <span
+                  >说要算什么，看清写到哪<span class="keep"
+                    >一格<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+          <li class="bay bay-powerpoint">
+            <a href="#powerpoint">
+              <div class="arch" aria-hidden="true">
+                <div class="inside">
+                  <div class="well">
+                    <img
+                      class="behind"
+                      src="./assets/slide-before.webp"
+                      width="1200"
+                      height="675"
+                      alt=""
+                    />
+                  </div>
+                </div>
+                <svg class="rim" viewBox="0 0 400 356">
+                  <path pathLength="1" d="M0 356V200a200 200 0 0 1 400 0v156" />
+                  <path pathLength="1" d="M10 356V200a190 190 0 0 1 380 0v156" />
+                </svg>
+                <img
+                  class="piece"
+                  src="./assets/slide-after.webp"
+                  width="1440"
+                  height="810"
+                  alt=""
+                />
+              </div>
+              <div class="bay-caption">
+                <strong class="display">PowerPoint</strong>
+                <span
+                  >把拥挤的一页重做得<span class="keep"
+                    >清楚<svg class="icon" aria-hidden="true"><use href="#i-arrow" /></svg></span
+                ></span>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <dl class="principles wrap">
+        <div>
+          <dt class="display">自己的模型</dt>
+          <dd>DeepSeek、通义千问、OpenAI、Claude、OpenRouter，或本机模型</dd>
+        </div>
+        <div>
+          <dt class="display">可见的上下文</dt>
+          <dd>每条消息都标明读取了什么</dd>
+        </div>
+        <div>
+          <dt class="display">先核对，再写入</dt>
+          <dd>核对卡片，一键写入，在 Office 中可撤销</dd>
+        </div>
+      </dl>
+
+      <section class="features" id="features" aria-labelledby="features-title">
+        <div class="section-heading wrap">
           <h2 id="features-title">文字、表格和演示，<br />都在一个输入框里</h2>
           <p>
             直接输入要求，或从快捷入口开始。“自动”会按你的话和选区选择操作，三个应用共用一套模型配置；工作台跟随
             Office 的浅色或深色主题。
           </p>
         </div>
-        <div class="feature-columns">
-          <article class="feature" id="word">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z" />
-                  <path d="M14 2v6h6M8 13h8M8 17h8" /></svg
-              ></span>
+
+        <article class="chapter chapter-word" id="word">
+          <div class="chapter-inner wrap">
+            <div class="chapter-copy">
               <h3>Word</h3>
+              <p class="chapter-lead">把文字整理成下一稿</p>
+              <dl class="abilities">
+                <div>
+                  <dt>改写润色</dt>
+                  <dd>说出要改成什么样，以修订形式核对</dd>
+                </div>
+                <div>
+                  <dt>提炼摘要</dt>
+                  <dd>整理重点，或只要一句话、只列行动项</dd>
+                </div>
+                <div>
+                  <dt>翻译</dt>
+                  <dd>保留术语、数字与结构</dd>
+                </div>
+                <div>
+                  <dt>起草内容</dt>
+                  <dd>说明对象和场合，写出第一稿</dd>
+                </div>
+                <div>
+                  <dt>写报告</dt>
+                  <dd>添加参考文件，先列提纲，每节注明来源</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>先核对，再写入。</strong
+                >改写的每处修改都可接受或拒绝；本机核对会列出缺少或新增的数字。替换选区或插入到光标处后，可在
+                Word 中撤销，标题、列表和表格也能继续编辑。
+              </p>
             </div>
-            <p class="feature-intro">把文字整理成下一稿</p>
-            <ul class="feature-list">
-              <li><strong>改写润色</strong><span>说出要改成什么样，以修订形式核对</span></li>
-              <li><strong>提炼摘要</strong><span>整理重点，或只要一句话、只列行动项</span></li>
-              <li><strong>翻译</strong><span>保留术语、数字与结构</span></li>
-              <li><strong>起草内容</strong><span>说明对象和场合，写出第一稿</span></li>
-              <li><strong>写报告</strong><span>添加参考文件，先列提纲，每节注明来源</span></li>
-            </ul>
-            <p class="writeback">
-              <strong>先核对，再写入</strong
-              >改写的每处修改都可接受或拒绝；本机核对会列出缺少或新增的数字。替换选区或插入到光标处后，可在
-              Word 中撤销，标题、列表和表格也能继续编辑。
-            </p>
-          </article>
-          <article class="feature" id="excel">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <rect x="3" y="3" width="18" height="18" rx="2" />
-                  <path d="M3 9h18M9 3v18M15 9v12M3 15h18" /></svg
-              ></span>
+            <figure class="scene">
+              <div class="stage">
+                <div class="paper" aria-hidden="true">
+                  <b>写作工作坊复盘</b>
+                  <p>三场面向各组同事的写作练习，每场 90 分钟，练习改写、摘要和报告结构。</p>
+                  <p>
+                    <mark
+                      >写作工作坊举办了三场活动，参与人数依次为 18、24 和 30 人次。共收回 50
+                      份反馈。下次活动将增加小组练习时间，并在结束后发送复习材料。</mark
+                    >
+                  </p>
+                  <p>下一次的日期和场地还没有定，需要先和各部门确认。</p>
+                </div>
+                <img
+                  class="pane"
+                  src="./assets/word-pane.webp"
+                  width="840"
+                  height="1280"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Word 里的三桥 AI 侧边栏：要求把一段文字改得更简洁并保留所有数字；卡片以修订形式显示 6 处修改，注明原文中的 4 个数字都已保留，附“替换选区”按钮。"
+                />
+              </div>
+              <figcaption>真实界面，文字和回复为虚构示例</figcaption>
+            </figure>
+          </div>
+        </article>
+
+        <article class="chapter chapter-excel" id="excel">
+          <div class="chapter-inner wrap">
+            <figure class="scene">
+              <div class="stage">
+                <div class="cells" aria-hidden="true">
+                  <i></i><i>A</i><i>B</i><i>C</i><i>1</i><b>场次</b><b>参与人数</b><b>反馈份数</b
+                  ><i>2</i><span>第 1 场</span><span>18</span><span>12</span><i>3</i
+                  ><span>第 2 场</span><span>24</span><span>16</span><i>4</i><span>第 3 场</span
+                  ><span>30</span><span>22</span><i>5</i><span></span><span></span><span></span
+                  ><i>6</i><span>合计</span><span class="target"></span><span></span><i>7</i
+                  ><span></span><span></span><span></span><i>8</i><span></span><span></span
+                  ><span></span><i>9</i><span></span><span></span><span></span>
+                </div>
+                <img
+                  class="pane"
+                  src="./assets/excel-pane.webp"
+                  width="840"
+                  height="1120"
+                  loading="lazy"
+                  decoding="async"
+                  alt="Excel 里的三桥 AI 侧边栏：要求计算三场的参与人数合计；卡片写明目标单元格 B6 和公式 =SUM(B2:B4)，附写入“场次统计!B6”的按钮。"
+                />
+              </div>
+              <figcaption>真实界面，数据和回复为虚构示例</figcaption>
+            </figure>
+            <div class="chapter-copy">
               <h3>Excel</h3>
+              <p class="chapter-lead">理解表格，让计算更有把握</p>
+              <dl class="abilities">
+                <div>
+                  <dt>写公式</dt>
+                  <dd>为选中的单元格写公式，可整列填充</dd>
+                </div>
+                <div>
+                  <dt>解释公式</dt>
+                  <dd>看懂函数、引用与计算过程</dd>
+                </div>
+                <div>
+                  <dt>分析数据</dt>
+                  <dd>查看趋势、异常与下一步方向</dd>
+                </div>
+                <div>
+                  <dt>新建表格</dt>
+                  <dd>描述一张表，列宽贴合内容，带合计行与下拉选项</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>核对目标。</strong
+                >卡片写明公式的目标单元格。空单元格立即写入；覆盖已有内容或向下填充会先请你确认。新建的工作表不改动当前表。
+              </p>
             </div>
-            <p class="feature-intro">理解表格，让计算更有把握</p>
-            <ul class="feature-list">
-              <li><strong>写公式</strong><span>为选中的单元格写公式，可整列填充</span></li>
-              <li><strong>解释公式</strong><span>看懂函数、引用与计算过程</span></li>
-              <li><strong>分析数据</strong><span>查看趋势、异常与下一步方向</span></li>
-              <li>
-                <strong>新建表格</strong><span>描述一张表，列宽贴合内容，带合计行与下拉选项</span>
-              </li>
-            </ul>
-            <p class="writeback">
-              <strong>核对目标</strong
-              >卡片写明公式的目标单元格。空单元格立即写入；覆盖已有内容或向下填充会先请你确认。新建的工作表不改动当前表。
-            </p>
-          </article>
-          <article class="feature" id="powerpoint">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M2 3h20M4 3v13h16V3M12 16v5M8 21l4-5 4 5M8 7h8M8 11h5" /></svg
-              ></span>
+          </div>
+        </article>
+
+        <article class="chapter chapter-powerpoint" id="powerpoint">
+          <div class="chapter-inner wrap">
+            <div class="chapter-copy">
               <h3>PowerPoint</h3>
+              <p class="chapter-lead">做一份演示稿，或修改选中的页面</p>
+              <dl class="abilities">
+                <div>
+                  <dt>做一份 PPT</dt>
+                  <dd>按要求和参考文件先规划页面，再生成可编辑整稿</dd>
+                </div>
+                <div>
+                  <dt>模板与风格</dt>
+                  <dd>在公司模板中成稿，或选经典、醒目、简约风格</dd>
+                </div>
+                <div>
+                  <dt>修改选中的页</dt>
+                  <dd>说明要改什么，逐项挑选要应用的改动</dd>
+                </div>
+                <div>
+                  <dt>重做选中的页</dt>
+                  <dd>页面太挤时，换成带卡片和图表的新版式，原页保留</dd>
+                </div>
+                <div>
+                  <dt>数据图表</dt>
+                  <dd>数字可以写在要求里，也可以来自页面、文件或表格，做成可编辑的原生图表</dd>
+                </div>
+                <div>
+                  <dt>更多工具</dt>
+                  <dd>页面工具、工作副本和图表工具，需要时再打开</dd>
+                </div>
+              </dl>
+              <p class="writeback">
+                <strong>先核对，再加入。</strong
+                >逐页查看预览，可修改标题、正文和备注，再把页面加入打开的演示文稿。调整、新增、拆分或删除页面会先请你确认。
+              </p>
             </div>
-            <p class="feature-intro">做一份演示稿，或修改选中的页面</p>
-            <ul class="feature-list">
-              <li>
-                <strong>做一份 PPT</strong><span>按要求和参考文件先规划页面，再生成可编辑整稿</span>
-              </li>
-              <li>
-                <strong>模板与风格</strong><span>在公司模板中成稿，或选经典、醒目、简约风格</span>
-              </li>
-              <li><strong>修改选中的页</strong><span>说明要改什么，逐项挑选要应用的改动</span></li>
-              <li>
-                <strong>重做选中的页</strong
-                ><span>页面太挤时，换成带卡片和图表的新版式，原页保留</span>
-              </li>
-              <li>
-                <strong>数据图表</strong
-                ><span>数字可以写在要求里，也可以来自页面、文件或表格，做成可编辑的原生图表</span>
-              </li>
-              <li>
-                <strong>更多工具</strong><span>页面工具、工作副本和图表工具，需要时再打开</span>
-              </li>
-            </ul>
-            <p class="writeback">
-              <strong>先核对，再加入</strong
-              >逐页查看预览，可修改标题、正文和备注，再把页面加入打开的演示文稿。调整、新增、拆分或删除页面会先请你确认。
-            </p>
-          </article>
-          <article class="feature" id="ask">
-            <div class="feature-heading">
-              <span class="app-symbol" aria-hidden="true"
-                ><svg viewBox="0 0 24 24">
-                  <path d="M4 5h16v11H10l-5 4V5Z" />
-                  <path d="M8 9h8M8 12.5h5" /></svg
-              ></span>
+            <div class="redesign">
+              <figure class="before">
+                <img
+                  src="./assets/slide-before.webp"
+                  width="1200"
+                  height="675"
+                  loading="lazy"
+                  decoding="async"
+                  alt="原来的一页：三个合计数、一张表和五行小字。"
+                />
+                <figcaption>重做前</figcaption>
+              </figure>
+              <figure class="after">
+                <img
+                  src="./assets/slide-after.webp"
+                  width="1440"
+                  height="810"
+                  loading="lazy"
+                  decoding="async"
+                  alt="重做后的一页：一句结论作标题，三张数字卡片，一张各场参与人数和反馈份数的柱形图，以及两条要点。"
+                />
+                <figcaption>重做后：数字不变，图表可以编辑</figcaption>
+              </figure>
+            </div>
+            <figure class="deck">
+              <figcaption>
+                <strong>做一份 PPT</strong>“做一份 4 页的写作工作坊复盘，给项目组周会用。”
+              </figcaption>
+              <div class="deck-row">
+                <img
+                  src="./assets/deck-1.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="第 1 页，封面：写作工作坊复盘"
+                />
+                <img
+                  src="./assets/deck-2.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="第 2 页：参与人数一场比一场多，三张卡片写着 18、24 和 30"
+                />
+                <img
+                  src="./assets/deck-3.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="第 3 页：下次增加小组练习，三条要点"
+                />
+                <img
+                  src="./assets/deck-4.webp"
+                  width="640"
+                  height="360"
+                  loading="lazy"
+                  decoding="async"
+                  alt="第 4 页，结尾：下一步，确定日期和名额"
+                />
+              </div>
+            </figure>
+          </div>
+        </article>
+
+        <article class="chapter chapter-ask" id="ask">
+          <div class="chapter-inner wrap">
+            <figure class="scene">
+              <img
+                class="pane"
+                src="./assets/ask-pane.webp"
+                width="840"
+                height="1440"
+                loading="lazy"
+                decoding="async"
+                alt="侧边栏里的一段对话：针对选中的文字提问，回答列出两个重点；接着追问，得到一句话的回答。"
+              />
+            </figure>
+            <div class="chapter-copy">
               <h3>提问与追问</h3>
+              <p class="chapter-lead">三个应用里都能针对内容提问，或直接对话</p>
+              <dl class="abilities">
+                <div>
+                  <dt>提问</dt>
+                  <dd>针对选中的文字、单元格或页面提问，回答不改动文件</dd>
+                </div>
+                <div>
+                  <dt>对话</dt>
+                  <dd>不读取文档，直接和模型对话</dd>
+                </div>
+                <div>
+                  <dt>追问</dt>
+                  <dd>接着问下去，之前的问答会一起发送</dd>
+                </div>
+              </dl>
             </div>
-            <p class="feature-intro">三个应用里都能针对内容提问，或直接对话</p>
-            <ul class="feature-list">
-              <li>
-                <strong>提问</strong><span>针对选中的文字、单元格或页面提问，回答不改动文件</span>
-              </li>
-              <li><strong>对话</strong><span>不读取文档，直接和模型对话</span></li>
-              <li><strong>追问</strong><span>接着问下去，之前的问答会一起发送</span></li>
-            </ul>
-          </article>
-        </div>
+          </div>
+        </article>
       </section>
 
-      <section class="install-section" id="install" aria-labelledby="install-title">
-        <div class="section wrap">
+      <section id="guide" class="guide" aria-labelledby="guide-title">
+        <div class="wrap">
           <div class="section-heading">
-            <h2 id="install-title">下载与安装</h2>
-            <p>
-              按电脑的系统和芯片选择安装包。工作台在你的电脑上运行，连接的模型可以在本机，也可以在云端。界面默认使用简体中文；要切换为
-              English，点顶栏右侧的语言按钮，或在侧边栏的 ⋯ 菜单中选择。
+            <h2 id="guide-title">从选区到结果</h2>
+            <p class="guide-download">
+              <a class="text-link" href="./assets/TrioBridge-AI-User-Guide-zh-CN.pptx" download
+                ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg
+                >下载图解使用指南</a
+              >
+              <span>PowerPoint · 39 页 · 简体中文</span>
             </p>
           </div>
-          <div class="platforms">
-            <article class="download-block" aria-labelledby="install-windows">
-              <h3 id="install-windows">Windows</h3>
-              <p class="platform-hint">
-                在“设置 → 系统 → 系统信息”查看系统类型。常见 Intel 和 AMD 电脑选择 x64。
-              </p>
-              <div class="download-actions">
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-x64.zip"
-                  >Windows x64<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-arm64.zip"
-                  >Windows ARM64<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-              </div>
-              <details class="installation-steps">
-                <summary aria-label="Windows 安装步骤">
-                  安装步骤<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M5 12h14m-7-7v14" />
-                  </svg>
-                </summary>
-                <p>
-                  保存文档，退出三款 Office，完整解压 ZIP，双击 <code>Install.cmd</code>。用同一
-                  Windows 账户以普通权限打开文档，在“三桥
-                  AI”功能区选择“打开侧边栏”或“打开独立窗口”。
-                </p>
-              </details>
-            </article>
-            <article class="download-block" aria-labelledby="install-mac">
-              <h3 id="install-mac">Mac</h3>
-              <p class="platform-hint">
-                在苹果菜单的“关于本机”查看芯片。M 系列芯片选 Apple 芯片，Intel 芯片选 Intel。
-              </p>
-              <div class="download-actions">
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-arm64.zip"
-                  >Mac · Apple 芯片<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-                <a
-                  class="button secondary"
-                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-x64.zip"
-                  >Mac · Intel<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                    /></svg
-                ></a>
-              </div>
-              <details class="installation-steps">
-                <summary aria-label="Mac 安装步骤">
-                  安装步骤<svg
-                    class="icon"
-                    aria-hidden="true"
-                    focusable="false"
-                    viewBox="0 0 24 24"
-                  >
-                    <path d="M5 12h14m-7-7v14" />
-                  </svg>
-                </summary>
-                <p>
-                  解压 ZIP，双击 <code>Install.command</code>。在 Word、Excel 或 PowerPoint
-                  的应用菜单中选择“服务 → 打开三桥 AI”。首次使用时，macOS
-                  可能先后拦截这个入口和工作台：每次都打开“系统设置 →
-                  隐私与安全性”，点“仍要打开”，再试一次。首次读写时，macOS
-                  还可能请求允许控制对应应用。
-                </p>
-                <p>
-                  要启用内嵌侧栏，退出 Office，运行
-                  <code>Enable-Embedded-Taskpane.command</code> 并按提示信任本机证书。重开
-                  Office，从“我的加载项”选择名称含“三桥 AI”和“本机共享”的加载项。
-                  如果“开始”选项卡显示“打开三桥 AI”，点击它可重新打开已关闭的侧栏。
-                </p>
-              </details>
-            </article>
-          </div>
-        </div>
-      </section>
-      <section id="guide" class="section wrap" aria-labelledby="guide-title">
-        <div class="section-heading">
-          <h2 id="guide-title">从选区到结果</h2>
-          <div class="guide-download">
-            <a class="text-link" href="./assets/TrioBridge-AI-User-Guide-zh-CN.pptx" download
-              ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                <path
-                  d="M12 3v12m-4.5-4.5L12 15l4.5-4.5M5 16v3a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3"
-                /></svg
-              >下载图解使用指南</a
-            >
-            <span>PowerPoint · 39 页 · 简体中文</span>
-          </div>
-        </div>
-        <div class="guide-layout">
-          <figure class="workbench-figure">
-            <a
-              class="screenshot-link"
-              href="./assets/workbench.png"
-              aria-label="查看完整工作台截图"
-            >
+          <figure class="workbench">
+            <a href="./assets/workbench.webp" aria-label="查看完整工作台截图">
               <img
-                src="./assets/workbench.png"
-                width="1440"
-                height="877"
+                src="./assets/workbench.webp"
+                width="2304"
+                height="1404"
                 loading="lazy"
                 decoding="async"
                 alt="三桥 AI 的 Word 窗口：要求把一段文字改得更简洁，消息标为“改写润色”，并标明读取了 72 字的选区；下方卡片以修订形式显示改写，数字核对指出被改动的数字，附“替换选区”按钮；输入框可接着提出修改。"
               />
               <span class="zoom-mark"
-                ><svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-                  <path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6" /></svg
+                ><svg class="icon" aria-hidden="true"><use href="#i-full" /></svg
               ></span>
             </a>
-            <figcaption><span>真实工作台界面</span><span>文字和回复为虚构示例</span></figcaption>
+            <figcaption>真实工作台界面，文字和回复为虚构示例</figcaption>
           </figure>
-          <ol class="workflow-steps">
+          <ol class="steps">
             <li>
               <h3>连接模型</h3>
               <p>
@@ -490,57 +531,138 @@
           </ol>
         </div>
       </section>
-      <section
-        id="compatibility"
-        class="section wrap privacy-section"
-        aria-labelledby="compatibility-title"
-      >
-        <div class="privacy-heading"><h2 id="compatibility-title">系统与模型</h2></div>
-        <dl class="privacy-list">
-          <div>
-            <dt>桌面 Office</dt>
-            <dd>
-              具备所需能力的永久授权版 Office 也可使用。 Windows 的两个入口都在“三桥 AI”功能区。Mac
-              可从“服务”菜单打开独立窗口，或从“我的加载项”打开已启用的内嵌侧栏。
-            </dd>
+
+      <section class="install" id="install" aria-labelledby="install-title">
+        <div class="wrap">
+          <div class="section-heading">
+            <h2 id="install-title">下载与安装</h2>
+            <p>
+              按电脑的系统和芯片选择安装包。工作台在你的电脑上运行，连接的模型可以在本机，也可以在云端。界面默认使用简体中文；要切换为
+              English，点顶栏右侧的语言按钮，或在侧边栏的 ⋯ 菜单中选择。
+            </p>
           </div>
-          <div>
-            <dt>安装与权限</dt>
-            <dd>
-              独立窗口和 Windows 侧栏从安装包加载界面。Windows 侧栏需要
-              WebView2，绝大多数电脑已经自带；如果缺少，侧栏会提供微软的下载入口。Mac
-              内嵌侧栏使用本机 HTTPS 服务，需联网从微软加载 Office.js。
-            </dd>
+          <div class="platforms">
+            <article class="platform" aria-labelledby="install-windows">
+              <h3 id="install-windows">Windows</h3>
+              <p class="platform-hint">
+                在“设置 → 系统 → 系统信息”查看系统类型。常见 Intel 和 AMD 电脑选择 x64。
+              </p>
+              <div class="actions">
+                <a
+                  class="button primary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-x64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Windows x64</a
+                >
+                <a
+                  class="button secondary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Windows-arm64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Windows ARM64</a
+                >
+              </div>
+              <details>
+                <summary aria-label="Windows 安装步骤">
+                  安装步骤<svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                </summary>
+                <p>
+                  保存文档，退出三款 Office，完整解压 ZIP，双击 <code>Install.cmd</code>。用同一
+                  Windows 账户以普通权限打开文档，在“三桥
+                  AI”功能区选择“打开侧边栏”或“打开独立窗口”。
+                </p>
+              </details>
+            </article>
+            <article class="platform" aria-labelledby="install-mac">
+              <h3 id="install-mac">Mac</h3>
+              <p class="platform-hint">
+                在苹果菜单的“关于本机”查看芯片。M 系列选 Apple 芯片，其余选 Intel。
+              </p>
+              <div class="actions">
+                <a
+                  class="button primary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-arm64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Mac · Apple
+                  芯片</a
+                >
+                <a
+                  class="button secondary"
+                  href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases/download/v0.18.1/TrioBridge-AI-Mac-x64.zip"
+                  ><svg class="icon" aria-hidden="true"><use href="#i-down" /></svg>Mac · Intel</a
+                >
+              </div>
+              <details>
+                <summary aria-label="Mac 安装步骤">
+                  安装步骤<svg class="icon" aria-hidden="true"><use href="#i-plus" /></svg>
+                </summary>
+                <p>
+                  解压 ZIP，双击 <code>Install.command</code>。在 Word、Excel 或 PowerPoint
+                  的应用菜单中选择“服务 → 打开三桥 AI”。首次使用时，macOS
+                  可能先后拦截这个入口和工作台：每次都打开“系统设置 →
+                  隐私与安全性”，点“仍要打开”，再试一次。首次读写时，macOS
+                  还可能请求允许控制对应应用。
+                </p>
+                <p>
+                  要启用内嵌侧栏，退出 Office，运行
+                  <code>Enable-Embedded-Taskpane.command</code> 并按提示信任本机证书。重开
+                  Office，从“我的加载项”选择名称含“三桥
+                  AI”和“本机共享”的加载项。如果“开始”选项卡显示“打开三桥
+                  AI”，点击它可重新打开已关闭的侧栏。
+                </p>
+              </details>
+            </article>
           </div>
-          <div>
-            <dt>同机复用</dt>
-            <dd>
-              Word、Excel 和 PowerPoint
-              共用当前账户的模型配置，密钥保存在系统凭据库。使用本机模型时，发送前请先启动模型程序。
-            </dd>
-          </div>
-          <div>
-            <dt>验证记录</dt>
-            <dd>
-              Windows 桌面 Office 的交互由使用者人工验收。安装包和功能的验证范围见项目验收记录。
-            </dd>
-          </div>
-        </dl>
+        </div>
+      </section>
+
+      <section id="compatibility" class="requirements" aria-labelledby="compatibility-title">
+        <div class="wrap">
+          <h2 id="compatibility-title">系统与模型</h2>
+          <dl>
+            <div>
+              <dt>桌面 Office</dt>
+              <dd>
+                具备所需能力的永久授权版 Office 也可使用。Windows 的两个入口都在“三桥 AI”功能区。Mac
+                可从“服务”菜单打开独立窗口，或从“我的加载项”打开已启用的内嵌侧栏。
+              </dd>
+            </div>
+            <div>
+              <dt>安装与权限</dt>
+              <dd>
+                独立窗口和 Windows 侧栏从安装包加载界面。Windows 侧栏需要
+                WebView2，绝大多数电脑已经自带；如果缺少，侧栏会提供微软的下载入口。Mac
+                内嵌侧栏使用本机 HTTPS 服务，需联网从微软加载 Office.js。
+              </dd>
+            </div>
+            <div>
+              <dt>同机复用</dt>
+              <dd>
+                Word、Excel 和 PowerPoint
+                共用当前账户的模型配置，密钥保存在系统凭据库。使用本机模型时，发送前请先启动模型程序。
+              </dd>
+            </div>
+            <div>
+              <dt>验证记录</dt>
+              <dd>
+                Windows 桌面 Office 的交互由使用者人工验收。安装包和功能的验证范围见项目验收记录。
+              </dd>
+            </div>
+          </dl>
+        </div>
       </section>
     </main>
     <footer class="site-footer">
       <div class="wrap footer-inner">
-        <a class="footer-brand" href="#top" aria-label="三桥 AI 首页">
-          <img src="./assets/icon.svg" width="28" height="28" alt="" /> TrioBridge AI
+        <a class="brand" href="#top" aria-label="TrioBridge AI 三桥 AI 首页">
+          <img src="./assets/icon.svg" width="36" height="36" alt="" />
+          <span><strong>TrioBridge AI</strong><small>三桥 AI</small></span>
         </a>
         <nav aria-label="项目链接">
           <a href="https://github.com/kobe8bryant24lakers/triobridge-ai"
-            >GitHub<svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M6 18 18 6M8 6h10v10" /></svg
+            >GitHub<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
+          ></a>
+          <a href="https://github.com/kobe8bryant24lakers/triobridge-ai/releases"
+            >版本记录<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
           ></a>
           <a href="https://github.com/kobe8bryant24lakers/triobridge-ai/blob/main/docs/TESTING.md"
-            >验收记录<svg class="icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24">
-              <path d="M6 18 18 6M8 6h10v10" /></svg
+            >验收记录<svg class="icon" aria-hidden="true"><use href="#i-out" /></svg
           ></a>
         </nav>
       </div>

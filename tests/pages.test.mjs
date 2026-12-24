@@ -10,6 +10,7 @@ import {
   copySiteFiles,
   hostedManifest,
 } from '../scripts/build-pages.mjs';
+import { webpSize, woff2Characters } from './web-files.mjs';
 
 test('hosted manifest uses separate identity, HTTPS icons and the Office entry query', async () => {
   const local = await readFile(new URL('../manifest.xml', import.meta.url), 'utf8');
@@ -41,15 +42,24 @@ test('site packaging copies only approved files for both languages and refuses s
       'site.css',
       'zh-CN.html',
     ]);
-    assert.deepEqual((await readdir(join(output, 'assets'))).sort(), [
-      'TrioBridge-AI-User-Guide-en.pptx',
-      'TrioBridge-AI-User-Guide-zh-CN.pptx',
-      'icon.svg',
-      'office-excel.webp',
-      'office-powerpoint.webp',
-      'office-word.webp',
-      'workbench-en.png',
-      'workbench.png',
+    const pictures = ['ask-pane', 'deck-1', 'deck-2', 'deck-3', 'deck-4', 'excel-card'];
+    pictures.push('excel-pane', 'slide-after', 'slide-before', 'word-card', 'word-pane');
+    pictures.push('workbench');
+    assert.deepEqual(
+      (await readdir(join(output, 'assets'))).sort(),
+      [
+        'TrioBridge-AI-User-Guide-en.pptx',
+        'TrioBridge-AI-User-Guide-zh-CN.pptx',
+        'fonts',
+        'icon.svg',
+        ...pictures.flatMap((name) => [`${name}-en.webp`, `${name}.webp`]),
+      ].sort(),
+    );
+    assert.deepEqual((await readdir(join(output, 'assets/fonts'))).sort(), [
+      'OFL-Noto-Serif-SC.txt',
+      'OFL-Source-Serif-4.txt',
+      'display-han.woff2',
+      'display-latin.woff2',
     ]);
     await rm(join(root, 'docs/assets/icon.svg'));
     await symlink(join(root, 'docs/private-test-data.json'), join(root, 'docs/assets/icon.svg'));
@@ -73,7 +83,7 @@ test('the Pages preview port matches its Playwright config and stays below the p
 
 // Each homepage walks through the request box in four steps, drops the terms of the screens the
 // box replaced and the names its actions had, and says how to connect a model, how to undo a
-// write and which writes ask first. It shows the workbench in its own language.
+// write and which writes ask first. Its pictures are in its own language.
 const HOMEPAGES = {
   'docs/index.html': {
     steps: ['Connect a model', 'Select and send', 'Check the card', 'Write'],
@@ -87,7 +97,7 @@ const HOMEPAGES = {
     connect: 'Connect and start',
     undo: 'Undo',
     asksFirst: 'ask first',
-    picture: 'workbench-en.png',
+    language: '-en',
   },
   'docs/zh-CN.html': {
     steps: ['连接模型', '选中并发送', '检查卡片', '写入'],
@@ -105,7 +115,7 @@ const HOMEPAGES = {
     connect: '连接并开始',
     undo: '撤销',
     asksFirst: '先请你确认',
-    picture: 'workbench.png',
+    language: '',
   },
 };
 
@@ -125,22 +135,74 @@ for (const [page, want] of Object.entries(HOMEPAGES))
     assert.ok(guide.includes(want.asksFirst), `${page} should name the writes that ask first`);
   });
 
-for (const [page, { picture }] of Object.entries(HOMEPAGES))
-  test(`the workbench picture is in the page's language, at the size it declares: ${page}`, async () => {
-    const png = await readFile(new URL(`../docs/assets/${picture}`, import.meta.url));
-    const [width, height] = [png.readUInt32BE(16), png.readUInt32BE(20)];
-    assert.deepEqual([width, height], [1440, 877]);
+const site = (path) => readFile(new URL(`../docs/${path}`, import.meta.url));
+
+for (const [page, { language }] of Object.entries(HOMEPAGES))
+  test(`every picture is in the page's language, at the size it declares: ${page}`, async () => {
     const html = await readFile(new URL(`../${page}`, import.meta.url), 'utf8');
-    assert.ok(html.includes(`href="./assets/${picture}"`), 'the picture should open in full');
-    assert.match(
-      html,
-      new RegExp(`src="\\./assets/${picture}"\\s+width="${width}"\\s+height="${height}"`),
+    const pictures = [...html.matchAll(/<img\b[^>]*>/g)].map(([tag]) =>
+      Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v])),
     );
-    assert.equal(html.match(/assets\/workbench[^"]*/g).length, 2);
+    const webp = pictures.filter(({ src }) => src.endsWith('.webp'));
+    assert.equal(webp.length, 14);
+    for (const { src, width, height, alt } of webp) {
+      assert.equal(/-en\.webp$/.test(src), language === '-en', `${src} on ${page}`);
+      assert.deepEqual(webpSize(await site(src)), [Number(width), Number(height)], src);
+      assert.notEqual(alt, undefined, `${src} needs an alt text, or an empty one`);
+    }
+    // The window opens in full, and the chapters' pictures say what is on them.
+    assert.ok(html.includes(`href="./assets/workbench${language}.webp"`));
+    assert.equal(webp.filter(({ alt }) => alt.length > 10).length, 10);
   });
 
-// The site wears the app's indigo. Only the marks and drawings of Word, Excel and PowerPoint
-// keep their own colours.
+test('the site publishes what its pages use, and nothing else', async () => {
+  const used = new Set(['index.html', 'zh-CN.html', 'site.css']);
+  for (const file of ['index.html', 'zh-CN.html', 'site.css'])
+    for (const [, name] of String(await site(file)).matchAll(/(?:"|url\(')\.\/([\w./-]+\.\w+)/g))
+      used.add(name);
+  const published = SITE_FILES.map(([, name]) => name).filter((name) => !name.endsWith('.txt'));
+  assert.deepEqual([...used].sort(), published.sort());
+  for (const [source, name] of SITE_FILES) assert.equal(source, `docs/${name}`);
+});
+
+test('the display type can draw every heading', async () => {
+  const latin = woff2Characters(await site('assets/fonts/display-latin.woff2'));
+  const han = woff2Characters(await site('assets/fonts/display-han.woff2'));
+  for (const page of ['index.html', 'zh-CN.html']) {
+    const html = String(await site(page));
+    const headings = [...html.matchAll(/<(h[1-3])\b[^>]*>(.*?)<\/\1>/gs)].map(([, , text]) => text);
+    const others = [...html.matchAll(/<(\w+) class="display">(.*?)<\/\1>/gs)].map((m) => m[2]);
+    assert.ok(headings.length > 12 && others.length === 6, page);
+    for (const text of [...headings, ...others].map((part) => part.replace(/<[^>]+>|\s/g, '')))
+      for (const letter of text) {
+        const code = letter.codePointAt(0);
+        assert.ok(
+          (code < 0x2e80 ? latin : han).has(code),
+          `${page}: "${letter}" in "${text}" isn't in the font; run scripts/cut-display-type.py`,
+        );
+      }
+  }
+});
+
+test('both homepages are built the same', async () => {
+  const [en, zh] = await Promise.all(
+    ['index.html', 'zh-CN.html'].map(async (page) =>
+      [
+        ...String(await site(page))
+          .split('<body>')[1]
+          .matchAll(/<([a-z][\w-]*)([^>]*)>/g),
+      ]
+        .filter(([, tag]) => tag !== 'br')
+        .map(([, tag, rest]) => {
+          const named = (name) => new RegExp(`\\b${name}="([^"]*)"`).exec(rest)?.[1] ?? '';
+          return [tag, named('class'), named('id')].join('|');
+        }),
+    ),
+  );
+  assert.deepEqual(zh, en);
+});
+
+// The site wears the app's indigo, and no other colour of its own.
 test("the homepages wear the app's colours and its icon", async () => {
   const read = (path) => readFile(new URL(`../${path}`, import.meta.url), 'utf8');
   const tokens = await read('src/ui/tokens.css');
@@ -150,8 +212,7 @@ test("the homepages wear the app's colours and its icon", async () => {
     assert.ok((await read(page)).includes(`name="theme-color" content="${brand}"`), page);
   const css = await read('docs/site.css');
   assert.ok(css.includes(`--brand: ${brand};`), 'site.css should take the brand colour');
-  const own = /--excel: #[0-9a-f]{6};|#excel \{[^}]*\}/g;
-  const greens = [...css.replace(own, '').matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)]
+  const greens = [...css.matchAll(/#([0-9a-f]{6}|[0-9a-f]{3})\b/gi)]
     .map(([, hex]) => (hex.length === 3 ? hex.replace(/./g, '$&$&') : hex).toLowerCase())
     .filter((hex) => {
       const [r, g, b] = hex.match(/../g).map((part) => parseInt(part, 16));
