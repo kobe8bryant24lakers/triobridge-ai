@@ -247,8 +247,7 @@ describe('setting up the first model', () => {
     window.trioWorkbench = { host: 'word' } as typeof window.trioWorkbench;
     vi.stubGlobal('location', {
       ...window.location,
-      protocol: 'file:',
-      href: 'file:///offline.html',
+      href: 'triobridge://app/offline.html',
     });
     try {
       const { user } = renderLocal();

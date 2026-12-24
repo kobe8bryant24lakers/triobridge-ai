@@ -56,7 +56,7 @@ async function thrownFor(answer: Response | Error, model: ModelProfile | SharedM
     return answer;
   });
   if ('kind' in model) window.trioWorkbench = { host: 'word' } as typeof window.trioWorkbench;
-  vi.stubGlobal('location', { ...window.location, protocol: 'file:', href: 'file:///x' });
+  vi.stubGlobal('location', { ...window.location, href: 'triobridge://app/offline.html' });
   try {
     await real.complete(model, [{ role: 'user', content: 'x' }], undefined, fetcher);
   } catch (error) {

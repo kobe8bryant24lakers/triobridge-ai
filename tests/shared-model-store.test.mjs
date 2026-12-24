@@ -84,7 +84,8 @@ async function fixture(t, options = {}) {
       calls.push(args);
       return new Response(JSON.stringify(body()), { headers: { 'x-request-id': 'request-1' } });
     });
-  const store = createSharedModelStore({ directory, vault, fetcher });
+  const { patience } = options;
+  const store = createSharedModelStore({ directory, vault, fetcher, patience });
   return { store, directory, keys, vault, calls, operations, fetcher };
 }
 const add = (store, id = 'first', expectedRevision = 0, credential = replace()) =>
@@ -790,6 +791,28 @@ test('corrupt and linked metadata are not overwritten, and an abandoned lock can
     (await readdir(directory)).some((name) => name.endsWith('.tmp') || name.endsWith('.lock')),
     false,
   );
+});
+
+test('a save waits its turn while another one finishes', async (t) => {
+  const { store, directory } = await fixture(t);
+  // From this window itself: its language, and at once a model.
+  const [, added] = await Promise.all([store.language({ uiLanguage: 'en' }), add(store)]);
+  assert.equal(added.revision, 1);
+  assert.deepEqual([(await store.state()).uiLanguage, (await store.state()).revision], ['en', 1]);
+  // From another one, which is still running.
+  const lock = join(directory, 'profiles.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.pid }));
+  setTimeout(() => rm(lock), 300);
+  assert.equal((await add(store, 'second', 1)).revision, 2);
+});
+
+test('a save gives up on a lock that stays, and leaves it alone', async (t) => {
+  const { store, directory } = await fixture(t, { patience: 200 });
+  const lock = join(directory, 'profiles.lock');
+  await writeFile(lock, JSON.stringify({ pid: process.pid }));
+  await assert.rejects(add(store), { code: 'busy', status: 409 });
+  assert.deepEqual(JSON.parse(await readFile(lock, 'utf8')), { pid: process.pid });
+  assert.equal((await store.state()).revision, 0);
 });
 
 test('catalog reads preserve BOM-encoded data and report JSON and schema failures separately', async (t) => {

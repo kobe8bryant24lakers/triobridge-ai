@@ -1,12 +1,15 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { unzipSync } from 'fflate';
 
 const version = '1.0.4370.26';
 const sdkSha256 = '1c0dacac84b70109b3fd42f90c53a0ba942abc3a87590d7a4e0ccd86e4a06cf4';
-const managed = ['Microsoft.Web.WebView2.Core.dll', 'Microsoft.Web.WebView2.WinForms.dll'];
+export const WEBVIEW_SDK = [
+  'Microsoft.Web.WebView2.Core.dll',
+  'Microsoft.Web.WebView2.WinForms.dll',
+];
 
 export async function stageWebViewSdk(root, pane) {
   const cache = join(root, '.cache/webview2', 'Microsoft.Web.WebView2.' + version + '.nupkg');
@@ -28,7 +31,7 @@ export async function stageWebViewSdk(root, pane) {
     await mkdir(dirname(cache), { recursive: true });
     await writeFile(cache, pkg);
   }
-  const files = new Map(managed.map((name) => ['lib/net462/' + name, name]));
+  const files = new Map(WEBVIEW_SDK.map((name) => ['lib/net462/' + name, name]));
   for (const arch of ['x86', 'x64', 'arm64']) {
     const path = 'runtimes/win-' + arch + '/native/WebView2Loader.dll';
     files.set(path, path);
@@ -43,31 +46,42 @@ export async function stageWebViewSdk(root, pane) {
   }
 }
 
-export async function addWindowsTaskPane({ root, dest }) {
-  const pane = join(dest, 'pane');
-  await stageWebViewSdk(root, pane);
-  const refs = [
-    'System',
-    'System.Core',
-    'System.Drawing',
-    'System.Windows.Forms',
-    'System.Web.Extensions',
-    'Microsoft.CSharp',
-  ];
+/**
+ * Compiles C# files of this folder, or others by their full path, with the compiler that is part
+ * of Windows. References are its own assemblies by name, or files.
+ */
+export function compile(kind, output, sources, { references, options = [] }) {
   execFileSync(
     join(process.env.SystemRoot, 'Microsoft.NET/Framework/v4.0.30319/csc.exe'),
     [
       '/nologo',
+      '/utf8output',
       '/codepage:65001',
       '/optimize+',
       '/platform:anycpu',
-      '/target:library',
-      '/out:' + join(pane, 'TrioBridge.TaskPane.dll'),
-      ...refs.map((r) => '/reference:' + r + '.dll'),
-      ...managed.map((file) => '/reference:' + join(pane, file)),
-      join(root, 'offline/windows/Office.cs'),
-      join(root, 'offline/windows/TaskPane.cs'),
+      '/target:' + kind,
+      '/out:' + output,
+      ...references.map((name) => '/reference:' + (isAbsolute(name) ? name : name + '.dll')),
+      ...options,
+      ...sources.map((file) => resolve(import.meta.dirname, file)),
     ],
     { stdio: 'inherit' },
+  );
+}
+
+export async function addWindowsTaskPane({ root, dest }) {
+  const pane = join(dest, 'pane');
+  await stageWebViewSdk(root, pane);
+  compile(
+    'library',
+    join(pane, 'TrioBridge.TaskPane.dll'),
+    ['Office.cs', 'WebPage.cs', 'TaskPane.cs'],
+    {
+      references: [
+        ...['System', 'System.Core', 'System.Drawing', 'System.Windows.Forms'],
+        ...['System.Web.Extensions', 'Microsoft.CSharp'],
+        ...WEBVIEW_SDK.map((file) => join(pane, file)),
+      ],
+    },
   );
 }

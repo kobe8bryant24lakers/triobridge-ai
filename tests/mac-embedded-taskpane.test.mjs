@@ -2,18 +2,29 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdtemp, mkdir, readFile, readdir, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  copyFile,
+  mkdtemp,
+  mkdir,
+  readFile,
+  readdir,
+  realpath,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   addMacEmbeddedTaskpane,
-  EMBEDDED_ARCHIVE,
   EMBEDDED_COMMANDS,
   EMBEDDED_DIRECTORY,
   EMBEDDED_README,
   embeddedTaskpaneLauncher,
 } from '../offline/mac/embedded-taskpane.mjs';
+import { shareNode } from '../offline/mac/app.mjs';
+import { MAC_ARCHIVE, packTogether } from '../offline/pack.mjs';
 import { verifyPackage } from '../scripts/local-install-files.mjs';
 import { sharedModelsDirectory } from '../scripts/shared-model-store.mjs';
 
@@ -41,7 +52,7 @@ test(
       '#!/bin/bash\nprintf "%s\\n" "$@"\nexit "${TRIO_TEST_EXIT:-0}"\n',
       { mode: 0o755 },
     );
-    const archive = join(directory, EMBEDDED_ARCHIVE);
+    const archive = join(directory, MAC_ARCHIVE);
     await execute('tar', ['-cJf', archive, '-C', directory, EMBEDDED_DIRECTORY]);
     await rm(join(directory, EMBEDDED_DIRECTORY), { recursive: true });
     const scratch = join(directory, 'a scratch folder');
@@ -105,12 +116,21 @@ test(
       await readFile(join(payload, 'standalone-sentinel'), 'utf8'),
       'independent workbench',
     );
-    // It travels packed: only the commands, the README and one archive are in the ZIP.
+    // It travels in one archive with the window's app, whose Node is the same program. The
+    // archive holds that once: the pane's is a link to it.
+    const helpers = join(payload, 'TrioBridge AI.app/Contents/Helpers');
+    await mkdir(helpers, { recursive: true });
+    await copyFile(join(payload, EMBEDDED_DIRECTORY, 'runtime/node'), join(helpers, 'node'));
+    await shareNode(join(payload, 'TrioBridge AI.app'), join(payload, EMBEDDED_DIRECTORY));
+    const archive = join(payload, MAC_ARCHIVE);
+    await packTogether(payload, archive, ['TrioBridge AI.app', EMBEDDED_DIRECTORY]);
+    const { stdout: listing } = await execute('/usr/bin/tar', ['-tvf', archive]);
+    assert.match(listing, /runtime\/node link to TrioBridge AI\.app\/Contents\/Helpers\/node/);
     assert.deepEqual(
       (await readdir(payload)).sort(),
       [
         ...Object.keys(EMBEDDED_COMMANDS),
-        EMBEDDED_ARCHIVE,
+        MAC_ARCHIVE,
         'Embedded-Taskpane-README.txt',
         'standalone-sentinel',
       ].sort(),
@@ -123,7 +143,7 @@ test(
       { env: { PATH: process.env.PATH, HOME: await temporary(t), TMPDIR: tmpdir() } },
     );
     assert.match(restarted, /未找到本机共享版安装/);
-    await execute('/usr/bin/tar', ['-xJf', join(payload, EMBEDDED_ARCHIVE), '-C', payload]);
+    await execute('/usr/bin/tar', ['-xJf', archive, '-C', payload]);
     const component = join(payload, EMBEDDED_DIRECTORY);
     const metadata = await verifyPackage(component, 'darwin', process.arch);
     assert.equal(

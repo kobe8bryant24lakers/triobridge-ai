@@ -38,7 +38,7 @@ if ($Verify) {
     Set-Location -LiteralPath $root
     & $Node offline/verify-install.mjs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & $Node offline/verify-ui.mjs --test-model
+    & $Node offline/verify-ui.mjs
     exit $LASTEXITCODE
 }
 
