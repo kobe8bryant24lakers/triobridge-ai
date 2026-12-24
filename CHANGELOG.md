@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **New decks start in indigo.** A deck nobody has styled now takes the app's own indigo and ink on a nearly white page, instead of dark green. So does a chart card's slide. A theme, a template or a color you pick still comes first, and decks you already have don't change.
+- **Chart colors that can be told apart.** The default deck's six chart colors now differ enough for readers with red-green color blindness, next to each other and around a pie. Two of the old six looked the same to them.
+- **A chart taken from a slide looks like that slide.** It takes the slide's fonts, colors, background and footer, and the card shows it that way. It used to come in the default colors.
+- Slides added to a deck made with an earlier version stay green with it: a redesigned slide, and a chart taken from a slide.
+- In every theme, chart grids, table lines and footers take the deck's own ink. They were a greenish grey, table lines were nearly white on dark slides, and some footers were black.
+
+### 简体中文
+
+- **新演示稿默认使用靛蓝色。** 没有另外设置样式的演示稿，改用应用自身的靛蓝和深色文字，页面接近白色，不再是深绿色；图表卡片生成的页面也一样。你选择的主题、模板和颜色仍然优先，已有的演示稿不变。
+- **图表颜色更容易分辨。** 默认演示稿的六种图表颜色，相邻摆放或用在饼图中，红绿色觉障碍的读者也能分清；以前有两种在他们看来几乎一样。
+- **由某一页生成的图表，沿用这一页的样式。** 图表页使用原页的字体、颜色、背景和页脚，卡片中也这样显示；以前总是使用默认颜色。
+- 旧版本生成的绿色演示稿仍保持绿色：重做的页面，以及由其中某一页生成的图表，都与原稿一致。
+- 所有主题中，图表网格线、表格线和页脚都取自演示稿自己的文字颜色。以前是偏绿的灰色；深色页面上的表格线接近白色，有的页脚是黑色。
+
 ## 0.18.0 — 2026-12-23
 
 - **A calmer look, in porcelain indigo.** White cards sit on a softly tinted ground, in a slightly brighter indigo with softer corners. Results lost the box inside their card, so text gets 85% of a 360-pixel pane instead of 74%. Fields are as tall as the buttons beside them, in one type size. The app's icon takes the same indigo.

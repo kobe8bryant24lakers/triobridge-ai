@@ -55,7 +55,7 @@ import {
 import { EditingConversation } from './EditingConversation';
 import { ExistingSlideTextEditor } from './ExistingSlideTextEditor';
 import { ThemeDesigner, themeSamples } from './ThemeDesigner';
-import { slideThemeEdits } from '../presentation/design-themes';
+import { DEFAULT_THEME, slideThemeEdits } from '../presentation/design-themes';
 import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optimization';
 import { MessageBar } from '../ui/MessageBar';
 import { InsertBar, type InsertBarProps } from './presentation/InsertBar';
@@ -185,7 +185,7 @@ export function PresentationEdit({
   const [find, setFind] = useState(''),
     [replacement, setReplacement] = useState(''),
     [font, setFont] = useState(''),
-    [accent, setAccent] = useState('#28604A'),
+    [accent, setAccent] = useState(DEFAULT_THEME.accent),
     [thumbnail, setThumbnail] = useState('');
   const [turns, setTurns] = useState<EditingTurn[]>([]),
     [followUp, setFollowUp] = useState(''),

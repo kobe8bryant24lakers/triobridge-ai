@@ -175,7 +175,9 @@
 }
 /* The chart is drawn for a light slide, so it keeps a light page in dark mode. */
 .chart-preview {
-  margin: 12px 0;
+  margin: 4px 0 2px;
+  padding: 8px 0 10px;
+  border-radius: var(--radius);
   background: var(--bg);
 }
 .chart-preview svg {
@@ -1547,6 +1549,12 @@ summary {
   height: auto;
   border: 1px solid var(--line);
   background-color: var(--bg);
+}
+.ppt-slide-map-focus {
+  stroke: var(--brand);
+}
+.ppt-slide-map-object {
+  fill: var(--control-stroke);
 }
 .ppt-map-review {
   font-size: 13px;

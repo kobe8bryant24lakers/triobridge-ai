@@ -142,7 +142,10 @@ describe('lists', () => {
     const page = find('bullets');
     const [list, ...others] = lists(page);
     expect(others).toEqual([]);
-    expect(list.list).toMatchObject({ items: page.bullets, color: '28604A' });
+    expect(list.list).toMatchObject({
+      items: page.bullets,
+      color: DEFAULT_THEME.accent.slice(1),
+    });
     expect(list.text).toBe(page.bullets!.join('\n'));
     expect([list.valign, list.name]).toEqual(['middle', 'TrioBridge Content']);
     expect(list.list!.space).toBe(Math.round(0.5 * list.fontSize));
@@ -511,17 +514,19 @@ describe('template themes', () => {
   it('puts the template palette after the accent and second colour in charts', () => {
     const palette = ['#A1A1A1', '#B2B2B2', '#C3C3C3', '#D4D4D4'];
     expect(chartPalette({ ...DEFAULT_THEME, secondary: '#111111', palette })).toEqual([
-      '#28604A',
+      DEFAULT_THEME.accent,
       '#111111',
       ...palette,
     ]);
-    expect(chartPalette(DEFAULT_THEME)).toEqual([
-      '#28604A',
+    // A template with few colours of its own is filled up to six.
+    const { secondary: _second, palette: _rest, ...few } = DEFAULT_THEME;
+    expect(chartPalette({ ...few, palette: palette.slice(0, 1) })).toEqual([
+      DEFAULT_THEME.accent,
       '#6F94A8',
+      '#A1A1A1',
       '#C59B53',
       '#937A9B',
       '#9AAB75',
-      '#C88176',
     ]);
   });
 });

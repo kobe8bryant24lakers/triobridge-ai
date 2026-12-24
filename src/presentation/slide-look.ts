@@ -1,4 +1,4 @@
-import { contrast, readableOn } from './design-themes';
+import { contrast, DEFAULT_THEME, readableOn } from './design-themes';
 import type { PageSize, PresentationTheme, ShapeState, SlideState, ThemeColors } from './types';
 
 // What new slides need to look like the ones they join: the fonts and colours the words of
@@ -9,6 +9,8 @@ const hex = (value?: string | null) =>
   value && /^#[0-9A-F]{6}$/i.test(value) ? value.toUpperCase() : undefined;
 const PAGE = '#FFFFFF';
 const NIGHT = '#17212E';
+/** The look new decks started in up to v0.18.0. */
+const FORMER = { accent: '#28604A', secondary: '#6F94A8', ink: '#25362D', palette: undefined };
 
 /** A last line PowerPoint names itself, by the name each version gives it. */
 const FOOTER_NAME = /footer|slide number|date placeholder|页脚|编号占位符|日期占位符/i;
@@ -108,14 +110,18 @@ export function slideLook(
       return [colour && colourful(colour) ? colour : undefined, Math.min(length, 20)];
     }),
   );
+  // A slide of words from a deck nobody styled only says which look it has by its ink.
+  const deck = (made && [base, DEFAULT_THEME, FORMER].find((look) => look.ink === ink)) || base;
   // The file of a slide made here keeps Office's own theme, so its colours say nothing.
   const [first, second, ...rest] = made ? [] : (colors?.accents ?? []).map(hex);
   const accent =
     [titleInk, first, emphasis].find(
       (colour) => colour && colourful(colour) && contrast(background, colour) >= 1.5,
-    ) ?? base.accent;
-  const secondary = second ?? (made ? base.secondary : undefined);
-  const palette = rest.filter((colour): colour is string => Boolean(colour));
+    ) ?? deck.accent;
+  const secondary = made ? deck.secondary : second;
+  const palette = made
+    ? (deck.palette ?? [])
+    : rest.filter((colour): colour is string => Boolean(colour));
   return {
     font,
     headingFont: headingFont ?? font,
@@ -127,6 +133,19 @@ export function slideLook(
     ...(titleInk && { titleInk }),
     ...(fill && { fill }),
     style: made ? (styleOf(slides, size) ?? base.style ?? 'classic') : 'minimal',
+  };
+}
+
+/** That look for slides that go in beside these: one slide's footer too, and no page number. */
+export function joiningLook(
+  slides: SlideState[],
+  base: PresentationTheme,
+  colors?: ThemeColors,
+  size: PageSize | null = null,
+): PresentationTheme {
+  return {
+    ...slideLook(slides, base, colors, size),
+    footer: (slides.length === 1 && slideFooter(slides[0], size)) || '',
   };
 }
 

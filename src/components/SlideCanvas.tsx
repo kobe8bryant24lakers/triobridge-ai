@@ -135,12 +135,15 @@ function Element({
       return (
         <div className="slide-canvas-table" style={box}>
           <table
-            style={{
-              fontSize: e.fontSize,
-              fontFamily: `"${e.font}", system-ui, sans-serif`,
-              color: hex(e.ink),
-              background: hex(e.bodyFill),
-            }}
+            style={
+              {
+                fontSize: e.fontSize,
+                fontFamily: `"${e.font}", system-ui, sans-serif`,
+                color: hex(e.ink),
+                background: hex(e.bodyFill),
+                '--slide-line': hex(e.line),
+              } as CSSProperties
+            }
           >
             <colgroup>
               {e.colW.map((width, i) => (

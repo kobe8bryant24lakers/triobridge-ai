@@ -7,6 +7,16 @@ export interface DeckTheme extends PresentationTheme {
   headingFont: string;
   secondary: string;
 }
+/** The look a new deck starts in: the app's own indigo and ink, on a page a breath off white. Its
+    chart colours are told apart by readers with red-green colour blindness, in this order. */
+export const DEFAULT_THEME: PresentationTheme = {
+  font: 'Aptos',
+  accent: '#2447A8',
+  secondary: '#3796C2',
+  palette: ['#BC7F22', '#A8475C', '#739140', '#B070B5'],
+  ink: '#18202F',
+  background: '#FAFBFE',
+};
 export const themeFonts = ['Aptos', 'Arial', 'Georgia', '等线', '宋体'];
 export const DECK_STYLES: DeckStyle[] = ['classic', 'bold', 'minimal'];
 /** Each deck style's name, in the interface language. */
@@ -81,13 +91,13 @@ export function slideThemeEdits(snapshot: PresentationSnapshot, style: DeckTheme
   };
 }
 /** Chart colours: the accent, the second colour, then a template's palette or fixed colours. */
-export function chartPalette(theme?: PresentationTheme) {
+export function chartPalette({
+  accent,
+  secondary = '#6F94A8',
+  palette = [],
+}: PresentationTheme = DEFAULT_THEME) {
   const fixed = ['#C59B53', '#937A9B', '#9AAB75', '#C88176'];
-  return [
-    theme?.accent || '#28604A',
-    theme?.secondary || '#6F94A8',
-    ...[...(theme?.palette ?? []), ...fixed].slice(0, 4),
-  ];
+  return [accent, secondary, ...[...palette, ...fixed].slice(0, 4)];
 }
 export function builtInThemes(brand?: string): DeckTheme[] {
   return [
