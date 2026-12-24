@@ -183,7 +183,8 @@ describe("the request box's PowerPoint text messages", () => {
       ...calls(windows, 'Same'),
     ];
     expect(found).toHaveLength(4);
-    for (const call of found) expect(call).toMatch(/\b(BOX_CHANGED|BOX_TOO_LONG|BoxChanged)\)$/);
+    for (const call of found)
+      expect(call).toMatch(/\b(BOX_CHANGED|BOX_TOO_LONG|BoxChanged)(?: })?\)$/);
   });
 });
 

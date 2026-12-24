@@ -592,19 +592,29 @@ function pptTextColor(range) {
     if (pptHex(optional(() => runs[i].font.fontColor(), null)) !== found) return null;
   return found;
 }
-// What has a fill of its own. The parts of a table, a chart or a group have theirs.
-const FILLED = /^shape type (auto|callout|free form|place holder|text box)$/;
-// The color something is filled with, 'none', or null for a gradient, a picture or a pattern. An
-// outline has a color here too, but nothing that says whether it shows, so none is read.
+// What has a fill of its own, and what has only a line: a line itself, or a picture's border. The
+// parts of a table, a chart or a group have theirs.
+const FILLED = /^shape type (auto|callout|free form|place holder|text box)$/,
+  LINED = /^shape type (auto|callout|free form|line|linked picture|picture|place holder|text box)$/;
+// The color something is filled with, 'none', or null for a gradient, a picture or a pattern. What
+// is fully transparent can't be seen, so it is none too.
 function pptFillColor(fill) {
-  if (fill.visible === false) return 'none';
+  if (fill.visible === false || fill.transparency === 1) return 'none';
   return fill.visible === true && String(fill.fillFormatType) === 'fill solid'
     ? pptHex(fill.foreColor)
     : null;
 }
+// The same for an outline, which has no `visible`: one that isn't there has no style. One with a
+// gradient can't say how transparent it is and takes no color, so it isn't read at all.
+function pptLineColor(line) {
+  if (String(line.lineStyle) === 'line style unset' || line.transparency === 1) return 'none';
+  return line.transparency >= 0 ? pptHex(line.foreColor) : undefined;
+}
+const pptRgb = (color) => [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
 function pptSetFill(app, fill, color, undo) {
   const visible = fill.visible(),
     old = fill.foreColor(),
+    clear = fill.transparency(),
     solid = String(fill.fillFormatType()) === 'fill solid';
   undo.push(() => {
     fill.visible = visible;
@@ -618,27 +628,74 @@ function pptSetFill(app, fill, color, undo) {
   else
     undo.push(() => {
       fill.foreColor = old;
+      fill.transparency = clear;
     });
-  fill.foreColor = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16));
+  if (clear === 1) fill.transparency = 0;
+  fill.foreColor = pptRgb(color);
+}
+// An outline can't be taken away from here, only made fully transparent. A weight is what adds one:
+// a color alone changes nothing.
+function pptSetLine(line, color, undo) {
+  const there = String(line.lineStyle()) !== 'line style unset',
+    old = line.foreColor(),
+    clear = line.transparency();
+  undo.push(() => {
+    line.transparency = there ? clear : 1;
+  });
+  if (color === 'none') {
+    if (there) line.transparency = 1;
+    return;
+  }
+  if (!there) line.lineWeight = 1;
+  else {
+    undo.push(() => {
+      line.foreColor = old;
+    });
+    if (clear === 1) line.transparency = 0;
+  }
+  line.foreColor = pptRgb(color);
 }
 // Which objects on the slide in view are selected, by their place in the pile. Several can have one
 // name, as the boxes of a deck made here do, so a name counts only when the places aren't said.
+// Each is asked by its number: asked for all of them at once, PowerPoint says they don't exist.
 function pptSelected(window, slide, n) {
-  const selected = () => window.selection.shapeRange.shapes,
-    places = optional(() => selected().zOrderPosition(), null),
-    all = Array.isArray(places) && optional(() => slide.shapes.zOrderPosition(), null);
+  const ask = (key) =>
+      optional(() => {
+        const { shapes } = window.selection.shapeRange;
+        return Array.from({ length: shapes.length }, (_, i) => shapes[i][key]());
+      }, null),
+    places = ask('zOrderPosition'),
+    all = places && optional(() => slide.shapes.zOrderPosition(), null);
   if (Array.isArray(all) && all.length === n) return (k) => places.includes(all[k]);
-  const names = optional(() => selected().name(), []);
+  const names = ask('name') || [];
   return (_k, name) => names.includes(name);
+}
+function pptReadStyle(shape, range) {
+  const font = optional(() => range.font.properties(), {}),
+    fontValue = (key) => (key in font ? font[key] : optional(() => range.font[key](), null));
+  shape.font = {
+    name: fontValue('fontName'),
+    size: fontValue('fontSize'),
+    bold: fontValue('bold'),
+    color: pptTextColor(range),
+  };
+  shape.alignment = optional(
+    () =>
+      String(range.paragraphFormat.alignment())
+        .replace(/^paragraph align /, '')
+        .replace(/^./, (c) => c.toUpperCase()),
+    null,
+  );
 }
 // What Apply says when the slides a proposal was made from changed or were deleted. Office.js
 // says the same, and neither names the selection: Apply does not read it.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 const SLIDE_DELETED = '目标页面已经删除，请重新读取。';
 // How many objects are read in one go. More, over several slides, are asked for by slide: a
-// helper has 95 seconds, and an object takes about a twelfth of one.
-const ONE_READ = 350;
-function pptSnapshot(a, scope, reviewed, guard, tooLong) {
+// helper has 95 seconds, and an object takes about an eighth of one.
+const ONE_READ = 250;
+// `bare` leaves out how things look: Apply only has to know the objects again.
+function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
   const doc = a.activePresentation,
     window = a.activeWindow;
   // Apply checks the presentation before it looks for the reviewed slides in it.
@@ -681,12 +738,6 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
         const all = asked[key];
         return Array.isArray(all) && all.length === n ? all[k] : slide.shapes[k][key]();
       };
-    // Asked for all at once, PowerPoint may answer with nothing for each. Then one by one.
-    const fills = optional(() => slide.shapes.fillFormat.properties(), null),
-      answered =
-        Array.isArray(fills) && fills.length === n && fills.every((f) => f && 'visible' in f),
-      fillOf = (k) =>
-        answered ? fills[k] : optional(() => slide.shapes[k].fillFormat.properties(), null);
     const shapes = [];
     for (let k = 0; k < n; k++) {
       const s = slide.shapes[k],
@@ -701,32 +752,22 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
           height: of('height', k),
         };
       if (selected && selected(k, name)) selectedShapeIds.push(shape.id);
-      const fill = FILLED.test(shape.type) ? fillOf(k) : null;
+      // Asked for all objects at once, PowerPoint answers with nothing for each of them.
+      const paint = (kinds, key) =>
+          !bare && kinds.test(shape.type) && optional(() => s[key].properties(), null),
+        fill = paint(FILLED, 'fillFormat'),
+        line = paint(LINED, 'lineFormat');
       if (fill) shape.fill = pptFillColor(fill);
+      if (line) shape.line = pptLineColor(line);
       const value = optional(() => s.textFrame.textRange.content(), null);
       if (typeof value === 'string') {
-        const r = s.textFrame.textRange,
-          font = optional(() => r.font.properties(), {}),
-          fontValue = (key) => (key in font ? font[key] : optional(() => r.font[key](), null));
         shape.text = limited(value, tooLong);
         shape.role = /footer|页脚/i.test(name)
           ? 'footer'
           : /title|标题/i.test(name)
             ? 'title'
             : 'body';
-        shape.font = {
-          name: fontValue('fontName'),
-          size: fontValue('fontSize'),
-          bold: fontValue('bold'),
-          color: pptTextColor(r),
-        };
-        shape.alignment = optional(
-          () =>
-            String(r.paragraphFormat.alignment())
-              .replace(/^paragraph align /, '')
-              .replace(/^./, (c) => c.toUpperCase()),
-          null,
-        );
+        if (!bare) pptReadStyle(shape, s.textFrame.textRange);
       } else skipped++;
       shapes.push(shape);
     }
@@ -803,6 +844,7 @@ function pptChange(app, obj, p, undo) {
     set(r.paragraphFormat, 'alignment', 'paragraph align ' + p.alignment.toLowerCase());
   for (const key of ['left', 'top', 'width', 'height'])
     if (p[key] !== undefined) set(obj, key === 'left' ? 'leftPosition' : key, p[key]);
+  if (p.lineColor !== undefined) pptSetLine(obj.lineFormat, p.lineColor, undo);
   // Last: a gradient or a picture that gave way to a color can't be put back from here.
   if (p.fillColor !== undefined) pptSetFill(app, obj.fillFormat, p.fillColor, undo);
 }
@@ -862,7 +904,8 @@ function powerpoint(a, q) {
     a.activate();
     return;
   }
-  if (q.op === 'presentation') return pptSnapshot(a, q.scope, q.ids, q.guard);
+  if (q.op === 'presentation')
+    return pptSnapshot(a, q.scope, { reviewed: q.ids, guard: q.guard });
   if (q.op === 'presentationCopy') {
     const current = a.activePresentation,
       path = String(current.fullName());
@@ -874,7 +917,7 @@ function powerpoint(a, q) {
   }
   const doc = a.activePresentation;
   if (q.op === 'selection') {
-    const data = pptSnapshot(a, 'selected', undefined, undefined, BOX_TOO_LONG);
+    const data = pptSnapshot(a, 'selected', { tooLong: BOX_TOO_LONG });
     if (data.sizes) fail('选区对象过多，请减少选中的页面。');
     const text = data.snapshot.slides
       .map((s) =>
@@ -920,12 +963,11 @@ function powerpoint(a, q) {
   // The slides the proposal was made from, read by ID. What is selected now does not matter, nor
   // does anything else that changed since, except the words the proposal would overwrite.
   const reviewed = q.snapshot.slides,
-    now = pptSnapshot(
-      a,
-      q.snapshot.scope,
-      reviewed.map((s) => s.id),
-      q.guard,
-    );
+    now = pptSnapshot(a, q.snapshot.scope, {
+      reviewed: reviewed.map((s) => s.id),
+      guard: q.guard,
+      bare: true,
+    });
   same(q.snapshot.size, now.snapshot.size, SLIDES_CHANGED);
   if (q.proposal.slideOrder) fail('请在 PowerPoint 中调整页面顺序。');
   const namedDoc = a.presentations.byName(q.guard[0]);

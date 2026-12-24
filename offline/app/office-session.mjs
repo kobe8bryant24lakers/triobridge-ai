@@ -53,7 +53,7 @@ export function runOffice(root, input) {
   });
 }
 
-// A helper has 95 seconds, and PowerPoint for Mac takes about a twelfth of one for each object it
+// A helper has 95 seconds, and PowerPoint for Mac takes about an eighth of one for each object it
 // reads. What is too much for one helper is asked for in groups of slides of about this many
 // objects, which leaves room for a slower Mac and for the writing.
 const GROUP = 200;

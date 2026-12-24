@@ -55,22 +55,27 @@ function deck({ name = 'deck.pptx', ids = [256, 257] } = {}) {
     slideMaster: { width: () => 720, height: () => 405 },
   };
   const state = { kind: 'selection type slides', slides: [slides[0]], shapes: [], view: slides[0] };
+  // As PowerPoint 16.115 answers: for each selected object by its number. Asked for all of them at
+  // once, it says that they don't exist. `places` are theirs in the pile, when a test says so.
+  const selectedShapes = () => {
+    const none = () => {
+      throw Error('The object you are trying to access does not exist');
+    };
+    return Object.assign(
+      state.shapes.map((label, i) => ({
+        name: () => label,
+        ...(state.places && { zOrderPosition: () => state.places[i] }),
+      })),
+      { name: none, zOrderPosition: none },
+    );
+  };
   const window = {
     get selection() {
       if (state.kind === 'unavailable') throw Error('PowerPoint reports no selection.');
       return {
         selectionType: () => state.kind,
         slideRange: { slides: state.slides },
-        shapeRange: {
-          shapes: {
-            name: () => {
-              if (!state.shapes.length) throw Error('No shapes are selected.');
-              return state.shapes;
-            },
-            // Where they are in the pile, when a test says so.
-            ...(state.places && { zOrderPosition: () => state.places }),
-          },
-        },
+        shapeRange: { shapes: selectedShapes() },
       };
     },
     get view() {
@@ -205,7 +210,98 @@ test('Mac Apply still refuses an edited text, another page size or a deleted sli
 
 // A crowded slide: text boxes that all have the same name, as in a deck made here, each of whose
 // values can be set, or refuses to be.
-function crowded(count) {
+// Fills and outlines as PowerPoint 16.115 has them, measured on a scratch presentation. There is no
+// `visible` for an outline: one that isn't there has no style, and numbers that can't be.
+const UNSET = -2147483648;
+const noFill = () => ({ visible: false, type: 'fill unset', color: [255, 255, 255], clear: 1 });
+const solid = (color, clear = 0) => ({ visible: true, type: 'fill solid', color, clear });
+const noLine = () => ({
+  style: 'line style unset',
+  color: [255, 255, 255],
+  clear: UNSET,
+  weight: UNSET,
+});
+const line = (color, clear = 0) => ({ style: 'single line', color, clear, weight: 1.5 });
+/** What the helper put there, without the marks of the world it runs in. */
+const plain = (value) => JSON.parse(JSON.stringify(value));
+/** An object of PowerPoint's whose properties are read by calling them, and written by setting them. */
+let looks = 0;
+function scripted(read, write = {}) {
+  const object = {
+    properties: () => {
+      looks++;
+      return Object.fromEntries(Object.entries(read).map(([key, value]) => [key, value()]));
+    },
+  };
+  for (const [key, value] of Object.entries(read))
+    Object.defineProperty(object, key, {
+      get: () => value,
+      set: (next) => {
+        if (!write[key]) throw Error('Message not understood.');
+        write[key](next);
+      },
+    });
+  return object;
+}
+const fillFormat = (box) => {
+  const { fill } = box;
+  return Object.assign(
+    scripted(
+      {
+        visible: () => fill.visible,
+        fillFormatType: () => fill.type,
+        foreColor: () => fill.color,
+        transparency: () => fill.clear,
+      },
+      {
+        visible: (value) => {
+          fill.visible = value;
+        },
+        foreColor: (value) => {
+          if (box.refuses === 'fill') throw Error('PowerPoint got an error: Can’t set it.');
+          fill.color = value;
+        },
+        transparency: (value) => {
+          fill.clear = value;
+        },
+      },
+    ),
+    {
+      paintSolid: () => {
+        if (!fill.visible || fill.type !== 'fill solid') Object.assign(fill, { clear: 0 });
+        fill.type = 'fill solid';
+      },
+    },
+  );
+};
+const lineFormat = (box) => {
+  const { line: own } = box;
+  // Without an outline, or with one in several colors, a color and a transparency change nothing.
+  const change = (key) => (value) => {
+    if (box.refuses === 'line' && key === 'color')
+      throw Error('PowerPoint got an error: Can’t set it.');
+    if (own.clear !== UNSET) own[key] = value;
+  };
+  return scripted(
+    {
+      lineStyle: () => own.style,
+      foreColor: () => own.color,
+      transparency: () => own.clear,
+      lineWeight: () => own.weight,
+    },
+    {
+      foreColor: change('color'),
+      transparency: change('clear'),
+      lineWeight: (weight) => {
+        if (own.style === 'line style unset') Object.assign(own, line([0, 0, 0]));
+        own.weight = weight;
+      },
+    },
+  );
+};
+
+/** A slide of `count` boxes, changed by `prepare` before they are read. */
+function crowded(count, prepare = () => {}) {
   const boxes = Array.from({ length: count }, (_, i) => ({
     name: 'TrioBridge Content',
     text: `第 ${i + 1} 条\r说明`,
@@ -214,8 +310,10 @@ function crowded(count) {
     top: 20 + 15 * i,
     width: 400,
     height: 14,
-    fill: { visible: false, type: 'fill solid', color: [255, 255, 255] },
+    fill: noFill(),
+    line: noLine(),
   }));
+  prepare(boxes);
   const refused = [];
   const property = (target, key, box, field) =>
     Object.defineProperty(target, key, {
@@ -233,36 +331,12 @@ function crowded(count) {
     property(font, 'fontSize', box, 'size');
     const range = { font, paragraphFormat: { alignment: () => 'paragraph align left' } };
     property(range, 'content', box, 'text');
-    const { fill } = box;
-    const fillFormat = {
-      properties: () => ({
-        visible: fill.visible,
-        fillFormatType: fill.type,
-        foreColor: fill.color,
-      }),
-      get visible() {
-        return () => fill.visible;
-      },
-      set visible(value) {
-        fill.visible = value;
-      },
-      fillFormatType: () => fill.type,
-      get foreColor() {
-        return () => fill.color;
-      },
-      set foreColor(value) {
-        if (box.refuses === 'fill') throw Error('PowerPoint got an error: Can’t set it.');
-        fill.color = value;
-      },
-      paintSolid() {
-        fill.type = 'fill solid';
-      },
-    };
     const object = {
       name: () => box.name,
       shapeType: () => box.kind ?? 'shape type text box',
       textFrame: { textRange: range },
-      fillFormat,
+      fillFormat: fillFormat(box),
+      lineFormat: lineFormat(box),
     };
     property(object, 'leftPosition', box, 'left');
     for (const key of ['top', 'width', 'height']) property(object, key, box, key);
@@ -309,6 +383,17 @@ test('Mac Apply makes the changes PowerPoint takes and puts back the object it r
   assert.deepEqual([f.boxes[9].text, f.boxes[9].size, f.boxes[9].left], ['第 10 条\r说明', 16, 40]);
   for (const [i, box] of f.boxes.entries())
     if (i !== 9) assert.deepEqual([box.text, box.size, box.left], [`精简 ${i + 1}`, 14, 60]);
+});
+
+test('Mac Apply reads only what it compares before it writes', () => {
+  const f = crowded(3);
+  const before = looks;
+  assert.deepEqual(f.apply([{ left: 60, text: '精简' }]).left, []);
+  assert.deepEqual([f.boxes[0].left, f.boxes[0].text], [60, '精简']);
+  // Each fill and each outline takes PowerPoint time, and Apply has only so much.
+  assert.equal(looks, before);
+  f.send();
+  assert.equal(looks, before + 2 * 3);
 });
 
 test('Mac Apply keeps words edited since, and doesn’t mind a box moved or a size fitted', () => {
@@ -407,44 +492,67 @@ test('Mac PowerPoint tells objects with one name apart, and typing from selectin
 });
 
 test('Mac PowerPoint reads fills, changes them and takes them away', () => {
-  const f = crowded(5);
   const blue = [36, 71, 168];
-  f.boxes[1].fill = { visible: true, type: 'fill solid', color: blue };
-  f.boxes[2].fill = { visible: true, type: 'fill gradient', color: blue };
-  f.boxes[3].kind = 'shape type table';
-  f.boxes[4].refuses = 'fill';
-  const shapes = () => f.send().snapshot.slides[0].shapes;
-  assert.deepEqual(
-    shapes().map(({ fill }) => fill),
-    ['none', '#2447A8', null, undefined, 'none'],
-  );
-  // Asked for all objects at once, PowerPoint for Mac may answer with nothing for each.
-  const each = Object.getOwnPropertyDescriptor(f.slides[0], 'shapes').get;
-  for (const answer of [Array(5).fill(null), Array(5).fill({}), 'missing value']) {
-    Object.defineProperty(f.slides[0], 'shapes', {
-      configurable: true,
-      get: () => Object.assign(each(), { fillFormat: { properties: () => answer } }),
-    });
-    assert.deepEqual(
-      shapes().map(({ fill }) => fill),
-      ['none', '#2447A8', null, undefined, 'none'],
-    );
-  }
-  Object.defineProperty(f.slides[0], 'shapes', { configurable: true, get: each });
-  // Whether a shape has an outline can't be asked here, so none is offered.
-  assert.ok(shapes().every((shape) => !('line' in shape)));
+  const f = crowded(6, (boxes) => {
+    boxes[1].fill = solid(blue);
+    boxes[2].fill = { ...solid(blue), type: 'fill gradient' };
+    boxes[3].kind = 'shape type table';
+    boxes[4].refuses = 'fill';
+    // There, but nobody can see it.
+    boxes[5].fill = solid(blue, 1);
+  });
+  const fills = () => f.send().snapshot.slides[0].shapes.map(({ fill }) => fill);
+  assert.deepEqual(fills(), ['none', '#2447A8', null, undefined, 'none', 'none']);
   const { left } = f.apply([
     { fillColor: '#2447A8', fontSize: 14 },
     { fillColor: 'none' },
     { fillColor: '#FFFFFF' },
     { shapeId: '5', fillColor: '#2447A8', left: 60 },
+    { shapeId: '6', fillColor: '#C81E1E' },
   ]);
   assert.deepEqual(left, [{ slideId: '256', shapeId: '5', why: 'refused' }]);
-  assert.deepEqual(
-    shapes().map(({ fill }) => fill),
-    ['#2447A8', 'none', '#FFFFFF', undefined, 'none'],
-  );
+  assert.deepEqual(fills(), ['#2447A8', 'none', '#FFFFFF', undefined, 'none', '#C81E1E']);
   assert.deepEqual([f.boxes[4].left, f.boxes[4].fill.visible], [40, false]);
+  // One that lets the page through still does.
+  f.boxes[1].fill = solid(blue, 0.5);
+  assert.deepEqual(f.apply([{ shapeId: '2', fillColor: '#C81E1E' }]).left, []);
+  assert.deepEqual(plain(f.boxes[1].fill), solid([200, 30, 30], 0.5));
+});
+
+test('Mac PowerPoint reads outlines, adds and changes them, and makes them clear', () => {
+  const blue = [36, 71, 168];
+  const f = crowded(7, (boxes) => {
+    boxes[1].line = line(blue);
+    boxes[2].line = line(blue, 1);
+    // A gradient has no one color, and takes none.
+    boxes[3].line = { ...line([255, 255, 255]), clear: UNSET };
+    boxes[4].kind = 'shape type table';
+    Object.assign(boxes[5], { kind: 'shape type line', line: line(blue, 0.5) });
+    boxes[6].refuses = 'line';
+  });
+  const read = () => f.send().snapshot.slides[0].shapes;
+  const lines = () => read().map((shape) => shape.line);
+  assert.deepEqual(lines(), ['none', '#2447A8', 'none', undefined, undefined, '#2447A8', 'none']);
+  // A line has nothing to fill.
+  assert.ok(!('fill' in read()[5]));
+  const { left } = f.apply([
+    { lineColor: '#C81E1E' },
+    { lineColor: 'none' },
+    { lineColor: '#C81E1E' },
+    { shapeId: '6', lineColor: '#C81E1E' },
+    { shapeId: '7', lineColor: '#C81E1E', left: 60 },
+  ]);
+  assert.deepEqual(left, [{ slideId: '256', shapeId: '7', why: 'refused' }]);
+  assert.deepEqual(lines().slice(0, 3), ['#C81E1E', 'none', '#C81E1E']);
+  assert.deepEqual([f.boxes[0].line.weight, f.boxes[1].line.clear], [1, 1]);
+  // It keeps how far it lets the page through.
+  assert.deepEqual(plain(f.boxes[5].line), line([200, 30, 30], 0.5));
+  // What couldn't be done leaves nothing to be seen.
+  assert.deepEqual([lines()[6], f.boxes[6].left], ['none', 40]);
+  // Taking away what isn't there is no change of anything.
+  f.boxes[0].line = noLine();
+  assert.deepEqual(f.apply([{ lineColor: 'none' }]).left, []);
+  assert.deepEqual(f.boxes[0].line, noLine());
 });
 
 test('Mac PowerPoint says how large each slide is when they are too much for one read', () => {
@@ -473,9 +581,9 @@ test('Mac PowerPoint says how large each slide is when they are too much for one
   });
   // More than sixty slides are read at once when there is little on them.
   assert.equal(
-    powerpoint(deck({ ids: ids.slice(0, 70) }).app, { op: 'presentation', scope: 'all' }).snapshot
+    powerpoint(deck({ ids: ids.slice(0, 62) }).app, { op: 'presentation', scope: 'all' }).snapshot
       .slides.length,
-    70,
+    62,
   );
 });
 
@@ -541,7 +649,15 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
     throw Error('Asked of one object at a time.');
   };
   const texts = ['标题', '正文', null];
-  const shapes = texts.map((text) => ({
+  const paints = [
+    [solid([36, 71, 168]), line([200, 30, 30])],
+    [noFill(), noLine()],
+  ];
+  const shapes = texts.map((text, i) => ({
+    ...(paints[i] && {
+      fillFormat: { properties: once(fillFormat({ fill: paints[i][0] }).properties()) },
+      lineFormat: { properties: once(lineFormat({ line: paints[i][1] }).properties()) },
+    }),
     name: never,
     shapeType: never,
     leftPosition: never,
@@ -564,20 +680,11 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
   }));
   Object.defineProperties(shapes, {
     name: { value: once(['Title 1', 'Content 2', 'Picture 3']) },
-    shapeType: { value: once(['shape type auto', 'shape type auto', 'shape type picture']) },
+    shapeType: { value: once(['shape type auto', 'shape type auto', 'shape type chart']) },
     leftPosition: { value: once([40, 41, 42]) },
     top: { value: once([20, 80, 200]) },
     width: { value: once([400, 401, 402]) },
     height: { value: once([30, 31, 32]) },
-    fillFormat: {
-      value: {
-        properties: once([
-          { visible: true, fillFormatType: 'fill solid', foreColor: [36, 71, 168] },
-          { visible: false, fillFormatType: 'fill solid', foreColor: [255, 255, 255] },
-          { visible: false, fillFormatType: 'fill solid', foreColor: [255, 255, 255] },
-        ]),
-      },
-    },
   });
   f.slides[0].shapes = shapes;
   const { snapshot } = powerpoint(f.app, { op: 'presentation', scope: 'selected' });
@@ -595,6 +702,7 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
       font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
       alignment: 'Center',
       fill: '#2447A8',
+      line: '#C81E1E',
     },
     {
       id: '2',
@@ -609,19 +717,20 @@ test('Mac PowerPoint asks once for what it can answer for every object', () => {
       font: { name: 'Arial', size: 14, bold: true, color: '#1F4E79' },
       alignment: 'Center',
       fill: 'none',
+      line: 'none',
     },
     {
       id: '3',
       name: 'Picture 3',
-      type: 'shape type picture',
+      type: 'shape type chart',
       left: 42,
       top: 200,
       width: 402,
       height: 32,
     },
   ]);
-  // Seven for all of them, four for each text, and one that found no text.
-  assert.equal(asked, 7 + 2 * 4 + 1);
+  // Six for all of them, four for each text, its fill and its outline, and one that found no text.
+  assert.equal(asked, 6 + 2 * (4 + 2) + 1);
 });
 
 test('Mac PowerPoint reads slides by ID, whatever is selected', () => {

@@ -26,7 +26,7 @@ Every connection reads which objects are selected, and the request to the model 
 - A read says `selectedShapeIds`, as today, and `typing` when only the cursor or a piece of text is selected in one object.
   - Windows and Mac: the selection's own type.
   - Task pane: `getSelectedTextRangeOrNullObject`. Microsoft doesn't document what it answers for a selected box or a bare cursor. A report on PowerPoint for Mac 16.114 ([office-js #6839](https://github.com/OfficeDev/office-js/issues/6839)) says all of the text for a box selected by its border, and the word around the cursor otherwise. So less than all of the box's text is typing. In a box of one word a cursor counts as a selection, and 改整页 is the way out.
-- On a Mac the selected objects are found by their place in the pile (`z order position`), and by name only if PowerPoint won't say.
+- On a Mac the selected objects are found by their place in the pile (`z order position`), and by name only if PowerPoint won't say. Each selected object is asked by its number: asked for all of them at once, PowerPoint 16.115 says that they don't exist. That is why the window never knew a selection before.
 - On Windows and on a Mac an object inside a group counts as its group, which can be moved and sized. If the task pane names the part instead, the change is about the slide, and the message says so.
 
 `objectsToChange(snapshot, words)` in `src/presentation/selected-objects.ts` decides: the selected objects on the slides read, or nothing when the whole slide is meant. The words are checked by `asksForWholeSlide` beside `slideScope` in `src/core/intent.ts`. 这页的三个框 and "the boxes on this slide" still mean the objects.
@@ -44,7 +44,8 @@ Every connection reads which objects are selected, and the request to the model 
 - A change has `fillColor` and `lineColor`: a color or `'none'`. They follow the text color in the list as 填充颜色 and 边框颜色.
 - **Task pane.** `shape.fill` and `shape.lineFormat`, read in a step of their own: if PowerPoint refuses it, the slides are read without them.
 - **Windows.** `Fill` and `Line` of shapes that have one of their own; never of a group, a table or a chart, whose parts have theirs.
-- **Mac window.** The fill has `visible`, its type and its color, and all objects can be asked at once. The outline has a color and a transparency but no `visible`, so the window can't tell a shape without an outline. Outlines are left to the task pane until that has been tried in PowerPoint itself.
+- **Mac window.** Tried in PowerPoint 16.115 on 2026-12-24. Fills and outlines are asked object by object, because the answer for all of them at once is empty. The outline has no `visible`: one that isn't there has no style, and one with a gradient has no transparency and takes no color, so that one is left out. A weight adds an outline, and full transparency takes it away.
+- What is fully transparent can't be seen, so it reads as `'none'` everywhere, and a new color makes it opaque. Half transparent stays as it is.
 - **Working copy.** `spPr` first, then the placeholder's layout and master, then the shape's style. A color with modifiers reads as null.
 - The slide drawings in the card draw fills, outlines and straight lines. They appear for changes of color as well as of place.
 - The layout review compares a text with the box it is on, and with the page only when the box isn't filled.
