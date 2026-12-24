@@ -681,11 +681,12 @@ function pptSnapshot(a, scope, reviewed, guard, tooLong) {
         const all = asked[key];
         return Array.isArray(all) && all.length === n ? all[k] : slide.shapes[k][key]();
       };
+    // Asked for all at once, PowerPoint may answer with nothing for each. Then one by one.
     const fills = optional(() => slide.shapes.fillFormat.properties(), null),
+      answered =
+        Array.isArray(fills) && fills.length === n && fills.every((f) => f && 'visible' in f),
       fillOf = (k) =>
-        Array.isArray(fills) && fills.length === n
-          ? fills[k]
-          : optional(() => slide.shapes[k].fillFormat.properties(), null);
+        answered ? fills[k] : optional(() => slide.shapes[k].fillFormat.properties(), null);
     const shapes = [];
     for (let k = 0; k < n; k++) {
       const s = slide.shapes[k],

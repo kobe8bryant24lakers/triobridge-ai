@@ -271,6 +271,7 @@ function crowded(count) {
   const f = deck();
   f.app.solid = (fill) => fill.paintSolid();
   Object.defineProperty(f.slides[0], 'shapes', {
+    configurable: true,
     get: () =>
       Object.assign(boxes.map(shape), { zOrderPosition: () => boxes.map((_, i) => i + 1) }),
   });
@@ -417,6 +418,19 @@ test('Mac PowerPoint reads fills, changes them and takes them away', () => {
     shapes().map(({ fill }) => fill),
     ['none', '#2447A8', null, undefined, 'none'],
   );
+  // Asked for all objects at once, PowerPoint for Mac may answer with nothing for each.
+  const each = Object.getOwnPropertyDescriptor(f.slides[0], 'shapes').get;
+  for (const answer of [Array(5).fill(null), Array(5).fill({}), 'missing value']) {
+    Object.defineProperty(f.slides[0], 'shapes', {
+      configurable: true,
+      get: () => Object.assign(each(), { fillFormat: { properties: () => answer } }),
+    });
+    assert.deepEqual(
+      shapes().map(({ fill }) => fill),
+      ['none', '#2447A8', null, undefined, 'none'],
+    );
+  }
+  Object.defineProperty(f.slides[0], 'shapes', { configurable: true, get: each });
   // Whether a shape has an outline can't be asked here, so none is offered.
   assert.ok(shapes().every((shape) => !('line' in shape)));
   const { left } = f.apply([
