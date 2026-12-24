@@ -54,7 +54,7 @@ import { base64 } from '../presentation/package-xml';
 import { useBackgroundPictures } from './SlideBackground';
 import { GeometryComparison, PageChange, SlideTools } from './SlideTools';
 import {
-  displayValue,
+  ChangeValue,
   editOutcome,
   OmittedNotes,
   OutcomeNotes,
@@ -262,10 +262,24 @@ export function PresentationEdit({
       ...(includeOrder && proposal?.slideOrder ? { slideOrder: proposal.slideOrder } : {}),
     };
   }
+  // The slides as they are by now: as they were read, with what a card has applied since.
+  const currentView = useMemo(
+    () =>
+      snapshot && proposal && made.size
+        ? proposedSnapshot(snapshot, {
+            summary: '',
+            changes: proposal.changes.filter((change) => made.has(changeKey(change))),
+            actions: proposal.actions?.filter((action) => made.has(actionKey(action))),
+          })
+        : snapshot,
+    [snapshot, proposal, made],
+  );
   const draftView = useMemo(
     () =>
-      snapshot && proposal && !outdated ? proposedSnapshot(snapshot, selectedPlan()) : snapshot,
-    [snapshot, proposal, chosen, actionSelection, includeOrder, outdated],
+      currentView && proposal && !outdated
+        ? proposedSnapshot(currentView, selectedPlan())
+        : currentView,
+    [currentView, proposal, chosen, actionSelection, includeOrder, outdated],
   );
   const [combined, setCombined] = useState(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -898,9 +912,9 @@ export function PresentationEdit({
               )}
         </MessageBar>
       )}
-      {draftView && !outdated && (
+      {currentView && draftView && !outdated && (
         <GeometryComparison
-          original={snapshot}
+          original={currentView}
           preview={draftView}
           proposal={proposal}
           image={(id) =>
@@ -1015,20 +1029,20 @@ export function PresentationEdit({
                 {Object.keys(PATCH_LABELS)
                   .filter((k) => Object.prototype.hasOwnProperty.call(patch, k))
                   .map((key) => (
-                    <div key={key}>
+                    <div key={key} className={key === 'text' ? undefined : 'change-value'}>
                       <dt>{PATCH_LABELS[key]}</dt>
                       <dd>
                         <span className="change-before">
-                          {displayValue(
-                            originalValue(shape, key),
-                            t('混合样式', 'Mixed formatting'),
-                          )}
+                          <ChangeValue
+                            value={originalValue(shape, key)}
+                            empty={t('混合样式', 'Mixed formatting')}
+                          />
                         </span>
                         <span className="change-after">
-                          {displayValue(
-                            (patch as unknown as Record<string, unknown>)[key],
-                            t('（清空）', '(clear)'),
-                          )}
+                          <ChangeValue
+                            value={(patch as unknown as Record<string, unknown>)[key]}
+                            empty={t('（清空）', '(clear)')}
+                          />
                         </span>
                       </dd>
                     </div>
@@ -1606,36 +1620,40 @@ export function PresentationEdit({
       )}
       {proposal && snapshot && !applied && (
         <section className="ppt-result" aria-label={t('改动预览', 'Change preview')}>
-          <div className="section-heading">
-            <h2 ref={reviewHeading} tabIndex={-1}>
-              {t('改动预览', 'Change preview')}
-            </h2>
-            <span>
-              {t(
-                `${proposal.changes.length} 个对象`,
-                `${englishCount(proposal.changes.length, 'object')}`,
-              )}
-              {proposal.actions?.length
-                ? t(
-                    ` · ${proposal.actions.length} 项页面改动`,
-                    ` · ${englishCount(proposal.actions.length, 'slide edit')}`,
-                  )
-                : ''}
-              {proposal.slideOrder ? t(' + 页序', ' + slide order') : ''}
-            </span>
-          </div>
+          {/* A card says how many in its header and on its button, and where in its footer. */}
+          {!card && (
+            <div className="section-heading">
+              <h2 ref={reviewHeading} tabIndex={-1}>
+                {t('改动预览', 'Change preview')}
+              </h2>
+              <span>
+                {t(
+                  `${proposal.changes.length} 个对象`,
+                  `${englishCount(proposal.changes.length, 'object')}`,
+                )}
+                {proposal.actions?.length
+                  ? t(
+                      ` · ${proposal.actions.length} 项页面改动`,
+                      ` · ${englishCount(proposal.actions.length, 'slide edit')}`,
+                    )
+                  : ''}
+                {proposal.slideOrder ? t(' + 页序', ' + slide order') : ''}
+              </span>
+            </div>
+          )}
           {!combined && <p>{proposal.summary}</p>}
           <OmittedNotes omitted={omitted} snapshot={snapshot} />
-          {selectedCount > 0 ? (
-            <p>
-              {t(
-                `已选 ${selectedCount} 项改动，涉及第 ${ranges.join('、')} 页。`,
-                `${englishCount(selectedCount, 'selected edit')} on ${slideWord} ${ranges.join(', ')}.`,
-              )}
-            </p>
-          ) : (
-            <p>{t('请选择要应用的改动。', 'Select changes to apply.')}</p>
-          )}
+          {!card &&
+            (selectedCount > 0 ? (
+              <p>
+                {t(
+                  `已选 ${selectedCount} 项改动，涉及第 ${ranges.join('、')} 页。`,
+                  `${englishCount(selectedCount, 'selected edit')} on ${slideWord} ${ranges.join(', ')}.`,
+                )}
+              </p>
+            ) : (
+              <p>{t('请选择要应用的改动。', 'Select changes to apply.')}</p>
+            ))}
           {!outdated &&
             access?.capabilities.gradient === 'picture' &&
             selected.actions?.some(

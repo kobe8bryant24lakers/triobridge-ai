@@ -97,6 +97,24 @@ describe('applying a card’s changes more than once', () => {
     expect(apply.mock.calls[1][1].changes).toEqual(apply.mock.calls[0][1].changes);
   });
 
+  it('compares what is ticked with the slide as the first Apply left it', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(
+      answer(change('title', { text: '回顾' }), change('body-1', { top: 300 })),
+    );
+    renderPpt();
+    say('更清楚');
+    const card = await changesCard();
+    await user.click(await within(card).findByRole('checkbox', { name: '第 1 页 · 要点 1' }));
+    await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
+    await user.click(await within(card).findByText('还有 1 项没有应用'));
+    await user.click(within(card).getByRole('checkbox', { name: '第 1 页 · 要点 1' }));
+    const [before, after] = [...card.querySelectorAll('.ppt-map-pair figure')];
+    expect(before).toHaveTextContent('回顾');
+    expect(before).not.toHaveTextContent('季度业务回顾');
+    expect(after).toHaveTextContent('回顾');
+  });
+
   it('keeps what PowerPoint didn’t take, to try again', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(three);
@@ -149,6 +167,44 @@ describe('applying a card’s changes more than once', () => {
     expect(
       within(card).getByRole('checkbox', { name: 'Slide 1 · Title Applied' }),
     ).not.toBeChecked();
+  });
+});
+
+describe('the list of changes', () => {
+  it('puts a short value on one line, in words, and shows a color', async () => {
+    reply.mockResolvedValueOnce(
+      answer(
+        change('title', { text: '回顾', bold: false, alignment: 'Center', fontColor: '#2447a8' }),
+      ),
+    );
+    renderPpt();
+    say('更清楚');
+    const card = await changesCard();
+    await within(card).findByRole('button', { name: '应用所选 1 项改动' });
+    const value = (label: string) =>
+      within(card).getByText(label, { selector: 'dt' }).parentElement!;
+    expect(value('加粗')).toHaveTextContent('加粗是否');
+    expect(value('段落对齐')).toHaveTextContent('段落对齐左对齐居中');
+    expect(value('文字颜色')).toHaveTextContent('文字颜色#333333#2447A8');
+    expect(value('文字颜色').querySelectorAll('.change-swatch')[1]).toHaveStyle({
+      backgroundColor: '#2447A8',
+    });
+    for (const label of ['加粗', '段落对齐', '文字颜色'])
+      expect(value(label)).toHaveClass('change-value');
+    expect(value('文字')).not.toHaveClass('change-value');
+  });
+
+  it('says how many there are once: in the header and on the button', async () => {
+    reply.mockResolvedValueOnce(three);
+    renderPpt();
+    say('更清楚');
+    const card = await changesCard();
+    await within(card).findByRole('button', { name: '应用所选 3 项改动' });
+    expect(
+      within(card)
+        .getAllByText(/3 [个项]/)
+        .map((found) => found.textContent),
+    ).toEqual(['3 项改动', '应用所选 3 项改动']);
   });
 });
 

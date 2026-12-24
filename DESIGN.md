@@ -343,12 +343,14 @@ PowerPoint's deck, slide changes and chart come back as cards like a text result
 下载完整 PPT is an icon in the header. From 960px the tools are in the header instead, download is named in the footer, and the card has two columns (see Layout). A draft made from files, a brief or a model that has since changed says so above the slide. A reply in the box refines the whole draft.
 
 **The slide-change card.** 修改选中的页 reads the selected slides on Send, or the whole deck when the words ask for it; the message shows which, such as 选中的 2 页 · 14 个对象. The card, 幻灯片修改, shows the proposal:
-- its summary;
-- each change with its before and after and a checkbox;
-- a slide-order change with its own checkbox, and structure actions;
-- the page previews.
+- its summary, and closed under it 有 1 项改动做不到，已略过, with each change the reply asked for that can't be made and why;
+- the page previews, before and with what is ticked;
+- each change with a checkbox. A short value takes one line, its name, what it was and what it becomes, with a dot of the color beside a color; a text has lines of its own;
+- a slide-order change with its own checkbox, and structure actions.
 
-应用 makes every change it can. Work done on the slides since Send doesn't stop it, but words edited since are never overwritten. After applying, the card keeps the summary, its footer counts what was made (已应用 N 项改动), and the next request reads again. What didn't go as proposed is under the summary:
+How many there are is said twice, in the header and on the button. A deck too large for one request goes to the model in parts, and the wait says where it is: 正在处理第 9–16 页（共 40 页）.
+
+应用 makes every change it can. Work done on the slides since Send doesn't stop it, but words edited since are never overwritten. After applying, the card keeps the summary, its footer counts what was made (已应用 N 项改动), and the next request reads again. The list stays, unticked and folded under 还有 N 项没有应用 or 再次应用…, with 已应用 on what was applied: ticking any of it brings the button back in the footer, for the rest of the changes, or for the same ones after an undo. What didn't go as proposed is under the summary:
 - 没有应用 2 项, in `ink` with a `warning` icon: each object and why (发送后改过, 已删除, PowerPoint 没有接受), five at most and then how many;
 - PowerPoint 调整了 3 处, quiet and closed: each value as it is now beside the one proposed, such as a text size PowerPoint shrank to fit its box. It opens by itself when words came out differently.
 
