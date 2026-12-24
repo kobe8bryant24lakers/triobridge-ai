@@ -38,7 +38,7 @@ describe('exported lists', () => {
     for (const p of items) {
       expect(p.getElementsByTagNameNS(A, 'buChar')).toHaveLength(1);
       const tint = p.getElementsByTagNameNS(A, 'buClr')[0]?.getElementsByTagNameNS(A, 'srgbClr');
-      expect(tint?.[0]?.getAttribute('val')).toBe('28604A');
+      expect(tint?.[0]?.getAttribute('val')).toBe(DEFAULT_THEME.accent.slice(1));
     }
     expect(items.map((p) => p.getElementsByTagNameNS(A, 'spcAft').length)).toEqual([1, 1, 0]);
   });

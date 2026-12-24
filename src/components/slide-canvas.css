@@ -87,7 +87,7 @@
 .slide-canvas-table th,
 .slide-canvas-table td {
   padding: 5px;
-  border: 0.5px solid #dde5de; /* token-exempt: slide content */
+  border: 0.5px solid var(--slide-line);
   text-align: left;
   vertical-align: middle;
   overflow-wrap: anywhere;

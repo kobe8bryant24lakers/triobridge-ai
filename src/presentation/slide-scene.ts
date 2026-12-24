@@ -57,6 +57,7 @@ export type SceneElement =
       headerFill: string;
       headerInk: string;
       bodyFill: string;
+      line: string;
     }
   /** Preview only: stands in for content the export would refuse. Never exported. */
   | { kind: 'placeholder'; box: SceneBox; text: string };
@@ -185,12 +186,12 @@ export function tint(a: string, b: string, amount: number) {
     .toUpperCase();
 }
 
-/** A chart's grid and axis lines, RRGGBB: quiet on the slide's background, light or dark. */
+/** The grid and axis of a chart, RRGGBB, and the lines of a table: the slide's own ink, quiet on a
+    light or dark page. */
 export function chartLines({ ink, background }: Pick<PresentationTheme, 'ink' | 'background'>) {
   const dark = contrast(background, '#FFFFFF') > contrast(background, '#111111');
-  return dark
-    ? { grid: tint(ink, background, 0.16), axis: tint(ink, background, 0.32) }
-    : { grid: 'E2E8E1', axis: 'CFD9D1' };
+  const [grid, axis] = dark ? [0.16, 0.32] : [0.11, 0.2];
+  return { grid: tint(ink, background, grid), axis: tint(ink, background, axis) };
 }
 
 /** The bullets of a list: one per point, whatever lines it came in. Blank ones are dropped. */
@@ -1213,6 +1214,7 @@ function layoutOnPage(
           headerFill: color(theme.accent),
           headerInk: color(onAccent),
           bodyFill: theme.headingFont ? color(theme.background) : 'FFFFFF',
+          line: chartLines(theme).grid,
         });
         break;
       }
@@ -1250,7 +1252,7 @@ function layoutOnPage(
     : cited || t('请核对内容与数据', 'Verify the content and data');
   if (lastLine)
     tx(lastLine, footerX, templateLayout ? templateLayout.footer : 0.925, footerW, 0.035, 9, {
-      color: color(footerInk ?? readableOn(theme.background, '#647569')),
+      color: footerInk ? color(footerInk) : mutedInk,
     });
   // The number of a slide among those that join says nothing about its place in the deck.
   if (!joins)

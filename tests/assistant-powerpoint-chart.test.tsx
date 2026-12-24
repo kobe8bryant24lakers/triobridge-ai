@@ -7,7 +7,8 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
-import { renderDeck } from '../src/presentation/render';
+import { DEFAULT_THEME, renderDeck } from '../src/presentation/render';
+import type { PresentationAccess } from '../src/presentation/types';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -28,9 +29,10 @@ beforeEach(() => {
 const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
 const withModel: ProfileState = { profiles: [profile], activeId: profile.id };
 
-function renderPpt() {
+function renderPpt(details?: PresentationAccess['details']) {
   const onWrite = vi.fn();
   const bridge = createDemoBridge('powerpoint', onWrite);
+  if (details) bridge.presentation!.details = details;
   const insert = vi.spyOn(bridge.presentation!, 'insert');
   const read = vi.spyOn(bridge.presentation!, 'read');
   render(
@@ -278,6 +280,43 @@ describe('charts from plain text', () => {
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
     expect(insert.mock.calls[0][3]).toBe('demo-1');
     expect(await within(card).findByText('已在第 1 页后插入图表')).toBeInTheDocument();
+  });
+
+  it('draws a chart from a slide in that slide’s look, and any other in the default one', async () => {
+    const user = userEvent.setup();
+    reply.mockResolvedValueOnce(taken()).mockResolvedValueOnce(taken());
+    // What this PowerPoint says of its theme, which the read of a slide leaves out.
+    const details = vi.fn().mockResolvedValue({
+      tables: [],
+      colors: { accents: ['#7A3E9D', '#E0A030'], light: '#FFFFFF', dark: '#222222' },
+    });
+    const { insert } = renderPpt(details);
+    say('把这一页的数据做成图表');
+    let card = await chartCard();
+    await within(card).findByRole('heading', { name: '前三季度营收' });
+    expect(details).toHaveBeenCalledTimes(1);
+    expect(details.mock.calls[0][1]).toEqual(['demo-1']);
+    const first = () => card.querySelector('.chart-preview svg rect')!.getAttribute('fill');
+    expect(first()).toBe('#7A3E9D');
+    await user.click(within(card).getByRole('button', { name: '插入可编辑图表' }));
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(renderDeck).mock.calls[0][2]).toMatchObject({
+      accent: '#7A3E9D',
+      secondary: '#E0A030',
+      font: 'Arial',
+      ink: '#444444',
+      footer: '',
+    });
+
+    say(REQUEST);
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    card = await chartCard();
+    await within(card).findByRole('heading', { name: '前三季度营收' });
+    expect(details).toHaveBeenCalledTimes(1);
+    expect(first()).toBe(DEFAULT_THEME.accent);
+    await user.click(within(card).getByRole('button', { name: '插入可编辑图表' }));
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(renderDeck).mock.calls[1][2]).toEqual(DEFAULT_THEME);
   });
 
   it('goes to the end when the slide it came from is gone', async () => {

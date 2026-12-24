@@ -13,17 +13,12 @@ import { writeBackground } from './package-background';
 import { A, P, child, element, nodes, base64, bytes64, OfficePackage, unpack } from './package-xml';
 import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
-import { chartPalette } from './design-themes';
+import { chartPalette, DEFAULT_THEME } from './design-themes';
 import { chartLines, hasCjk, layoutSlide, sectionNumber, type SceneElement } from './slide-scene';
 import { buildInTemplate } from './template-build';
 import type { TemplateArt } from './template-art';
 
-export const DEFAULT_THEME: PresentationTheme = {
-  font: 'Aptos',
-  accent: '#28604A',
-  ink: '#25362D',
-  background: '#FAFCF9',
-};
+export { DEFAULT_THEME };
 export const WIDE: PageSize = { width: 960, height: 540 };
 export const STANDARD: PageSize = { width: 720, height: 540 };
 const color = (s: string) => s.replace(/^#/, '');
@@ -217,7 +212,7 @@ function drawElement(
           fontSize: e.fontSize,
           color: e.ink,
           fill: { color: e.bodyFill },
-          border: { type: 'solid', color: 'DDE5DE', pt: 0.5 },
+          border: { type: 'solid', color: e.line, pt: 0.5 },
           margin: 5,
           autoPage: false,
           valign: 'middle',

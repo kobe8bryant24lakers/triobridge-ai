@@ -115,7 +115,7 @@ import {
   isTextReadError,
   readRedesign,
   readSlides,
-  slideSource,
+  readSlideSource,
   slidesLabel,
   slidesText,
   writtenSource,
@@ -1385,7 +1385,7 @@ export function Assistant({
       setBusy('reading');
       setNotice(undefined);
       try {
-        data = slideSource(await readSlides(presentation, words));
+        data = await readSlideSource(presentation, words);
       } catch {
         // No slide to read. The message says what else gives a chart its figures.
       } finally {

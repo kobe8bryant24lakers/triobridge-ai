@@ -123,6 +123,8 @@ export function DataChart({
   const card = variant === 'card';
   const wide = useWideLayout();
   const prose = entry?.text;
+  // A chart from a slide goes in beside it, so it looks like it.
+  const look = prose?.look ?? DEFAULT_THEME;
   const tables = allTables(context),
     [source, setSource] = useState(entry?.source ?? 'paste'),
     [pasted, setPasted] = useState(entry?.pasted ?? ''),
@@ -543,12 +545,7 @@ export function DataChart({
             },
           ],
         };
-        const base64 = await renderDeck(
-          deck,
-          chartContext,
-          DEFAULT_THEME,
-          insertTarget?.size || WIDE,
-        );
+        const base64 = await renderDeck(deck, chartContext, look, insertTarget?.size || WIDE);
         if (signal.aborted) return;
         if (target === 'download') {
           downloadPresentation(base64, title);
@@ -1060,7 +1057,13 @@ export function DataChart({
               can put it right. */}
           <h2>{title || t('图表预览', 'Chart preview')}</h2>
           {parsed.data ? (
-            <ChartPreview data={parsed.data} kind={form as ChartKind} unit={unit} large={!wide} />
+            <ChartPreview
+              data={parsed.data}
+              kind={form as ChartKind}
+              unit={unit}
+              theme={look}
+              large={!wide}
+            />
           ) : (
             !editing && table
           )}

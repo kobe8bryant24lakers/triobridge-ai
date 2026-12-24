@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setUiLanguage } from '../src/i18n';
-import { contrast } from '../src/presentation/design-themes';
+import { builtInThemes, chartPalette, contrast } from '../src/presentation/design-themes';
 import { DEFAULT_THEME, renderDeck, WIDE } from '../src/presentation/render';
 import { isSlideFooter, slideFooter, slideLook } from '../src/presentation/slide-look';
 import { layoutSlide } from '../src/presentation/slide-scene';
-import type { DeckSlide, ShapeState, SlideState, ThemeColors } from '../src/presentation/types';
+import type {
+  DeckSlide,
+  PresentationTheme,
+  ShapeState,
+  SlideState,
+  ThemeColors,
+} from '../src/presentation/types';
 import { renderContext } from './render-fixture';
 
 beforeEach(() => setUiLanguage('zh-CN'));
@@ -118,6 +124,65 @@ describe('the look of a slide', () => {
     expect(slideLook([slide(own.slice(0, 2))], { ...base, style: 'minimal' }).style).toBe(
       'minimal',
     );
+  });
+
+  it('gives a slide of a new deck the chart colours the deck has', () => {
+    const own = [
+      { ...title(DEFAULT_THEME.ink, 'Aptos'), name: 'TrioBridge Title' },
+      {
+        ...body[0],
+        name: 'TrioBridge Content',
+        font: { ...body[0].font!, color: DEFAULT_THEME.ink },
+      },
+    ];
+    expect(chartPalette(slideLook([slide(own)], DEFAULT_THEME, office))).toEqual(
+      chartPalette(DEFAULT_THEME),
+    );
+    // Also when the pane has since been set to another look, for another deck.
+    expect(chartPalette(slideLook([slide(own)], builtInThemes()[2], office))).toEqual(
+      chartPalette(DEFAULT_THEME),
+    );
+    // A deck whose accent was picked shares the ink, and the pane still has that accent.
+    const picked = { ...DEFAULT_THEME, accent: '#8C4636' };
+    expect(slideLook([slide(own)], picked, office).accent).toBe('#8C4636');
+  });
+
+  it('keeps a deck green that was made when new decks were', async () => {
+    // Up to v0.18.0. A slide of words has the deck's ink on it and none of its accent.
+    const then: PresentationTheme = {
+      font: 'Aptos',
+      accent: '#28604A',
+      ink: '#25362D',
+      background: '#FAFCF9',
+    };
+    const plain = [
+      { ...title(then.ink, 'Aptos'), name: 'TrioBridge Title' },
+      {
+        ...body[0],
+        name: 'TrioBridge Content',
+        font: { ...body[0].font!, name: 'Aptos', color: then.ink },
+      },
+    ];
+    // Whatever the pane is set to, and whether or not PowerPoint tells the slide's background.
+    for (const base of [DEFAULT_THEME, builtInThemes()[2]])
+      for (const background of [
+        { kind: 'solid' as const, color: then.background },
+        { kind: 'master' as const },
+      ]) {
+        const look = slideLook([slide(plain, { background })], base, office);
+        expect(look).toMatchObject({ accent: then.accent, ink: then.ink, font: 'Aptos' });
+        expect(chartPalette(look)).toEqual([
+          then.accent,
+          '#6F94A8',
+          '#C59B53',
+          '#937A9B',
+          '#9AAB75',
+          '#C88176',
+        ]);
+      }
+    // The same ink on a slide made elsewhere says nothing.
+    const stranger = plain.map((s) => ({ ...s, name: 'TextBox 1' }));
+    expect(slideLook([slide(stranger)], DEFAULT_THEME).accent).toBe(DEFAULT_THEME.accent);
   });
 
   it("puts no rule of its own under a stranger's title", () => {

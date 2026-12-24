@@ -12,6 +12,7 @@ import {
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
 import { createDemoPresentation } from '../src/office/presentation-demo';
+import { DEFAULT_THEME } from '../src/presentation/design-themes';
 import type { MaterialContext, PresentationSnapshot } from '../src/presentation/types';
 
 beforeEach(() => act(() => setUiLanguage('zh-CN')));
@@ -152,6 +153,55 @@ describe('the data a chart is made from', () => {
     expect(typed.text!.name()).toBe('your request');
     expect(added.text!.name()).toBe('the pasted text, notes.md');
     expect(writtenSource('画成图', '一季度', none, () => false)).toBeUndefined();
+  });
+
+  it('gives a chart taken from a slide the look of that slide', async () => {
+    const access = createDemoPresentation(vi.fn());
+    const read = await access.read('selected');
+    const [first] = read.slides;
+    const styled: PresentationSnapshot = {
+      ...read,
+      slides: [
+        {
+          ...first,
+          background: { kind: 'solid', color: '#14202E' },
+          shapes: [
+            ...first.shapes.map((shape) => ({
+              ...shape,
+              font: { name: '微软雅黑', size: 18, color: '#F2F5F9', bold: false },
+            })),
+            {
+              ...first.shapes[0],
+              id: 'foot',
+              name: '页脚占位符 4',
+              role: 'footer' as const,
+              text: '内部资料 · 2026',
+            },
+          ],
+        },
+      ],
+    };
+    const colors = {
+      accents: ['#FF8F5C', '#4ECDC4', '#FFD166'],
+      light: '#FFFFFF',
+      dark: '#14202E',
+    };
+    expect(slideSource(styled, { tables: [], colors })!.text!.look).toMatchObject({
+      font: '微软雅黑',
+      ink: '#F2F5F9',
+      background: '#14202E',
+      accent: '#FF8F5C',
+      secondary: '#4ECDC4',
+      palette: ['#FFD166'],
+      footer: '内部资料 · 2026',
+    });
+    // PowerPoint may not tell its colours, and a slide may have no words at the bottom.
+    expect(slideSource(read)!.text!.look).toMatchObject({
+      accent: DEFAULT_THEME.accent,
+      footer: '',
+    });
+    // Figures in the request come from no slide, so the chart has no look to take.
+    expect(writtenSource('Q1 10、Q2 12', '', none, () => true)!.text!.look).toBeUndefined();
   });
 
   it('or the slides just read, and remembers where they are', async () => {

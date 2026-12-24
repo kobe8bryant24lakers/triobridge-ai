@@ -312,6 +312,7 @@ export function legacyLayoutSlide(
           headerFill: color(theme.accent),
           headerInk: color(onAccent),
           bodyFill: theme.headingFont ? color(theme.background) : 'FFFFFF',
+          line: 'DDE5DE',
         });
         break;
       }

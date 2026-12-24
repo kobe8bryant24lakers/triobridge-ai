@@ -23,6 +23,7 @@ import {
 } from '../presentation/slide-tools';
 import { CHART_LABELS, chartData, tableFromText } from '../presentation/charts';
 import { allTables } from '../presentation/content';
+import { DEFAULT_THEME } from '../presentation/design-themes';
 import { BackgroundPicker, fillStyle, type PickBackgroundPicture } from './SlideBackground';
 
 const recipeKey = 'triobridge.ppt.recipes.v1';
@@ -698,7 +699,7 @@ function SlideMap({
                 width={Math.max(0, s.width - 2)}
                 height={Math.max(0, s.height - 2)}
                 fill="none"
-                stroke="#28604A"
+                className="ppt-slide-map-focus"
                 strokeWidth="4"
               />
             )}
@@ -721,13 +722,18 @@ function SlideMap({
                     fontSize={s.font?.size || 16}
                     fontFamily={s.font?.name || 'sans-serif'}
                     fontWeight={s.font?.bold ? 700 : 400}
-                    fill={s.font?.color || '#25362D'}
+                    fill={s.font?.color || DEFAULT_THEME.ink}
                   >
                     {line}
                   </text>
                 ))
             ) : (
-              <rect width="100%" height="100%" fill="#85968B" opacity={s.chart ? 0.3 : 0.14} />
+              <rect
+                className="ppt-slide-map-object"
+                width="100%"
+                height="100%"
+                opacity={s.chart ? 0.3 : 0.14}
+              />
             )}
           </svg>
         );

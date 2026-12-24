@@ -3,12 +3,15 @@ import { t } from '../../../i18n';
 import { NO_SELECTION, NO_TEXT_SELECTION } from '../../../office/bridge';
 import { tableFromText } from '../../../presentation/charts';
 import { allTables } from '../../../presentation/content';
+import { DEFAULT_THEME } from '../../../presentation/design-themes';
 import { REDESIGN_LIMITS, redesignOf, type Redesign } from '../../../presentation/redesign';
+import { joiningLook } from '../../../presentation/slide-look';
 import type {
   MaterialContext,
   PresentationAccess,
   PresentationSnapshot,
   PresentationTheme,
+  SlideDetails,
 } from '../../../presentation/types';
 import { englishCount } from '../../presentation-runtime';
 import { pastedSource } from './actions';
@@ -131,6 +134,8 @@ export interface TextSource {
   citable: boolean;
   /** The selected slide it was read from, which the chart goes in after. */
   slide?: { id: string; index: number };
+  /** The look of the slides it was read from, which the chart takes. */
+  look?: PresentationTheme;
 }
 
 /** What a chart card starts from: pasted data, a file table's id, or plain text. */
@@ -199,9 +204,22 @@ export function writtenSource(
   };
 }
 
+/** Reads the slides a chart's figures are taken from, and the theme's colours for its look. */
+export async function readSlideSource(
+  access: PresentationAccess | undefined,
+  words: string,
+): Promise<ChartSource | undefined> {
+  const snapshot = await readSlides(access, words);
+  const { id } = snapshot.slides[snapshot.slides.length - 1];
+  return slideSource(snapshot, await access?.details?.(snapshot, [id]).catch(() => undefined));
+}
+
 /** The slides just read as what a chart's figures are taken from, if they have any text. */
-export function slideSource(snapshot: PresentationSnapshot): ChartSource | undefined {
-  const { slides, scope } = snapshot;
+export function slideSource(
+  snapshot: PresentationSnapshot,
+  details?: SlideDetails,
+): ChartSource | undefined {
+  const { slides, scope, size } = snapshot;
   if (!slides.some((slide) => slide.shapes.some((shape) => shape.text?.trim()))) return undefined;
   const last = slides[slides.length - 1];
   const name = (start: boolean) =>
@@ -232,6 +250,7 @@ export function slideSource(snapshot: PresentationSnapshot): ChartSource | undef
       name: () => name(false),
       citable: false,
       slide: scope === 'selected' ? { id: last.id, index: last.index } : undefined,
+      look: joiningLook(slides, DEFAULT_THEME, details?.colors, size),
     },
     label: () => name(true),
   };

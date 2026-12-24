@@ -5,6 +5,7 @@ import { ChartPreview } from '../src/components/PresentationPreview';
 import { contrast } from '../src/presentation/design-themes';
 import { bytes64 } from '../src/presentation/package-xml';
 import { DEFAULT_THEME, renderDeck } from '../src/presentation/render';
+import { chartLines } from '../src/presentation/slide-scene';
 import { textUnits } from '../src/presentation/text-width';
 import type { ChartData, ChartKind, PresentationTheme } from '../src/presentation/types';
 import { renderContext } from './render-fixture';
@@ -74,6 +75,23 @@ const two: ChartData = {
     { name: '成本', values: [6, 7, 8] },
   ],
 };
+
+describe('a chart on its card', () => {
+  const draw = (theme?: PresentationTheme) =>
+    render(<ChartPreview data={data(['a', 'b'])} kind="doughnut" theme={theme} large />).container;
+
+  it.each([
+    ['a page nearly as white as the card is no box in it', undefined, undefined],
+    ['any other page is drawn', DARK, DARK.background],
+  ])('has the words and the page of its slide: %s', (_, theme, page) => {
+    const { ink, accent } = theme ?? DEFAULT_THEME;
+    const figure = draw(theme).querySelector('figure')!;
+    expect(figure.style.background).toBe(page ? 'rgb(20, 32, 46)' : '');
+    expect(figure.querySelector('circle')).toHaveAttribute('fill', page ?? '#FFFFFF');
+    expect(figure.querySelector('path')).toHaveAttribute('fill', accent);
+    expect(figure.querySelector('figcaption')).toHaveStyle({ color: ink });
+  });
+});
 
 describe('a chart drawn on a slide', () => {
   const draw = (chart: ChartData, kind: ChartKind, width: number, height: number, theme = DARK) =>
@@ -198,7 +216,7 @@ describe('the exported chart', () => {
   it('keeps its grid behind the data on a dark slide too', async () => {
     const grid = (source: string) =>
       /<c:majorGridlines>[\s\S]*?srgbClr val="(\w+)"/.exec(source)![1];
-    expect(grid(await xml({}))).toBe('E2E8E1');
+    expect(grid(await xml({}))).toBe(chartLines(DEFAULT_THEME).grid);
     expect(contrast(DARK.background, `#${grid(await xml({}, DARK))}`)).toBeLessThan(2);
   });
 });

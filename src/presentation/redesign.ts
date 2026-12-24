@@ -4,7 +4,7 @@ import type { ChatMessage } from '../core/types';
 import { t } from '../i18n';
 import { allTables, deckSystem, parseDeck, type ParsedDeck } from './content';
 import { materialMessages } from './materials';
-import { isSlideFooter, slideFooter, slideLook } from './slide-look';
+import { isSlideFooter, joiningLook } from './slide-look';
 import { plainTable, sourceText, textTablesRuleFor, withTextTables } from './text-data';
 import type {
   DeckContent,
@@ -188,10 +188,7 @@ export function redesignOf(
     after: { id: last.id, index: last.index },
     numbers: slides.map(({ index }) => index + 1).sort((a, b) => a - b),
     left,
-    theme: {
-      ...slideLook(slides, base, details?.colors, size),
-      footer: (slides.length === 1 && slideFooter(slides[0], size)) || '',
-    },
+    theme: joiningLook(slides, base, details?.colors, size),
     ...(size && { size }),
     count: asked ? Math.min(asked, REDESIGN_LIMITS.pages) : undefined,
     most: Math.min(slides.length * REDESIGN_LIMITS.perSlide, REDESIGN_LIMITS.pages),

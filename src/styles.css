@@ -178,6 +178,12 @@
   margin: 12px 0;
   background: var(--bg);
 }
+/* A page that isn't the card's own color needs room at its edges: a slide's, or white in the dark. */
+.chart-preview.on-page,
+:root[data-theme='dark'] .ppt-result > .chart-preview {
+  padding: 8px 0 10px;
+  border-radius: var(--radius);
+}
 .chart-preview svg {
   display: block;
   width: 100%;
@@ -1547,6 +1553,12 @@ summary {
   height: auto;
   border: 1px solid var(--line);
   background-color: var(--bg);
+}
+.ppt-slide-map-focus {
+  stroke: var(--brand);
+}
+.ppt-slide-map-object {
+  fill: var(--control-stroke);
 }
 .ppt-map-review {
   font-size: 13px;

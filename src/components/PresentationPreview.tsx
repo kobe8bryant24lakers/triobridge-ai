@@ -1,10 +1,10 @@
 import { Fragment } from 'react';
-import { chartPalette } from '../presentation/design-themes';
+import { chartPalette, contrast, DEFAULT_THEME } from '../presentation/design-themes';
 import { englishCount } from './presentation-runtime';
 import { t, getUiLanguage } from '../i18n';
 import type { ChartData, ChartKind, PresentationTheme } from '../presentation/types';
 import { CHART_LABELS } from '../presentation/charts';
-import { chartLines } from '../presentation/slide-scene';
+import { chartLines, tint } from '../presentation/slide-scene';
 import { clipToWidth, textUnits } from '../presentation/text-width';
 
 /** Where a chart's parts go, in the drawing's own units. */
@@ -58,13 +58,14 @@ export function ChartPreview({
   data,
   kind,
   unit = '',
-  theme,
+  theme = DEFAULT_THEME,
   large = false,
   box,
 }: {
   data: ChartData;
   kind: ChartKind;
   unit?: string;
+  /** The look of the slide it goes on. */
   theme?: PresentationTheme;
   /** On a card in the pane, about half as wide as the drawing: labels twice the size a slide
       has, fewer of them, and each cut to the room it has. */
@@ -72,8 +73,10 @@ export function ChartPreview({
   /** On a slide: the space the exported chart fills, in points, so words keep their size. */
   box?: { width: number; height: number };
 }) {
-  const palette = chartPalette(theme),
-    labelColor = theme?.ink || '#526359';
+  const { ink: labelColor, background } = theme;
+  // On a card, a page that is nearly white would only be a faint box, so it has the card's white.
+  const page = !box && contrast(background, '#FFFFFF') >= 1.05;
+  const palette = chartPalette(theme);
   const pie = kind === 'pie' || kind === 'doughnut';
   // The exported chart has a legend only where colours need one.
   const legend = !box || pie || data.series.length > 1;
@@ -82,9 +85,10 @@ export function ChartPreview({
     large,
     box && { ...box, height: box.height - (legend ? 22 : 0) },
   );
-  const quiet = box && theme && chartLines(theme);
-  const grid = quiet ? `#${quiet.grid}` : '#DDE5DE',
-    axis = quiet ? `#${quiet.axis}` : '#738579';
+  const lines = chartLines(theme);
+  // A card draws a slide's chart at about half its size, where the axis needs more ink.
+  const grid = `#${lines.grid}`,
+    axis = `#${box ? lines.axis : tint(labelColor, background, 0.6)}`;
   const values = data.series.flatMap((s) => s.values).filter((v): v is number => v !== null),
     low = Math.min(0, ...values),
     high = Math.max(0, ...values),
@@ -145,7 +149,11 @@ export function ChartPreview({
   );
   let angle = -Math.PI / 2;
   return (
-    <figure className="chart-preview" data-theme="light">
+    <figure
+      className={'chart-preview' + (page ? ' on-page' : '')}
+      data-theme="light"
+      style={page ? { background } : undefined}
+    >
       <svg
         viewBox={`0 0 ${at.width} ${at.height}`}
         role="img"
@@ -376,12 +384,12 @@ export function ChartPreview({
             cx={at.width / 2}
             cy={at.centre}
             r={at.hole}
-            fill={(box && theme?.background) || '#FAFCF9'}
+            fill={box || page ? background : '#FFFFFF'}
           />
         )}
       </svg>
       {legend && (
-        <figcaption style={box && { color: labelColor, fontSize }}>
+        <figcaption style={{ color: labelColor, ...(box && { fontSize }) }}>
           {pie
             ? data.categories.map((c, i) => (
                 <span key={i}>
