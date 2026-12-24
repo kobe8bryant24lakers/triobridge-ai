@@ -29,7 +29,7 @@ The Mac package uses an ad hoc signature. The Windows package has no Authenticod
 
 ### Using the task pane
 
-On Windows, open **三桥 AI → 打开侧边栏** in Word, Excel, or PowerPoint to use the workbench beside the current document. Choose **打开独立窗口** to use a separate window at the same time. Both use the same model profiles. The pane loads its files from the installation and works offline with a local model. It needs Microsoft Edge WebView2, which Windows 11 and nearly every Windows 10 PC already have. If yours doesn’t, the pane says so and has a button to Microsoft’s download. For a PC without internet, get the Evergreen Standalone Installer from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2) on another computer. The separate window works without WebView2.
+On Windows, open **三桥 AI → 打开侧边栏** in Word, Excel, or PowerPoint to use the workbench beside the current document. Choose **打开独立窗口** to use a separate window at the same time. Both use the same model profiles. Both load their files from the installation and work offline with a local model. They need Microsoft Edge WebView2, which Windows 11 and nearly every Windows 10 PC already have. If yours doesn’t, they say so and have a button to Microsoft’s download. For a PC without internet, get the Evergreen Standalone Installer from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2) on another computer.
 
 On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the optional local HTTPS service, trust its certificate, and register the task pane. Select the local shared add-in under **My Add-ins**. When the **Open TrioBridge AI** button appears on the **Home** tab, use it to reopen a closed pane. This pane requires network access to load Office.js. The standalone workbench remains available offline from **Services**. When upgrading the Mac task pane, run **Enable-Embedded-Taskpane.command** from the new ZIP again. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
 
@@ -67,7 +67,6 @@ The integration targets desktop Office for Windows and Mac. Interactive Windows 
 
 ```sh
 npm ci
-npm ci --prefix offline/tooling
 npm run check
 npm run build:installer
 npm run verify:installer

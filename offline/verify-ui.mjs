@@ -67,6 +67,13 @@ try {
           if (document.documentElement.lang !== 'en' || !button.innerText.includes('中文'))
             throw Error('The language chosen in one window did not reach the next.');
           button.click();
+          // Saving it is a change to the shared settings, and the next steps change them too.
+          await page.until(
+            () =>
+              document.documentElement.lang === 'zh-CN' &&
+              !page.find('button', /Switch interface language/).disabled,
+            'the language to be saved',
+          );
         });
       const opened = await run(
         async (page, { heading }) => {

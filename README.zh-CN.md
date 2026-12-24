@@ -27,7 +27,7 @@ Mac 安装包未经 Apple 公证，首次使用时，macOS 可能先后拦截服
 
 ### 使用内嵌侧边栏
 
-Windows 安装后，在 Word、Excel 或 PowerPoint 的 **三桥 AI → 打开侧边栏** 打开当前文档的工作台。选择 **打开独立窗口** 可同时使用大窗口。两个入口共用模型设置。侧边栏从安装目录加载页面，连接本地模型时可以断网使用。侧边栏需要 Microsoft Edge WebView2，Windows 11 和绝大多数 Windows 10 电脑已经自带。如果缺少，侧边栏会说明，并提供从微软下载的按钮。不能上网的电脑，请在另一台电脑从[微软网站](https://developer.microsoft.com/microsoft-edge/webview2)下载 Evergreen Standalone Installer，复制过来运行。独立窗口不需要 WebView2。
+Windows 安装后，在 Word、Excel 或 PowerPoint 的 **三桥 AI → 打开侧边栏** 打开当前文档的工作台。选择 **打开独立窗口** 可同时使用大窗口。两个入口共用模型设置。两者都从安装目录加载页面，连接本地模型时可以断网使用。它们需要 Microsoft Edge WebView2，Windows 11 和绝大多数 Windows 10 电脑已经自带。如果缺少，会说明并提供从微软下载的按钮。不能上网的电脑，请在另一台电脑从[微软网站](https://developer.microsoft.com/microsoft-edge/webview2)下载 Evergreen Standalone Installer，复制过来运行。
 
 Mac 的内嵌窗格可按需启用。退出三款 Office，双击 **Enable-Embedded-Taskpane.command**，按提示信任本机 HTTPS 证书。重新打开 Office，在“我的加载项”中选择名称含“三桥 AI”和“本机共享”的加载项。如果“开始”选项卡显示“打开三桥 AI”按钮，关闭窗格后可点击该按钮重新打开。该窗格通过本机服务访问模型，加载 Office.js 需要网络。独立窗口仍可从“服务”菜单打开并离线使用。升级 Mac 窗格时，再运行新包中的 **Enable-Embedded-Taskpane.command**。完整卸载两个入口时，先运行 **Disable-Embedded-Taskpane.command**，再运行 **Uninstall.command**。
 
@@ -67,7 +67,6 @@ PowerPoint 的“+”中有“更多工具…”，包含页面工具、工作�
 
 ```sh
 npm ci
-npm ci --prefix offline/tooling
 npm run check
 npm run build:installer
 npm run verify:installer

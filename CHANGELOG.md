@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Much smaller again: about 26 MB on a Mac and under 40 MB on Windows.** The separate window used to bring a whole browser, Electron. It now opens in the web view that macOS and Windows already have, as the pane inside Office does. What the workbench can do is the same.
+- **On Windows the separate window now needs WebView2,** like the pane. Windows 11 and nearly every Windows 10 PC have it. Without it, the window has a button to Microsoft's download.
+- **On a Mac the workbench needs macOS 13.5 or later.** It asked for 13.0 before.
+- Saved deck themes, layout recipes and the last template's colors come along. Pick the template again once for its logos and backgrounds. The first use after updating, macOS asks once more for access to the saved keys and to Office. Choose **Always Allow** for the keys, and later updates shouldn't ask again.
+- The app has TrioBridge's icon, a Mac menu in both languages, and zoom with ⌘ or Ctrl and +, − and 0.
+
+### 简体中文
+
+- **安装包再次大幅缩小：Mac 约 26 MB，Windows 不到 40 MB。** 独立窗口以前自带一整套浏览器（Electron），现在改用 macOS 和 Windows 自带的网页组件，与 Office 内的窗格一样。工作台的功能不变。
+- **在 Windows 上，独立窗口现在也需要 WebView2，** 与侧边栏一样。Windows 11 和绝大多数 Windows 10 电脑已经自带。如果缺少，窗口里有从微软下载的按钮。
+- **在 Mac 上，工作台需要 macOS 13.5 或更高版本。** 以前要求 13.0。
+- 已保存的演示稿主题、布局方案和上次所用模板的颜色会保留；模板的标志和背景需要重新选择一次模板。更新后首次使用时，macOS 会再次询问是否允许读取已保存的密钥和访问 Office。读取密钥时请选“始终允许”，以后更新应该不会再问。
+- 应用换上了三桥自己的图标，Mac 有中英文菜单，可用 ⌘ 或 Ctrl 加 +、−、0 缩放。
+
 ## 0.18.2 — 2026-12-24
 
 - **Smaller downloads.** The Windows packages go from about 450 MB to under 140. The Mac packages go from 162 MB to 108 on Apple silicon, and from 170 to 119 on Intel. What runs is the same.

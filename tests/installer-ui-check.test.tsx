@@ -35,26 +35,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('the installer UI check finds every class, heading and button it names', async () => {
+it('the installer UI check finds every heading and button it names', async () => {
   const user = userEvent.setup();
   render(<App officeBridge={excel} />);
-  for (const name of found(/querySelector\('\.([a-zA-Z0-9_-]+)'\)/g))
-    expect(document.querySelector('.' + name), `.${name}`).not.toBeNull();
-  // The window's name in Chinese is written once there, for the first start and the second.
-  const headings = found(/^ {2}excel: '([^']+)'/gm);
-  expect(headings).toHaveLength(1);
-  expect(screen.getByRole('heading', { name: headings[0] })).toBeInTheDocument();
+  // The window's names in Chinese are written once there.
+  const [heading, ...others] = found(/ excel: '([^']+ 工作台)'/g);
+  expect(others).toEqual([]);
+  expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /Switch interface language/ })).toBeEnabled();
   await user.click(screen.getByRole('button', { name: '模型设置' }));
   expect(screen.getByRole('button', { name: '返回工作台' })).toBeInTheDocument();
+  for (const name of ['模型设置', '返回工作台'])
+    expect(found(/page\.(?:see|click)\('button', '([^']+)'/g)).toContain(name);
 
   act(() => setUiLanguage('en'));
   await user.click(screen.getByRole('button', { name: 'Back to workbench' }));
-  for (const name of found(/getByRole\('heading', \{ name: '(Excel [^']+)'/g))
-    expect(screen.getByRole('heading', { name }), name).toBeInTheDocument();
+  const english = found(/page\.see\('heading', '(Excel [^']+)'/g);
+  expect(english).toHaveLength(1);
+  expect(screen.getByRole('heading', { name: english[0] })).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Model settings' }));
-  for (const name of found(/getByRole\('button', \{ name: '(Back to [^']+)'/g))
-    expect(screen.getByRole('button', { name }), name).toBeInTheDocument();
+  const back = found(/page\.see\('button', '(Back to [^']+)'/g);
+  expect(back).toHaveLength(1);
+  expect(screen.getByRole('button', { name: back[0] })).toBeInTheDocument();
 });
 
 it.each([
@@ -87,18 +89,20 @@ it.each([
     typeof ModelSettings
   >[0]['sharedActions'];
   render(<ModelSettings state={state} onSave={vi.fn()} sharedActions={actions} />);
-  const names = (query: string) =>
-    found(new RegExp(`${query}'([^']+)', (?:\\{ )?exact`, 'g')).filter(
-      (name, i, all) => all.indexOf(name) === i,
-    );
+  const names = (pattern: RegExp) => [...new Set(found(pattern))];
   if (later) await user.click(screen.getByRole('button', { name: '新增' }));
-  const [local, ...others] = names("getByRole\\('radio', \\{ name: ");
+  const [local, ...others] = names(/page\.click\('radio', '([^']+)'/g);
   expect(others).toEqual([]);
   await user.click(screen.getByRole('radio', { name: local }));
   await user.click(screen.getByRole('button', { name: '高级设置' }));
-  const labels = names('getByLabel\\(');
-  expect(labels).toEqual(['模型 ID', 'API Base URL', '服务名称', 'API Key', '接口格式']);
+  const labels = [
+    ...names(/page\.fill\('([^']+)'/g),
+    ...names(/page\.see\('field', '([^']+)'/g).filter((name) => name !== '输入要求'),
+  ];
+  expect([...new Set(labels)].sort()).toEqual(
+    ['模型 ID', 'API Base URL', '服务名称', 'API Key', '接口格式'].sort(),
+  );
   for (const label of labels) expect(screen.getByLabelText(label), label).toBeInTheDocument();
-  expect(verifier).toContain(`name: '${connect}'`);
+  expect(verifier).toContain(`page.click('button', '${connect}')`);
   expect(screen.getByRole('button', { name: connect })).toBeEnabled();
 });
