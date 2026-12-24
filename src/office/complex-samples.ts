@@ -2,7 +2,8 @@ import { getUiLanguage, type UiLanguage } from '../i18n';
 import type { HostKind, ReportContent, SlideContent, TableContent } from '../core/types';
 import { reportToText, tableToText } from '../core/structured-output';
 
-export type DemoScenario = 'basic' | 'complex';
+/** Which sample the browser demo works on. `objects` is PowerPoint's: three boxes selected on the slide. */
+export type DemoScenario = 'basic' | 'complex' | 'objects';
 
 // Deterministic, synthetic fixtures shared by the browser demo and regression tests.
 function makeComplexSamples(language: UiLanguage) {

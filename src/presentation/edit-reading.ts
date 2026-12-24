@@ -15,6 +15,8 @@ export interface Omitted {
 export interface EditReading {
   proposal: EditProposal;
   omitted: Omitted[];
+  /** How many changes weren't for the selected objects, when only those may be changed. */
+  outside?: number;
 }
 
 const MOST_SUMMARY = 600;
@@ -36,11 +38,17 @@ function merged(values: unknown[]): unknown[] {
 
 /**
  * Reads a model's reply change by change, under the rules of `validateEdit`: one that can't be
- * made is left out with its reason instead of refusing the others. It throws when nothing in the
- * reply can be used.
+ * made is left out with its reason instead of refusing the others. With `only`, what isn't for
+ * those objects is dropped before anything is checked. It throws when nothing in the reply can be
+ * used.
  */
-export function readEdit(raw: string, snapshot: PresentationSnapshot): EditReading {
+export function readEdit(
+  raw: string,
+  snapshot: PresentationSnapshot,
+  only?: string[],
+): EditReading {
   const data = json(raw);
+  if (only) return forObjects(data, snapshot, only);
   const { changes, actions, slideOrder } = data;
   // Not a proposal at all: said as it always was.
   if (!Array.isArray(changes)) return { proposal: validateEdit(data, snapshot), omitted: [] };
@@ -78,6 +86,24 @@ export function readEdit(raw: string, snapshot: PresentationSnapshot): EditReadi
   const nothing = !proposal.changes.length && !pages.length && !proposal.slideOrder;
   if (nothing && omitted.length) throw new Error(omitted[0].why);
   return { proposal, omitted };
+}
+
+/** Reads a reply that may only change these objects of the one slide it is about. */
+function forObjects(
+  { summary, changes, actions, slideOrder }: Record<string, unknown>,
+  snapshot: PresentationSnapshot,
+  only: string[],
+): EditReading {
+  const all = Array.isArray(changes) ? changes : [];
+  const theirs = all.filter(
+    (change) =>
+      isObject(change) &&
+      change.slideId === snapshot.slides[0].id &&
+      only.includes(String(change.shapeId)),
+  );
+  const reading = readEdit(JSON.stringify({ summary, changes: theirs }), snapshot);
+  const pages = (Array.isArray(actions) ? actions.length : 0) + (slideOrder === undefined ? 0 : 1);
+  return { ...reading, outside: all.length - theirs.length + pages };
 }
 
 /** What one of several requests holds: enough to see a few slides together, and a reply that fits
@@ -144,6 +170,9 @@ export function joinReadings(readings: EditReading[]): EditReading {
       ...(actions.length ? { actions } : {}),
     },
     omitted: readings.flatMap(({ omitted }) => omitted),
+    ...(readings.some(({ outside }) => outside !== undefined) && {
+      outside: readings.reduce((total, { outside = 0 }) => total + outside, 0),
+    }),
   };
 }
 

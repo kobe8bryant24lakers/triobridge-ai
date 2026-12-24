@@ -345,6 +345,8 @@ export function proposedSnapshot(
     if (!shape) continue;
     for (const k of ['text', 'left', 'top', 'width', 'height', 'alignment'] as const)
       if (p[k] !== undefined) Object.assign(shape, { [k]: p[k] });
+    if (p.fillColor !== undefined) shape.fill = p.fillColor;
+    if (p.lineColor !== undefined) shape.line = p.lineColor;
     if (shape.font) {
       if (p.fontName !== undefined) shape.font.name = p.fontName;
       if (p.fontSize !== undefined) shape.font.size = p.fontSize;

@@ -69,6 +69,7 @@ import {
 } from '../core/editing-conversation';
 import { EditingConversation } from './EditingConversation';
 import { ExistingSlideTextEditor } from './ExistingSlideTextEditor';
+import { objectsToChange } from '../presentation/selected-objects';
 import { ThemeDesigner, themeSamples } from './ThemeDesigner';
 import { DEFAULT_THEME, slideThemeEdits } from '../presentation/design-themes';
 import { optimizeLayout, swapPictureColumns } from '../presentation/layout-optimization';
@@ -108,8 +109,21 @@ const keysOf = ({ changes, actions = [], slideOrder }: EditProposal) => [
   ...(slideOrder ? [ORDER] : []),
 ];
 
-/** The fixed answer of the demo model: a shorter first title. */
-function demoEdit({ slides: [first] }: PresentationSnapshot) {
+/** The fixed answer of the demo model: a shorter first title, or the selected objects in blue. */
+function demoEdit({ slides: [first] }: PresentationSnapshot, only?: string[]) {
+  if (only)
+    return JSON.stringify({
+      summary: t(
+        '固定演示：把选中的对象改为蓝底白字。真实模型会按你的要求修改它们。',
+        'This demo gives the selected objects a blue fill and white text. A connected model follows your instructions.',
+      ),
+      changes: only.map((shapeId) => ({
+        slideId: first.id,
+        shapeId,
+        fillColor: DEFAULT_THEME.accent,
+        fontColor: '#FFFFFF',
+      })),
+    });
   const title = first.shapes.find((s) => s.role === 'title') || first.shapes.find((s) => s.text);
   return JSON.stringify({
     summary: t(
@@ -151,8 +165,8 @@ export function PresentationEdit({
   sources?: ReactNode;
   /** A card in the thread: proposes from `entry`, takes replies through `handle`, no form. */
   variant?: Variant;
-  /** The sent request and the slides read for it on Send. */
-  entry?: { words: string; snapshot: PresentationSnapshot };
+  /** The sent request, the slides read for it on Send, and the selected objects it is about. */
+  entry?: { words: string; snapshot: PresentationSnapshot; objects?: string[] };
   handle?: Ref<CardHandle>;
   onStatus?: (status: CardStatus) => void;
   /** Puts a card's parts in the card around it. */
@@ -241,6 +255,12 @@ export function PresentationEdit({
   // The changes a card has applied so far, and what the reply asked for that can't be made.
   const [made, setMade] = useState<ReadonlySet<string>>(new Set()),
     [omitted, setOmitted] = useState<Omitted[]>([]);
+  // Only the selected objects may change: on a card as its message says, on a page while its box
+  // is ticked. `outside` counts what the reply had for anything else.
+  const [onlySelected, setOnlySelected] = useState(true),
+    [outside, setOutside] = useState<number>();
+  const selectedObjects = card ? entry?.objects : snapshot && objectsToChange(snapshot);
+  const only = card || onlySelected ? selectedObjects : undefined;
   const fingerprint = JSON.stringify([
     brief,
     context.materials.map((m) => [m.id, m.name, m.text, m.tables, m.image?.modelData]),
@@ -289,10 +309,16 @@ export function PresentationEdit({
       reviewHeading.current?.scrollIntoView?.({ block: 'start' });
     }
   }, [proposal]);
-  function preview(plan: EditProposal, stamp = '', combined = false, left: Omitted[] = []) {
+  function preview(
+    plan: EditProposal,
+    stamp = '',
+    combined = false,
+    { omitted: left, outside: others }: Omit<EditReading, 'proposal'> = { omitted: [] },
+  ) {
     setCombined(combined);
     setOutcome(undefined);
     setOmitted(left);
+    setOutside(others);
     setProposal(plan);
     setChosen(new Set(plan.changes.map((_, i) => i)));
     setActionSelection(new Set(plan.actions?.map((_, i) => i) || []));
@@ -329,7 +355,7 @@ export function PresentationEdit({
       }
       const raw = await ask(part, several ? partOf(part, finished[0]?.proposal) : undefined);
       if (signal.aborted) return;
-      finished.push(readEdit(raw, part));
+      finished.push(readEdit(raw, part, only));
     }
     return joinReadings(finished);
   }
@@ -473,7 +499,7 @@ export function PresentationEdit({
             ),
             fingerprint,
             false,
-            reading.omitted,
+            reading,
           );
       },
       true,
@@ -485,7 +511,8 @@ export function PresentationEdit({
     await run(
       t('生成已有页面的编辑方案', 'Generating a slide edit proposal'),
       async (signal, progress) => {
-        const clauses = parseBackgroundClauses(brief);
+        // A background, with objects selected, is theirs and not the page's.
+        const clauses = only ? undefined : parseBackgroundClauses(brief);
         const needsAll =
           clauses &&
           snapshot.scope === 'selected' &&
@@ -522,7 +549,11 @@ export function PresentationEdit({
               editParts(context, target, brief),
               finished,
               (part, note) =>
-                request(editMessages(context, part, brief, note), signal, demoEdit(part)),
+                request(
+                  editMessages(context, part, brief, note, only),
+                  signal,
+                  demoEdit(part, only),
+                ),
               signal,
               progress,
             );
@@ -533,7 +564,7 @@ export function PresentationEdit({
           setSnapshot(target);
           setNeedsRead(false);
         }
-        preview(result, fingerprint, false, reading.omitted);
+        preview(result, fingerprint, false, reading);
         setTurns([{ instruction: brief, result: JSON.stringify(result) }]);
         setInitialInstruction(brief);
         setFollowUp('');
@@ -567,7 +598,9 @@ export function PresentationEdit({
         // Unchecked changes are absent from the current draft sent to the model.
         const plan = selectedPlan();
         const current = JSON.stringify(plan);
-        const direct = localBackgroundRequest(instruction, draftView || snapshot);
+        const direct = only
+          ? undefined
+          : localBackgroundRequest(instruction, draftView || snapshot);
         if (!direct && explicitlyRead.current?.scope === 'selected' && snapshot.scope === 'all')
           throw Error(
             card
@@ -591,7 +624,7 @@ export function PresentationEdit({
                 const draft = note ? JSON.stringify(onSlides(plan, part.slides)) : current;
                 return request(
                   buildEditingFollowUp(
-                    editMessages(context, part, initialInstruction, note),
+                    editMessages(context, part, initialInstruction, note, only),
                     note ? [] : turns,
                     draft,
                     instruction,
@@ -605,7 +638,7 @@ export function PresentationEdit({
             );
         if (signal.aborted || !reading) return;
         const result = reading.proposal;
-        preview(result, fingerprint, false, reading.omitted);
+        preview(result, fingerprint, false, reading);
         setTurns((previous) =>
           appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
         );
@@ -799,80 +832,85 @@ export function PresentationEdit({
           );
         }),
     };
-  const applying: InsertBarProps | undefined = proposal &&
-    snapshot && {
-      label: t('应用改动', 'Apply changes'),
-      note:
-        selectedCount > 0 &&
-        (working
-          ? t(
-              `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
-              `Apply to ${slideWord} ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
-            )
-          : t(
-              `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
-              `Apply to ${slideWord} ${ranges.join(', ')} in the open PowerPoint presentation.`,
-            )),
-      // A card keeps one row of buttons: the backup is behind the main one's arrow.
-      secondary: (!card && backup) || undefined,
-      alternatives:
-        card && backup
-          ? [
-              {
-                kind: 'item',
-                id: 'backup',
-                label: backup.label,
-                icon: backup.icon,
-                disabled: backup.disabled,
-                onSelect: backup.onClick,
-              },
-            ]
-          : undefined,
-      menuLabel: t('更多操作', 'More actions'),
-      primary: {
-        label: t(
-          `应用所选 ${selectedCount} 项改动`,
-          `Apply ${englishCount(selectedCount, 'selected change')}`,
-        ),
-        disabled: busy || confirmed || outdated || selectedCount === 0,
-        onClick: (event) => {
-          if (confirmApply) {
-            applyFrom.current = event.currentTarget;
-            setConfirmed(true);
-          } else void apply();
-        },
-      },
-      children: confirmed && !outdated && (
-        <div className="ppt-confirm">
-          <p>
-            {actionSelection.size
+  const applying: InsertBarProps | undefined =
+    proposal &&
+    snapshot &&
+    // A proposal without changes is an answer: its summary says why.
+    keysOf(proposal).length > 0
+      ? {
+          label: t('应用改动', 'Apply changes'),
+          note:
+            selectedCount > 0 &&
+            (working
               ? t(
-                  `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
-                  `Apply ${englishCount(selectedCount, 'selected edit')} to the ${working ? 'working copy' : 'open presentation'}?`,
+                  `应用到工作副本「${working.name}.pptx」的第 ${ranges.join('、')} 页。`,
+                  `Apply to ${slideWord} ${ranges.join(', ')} in the working copy “${working.name}.pptx”.`,
                 )
               : t(
-                  `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
-                  `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
-                )}
-          </p>
-          <div className="button-row">
-            <button className="primary" disabled={busy} onClick={() => void apply()}>
-              {t('确认应用改动', 'Confirm changes')}
-            </button>
-            <button
-              className="secondary"
-              disabled={busy}
-              onClick={() => {
-                setConfirmed(false);
-                requestAnimationFrame(() => applyFrom.current?.focus());
-              }}
-            >
-              {t('返回检查', 'Back to review')}
-            </button>
-          </div>
-        </div>
-      ),
-    };
+                  `应用到当前 PowerPoint 演示稿的第 ${ranges.join('、')} 页。`,
+                  `Apply to ${slideWord} ${ranges.join(', ')} in the open PowerPoint presentation.`,
+                )),
+          // A card keeps one row of buttons: the backup is behind the main one's arrow.
+          secondary: (!card && backup) || undefined,
+          alternatives:
+            card && backup
+              ? [
+                  {
+                    kind: 'item',
+                    id: 'backup',
+                    label: backup.label,
+                    icon: backup.icon,
+                    disabled: backup.disabled,
+                    onSelect: backup.onClick,
+                  },
+                ]
+              : undefined,
+          menuLabel: t('更多操作', 'More actions'),
+          primary: {
+            label: t(
+              `应用所选 ${selectedCount} 项改动`,
+              `Apply ${englishCount(selectedCount, 'selected change')}`,
+            ),
+            disabled: busy || confirmed || outdated || selectedCount === 0,
+            onClick: (event) => {
+              if (confirmApply) {
+                applyFrom.current = event.currentTarget;
+                setConfirmed(true);
+              } else void apply();
+            },
+          },
+          children: confirmed && !outdated && (
+            <div className="ppt-confirm">
+              <p>
+                {actionSelection.size
+                  ? t(
+                      `确认应用所选 ${selectedCount} 项改动？${working ? '结果保存在工作副本中。' : '将写入当前演示稿。'}`,
+                      `Apply ${englishCount(selectedCount, 'selected edit')} to the ${working ? 'working copy' : 'open presentation'}?`,
+                    )
+                  : t(
+                      `确认修改 ${snapshot.scope === 'all' ? '整稿' : '选中页'}范围内的 ${chosen.size} 个对象${includeOrder && proposal.slideOrder ? '及页序' : ''}？应用前会再次核对页面和内容。`,
+                      `Apply changes to ${englishCount(chosen.size, 'object')} in ${snapshot.scope === 'all' ? 'the entire deck' : 'the selected slides'}${includeOrder && proposal.slideOrder ? ' and change the slide order' : ''}? The slides and content will be checked again.`,
+                    )}
+              </p>
+              <div className="button-row">
+                <button className="primary" disabled={busy} onClick={() => void apply()}>
+                  {t('确认应用改动', 'Confirm changes')}
+                </button>
+                <button
+                  className="secondary"
+                  disabled={busy}
+                  onClick={() => {
+                    setConfirmed(false);
+                    requestAnimationFrame(() => applyFrom.current?.focus());
+                  }}
+                >
+                  {t('返回检查', 'Back to review')}
+                </button>
+              </div>
+            </div>
+          ),
+        }
+      : undefined;
   const bar: InsertBarProps | undefined =
     applied && !selectedCount
       ? {
@@ -1390,6 +1428,20 @@ export function PresentationEdit({
                   />
                 )}
               </details>
+              {selectedObjects && (
+                <label className="checkbox-label ppt-only-selected">
+                  <input
+                    type="checkbox"
+                    disabled={busy}
+                    checked={onlySelected}
+                    onChange={(e) => setOnlySelected(e.target.checked)}
+                  />
+                  {t(
+                    `只改选中的 ${selectedObjects.length} 个对象`,
+                    `Change only the ${englishCount(selectedObjects.length, 'selected object')}`,
+                  )}
+                </label>
+              )}
               <label
                 className="field-label"
                 htmlFor={initialCopy ? 'generated-copy-brief' : 'ppt-edit-brief'}
@@ -1642,6 +1694,14 @@ export function PresentationEdit({
             </div>
           )}
           {!combined && <p>{proposal.summary}</p>}
+          {only && outside !== undefined && (
+            <p className="ppt-only">
+              {t(
+                `只改选中的 ${only.length} 个对象${outside ? `，没有采用对其他内容的 ${outside} 项改动` : ''}。`,
+                `Only the ${englishCount(only.length, 'selected object')}.${outside ? ` ${englishCount(outside, 'change')} to anything else ${outside === 1 ? 'was' : 'were'} left out.` : ''}`,
+              )}
+            </p>
+          )}
           <OmittedNotes omitted={omitted} snapshot={snapshot} />
           {!card &&
             (selectedCount > 0 ? (

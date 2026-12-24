@@ -322,7 +322,7 @@ describe('scoped edits and stale target protection', () => {
     expect(reorderedIds(subset, ['demo-3', 'demo-1'])).toEqual(['demo-3', 'demo-2', 'demo-1']);
   });
   it('produces actual style/replace/alignment changes, and applies them to the same slides again', async () => {
-    const bridge = createDemoPresentation(() => {}),
+    const bridge = createDemoPresentation(() => {}, 'objects'),
       snapshot = await bridge.read('selected');
     expect(styleProposal(snapshot, 'Aptos', '#28604A').changes.length).toBeGreaterThan(0);
     expect(alignProposal(snapshot, 'left').changes).toHaveLength(2);

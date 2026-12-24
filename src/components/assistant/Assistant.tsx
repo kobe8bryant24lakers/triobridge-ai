@@ -61,6 +61,7 @@ import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoComplete } from '../../office/demo';
 import { REDESIGN_LIMITS, type Redesign } from '../../presentation/redesign';
+import { objectsToChange } from '../../presentation/selected-objects';
 import { hasFigures, mayHaveFigures } from '../../presentation/text-data';
 import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
@@ -113,6 +114,7 @@ import {
   NO_CHART_DATA,
   chartSource,
   isTextReadError,
+  objectsLabel,
   readRedesign,
   readSlides,
   readSlideSource,
@@ -193,6 +195,8 @@ interface DeckEntry {
 interface SlidesEntry {
   words: string;
   snapshot: PresentationSnapshot;
+  /** The selected objects it is about; without them it is about the slides. */
+  objects?: string[];
   pasted?: Material;
 }
 /** Slides made again: their words, the slides read on Send, and text pasted with them. */
@@ -720,9 +724,15 @@ export function Assistant({
 
   /**
    * Reads what the request works on (the formula's target, pasted text, or the selection),
-   * then runs it. `words` replaces the box's text, for 换成….
+   * then runs it. `words` replaces the box's text, for 换成…, and `whole` makes a slide change
+   * about the slide whatever is selected on it, for 改整页.
    */
-  async function send(pinned?: { taskId?: string; language?: string; words?: string }) {
+  async function send(pinned?: {
+    taskId?: string;
+    language?: string;
+    words?: string;
+    whole?: boolean;
+  }) {
     if (operation.current || !ready || switchingModel) return;
     const typed = pinned?.words === undefined;
     const words = (pinned?.words ?? text).trim();
@@ -762,7 +772,7 @@ export function Assistant({
           ));
     if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
       if (routed.id === 'deck') startDeck(routed, words, typed);
-      else if (routed.id === 'slides') await startSlides(routed, words, typed);
+      else if (routed.id === 'slides') await startSlides(routed, words, typed, pinned?.whole);
       else if (routed.id === 'redesign') await startRedesign(routed, words, typed);
       else await startChart(routed, words, typed);
       return;
@@ -1432,10 +1442,11 @@ export function Assistant({
 
   /**
    * 修改选中的页: reads the slides on Send (the selected ones, or the whole deck when the words
-   * ask) and opens a proposal card from them, with pasted text as one more source. A read that
-   * fails stays on the message with 重试, and the model isn't asked.
+   * ask) and opens a proposal card from them, with pasted text as one more source. With objects
+   * selected on the slide it is about those, unless `whole`. A read that fails stays on the
+   * message with 重试, and the model isn't asked.
    */
-  async function startSlides(task: TaskSpec, words: string, typed: boolean) {
+  async function startSlides(task: TaskSpec, words: string, typed: boolean, whole = false) {
     const paste = pasted.trim() ? pasted : '';
     operation.current = true;
     setBusy('reading');
@@ -1452,10 +1463,12 @@ export function Assistant({
     }
     if (disposed.current) return;
     const slides = read;
+    const objects = slides && !whole ? objectsToChange(slides, words) : undefined;
     const id = ++ids.current;
     const entry: SlidesEntry | undefined = slides && {
       words,
       snapshot: slides,
+      ...(objects && { objects }),
       ...(paste ? { pasted: pastedSource(paste) } : {}),
     };
     freezeLive();
@@ -1475,7 +1488,7 @@ export function Assistant({
           tag: () => taskTag(tasksFor(host).find((item) => item.id === task.id) ?? task, ''),
           context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
           files: files.materials.length || undefined,
-          detail: slides && (() => slidesLabel(slides)),
+          detail: slides && (() => (objects ? objectsLabel(slides, objects) : slidesLabel(slides))),
           error,
         },
       ],
@@ -1893,6 +1906,9 @@ export function Assistant({
     slidesEntry?.snapshot.scope === 'selected' &&
     slidesEntry.snapshot.slides.length <= REDESIGN_LIMITS.slides &&
     Boolean(cardStatus?.ready || cardStatus?.written);
+  // A selection can be left from before: the same words, for the whole slide.
+  const offerSlide =
+    Boolean(slidesEntry?.objects) && Boolean(cardStatus?.ready || cardStatus?.written);
   const denseSlides = slides?.flatMap((slide, index) =>
     slide.bullets.join('').length > DENSE_SLIDE ? [index + 1] : [],
   );
@@ -2120,7 +2136,9 @@ export function Assistant({
                 {t('示例文档', 'Sample document')}
                 <select
                   disabled={active}
-                  value={demoScenario}
+                  value={
+                    host === 'powerpoint' || demoScenario !== 'objects' ? demoScenario : 'basic'
+                  }
                   title={t(
                     '切换示例会重置当前演示工作稿。',
                     'Switching examples resets the current demo draft.',
@@ -2129,6 +2147,11 @@ export function Assistant({
                 >
                   <option value="basic">{t('基础示例', 'Basic example')}</option>
                   <option value="complex">{t('复杂文档示例', 'Complex example')}</option>
+                  {host === 'powerpoint' && (
+                    <option value="objects">
+                      {t('选中三个文本框', 'Three text boxes selected')}
+                    </option>
+                  )}
                 </select>
               </label>
             )}
@@ -2335,7 +2358,7 @@ export function Assistant({
                     }
                   />
                 )}
-                {(chips.length > 0 || offerRedesign) && (
+                {(chips.length > 0 || offerSlide || offerRedesign) && (
                   <div
                     ref={chipRow}
                     className="assistant-chips"
@@ -2350,6 +2373,15 @@ export function Assistant({
                         onClick={() => void send({ taskId: 'refine', words: chip.text })}
                       />
                     ))}
+                    {offerSlide && live && (
+                      <Chip
+                        label={t('改整页', 'Change the whole slide')}
+                        disabled={active || !ready}
+                        onClick={() =>
+                          void send({ taskId: 'slides', words: live.instruction, whole: true })
+                        }
+                      />
+                    )}
                     {offerRedesign && (
                       <Chip
                         label={t('用新版式重做', 'Redesign with new layouts')}

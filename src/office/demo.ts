@@ -75,7 +75,14 @@ export function createDemoBridge(
   return {
     host,
     mode: 'demo',
-    ...(host === 'powerpoint' ? { presentation: createDemoPresentation(onWrite) } : {}),
+    ...(host === 'powerpoint'
+      ? {
+          presentation: createDemoPresentation(
+            onWrite,
+            scenario === 'objects' ? 'objects' : 'slide',
+          ),
+        }
+      : {}),
     // The demo's formulas go to B6, under the sample table.
     ...(host === 'excel'
       ? {

@@ -159,6 +159,12 @@ export interface ShapeState {
   font?: { name: string | null; size: number | null; color: string | null; bold: boolean | null };
   alignment?: string | null;
   chart?: { kind: ChartKind; data: ChartData };
+  /**
+   * The colors it is filled and outlined with: #RRGGBB, 'none', or null for a gradient, a picture
+   * or several colors. Absent when it can't have one, or PowerPoint can't say.
+   */
+  fill?: string | null;
+  line?: string | null;
 }
 export interface SlideState {
   id: string;
@@ -176,6 +182,8 @@ export interface PresentationSnapshot {
   slides: SlideState[];
   slideIds: string[];
   selectedShapeIds: string[];
+  /** Only the cursor, or a piece of its text, is selected in the one object that is. */
+  typing?: boolean;
   size: PageSize | null;
   skipped: number;
 }
@@ -200,6 +208,9 @@ export interface ShapePatch {
   fontColor?: string;
   bold?: boolean;
   alignment?: 'Left' | 'Center' | 'Right';
+  /** #RRGGBB or 'none'. */
+  fillColor?: string;
+  lineColor?: string;
   left?: number;
   top?: number;
   width?: number;

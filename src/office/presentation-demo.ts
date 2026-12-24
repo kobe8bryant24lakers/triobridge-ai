@@ -3,11 +3,15 @@ import type { PresentationAccess, PresentationSnapshot } from '../presentation/t
 import { stillApplies } from '../presentation/apply-check';
 import { reorderedIds, validateEdit } from '../presentation/editing';
 
-export function createDemoPresentation(onWrite: (text: string) => void): PresentationAccess {
+/** The slides of the browser demo. In the `objects` sample the first one's three boxes are selected. */
+export function createDemoPresentation(
+  onWrite: (text: string) => void,
+  sample: 'slide' | 'objects' = 'slide',
+): PresentationAccess {
   const initialSnapshot = (): PresentationSnapshot => ({
     scope: 'selected',
     slideIds: ['demo-1', 'demo-2', 'demo-3'],
-    selectedShapeIds: ['body-1', 'body-2', 'body-3'],
+    selectedShapeIds: sample === 'objects' ? ['body-1', 'body-2', 'body-3'] : [],
     size: { width: 960, height: 540 },
     skipped: 0,
     slides: [
@@ -32,6 +36,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
           height: 60,
           font: { name: 'Arial', size: 32, color: '#333333', bold: true },
           alignment: 'Left',
+          fill: 'none',
+          line: 'none',
         },
         ...[
           t(
@@ -57,6 +63,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
             bold: false,
           },
           alignment: 'Left',
+          fill: '#F3F6FC',
+          line: '#C9D5EE',
         })),
       ],
     })),
@@ -111,6 +119,8 @@ export function createDemoPresentation(onWrite: (text: string) => void): Present
         if (p.fontSize !== undefined) shape.font!.size = p.fontSize;
         if (p.fontColor !== undefined) shape.font!.color = p.fontColor;
         if (p.bold !== undefined) shape.font!.bold = p.bold;
+        if (p.fillColor !== undefined) shape.fill = p.fillColor;
+        if (p.lineColor !== undefined) shape.line = p.lineColor;
       }
       if (plan.slideOrder) {
         snapshot.slideIds = reorderedIds(before, plan.slideOrder);
