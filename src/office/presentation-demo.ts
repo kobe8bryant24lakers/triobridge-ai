@@ -163,6 +163,13 @@ ${JSON.stringify(plan, null, 2)}`,
         ),
       );
     },
+    copy: async (id, after) => {
+      const { slides } = current();
+      const from = slides.find((slide) => slide.id === id)!;
+      const at = after === null ? 0 : slides.findIndex((slide) => slide.id === after) + 1;
+      slides.splice(at, 0, { ...structuredClone(from), id: `demo-copy-${++made}` });
+      renumber();
+    },
     remove: async (ids) => {
       const before = [...current().slides];
       current().slides = before.filter(({ id }) => !ids.includes(id));

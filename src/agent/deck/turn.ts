@@ -147,6 +147,8 @@ function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
       return `${list(change.slideIds)} made again as ${made(change.made.slides)}`;
     case 'add':
       return `added ${made(change.made.slides)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'at the front'}`;
+    case 'copy':
+      return `copied slide ${at(change.slideId)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}`;
     case 'delete':
       return `deleted ${list(change.slideIds)}`;
     case 'move':
@@ -192,12 +194,13 @@ export class DeckTurn {
 
   constructor(options: TurnOptions) {
     this.options = options;
-    const { capabilities, remove } = options.access;
+    const { capabilities, remove, copy } = options.access;
     this.can = {
       insert: capabilities.insert,
       remove: Boolean(remove),
       reorder: capabilities.reorder,
       backgrounds: Boolean(capabilities.backgrounds),
+      copy: Boolean(copy),
     };
   }
 

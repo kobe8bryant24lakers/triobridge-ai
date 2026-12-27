@@ -23,6 +23,8 @@ public class TestSlide
     public TestLayout CustomLayout;
     public object Shapes { get { if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
+    public TestSlide Duplicate() { return Owner.Copy(this); }
+    public void MoveTo(int place) { Owner.MoveTo(this, place); }
 }
 public class TestLayout { public int Index; }
 public class TestMaster { public TestLayout[] Layouts; public TestLayouts CustomLayouts { get { return new TestLayouts { Items = Layouts }; } } }
@@ -152,6 +154,13 @@ public class TestSlides : IEnumerable
         return last - first + 1;
     }
     public void MoveTo(TestSlide slide, int place) { Items.Remove(slide); Items.Insert(place - 1, slide); }
+    // PowerPoint puts a copy right after its slide, and answers with a range of one.
+    public TestSlide Copy(TestSlide from)
+    {
+        var made = new TestSlide { SlideID = ++LastId, Owner = this, Text = from.Text, Design = from.Design, CustomLayout = from.CustomLayout };
+        Items.Insert(Items.IndexOf(from) + 1, made);
+        return made;
+    }
 }
 public class TestPageSetup
 {
@@ -1097,6 +1106,29 @@ internal class WindowsOfficeTests
         }
         finally { Directory.Delete(folder, true); }
         Console.WriteLine("Windows PowerPoint removal: 6 scenarios passed.");
+        CopyScenarios(deck, order);
+    }
+    static void CopyScenarios(Func<TestApplication> deck, Func<TestApplication, string> order)
+    {
+        var guard = Json.DeserializeObject("{\"name\":\"Synthetic.pptx\",\"window\":\"Synthetic.pptx\"}");
+        Action<TestApplication, string, object> copy = (a, id, after) => Call(a, "duplicate",
+            new Dictionary<string, object> { { "guard", guard }, { "id", id }, { "after", after } });
+        var app = deck();
+        copy(app, "257", "257");
+        Check(order(app) == "256 257 257 258 259", "A copy goes right after its slide: " + order(app));
+        Check(app.ActivePresentation.Slides.Items[2].SlideID == 501, "The second of the two is the copy.");
+        copy(app, "256", "259");
+        copy(app, "259", null);
+        Check(order(app) == "259 256 257 257 258 259 256", "Copies go where they are to: " + order(app));
+        foreach (var wrong in new[] { new[] { "999", null }, new[] { "256", "999" } })
+        {
+            string error = null;
+            try { copy(app, wrong[0], wrong[1]); }
+            catch (InvalidOperationException e) { error = e.Message; }
+            Check(error == "目标页面已经删除，请重新读取。" && app.ActivePresentation.Slides.Count == 7,
+                  "A slide that is gone must be said: " + error);
+        }
+        Console.WriteLine("Windows PowerPoint copies: 5 scenarios passed.");
     }
     static void FrontScenario()
     {

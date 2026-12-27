@@ -58,7 +58,7 @@ final class PageWindow: NSObject {
         "office": [
             "release", "selection", "target", "presentation", "presentationOverview",
             "presentationSlides", "presentationDetails", "presentationCopy", "presentationTarget",
-            "write", "edit", "create", "append", "remove", "restore",
+            "write", "edit", "create", "append", "duplicate", "remove", "restore",
         ],
         "app": ["state", "check", "daily", "install"],
     ]

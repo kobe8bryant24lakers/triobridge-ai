@@ -583,6 +583,40 @@ async function applyEdits(
   };
 }
 
+/**
+ * Puts a slide's own file after `after`, or at the front. It takes the design that is there, unless
+ * the slide has another one, which comes along: it would look different without.
+ */
+function queueSlide(
+  ctx: PowerPoint.RequestContext,
+  file: string,
+  master: string,
+  after: { id: string; master: string } | undefined,
+  all: { master: string }[],
+) {
+  const same = (after ? [after] : all).every((one) => one.master === master);
+  const { useDestinationTheme, keepSourceFormatting } = PowerPoint.InsertSlideFormatting;
+  ctx.presentation.insertSlidesFromBase64(file, {
+    formatting: same ? useDestinationTheme : keepSourceFormatting,
+    ...(after && { targetSlideId: after.id }),
+  });
+}
+
+/** An exact copy of a slide after another one, or at the front with null. */
+const copySlide = (id: string, afterSlideId: string | null) =>
+  PowerPoint.run(async (ctx) => {
+    const { slides } = ctx.presentation;
+    slides.load('items/id,items/slideMaster/id');
+    const file = slides.getItem(id).exportAsBase64();
+    await ctx.sync();
+    const all = slides.items.map((slide) => ({ id: slide.id, master: slide.slideMaster.id }));
+    const { master } = all.find((slide) => slide.id === id)!;
+    const after = all.find((slide) => slide.id === afterSlideId);
+    if (afterSlideId !== null && !after) throw new Error('目标页面已经删除，请重新读取。');
+    queueSlide(ctx, file.value, master, after, all);
+    await ctx.sync();
+  });
+
 /** Takes slides out after keeping a file of each, from which they can be put back. */
 async function removeSlides(ids: string[]) {
   const order = await PowerPoint.run(async (ctx) => {
@@ -606,15 +640,12 @@ async function removeSlides(ids: string[]) {
       for (const [at, { id, master, file }] of order.entries()) {
         if (!file) continue;
         // After the nearest slide before it that is still there, or at the front.
-        const before = order.slice(0, at).reverse();
-        const after = before.find((one) => there.includes(renamed[one.id] ?? one.id));
-        // In a design of its own it would bring that along a second time.
-        const same = (after ? [after] : order).every((one) => one.master === master);
-        const { useDestinationTheme, keepSourceFormatting } = PowerPoint.InsertSlideFormatting;
-        ctx.presentation.insertSlidesFromBase64(file, {
-          formatting: same ? useDestinationTheme : keepSourceFormatting,
-          ...(after && { targetSlideId: renamed[after.id] ?? after.id }),
-        });
+        const before = order
+          .slice(0, at)
+          .reverse()
+          .map((one) => ({ ...one, id: renamed[one.id] ?? one.id }));
+        const after = before.find((one) => there.includes(one.id));
+        queueSlide(ctx, file, master, after, order);
         await ctx.sync();
         slides.load('items/id');
         await ctx.sync();
@@ -694,7 +725,7 @@ export function createPresentationAccess(): PresentationAccess {
     },
     prepareInsert: (position) => PowerPoint.run((ctx) => loadInsertTarget(ctx, position)),
     apply: applyEdits,
-    ...(supports('1.8') && { remove: removeSlides }),
+    ...(supports('1.8') && { copy: copySlide, remove: removeSlides }),
     create: async (base64) => {
       await PowerPoint.createPresentation(base64);
     },

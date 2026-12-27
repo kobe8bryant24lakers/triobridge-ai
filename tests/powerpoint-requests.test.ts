@@ -308,7 +308,13 @@ describe.each([
     if (one.builder) expect(turn.state.builder).toMatchObject(one.builder);
     one.check?.(deck);
     // Every operation and layout in the answers is one that the model is told about.
-    const rules = deckRules({ insert: true, remove: true, reorder: true, backgrounds: true });
+    const rules = deckRules({
+      insert: true,
+      remove: true,
+      reorder: true,
+      backgrounds: true,
+      copy: true,
+    });
     for (const change of (one.answer as { changes: { op: string; as?: { layout: string }[] }[] })
       .changes) {
       expect(rules).toContain(`"op":"${change.op}"`);

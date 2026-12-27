@@ -246,6 +246,19 @@ export function createOfficeSession(
         const read = await readQuickly();
         return { ...bindPresentation({ ...read, quick: true }), selected: read.selected };
       }
+      if (action === 'duplicate' && host === 'powerpoint') {
+        const { id, after } = data;
+        const from = presentations.find((one) => one.id === data.documentId);
+        const known = (one) => typeof one === 'string' && /^\d{1,12}$/.test(one);
+        if (!from || !known(id) || (after !== null && !known(after)))
+          throw Error('要复制的页面无效。');
+        await office('duplicate', {
+          guard: from.guard,
+          id: latest(id),
+          after: after === null ? null : latest(after),
+        });
+        return;
+      }
       if (action === 'remove' && host === 'powerpoint') {
         const { ids } = data;
         const from = presentations.find((one) => one.id === data.documentId);

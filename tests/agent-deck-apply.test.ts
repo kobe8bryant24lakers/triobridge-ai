@@ -11,7 +11,7 @@ vi.mock('../src/presentation/render', async (original) => ({
 }));
 
 const NONE = { materials: [], includeImages: false };
-const CAN = { insert: true, remove: true, reorder: true, backgrounds: true };
+const CAN = { insert: true, remove: true, reorder: true, backgrounds: true, copy: true };
 const start = () =>
   fakeDeck(
     deckOf([
@@ -96,6 +96,74 @@ describe('doing and undoing', () => {
     await editor.undo(applied.undo);
     expect(texts(deck)[1]).toBe('Two | Costs fell');
     expect(deck.now.slides).toHaveLength(3);
+  });
+
+  it('what goes to one place comes there in the order it was asked for', async () => {
+    const deck = start();
+    const { editor, applied } = await make(deck, [
+      { op: 'rebuild', slides: [2], as: [{ ...risks, notes: 'Costs fell' }] },
+      { op: 'add', after: 2, as: [{ ...risks, title: 'First' }] },
+      { op: 'add', after: 2, as: [{ ...risks, title: 'Second' }] },
+      { op: 'add', after: 0, as: [{ ...risks, title: 'Cover' }] },
+      { op: 'add', after: 0, as: [{ ...risks, title: 'Agenda' }] },
+    ]);
+    expect(deck.now.slideIds).toEqual(['new-4', 'new-5', 's1', 'new-1', 'new-2', 'new-3', 's3']);
+    await editor.undo(applied.undo);
+    expect(texts(deck).map((one) => one.split(' ')[0])).toEqual(['One', 'Two', 'Three']);
+  });
+
+  it('copies a slide before it changes it, and undo takes the copy out', async () => {
+    const deck = start();
+    const { editor, applied } = await make(deck, [
+      { op: 'set', slide: 2, object: '3', text: 'Costs rose' },
+      { op: 'duplicate', slide: 2 },
+      { op: 'duplicate', slides: [1, 2], after: 3 },
+      { op: 'add', after: 2, as: [risks] },
+    ]);
+    expect(texts(deck)).toEqual([
+      'One | Revenue rose',
+      'Two | Costs rose',
+      'Two | Costs fell',
+      'new-4',
+      'Three | Open a store',
+      'One | Revenue rose',
+      'Two | Costs fell',
+    ]);
+    expect(applied.left).toEqual([]);
+    expect(await editor.undo(applied.undo)).toEqual({ left: 0 });
+    expect(texts(deck)).toEqual(['One | Revenue rose', 'Two | Costs fell', 'Three | Open a store']);
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('knows a slide that was made again when others are moved after it, or it is moved', async () => {
+    const after = start();
+    await make(after, [
+      { op: 'rebuild', slides: [2], as: [{ ...risks, notes: 'Costs fell' }] },
+      { op: 'move', slides: [1], after: 2 },
+    ]);
+    expect(after.now.slideIds).toEqual(['new-1', 's1', 's3']);
+    const moved = start();
+    await make(moved, [
+      { op: 'rebuild', slides: [3], as: [{ ...risks, notes: 'Open a store' }, risks] },
+      { op: 'move', slides: [3], after: 0 },
+    ]);
+    expect(moved.now.slideIds).toEqual(['new-1', 'new-2', 's1', 's2']);
+  });
+
+  it('moves a slide to where the one it was to follow has gone', async () => {
+    const deck = start();
+    await make(deck, [
+      { op: 'delete', slides: [2] },
+      { op: 'move', slides: [1], after: 2 },
+      { op: 'move', slides: [3], after: 2 },
+    ]);
+    expect(deck.now.slideIds).toEqual(['s1', 's3']);
+    const front = start();
+    await make(front, [
+      { op: 'delete', slides: [1] },
+      { op: 'move', slides: [3], after: 1 },
+    ]);
+    expect(front.now.slideIds).toEqual(['s3', 's2']);
   });
 
   it('moves and deletes, and undoes both in the right order', async () => {

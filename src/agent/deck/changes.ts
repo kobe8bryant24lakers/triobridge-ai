@@ -35,6 +35,8 @@ export type DeckChange = { id: string } & (
   | { kind: 'rebuild'; slideIds: string[]; keep: boolean; made: NewSlides }
   /** New slides after one, or at the front. */
   | { kind: 'add'; afterId?: string; made: NewSlides }
+  /** An exact copy of a slide as it was read, after one, or at the front. */
+  | { kind: 'copy'; slideId: string; afterId?: string }
   | { kind: 'delete'; slideIds: string[] }
   | { kind: 'move'; slideIds: string[]; afterId?: string }
 );
@@ -44,6 +46,7 @@ export interface DeckAbilities {
   remove: boolean;
   reorder: boolean;
   backgrounds: boolean;
+  copy: boolean;
 }
 /** The objects a request is about, when some are selected: nothing else changes. */
 export interface Only {
@@ -344,6 +347,23 @@ export function resolveChanges(
         ...(anchor && { afterId: anchor.id }),
         made: newSlides(op.as ?? op.slides, lookAt(read, after - 1)),
       });
+    },
+    duplicate(op) {
+      if (!can.copy) throw new Error('slides can’t be copied here; say so');
+      if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
+      const anchor =
+        op.after === undefined || op.after === null
+          ? undefined
+          : Number(op.after) === 0
+            ? null
+            : slideAt(op.after);
+      for (const slide of slidesOf(op.slides ?? op.slide))
+        whole.push({
+          id: id(),
+          kind: 'copy',
+          slideId: slide.id,
+          ...(anchor !== null && { afterId: (anchor ?? slide).id }),
+        });
     },
     delete(op) {
       if (!can.remove) throw new Error('slides can’t be deleted here; say so');

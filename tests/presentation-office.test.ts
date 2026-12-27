@@ -518,6 +518,21 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     // In the design of the slide before it, it would look different.
     expect(host.writes).toEqual(['delete b', 'insert file of b']);
   });
+  it('copies a slide exactly, to a place of its own', async () => {
+    const host = office();
+    const read = await host.access.read('all');
+    await host.access.copy!('b', 'b', read);
+    expect(host.writes).toEqual(['insert file of b, in the design there']);
+    expect(host.slides.map((s) => s.id)).toEqual(['a', 'b', 'inserted0', 'c']);
+    await host.access.copy!('b', null, read);
+    expect(host.slides.map((s) => s.id)).toEqual(['inserted1', 'a', 'b', 'inserted0', 'c']);
+    // Beside a slide of another design it brings its own along.
+    host.slides.find((s) => s.id === 'b')!.slideMaster.id = 'other';
+    await host.access.copy!('b', 'c', read);
+    expect(host.writes.slice(-1)).toEqual(['insert file of b']);
+    await expect(host.access.copy!('gone', 'a', read)).rejects.toThrow();
+    expect(host.slides).toHaveLength(6);
+  });
   it('takes nothing out that it couldn’t put back', async () => {
     const host = office();
     host.unexportable('b');

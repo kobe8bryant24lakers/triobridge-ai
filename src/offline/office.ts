@@ -234,6 +234,9 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
               ...(afterSlideId !== undefined && { afterSlideId }),
             });
           },
+          async copy(id, after, read) {
+            await call('duplicate', { documentId: slideTokens.get(read)?.documentId, id, after });
+          },
           async remove(ids, read) {
             const { token } = await call<{ token: string }>('remove', {
               documentId: slideTokens.get(read)?.documentId,

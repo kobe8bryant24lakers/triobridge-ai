@@ -681,6 +681,11 @@ internal class Office
         Same(q["guard"], guard);
         if (op == "presentationDetails")
             return Details(doc, A(q["ids"]).Select(S).ToList());
+        if (op == "duplicate")
+        {
+            CopySlide(app, doc, S(q["id"]), q["after"] == null ? null : S(q["after"]));
+            return null;
+        }
         if (op == "remove")
             return Remove(app, doc, A(q["ids"]).Select(S).ToList(), S(q["folder"]));
         if (op == "restore")
@@ -824,6 +829,17 @@ internal class Office
     }
     // Takes slides out. First a copy of the presentation is kept, so that Undo can bring them back:
     // without one, nothing is deleted.
+    // An exact copy of a slide, after another one or at the front.
+    static void CopySlide(dynamic app, dynamic doc, string id, string after)
+    {
+        List<string> order = SlideIds(doc);
+        Check(order.Contains(id) && (after == null || order.Contains(after)), SlideDeleted);
+        app.StartNewUndoEntry();
+        string made = S(doc.Slides.FindBySlideID(I(id)).Duplicate().SlideID);
+        order.Insert(after == null ? 0 : order.IndexOf(after) + 1, made);
+        doc.Slides.FindBySlideID(I(made)).MoveTo(order.IndexOf(made) + 1);
+        Same(order, SlideIds(doc), "插入后的页数或位置核对未通过。");
+    }
     static object Remove(dynamic app, dynamic doc, List<string> ids, string folder)
     {
         List<string> order = SlideIds(doc);

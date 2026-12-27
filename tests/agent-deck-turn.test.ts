@@ -133,6 +133,27 @@ describe('a turn', () => {
     expect(deck.now.slides[2].shapes[1].text).toBe('New store');
   });
 
+  it('copies a slide, and changes the copy once it is there', async () => {
+    const { state, said, deck, turn } = await run('Make a version of slide 1 for Berlin', [
+      { say: 'First a copy.', changes: [{ op: 'duplicate', slide: 1 }], more: 'the copy' },
+      (messages) => {
+        // The copy has a number and objects of its own by now.
+        expect(JSON.stringify(messages.slice(-1)[0].content)).toContain('4 slides');
+        return { say: 'Slide 2 is the version for Berlin.', changes: [set(2, 'Berlin rose 12%')] };
+      },
+    ]);
+    expect(said(1)).toContain('copied slide 1 after slide 1');
+    expect(state.issues).toEqual([]);
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
+      'Revenue rose 12%',
+      'Berlin rose 12%',
+      'Costs fell',
+      'Open a store',
+    ]);
+    await turn.undo();
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+  });
+
   it('sends back what can’t be made, before anything is applied', async () => {
     const { state, asked, deck } = await run('Bigger', [
       {

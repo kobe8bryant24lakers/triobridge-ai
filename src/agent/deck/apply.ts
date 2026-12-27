@@ -75,16 +75,28 @@ export function createDeckEditor(access: PresentationAccess) {
 
   async function insert(
     { slides, context, theme }: NewSlides,
-    after: string | null | undefined,
+    /** The slide they go after, of those there are now. */
+    after: (slideIds: string[]) => string | null | undefined,
     read: PresentationSnapshot,
   ) {
     const target = await access.prepareInsert();
     sameAs(read, target);
     const deck = { title: slides[0].title, slides };
     const base64 = await renderDeck(deck, context, theme, target.size ?? WIDE);
-    await access.insert(base64, slides.length, target, after === null ? null : after && now(after));
+    await access.insert(base64, slides.length, target, after(target.slideIds));
     const { slideIds } = await access.prepareInsert();
     return slideIds.filter((id) => !target.slideIds.includes(id));
+  }
+  /** A copy of a slide as it is now, after the one that `after` finds. Returns its ID. */
+  async function copyOf(
+    id: string,
+    after: (slideIds: string[]) => string | null,
+    read: PresentationSnapshot,
+  ) {
+    const { slideIds: there } = await access.prepareInsert();
+    await access.copy!(now(id), after(there), read);
+    const { slideIds } = await access.prepareInsert();
+    return slideIds.filter((one) => !there.includes(one));
   }
   async function takeOut(ids: string[], read: PresentationSnapshot): Promise<Undo> {
     const restore = await access.remove!(ids.map(now), read);
@@ -169,7 +181,10 @@ export function createDeckEditor(access: PresentationAccess) {
   }
 
   return {
-    /** Makes `changes`, in this order: what is there, new and rebuilt slides, deletions, moves. */
+    /**
+     * Makes `changes`, in this order: copies of slides as they are, changes to what is there, new
+     * and rebuilt slides, deletions, moves.
+     */
     async apply(
       read: DeckRead,
       changes: DeckChange[],
@@ -187,10 +202,38 @@ export function createDeckEditor(access: PresentationAccess) {
           : [],
       );
       const { snapshot } = read;
+      // What was put after a slide so far, or at the front under '': what goes to the same place
+      // follows it. And the slides that took the place of one that was made again.
+      const behind = new Map<string, string>();
+      const again = new Map<string, string[]>();
+      const put = (after: string | undefined, ids: string[]) =>
+        behind.set(after ?? '', ids[ids.length - 1]);
+      /**
+       * Which of the slides there are now something meant for after slide `id` goes after. When
+       * that one is gone it is the nearest before it, and null is the front.
+       */
+      function place(id: string | undefined, there: string[]): string | null {
+        const earlier = snapshot.slideIds.slice(0, snapshot.slideIds.indexOf(id ?? '') + 1);
+        const known = [
+          ...earlier.reverse().flatMap((one) => [behind.get(one), now(one)]),
+          behind.get(''),
+        ];
+        return known.find((one) => one !== undefined && there.includes(one)) ?? null;
+      }
       // The deck after the changes, when PowerPoint has said it with them and nothing else moved.
       let after: PresentationSnapshot | undefined;
       const steps: { ids: string[]; run: () => Promise<void> }[] = [];
       const step = (ids: string[], run: () => Promise<void>) => steps.push({ ids, run });
+      for (const one of changes)
+        if (one.kind === 'copy')
+          step([one.id], async () => {
+            progress('copy', one);
+            const ids = await copyOf(one.slideId, (there) => place(one.afterId, there), snapshot);
+            made[one.id] = ids;
+            undo.unshift(...withoutNew(ids, snapshot));
+            put(one.afterId, ids);
+          });
+      const copied = steps.length > 0;
       const inPlace = changes.filter(({ kind }) => kind === 'edit' || kind === 'background');
       if (inPlace.length)
         step(
@@ -198,8 +241,12 @@ export function createDeckEditor(access: PresentationAccess) {
           async () => {
             progress('edit');
             const ids = fills.map(({ slideId }) => slideId);
+            // With a copy in it, the deck isn't the one that was read any more.
+            const deck = copied
+              ? await current(snapshot, [...patches.map(({ slideId }) => slideId), ...ids])
+              : snapshot;
             try {
-              const result = await access.apply(snapshot, {
+              const result = await access.apply(deck, {
                 summary: '-',
                 changes: patches,
                 ...(fills.length && { actions: fills }),
@@ -230,18 +277,26 @@ export function createDeckEditor(access: PresentationAccess) {
         if (one.kind === 'add' || one.kind === 'rebuild')
           step([one.id], async () => {
             progress(one.kind, one);
-            const place = one.kind === 'add' ? (one.afterId ?? null) : one.slideIds.slice(-1)[0];
             const ids = await insert(
               one.made,
-              snapshot.slides.length ? place : undefined,
+              (there) => {
+                if (!there.length) return undefined;
+                // What is made again comes right after the old one, before anything added there.
+                return one.kind === 'add'
+                  ? place(one.afterId, there)
+                  : now(one.slideIds.slice(-1)[0]);
+              },
               snapshot,
             );
             made[one.id] = ids;
             undo.unshift(...withoutNew(ids, snapshot));
-            if (one.kind !== 'rebuild' || one.keep) return;
+            if (one.kind === 'add') return void put(one.afterId, ids);
+            for (const id of one.slideIds) if (!behind.has(id)) put(id, ids);
+            if (one.keep) return;
             const changed = await changedSince(snapshot, one.slideIds);
             kept.push(...changed);
             const old = one.slideIds.filter((id) => !changed.includes(id));
+            for (const id of old) again.set(id, ids);
             if (old.length) undo.unshift(await takeOut(old, snapshot));
           });
       for (const one of changes)
@@ -255,12 +310,17 @@ export function createDeckEditor(access: PresentationAccess) {
           step([one.id], async () => {
             progress('move', one);
             const deck = await current(snapshot);
-            const moved = one.slideIds.map(now).filter((id) => deck.slideIds.includes(id));
-            const rest = deck.slideIds.filter((id) => !moved.includes(id));
-            const at = one.afterId ? rest.indexOf(now(one.afterId)) + 1 : 0;
+            const meant = new Set(one.slideIds.flatMap((id) => again.get(id) ?? [now(id)]));
+            const moved = [...meant].filter((id) => deck.slideIds.includes(id));
+            if (!moved.length) return;
+            const rest = deck.slideIds.filter((id) => !meant.has(id));
+            const to = place(one.afterId, rest);
+            const at = to === null ? 0 : rest.indexOf(to) + 1;
             const slideOrder = [...rest.slice(0, at), ...moved, ...rest.slice(at)];
             await access.apply(deck, { summary: '-', changes: [], slideOrder });
             undo.unshift(oldOrder(deck));
+            for (const [after, id] of behind) if (meant.has(id)) behind.delete(after);
+            put(one.afterId, moved);
           });
       let stopped = false;
       let failed: unknown;

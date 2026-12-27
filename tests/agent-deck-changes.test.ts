@@ -5,7 +5,7 @@ import type { MaterialContext } from '../src/presentation/types';
 import { readOf, shape, title } from './helpers/deck';
 
 const NONE: MaterialContext = { materials: [], includeImages: false };
-const ALL = { remove: true, reorder: true, insert: true, backgrounds: true };
+const ALL = { remove: true, reorder: true, insert: true, backgrounds: true, copy: true };
 const read = () =>
   readOf([
     [title('Quarter three'), shape('3', { text: 'The client paid. Client visits rose 12%.' })],
@@ -214,6 +214,23 @@ describe('slides', () => {
       { ...ALL, remove: false, reorder: false },
     );
     expect(refused).toHaveLength(2);
+  });
+
+  it('copies slides as they are, each after itself unless told otherwise', () => {
+    const { changes } = resolve([
+      { op: 'duplicate', slide: 2 },
+      { op: 'duplicate', slides: [1, 3], after: 3 },
+      { op: 'duplicate', slide: 3, after: 0 },
+    ]);
+    expect(changes.map(({ id: _id, ...one }) => one)).toEqual([
+      { kind: 'copy', slideId: 's2', afterId: 's2' },
+      { kind: 'copy', slideId: 's1', afterId: 's3' },
+      { kind: 'copy', slideId: 's3', afterId: 's3' },
+      { kind: 'copy', slideId: 's3' },
+    ]);
+    expect(resolve([{ op: 'duplicate' }]).refused[0]).toContain('name the slides');
+    const { refused } = resolve([{ op: 'duplicate', slide: 2 }], read(), { ...ALL, copy: false });
+    expect(refused[0]).toContain('can’t be copied');
   });
 
   it('hands a whole new deck to the deck builder', () => {

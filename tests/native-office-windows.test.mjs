@@ -36,6 +36,7 @@ test(
       const output = execFileSync(executable, { encoding: 'utf8', timeout: 30000 });
       assert.match(output, /Windows PowerPoint insertion: 9 scenarios passed/);
       assert.match(output, /Windows PowerPoint removal: 6 scenarios passed/);
+      assert.match(output, /Windows PowerPoint copies: 5 scenarios passed/);
       assert.match(output, /Windows PowerPoint insertion at the front passed/);
       assert.match(output, /Windows PowerPoint selected insertion: 4 scenarios passed/);
       assert.match(output, /Windows PowerPoint existing-slide theme passed/);

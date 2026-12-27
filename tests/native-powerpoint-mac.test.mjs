@@ -1130,6 +1130,27 @@ test('Mac PowerPoint deletes nothing it can’t keep a copy of', () => {
   );
 });
 
+test('Mac PowerPoint copies a slide to where it belongs, and gives the clipboard back', () => {
+  const mac = macWithClipboard();
+  mac.call('duplicate', { id: '2', after: '2' });
+  assert.deepEqual(mac.log, ['copy 2', 'paste 2 as 101', 'move 101 before 3']);
+  assert.deepEqual(mac.ids(), [1, 2, 101, 3, 4]);
+  mac.call('duplicate', { id: '4', after: null });
+  assert.deepEqual(mac.ids(), [102, 1, 2, 101, 3, 4]);
+  // At the end it is where it was pasted.
+  mac.log.length = 0;
+  mac.call('duplicate', { id: '1', after: '4' });
+  assert.deepEqual(mac.log, ['copy 1', 'paste 1 as 103']);
+  assert.equal(mac.clipboard(), 'what the person copied');
+  assert.throws(() => mac.call('duplicate', { id: '9', after: null }), /目标页面已经删除/);
+  assert.throws(() => mac.call('duplicate', { id: '1', after: '9' }), /目标页面已经删除/);
+  assert.throws(
+    () => mac.call('duplicate', { guard: ['other.pptx', ''], id: '1', after: null }),
+    /已发生变化/,
+  );
+  assert.equal(mac.ids().length, 7);
+});
+
 test('Mac PowerPoint puts slides in a new order, and changes them where they are then', () => {
   const mac = macWithClipboard();
   const read = mac.call('presentation', { scope: 'all', guard: undefined });

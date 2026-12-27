@@ -105,6 +105,21 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
         made: change.made,
       });
     }
+    if (change.kind === 'copy') {
+      const [from, after] = [at(change.slideId), change.afterId && at(change.afterId)];
+      lines.push({
+        ...line,
+        text: !after
+          ? t(`复制第 ${from} 页到最前面`, `A copy of slide ${from} at the front`)
+          : after === from
+            ? t(`复制第 ${from} 页`, `A copy of slide ${from} after it`)
+            : t(
+                `复制第 ${from} 页到第 ${after} 页后`,
+                `A copy of slide ${from} after slide ${after}`,
+              ),
+        slideId: change.slideId,
+      });
+    }
     if (change.kind === 'delete')
       lines.push({
         ...line,
@@ -128,7 +143,8 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
   const place = (change: DeckChange) => {
     if (change.kind === 'edit') return at(change.patch.slideId);
     if (change.kind === 'background') return at(change.slideId);
-    if (change.kind === 'add') return change.afterId ? at(change.afterId) + 0.5 : 0;
+    if (change.kind === 'add' || change.kind === 'copy')
+      return change.afterId ? at(change.afterId) + 0.5 : 0;
     return at(change.slideIds[0]);
   };
   const places = new Map(changes.map((change) => [change.id, place(change)]));
@@ -179,6 +195,7 @@ export function phaseLabel(
           `正在插入 ${change.made.slides.length} 页`,
           `Adding ${change.made.slides.length} slide${change.made.slides.length > 1 ? 's' : ''}`,
         );
+      if (change?.kind === 'copy') return t('正在复制页面', 'Copying a slide');
       if (change?.kind === 'delete') return t('正在删除页面', 'Deleting slides');
       if (change?.kind === 'move') return t('正在移动页面', 'Moving slides');
       return t('正在修改', 'Making the changes');

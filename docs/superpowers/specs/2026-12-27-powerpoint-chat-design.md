@@ -38,7 +38,8 @@ Slides are named by number and objects by the short id in the map.
 | `replace` | Words, everywhere they occur, keeping their formatting |
 | `rebuild` | Slides made again from their content with a layout of ours, in the deck's own look, in place of the old ones. Refused where pictures, charts, media or notes would be lost |
 | `add` | New slides after a number, in the deck's look |
-| `delete`, `move`, `duplicate` | Slides |
+| `delete`, `move` | Slides |
+| `duplicate` | An exact copy of a slide, with its pictures, animations and notes, made before the other changes of the same answer. The model changes the copy in its next answer, when it has a number |
 | `background` | Of some slides or all |
 | `deck` | A whole new deck: handed to the deck builder, with its plan and design in Ask first |
 
@@ -53,6 +54,7 @@ Each step notes how to go back: the old values of what was set, the new slides t
 | | Pane (Office.js) | Window on Windows | Window on a Mac |
 | --- | --- | --- | --- |
 | Delete slides | `delete`, 1.2 | `Slide.Delete` | `delete` |
+| Copy a slide | `exportAsBase64` and back in, 1.8 | `Duplicate`, then `MoveTo` | copied and pasted at the end, then moved |
 | Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package on the clipboard, which gets its old content back |
 | Put them back | `insertSlidesFromBase64`, in the deck's own design | `InsertFromFile`, then its layout | pasted, then moved |
 | Move | `moveTo`, 1.8 | `MoveTo` | AppleScript `move … to before …`, only upwards |

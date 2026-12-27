@@ -148,12 +148,17 @@ export function tellIssue(
   };
 }
 
-/** The deck as it will be once the edits among `changes` are made. */
+/** The deck as it will be once the copies and the edits among `changes` are made. */
 export function afterChanges(
   snapshot: PresentationSnapshot,
   changes: DeckChange[],
 ): PresentationSnapshot {
   const next = structuredClone(snapshot);
+  for (const { id, ...change } of changes)
+    if (change.kind === 'copy') {
+      const slide = snapshot.slides.find((one) => one.id === change.slideId);
+      if (slide) next.slides.push({ ...structuredClone(slide), id });
+    }
   for (const change of changes) {
     if (change.kind === 'background') {
       const slide = next.slides.find(({ id }) => id === change.slideId);

@@ -614,6 +614,28 @@ function pastePowerPointSlides(app, q) {
     }
   });
 }
+// An exact copy of a slide, pasted at the end as new slides are, then moved after the slide q.after,
+// or to the front without one.
+function pptCopy(app, q) {
+  const dest = pptNamed(app, q.guard),
+    order = pptSlideIds(dest),
+    at = q.after === null ? 0 : order.indexOf(q.after) + 1;
+  if (!order.includes(q.id) || (q.after !== null && !at)) fail(SLIDE_DELETED);
+  withClipboard((clipboard) => {
+    clipboard.check();
+    app.copyObject(dest.slides[order.indexOf(q.id)]);
+    clipboard.mine();
+    const made = pptPaste(app, dest, order);
+    try {
+      pptOrder(dest, q.guard[0], order.slice(0, at).concat(made, order.slice(at)));
+    } catch (e) {
+      // It isn't where it was asked for, so it goes again.
+      const index = pptSlideIds(dest).indexOf(made);
+      if (index >= 0) app.delete(dest.slides[index]);
+      throw e;
+    }
+  });
+}
 // A copied slide is on the clipboard as a package too, which can be pasted later on. PowerPoint's
 // other types are pictures, or handles that stop working. Says which type it has.
 function pptKeepCopy(board, path) {
@@ -1023,6 +1045,7 @@ function powerpoint(a, q) {
   }
   if (q.op === 'presentation')
     return pptSnapshot(a, q.scope, { reviewed: q.ids, guard: q.guard, lean: q.lean });
+  if (q.op === 'duplicate') return pptCopy(a, q);
   if (q.op === 'remove') return pptRemove(a, q);
   if (q.op === 'restore') return pptRestore(a, q);
   if (q.op === 'presentationCopy') {

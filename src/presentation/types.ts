@@ -293,6 +293,12 @@ export interface PresentationAccess {
     target: PresentationInsertTarget,
     afterSlideId?: string | null,
   ) => Promise<void>;
+  /** Puts an exact copy of a slide after another one, or at the front with null. */
+  copy?: (
+    slideId: string,
+    afterSlideId: string | null,
+    read: PresentationSnapshot,
+  ) => Promise<void>;
   /**
    * Takes slides out of the presentation `read` is of. What it returns puts them back where they
    * were, and says which IDs they have then.

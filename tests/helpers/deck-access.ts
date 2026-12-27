@@ -117,6 +117,14 @@ export function fakeDeck(
         `insert ${count} ${afterSlideId ? `after ${afterSlideId}` : afterSlideId === null ? 'first' : 'last'}`,
       );
     },
+    async copy(slideId, afterSlideId) {
+      const from = deck.now.slides.find(({ id }) => id === slideId)!;
+      const at = afterSlideId === null ? 0 : deck.now.slideIds.indexOf(afterSlideId) + 1;
+      if (!from || (afterSlideId !== null && !at)) throw new Error('No such slide.');
+      deck.now.slides.splice(at, 0, { ...structuredClone(from), id: `copy-${++last}` });
+      renumber();
+      log.push(`copy ${slideId} ${afterSlideId ? `after ${afterSlideId}` : 'first'}`);
+    },
     async remove(ids) {
       const before = [...deck.now.slideIds];
       const gone = deck.now.slides.filter(({ id }) => ids.includes(id));

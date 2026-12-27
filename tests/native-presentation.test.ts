@@ -342,6 +342,27 @@ describe('the assistant’s work on a whole deck in the window', () => {
     expect(access.capabilities.reorder).toBe(true);
   });
 
+  it('copies a slide of the presentation that was read', async () => {
+    const snapshot = quick();
+    const { access, office } = windowed({
+      presentation: { token: 'read', documentId: 'deck', snapshot },
+      duplicate: null,
+    });
+    const read = await access.read('all');
+    await access.copy!('1', '2', read);
+    expect(office).toHaveBeenLastCalledWith('duplicate', {
+      documentId: 'deck',
+      id: '1',
+      after: '2',
+    });
+    await access.copy!('1', null, read);
+    expect(office).toHaveBeenLastCalledWith('duplicate', {
+      documentId: 'deck',
+      id: '1',
+      after: null,
+    });
+  });
+
   it('puts slides at the front, which isn’t the end', async () => {
     const target = { slideIds: ['1'], size: null };
     const { access, office } = windowed({

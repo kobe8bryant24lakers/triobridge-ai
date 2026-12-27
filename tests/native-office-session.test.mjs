@@ -852,6 +852,7 @@ function removing({ fail } = {}) {
       ids = ids.filter((id) => !q.ids.includes(id));
       return { order, kept: q.ids.map((id) => ({ id, type: 'slides' })) };
     }
+    if (q.op === 'duplicate') return null;
     if (q.op === 'restore') {
       const made = {};
       for (const { id, after } of q.slides) {
@@ -919,6 +920,33 @@ test('nothing is kept of slides that stay, of another presentation, or of a clos
   assert.equal(existsSync(folders[0]), true);
   session.close();
   assert.equal(existsSync(folders[0]), false);
+});
+
+test('a slide is copied in the presentation that was read, by the IDs slides have now', async () => {
+  const { calls, guards, session } = removing();
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const gone = (await session.invoke('remove', { documentId, ids: ['2'] })).value;
+  await session.invoke('restore', gone);
+  assert.equal((await session.invoke('duplicate', { documentId, id: '2', after: '3' })).ok, true);
+  const copies = () => calls.filter(({ op }) => op === 'duplicate');
+  assert.deepEqual(copies()[0], {
+    host: 'powerpoint',
+    op: 'duplicate',
+    guard: { doc: 'deck.pptx' },
+    id: '101',
+    after: '3',
+  });
+  await session.invoke('duplicate', { documentId, id: '1', after: null });
+  assert.equal(copies()[1].after, null);
+  for (const data of [
+    { documentId, id: 'x', after: null },
+    { documentId, id: '1' },
+    { documentId, id: '1', after: '../3' },
+    { documentId: 'other', id: '1', after: null },
+  ])
+    assert.equal((await session.invoke('duplicate', data)).message, '要复制的页面无效。');
+  guards.front = 'other.pptx';
+  assert.equal((await session.invoke('duplicate', { documentId, id: '1', after: null })).ok, false);
 });
 
 test('slides go to the front when they are to', async () => {
