@@ -151,15 +151,16 @@ class Setup
                     root.DeleteSubKeyTree(path, false);
             }
     }
-    static bool InUse()
+    /// Office or the workbench, if one of them is open: they hold on to what gets replaced.
+    static Process Open()
     {
         int session = Process.GetCurrentProcess().SessionId;
-        return new[] { "WINWORD", "EXCEL", "POWERPNT", "TrioBridge AI" }.Any(
-            name => Process.GetProcessesByName(name).Any(p => p.SessionId == session));
+        return new[] { "WINWORD", "EXCEL", "POWERPNT", "TrioBridge AI" }
+            .SelectMany(Process.GetProcessesByName).FirstOrDefault(p => p.SessionId == session);
     }
     static void CheckClosed()
     {
-        if (InUse())
+        if (Open() != null)
             throw new IOException(
                 "请保存文档，完全退出 Word、Excel、PowerPoint 和三桥 AI，然后重新运行安装或卸载。");
     }
@@ -180,7 +181,10 @@ class Setup
         using (waiting)
             for (int failures = 0;; failures++)
             {
-                while (InUse()) Thread.Sleep(500);
+                // This can take days, so it sleeps until one of them ends.
+                for (Process open; (open = Open()) != null;)
+                    try { open.WaitForExit(); }
+                    catch (System.ComponentModel.Win32Exception) { Thread.Sleep(5000); }
                 try
                 {
                     Install();
@@ -268,14 +272,12 @@ class Setup
     [STAThread]
     static int Main(string[] args)
     {
-        // The checks after a build add --quiet: nobody is there to close a message.
-        bool quiet = args.Contains("--quiet");
-        bool update = args.Contains("--update");
+        bool update = args.SequenceEqual(new[] { "--update" });
         try
         {
             if (update)
             {
-                if (InstallOnceClosed() && !quiet)
+                if (InstallOnceClosed())
                     Say("三桥 AI 已更新，可以重新打开 Office 了。\n\n" +
                         "TrioBridge AI has been updated. You can open Office again.");
                 return 0;
@@ -308,7 +310,7 @@ class Setup
         }
         catch (Exception e)
         {
-            if (update && !quiet)
+            if (update)
                 Say("三桥 AI 未能更新，仍是原来的版本。" + e.Message + "\n\n" +
                     "TrioBridge AI wasn’t updated and stays as it was. Try again, or download it from " +
                     "kobe8bryant24lakers.github.io/triobridge-ai.", true);

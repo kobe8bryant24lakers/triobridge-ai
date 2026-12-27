@@ -23,15 +23,26 @@
 
 Mac 安装包未经 Apple 公证，首次使用时，macOS 可能先后拦截服务入口和工作台。每次都打开 **系统设置 → 隐私与安全性**，点 **仍要打开**，再从服务菜单重试。也可以直接打开个人目录下“应用程序”文件夹中的 TrioBridge AI，再选择正在使用的 Office 应用。
 
-升级时先关闭工作台和 Office，再次运行安装。卸载请运行包内的 Uninstall。两项操作均保留当前账户下的模型配置与密钥。
-
 ### 使用内嵌侧边栏
 
 Windows 安装后，在 Word、Excel 或 PowerPoint 的 **三桥 AI → 打开侧边栏** 打开当前文档的工作台。选择 **打开独立窗口** 可同时使用大窗口。两个入口共用模型设置。两者都从安装目录加载页面，连接本地模型时可以断网使用。它们需要 Microsoft Edge WebView2，Windows 11 和绝大多数 Windows 10 电脑已经自带。如果缺少，会说明并提供从微软下载的按钮。不能上网的电脑，请在另一台电脑从[微软网站](https://developer.microsoft.com/microsoft-edge/webview2)下载 Evergreen Standalone Installer，复制过来运行。
 
-Mac 的内嵌窗格可按需启用。退出三款 Office，双击 **Enable-Embedded-Taskpane.command**，按提示信任本机 HTTPS 证书。重新打开 Office，在“我的加载项”中选择名称含“三桥 AI”和“本机共享”的加载项。如果“开始”选项卡显示“打开三桥 AI”按钮，关闭窗格后可点击该按钮重新打开。该窗格通过本机服务访问模型，加载 Office.js 需要网络。独立窗口仍可从“服务”菜单打开并离线使用。升级 Mac 窗格时，再运行新包中的 **Enable-Embedded-Taskpane.command**。完整卸载两个入口时，先运行 **Disable-Embedded-Taskpane.command**，再运行 **Uninstall.command**。
+Mac 的内嵌窗格可按需启用。退出三款 Office，双击 **Enable-Embedded-Taskpane.command**，按提示信任本机 HTTPS 证书。重新打开 Office，在“我的加载项”中选择名称含“三桥 AI”和“本机共享”的加载项。如果“开始”选项卡显示“打开三桥 AI”按钮，关闭窗格后可点击该按钮重新打开。该窗格通过本机服务访问模型，加载 Office.js 需要网络。独立窗口仍可从“服务”菜单打开并离线使用。
 
 Mac 包使用临时签名，Windows 包未签署 Authenticode。系统可能提示无法验证发布者，受管设备需符合组织的软件安装策略。
+
+### 更新
+
+有新版本时，工作台和侧边栏会提示。点 **更新** 会从 GitHub 下载，校验它是否由本项目签名，然后安装。那个窗口里的对话不会保留，已保存的模型、密钥、主题和模板都会保留。
+
+- **Mac** 独立窗口会自动重新打开；Office 内的窗格会重新载入，Office 不用关闭。更新其中一个时，另一个也会一起更新；正打开着的独立窗口除外，它会自己提示更新。macOS 不会再要求 **仍要打开**，但可能再次询问是否允许 TrioBridge AI 控制 Office 应用。
+- **Windows** 更新准备好后，请保存文档，关闭 Word、Excel、PowerPoint 和三桥 AI，更新会自动安装，完成后会提示。
+
+三桥 AI 每天检查一次新版本，只从 GitHub 读取一个很小的文件，不发送与你或文档有关的任何内容。在 **模型设置 → 关于** 中可以关闭，也可以立即检查。
+
+v0.20.0 及更早的版本没有这项功能。从这些版本升级，或手动升级时，先关闭工作台和 Office，再从新的 ZIP 安装；Mac 窗格还需再运行一次 **Enable-Embedded-Taskpane.command**。
+
+卸载请运行包内的 **Uninstall**，模型配置与密钥会保留。完整卸载 Mac 的两个入口时，先运行 **Disable-Embedded-Taskpane.command**，再运行 **Uninstall.command**。
 
 ## 模型设置
 

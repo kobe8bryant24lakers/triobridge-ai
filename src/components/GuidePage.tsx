@@ -78,6 +78,12 @@ export function GuidePage() {
         </p>
         <p>
           {t(
+            '安装版每天从 GitHub 查看一次有没有新版本，不发送与你或文档有关的任何内容。可以在“模型设置”的“关于”中关闭。',
+            'The installed app looks on GitHub once a day for a newer version. It sends nothing about you or your documents. You can turn this off in Model settings, under About.',
+          )}
+        </p>
+        <p>
+          {t(
             '密钥保存在 macOS 钥匙串或 Windows 凭据管理器中。导出配置只包含模型设置。',
             'Keys are stored in macOS Keychain or Windows Credential Manager. Exported profiles contain model settings.',
           )}

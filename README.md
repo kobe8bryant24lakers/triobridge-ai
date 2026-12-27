@@ -23,15 +23,26 @@ The workbench opens in Simplified Chinese by default. To switch to **English**, 
 
 The Mac package isn't notarized by Apple, so on first use macOS may stop the Services entry, and then the workbench. Each time, open **System Settings → Privacy & Security**, choose **Open Anyway**, and try the menu again. You can also open TrioBridge AI from the Applications folder in your home folder and pick the Office app you are using.
 
-Close the workbench and Office before installing an upgrade. Upgrading or uninstalling the desktop workbench preserves saved model profiles and keys.
-
 The Mac package uses an ad hoc signature. The Windows package has no Authenticode signature. Your system may show an unverified-publisher prompt. Managed machines follow your organization's installation policy.
 
 ### Using the task pane
 
 On Windows, open **三桥 AI → 打开侧边栏** in Word, Excel, or PowerPoint to use the workbench beside the current document. Choose **打开独立窗口** to use a separate window at the same time. Both use the same model profiles. Both load their files from the installation and work offline with a local model. They need Microsoft Edge WebView2, which Windows 11 and nearly every Windows 10 PC already have. If yours doesn’t, they say so and have a button to Microsoft’s download. For a PC without internet, get the Evergreen Standalone Installer from [Microsoft](https://developer.microsoft.com/microsoft-edge/webview2) on another computer.
 
-On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the optional local HTTPS service, trust its certificate, and register the task pane. Select the local shared add-in under **My Add-ins**. When the **Open TrioBridge AI** button appears on the **Home** tab, use it to reopen a closed pane. This pane requires network access to load Office.js. The standalone workbench remains available offline from **Services**. When upgrading the Mac task pane, run **Enable-Embedded-Taskpane.command** from the new ZIP again. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
+On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the optional local HTTPS service, trust its certificate, and register the task pane. Select the local shared add-in under **My Add-ins**. When the **Open TrioBridge AI** button appears on the **Home** tab, use it to reopen a closed pane. This pane requires network access to load Office.js. The standalone workbench remains available offline from **Services**.
+
+### Updating
+
+When a newer version is out, the workbench and the pane say so. **Update** downloads it from GitHub, checks that it was signed for this project, and installs it. The conversation in that window isn't kept. Saved models, keys, themes and templates are.
+
+- **Mac** The window opens again by itself. A pane inside Office loads again while Office stays open. Updating one updates the other as well, except a separate window that is open: it offers the update itself. macOS doesn't ask for **Open Anyway** again, but may ask once more whether TrioBridge AI may control the Office app.
+- **Windows** Once the update is ready, save your documents and close Word, Excel, PowerPoint and TrioBridge AI. It then installs by itself and says when it is done.
+
+TrioBridge AI looks for a newer version once a day. It reads one small file from GitHub and sends nothing about you or your documents. In **Model settings → About** you can turn that off or look right away.
+
+v0.20.0 and earlier can't do this. To upgrade them, or to upgrade by hand, close the workbench and Office and install from the new ZIP. For the Mac pane, also run **Enable-Embedded-Taskpane.command** again.
+
+**Uninstall** in the package removes the workbench and keeps your models and keys. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
 
 ## Model settings
 
