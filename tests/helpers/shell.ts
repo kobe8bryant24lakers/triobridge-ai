@@ -1,6 +1,6 @@
 // Shell helpers for unit tests. jsdom has no matchMedia, so tests see the narrow pane:
 // pages, apps and the language live in the overflow menu.
-import { screen } from '@testing-library/react';
+import { fireEvent, screen } from '@testing-library/react';
 
 type Clicker = { click: (element: Element) => Promise<void> };
 
@@ -34,4 +34,10 @@ export async function chooseService(user: Clicker, name: string): Promise<void> 
 export async function openAdvanced(user: Clicker): Promise<void> {
   const toggle = screen.getByRole('button', { name: /^(高级设置|Advanced settings)$/ });
   if (toggle.getAttribute('aria-expanded') !== 'true') await user.click(toggle);
+}
+
+/** PowerPoint: chooses a tool from "+", such as 做一份 PPT, for the next request. */
+export function pickTool(name: string): void {
+  fireEvent.click(screen.getByRole('button', { name: /^(添加内容|Add content)$/ }));
+  fireEvent.click(screen.getByRole('menuitem', { name: new RegExp(`^${name}…?$`) }));
 }

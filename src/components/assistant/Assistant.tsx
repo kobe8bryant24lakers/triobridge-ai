@@ -113,7 +113,7 @@ import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
-import { cardTask, isCardKind, pastedSource, pptActions } from './powerpoint/actions';
+import { cardTask, pastedSource, pptActions } from './powerpoint/actions';
 import { DeckAnswer } from './powerpoint/DeckAnswer';
 import { editModes, useEditMode, type EditMode } from './powerpoint/edit-mode';
 import { useDeckChat } from './powerpoint/useDeckChat';
@@ -122,13 +122,11 @@ import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
 import {
   NO_CHART_DATA,
   chartSource,
-  isTextReadError,
   objectsLabel,
   readRedesign,
   readSlides,
   readSlideSource,
   slidesLabel,
-  slidesText,
   writtenSource,
   type ChartSource,
 } from './powerpoint/read';
@@ -431,6 +429,8 @@ export function Assistant({
   const hasResult = Boolean(resultModel);
   const task = live?.task;
 
+  const conversation = frozen.length > 0 || Boolean(live);
+
   // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
   // An answer takes a follow-up instead: a new question sent with the earlier ones.
@@ -462,13 +462,9 @@ export function Assistant({
         ? refineExample(live?.card?.kind ?? task?.output)
         : action.id === 'followup'
           ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-          : action.id === 'auto' && host === 'powerpoint'
-            ? live || frozen.length
-              ? t('继续说要改什么，或提问', 'Say what to change next, or ask')
-              : t('例如：把第 3 页讲得更清楚', 'For example: make slide 3 clearer')
-            : action.id === 'auto' && liveWritten
-              ? nextPlaceholder(host)
-              : taskPlaceholder(action.id, host);
+          : action.id === 'auto' && (liveWritten || (host === 'powerpoint' && conversation))
+            ? nextPlaceholder(host)
+            : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -785,16 +781,20 @@ export function Assistant({
           }
         : undefined;
     if (choice === 'followup' && !followUp) return;
-    if (host === 'powerpoint' && choice === 'auto') {
-      await startAssist(words, typed);
-      return;
-    }
     const chosen = followUp?.task ?? tasks.find((item) => item.id === choice);
     // 先列提纲 applies to a report pinned in the box.
     const outlining = choice === 'report' && outlineFirst && action.id === 'report';
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
     if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
+    if (host === 'powerpoint') {
+      if (!chosen) await startAssist(words, typed);
+      else if (chosen.id === 'deck') startDeck(chosen, words, typed);
+      else if (chosen.id === 'slides') await startSlides(chosen, words, typed, pinned?.whole);
+      else if (chosen.id === 'redesign') await startRedesign(chosen, words, typed);
+      else await startChart(chosen, words, typed);
+      return;
+    }
     // Excel's rules read only the words, so its task is known before reading.
     const routed =
       chosen ??
@@ -806,13 +806,6 @@ export function Assistant({
               chooseTask(host, words, { selection: false, files: files.materials.length > 0 })
                 .taskId,
           ));
-    if (routed && host === 'powerpoint' && isCardKind(routed.id)) {
-      if (routed.id === 'deck') startDeck(routed, words, typed);
-      else if (routed.id === 'slides') await startSlides(routed, words, typed, pinned?.whole);
-      else if (routed.id === 'redesign') await startRedesign(routed, words, typed);
-      else await startChart(routed, words, typed);
-      return;
-    }
     operation.current = true;
     setBusy('reading');
     setNotice(undefined);
@@ -820,17 +813,13 @@ export function Assistant({
     try {
       const paste = pasted.trim() ? pasted : '';
       let runTask = routed;
-      // PowerPoint's outline works from the words, and pasted text if any: nothing is read.
       // 对话 never reads.
-      const readsSelection =
-        !(host === 'powerpoint' && runTask?.output === 'outline') && runTask?.id !== 'chat';
+      const readsSelection = runTask?.id !== 'chat';
       let language = pinned?.language;
       let source = '';
       let context: SentContext | undefined;
       let readError: string | undefined;
       let empty = '';
-      // Nothing was read because no text was selected: in PowerPoint, perhaps slides were.
-      let noText = false;
       let next: SelectionSnapshot | undefined;
       let target: FormulaTarget | undefined;
       if (paste) {
@@ -866,28 +855,11 @@ export function Assistant({
           } else {
             void read.dispose?.().catch(() => {});
             empty = host === 'excel' ? EMPTY_RANGE : NO_SELECTION;
-            noText = true;
           }
         } catch (error) {
           if (disposed.current) return;
-          noText = isTextReadError(error);
           if (isEmptySelection(error)) empty = officeError(error);
           else readError = officeError(error);
-        }
-      }
-      // A PowerPoint question with no text selected reads the selected slides' text instead.
-      // With nothing to read there either, it is answered generally: no error to show.
-      if (host === 'powerpoint' && runTask?.id === 'ask' && !source && noText) {
-        readError = undefined;
-        if (presentation?.capabilities.read) {
-          try {
-            const slides = await readSlides(presentation, words);
-            if (disposed.current) return;
-            source = slidesText(slides);
-            context = { label: () => slidesLabel(slides), text: source };
-          } catch {
-            if (disposed.current) return;
-          }
         }
       }
       // Word's rules look at what was read, and at the files attached.
@@ -905,14 +877,6 @@ export function Assistant({
         (runTask.output === 'formula' && Boolean(bridge.formulaTarget) && !target) ||
         (runTask.needsSource && !source.trim());
       const error = readError ?? (blocked ? empty : undefined);
-      // PowerPoint's rewrite and organize need text selected inside a slide. With slides
-      // selected instead, the message offers to change those slides with the same words.
-      const offerSlides =
-        host === 'powerpoint' &&
-        noText &&
-        Boolean(error) &&
-        (runTask.id === 'rewrite' || runTask.id === 'organize') &&
-        Boolean(presentation?.capabilities.read);
       const id = ++ids.current;
       const runLanguage =
         runTask.id === 'translate' ? (language ?? targetLanguage(words, source)) : '';
@@ -928,7 +892,6 @@ export function Assistant({
         snapshot: next,
         formulaTarget: target,
         files: runFiles,
-        offerSlides,
         history: followUp?.history,
         messages: [
           {
@@ -1767,7 +1730,6 @@ export function Assistant({
     } else input.current?.focus();
   }
 
-  const conversation = frozen.length > 0 || Boolean(live);
   const models = [
     ...(bridge.mode === 'demo'
       ? [
@@ -1978,18 +1940,35 @@ export function Assistant({
       />
     </span>
   );
-  // A tool chosen in PowerPoint's "+", for the next Send only.
-  const toolChip = host === 'powerpoint' && pinnedTask && (
+  // PowerPoint's Send goes to the assistant. This says when it goes elsewhere: to a tool chosen
+  // in "+", or to the card above, which takes replies until it is written or let go.
+  const elsewhere =
+    host !== 'powerpoint'
+      ? undefined
+      : pinnedTask
+        ? {
+            icon: TOOL_ICONS[pinnedTask.id],
+            label: pinnedTask.label,
+            leave: t(`不用「${pinnedTask.label}」`, `Don’t use ${pinnedTask.label}`),
+          }
+        : action.id === 'refine'
+          ? {
+              icon: <Pencil size={16} />,
+              label: t('修改上面的结果', 'Refine the result above'),
+              leave: t('不改它，发新要求', 'Leave it and send a new request'),
+            }
+          : undefined;
+  const targetChip = elsewhere && (
     <span className="assistant-chip assistant-chip--setting">
-      {TOOL_ICONS[pinnedTask.id]}
-      <span>{pinnedTask.label}</span>
+      {elsewhere.icon}
+      <span>{elsewhere.label}</span>
       <IconButton
         size="compact"
-        label={t(`不用「${pinnedTask.label}」`, `Don’t use ${pinnedTask.label}`)}
+        label={elsewhere.leave}
         icon={<X size={14} />}
         disabled={active}
         onClick={() => {
-          setActionId('default');
+          setActionId(pinnedTask ? 'default' : 'auto');
           input.current?.focus();
         }}
       />
@@ -2390,15 +2369,6 @@ export function Assistant({
                       ? { onRetry: resend, disabled: active }
                       : undefined
                   }
-                  instead={
-                    live.offerSlides
-                      ? {
-                          label: t('改为修改选中的页', 'Change the selected slides instead'),
-                          onSelect: () => redo('slides'),
-                          disabled: active,
-                        }
-                      : undefined
-                  }
                 />
                 {deckAnswer(live.id)}
                 {deckEntry && (
@@ -2647,9 +2617,9 @@ export function Assistant({
             )
           }
           attachments={
-            (toolChip || filesChip || proChip) && (
+            (targetChip || filesChip || proChip) && (
               <>
-                {toolChip}
+                {targetChip}
                 {filesChip}
                 {proChip}
               </>

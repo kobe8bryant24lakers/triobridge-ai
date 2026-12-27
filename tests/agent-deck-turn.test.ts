@@ -362,3 +362,88 @@ describe('a turn', () => {
     expect(turn.past().undone).toBe(true);
   });
 });
+
+describe('a turn with objects selected', () => {
+  const selected = (ids = ['3']) => fakeDeck(deckOf(slides(), { selectedShapeIds: ids }), ['s2']);
+  const blue = (slide: number, object: string) => ({ op: 'set', slide, object, color: '#2447A8' });
+
+  it('tells the model that only they may change', async () => {
+    const { said } = await run('Make it blue', [{ say: 'Blue now.', changes: [blue(2, '3')] }], {
+      deck: selected(),
+    });
+    expect(said(0)).toContain('slide 2, on it #3. Only these objects may change.');
+    expect(said(0)).toContain('\\"beyond\\": true');
+  });
+
+  it('sends changes to anything else back, and leaves them out in the end', async () => {
+    const answer = { say: 'Blue now.', changes: [blue(2, '3'), blue(2, '2'), blue(1, '3')] };
+    const { state, deck, said, left } = await run('Make it blue', [answer, answer, answer], {
+      deck: selected(),
+    });
+    expect(said(1)).toContain('Only the selected objects may change (slide 2: #3)');
+    expect(said(1)).toContain('slide 1 #3: fontColor; slide 2 #2: fontColor');
+    expect(left).toBe(0);
+    expect(deck.log).toEqual(['edit 1']);
+    expect(deck.now.slides[1].shapes.map(({ font }) => font!.color)).toEqual([
+      '#18202F',
+      '#2447A8',
+    ]);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '只改选中的 1 个对象，没有采用对其他内容的 2 项改动。',
+    ]);
+  });
+
+  it('lets the model go beyond them when the request does', async () => {
+    const add = { op: 'add', after: 2, as: [{ title: 'Next steps', layout: 'statement' }] };
+    const { state, deck, left } = await run(
+      'Add a slide with next steps',
+      [
+        { say: 'Added.', changes: [add] },
+        { say: 'Added.', changes: [add], beyond: true },
+      ],
+      { deck: selected() },
+    );
+    expect(left).toBe(0);
+    expect(deck.log).toEqual(['insert 1 after s2']);
+    expect(state.omitted).toEqual([]);
+  });
+
+  it.each([
+    ['Make the whole slide blue', 1],
+    ['把第 1 页也改成蓝色', 1],
+    ['整份演示稿都改成蓝色', 1],
+  ])('needs nobody to say so when the words name more: %s', async (words) => {
+    const { deck, said, left } = await run(
+      words,
+      [{ say: 'Blue now.', changes: [blue(1, '3'), blue(2, '2')] }],
+      { deck: selected() },
+    );
+    expect(left).toBe(0);
+    expect(said(0)).not.toContain('Only these objects may change');
+    expect(deck.log).toEqual(['edit 2']);
+  });
+
+  it('is about the slide when the cursor is only in a text', async () => {
+    const deck = selected();
+    const read = deck.read;
+    deck.read = async (scope) => ({
+      ...(await read(scope)),
+      ...(scope === 'selected' && { typing: true }),
+    });
+    const { said, left } = await run('Shorter', [{ say: 'Done.', changes: [blue(2, '2')] }], {
+      deck,
+    });
+    expect(said(0)).toContain('slide 2, with the cursor in #3');
+    expect(left).toBe(0);
+    expect(deck.log).toEqual(['edit 1']);
+  });
+});
+
+describe('changes that can’t be made', () => {
+  it('are left out after two tries, and the person hears of it', async () => {
+    const answer = { say: 'Moved it.', changes: [set(2, 'Costs down'), set(9, 'Nothing there')] };
+    const { state, deck } = await run('Shorter', [answer, answer, answer]);
+    expect(deck.log).toEqual(['edit 1']);
+    expect(state.omitted.map((note) => note())).toEqual(['有 1 项改动做不到，已略过。']);
+  });
+});

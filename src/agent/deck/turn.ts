@@ -1,4 +1,5 @@
 import { t } from '../../i18n';
+import { asksForWholeSlide, slideScope } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { askedOf } from '../../presentation/apply-check';
@@ -9,8 +10,14 @@ import type {
 } from '../../presentation/types';
 import type { Applied, DeckEditor } from './apply';
 import { buildDeck } from './builder';
-import { resolveChanges, type DeckAbilities, type DeckChange, type Resolved } from './changes';
-import { readDeck, type DeckRead } from './map';
+import {
+  resolveChanges,
+  type DeckAbilities,
+  type DeckChange,
+  type Only,
+  type Resolved,
+} from './changes';
+import { readDeck, slidesNamed, type DeckRead } from './map';
 import {
   correction,
   deckMessages,
@@ -55,6 +62,8 @@ export interface TurnState {
   builder?: { pages: number; brief: string };
   /** What still doesn't look right after the changes. */
   issues: { person: () => string }[];
+  /** Changes the model asked for that weren't made, in words. */
+  omitted: (() => string)[];
   /** The person turned the changes down. */
   discarded?: boolean;
   /** The turn's changes were taken back, but for some values changed since. */
@@ -81,6 +90,8 @@ interface Answer {
   changes: unknown;
   read: number[];
   more?: string;
+  /** The request means more than the selected objects. */
+  beyond?: boolean;
 }
 
 /** Reads the model's answer. Plain words are an answer too; anything else unreadable is none. */
@@ -90,7 +101,7 @@ function readAnswer(raw: string): Answer | undefined {
   try {
     const value = JSON.parse(raw.slice(from, to + 1)) as Record<string, unknown>;
     if (typeof value.say !== 'string' && !Array.isArray(value.changes)) return undefined;
-    const { say, changes, read, more } = value;
+    const { say, changes, read, more, beyond } = value;
     return {
       raw,
       say: typeof say === 'string' ? say.trim() : '',
@@ -99,10 +110,20 @@ function readAnswer(raw: string): Answer | undefined {
       ...(typeof more === 'string' && more.trim()
         ? { more: more.trim() }
         : more === true && { more: 'the rest' }),
+      ...(beyond === true && { beyond }),
     };
   } catch {
     return undefined;
   }
+}
+
+/** What a request may change when objects are selected, unless its words name more. */
+function selection(read: DeckRead, words: string): Only | undefined {
+  const { selectedSlides, selectedObjects, snapshot } = read;
+  if (!selectedObjects.length || asksForWholeSlide(words) || slideScope(words) === 'all')
+    return undefined;
+  if (slidesNamed(words, snapshot.slides.length).length) return undefined;
+  return { slideId: selectedSlides[0], shapeIds: selectedObjects };
 }
 
 /** A change in a few words for the model, which reads them in later requests. */
@@ -135,7 +156,14 @@ function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
  * model as often as the task needs, and shows what it does through `onChange`.
  */
 export class DeckTurn {
-  state: TurnState = { phase: 'reading', say: '', earlier: [], rounds: [], issues: [] };
+  state: TurnState = {
+    phase: 'reading',
+    say: '',
+    earlier: [],
+    rounds: [],
+    issues: [],
+    omitted: [],
+  };
   private readonly options: TurnOptions;
   private readonly can: DeckAbilities;
   /** The deck when the request was sent, and as it is now. */
@@ -149,6 +177,8 @@ export class DeckTurn {
   private extra: ChatMessage[] = [];
   private progress?: Progress;
   private wanted: number[] = [];
+  /** The selected objects, until the request turns out to mean more. */
+  private only?: Only;
   /** What the person left out of a proposal. */
   private leftOut: string[] = [];
   private more?: string;
@@ -177,6 +207,7 @@ export class DeckTurn {
     this.set({ phase: 'reading' });
     const read = await readDeck(this.options.access);
     check(signal);
+    if (!this.first) this.only = selection(read, this.options.words);
     this.first ??= read;
     this.read = read;
     this.extra = [];
@@ -195,8 +226,10 @@ export class DeckTurn {
     while (this.asked < MOST_ROUNDS) {
       const answer = await this.ask(signal);
       const { context } = this.options;
-      const resolved = resolveChanges(answer.changes, this.read!, { context, can: this.can });
-      if (resolved.deck) {
+      if (answer.beyond) this.only = undefined;
+      const { can, only } = this;
+      const resolved = resolveChanges(answer.changes, this.read!, { context, can, only });
+      if (resolved.deck && !only) {
         this.speak(answer.say);
         this.extra = [];
         if (!this.options.automatic) {
@@ -224,6 +257,7 @@ export class DeckTurn {
       this.corrections = 0;
       this.more = answer.more;
       this.wanted = answer.read;
+      this.omit(resolved);
       const { changes } = resolved;
       if (changes.length && !this.options.automatic) {
         this.set({ phase: 'waiting', proposal: { changes, before: this.read!.snapshot } });
@@ -276,6 +310,7 @@ export class DeckTurn {
         turns,
         progress: this.progress,
         wanted: this.wanted,
+        only: Boolean(this.only),
       });
       let raw: string;
       try {
@@ -303,16 +338,52 @@ export class DeckTurn {
     }
   }
 
+  /** Tells the person what the model asked for and didn't get, after it was told why. */
+  private omit({ refused, beyond, deck }: Resolved) {
+    const { only } = this;
+    const objects = only?.shapeIds.length ?? 0;
+    const more = beyond.length + (only && deck ? 1 : 0);
+    const omitted = [
+      ...(more
+        ? [
+            () =>
+              t(
+                `只改选中的 ${objects} 个对象，没有采用对其他内容的 ${more} 项改动。`,
+                `Only the ${objects} selected object${objects > 1 ? 's' : ''}. ${more} change${more > 1 ? 's' : ''} to anything else ${more > 1 ? 'were' : 'was'} left out.`,
+              ),
+          ]
+        : []),
+      ...(refused.length
+        ? [
+            () =>
+              t(
+                `有 ${refused.length} 项改动做不到，已略过。`,
+                `${refused.length} change${refused.length > 1 ? 's' : ''} couldn’t be made and ${refused.length > 1 ? 'were' : 'was'} left out.`,
+              ),
+          ]
+        : []),
+    ];
+    if (omitted.length) this.set({ omitted: [...this.state.omitted, ...omitted] });
+  }
+
   /** What is wrong with changes before any of them is made. */
-  private foreseen({ changes, refused }: Resolved): string[] {
+  private foreseen({ changes, refused, beyond, deck }: Resolved): string[] {
+    const { only } = this;
     const { snapshot } = this.read!;
+    const number = (id: string) => snapshot.slides.findIndex((slide) => slide.id === id) + 1;
     const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
     const replaced = new Set(
       changes.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])),
     );
     const next = afterChanges(snapshot, changes);
+    const wider = [...beyond.map((one) => noted(one, snapshot)), ...(deck ? ['a deck'] : [])];
     const problems = [
       ...refused,
+      ...(only && wider.length
+        ? [
+            `Only the selected objects may change (slide ${number(only.slideId)}: ${only.shapeIds.map((id) => `#${id}`).join(', ')}), but these go further: ${wider.join('; ')}. Leave them out. If the request clearly means more than the selection, answer with all changes and "beyond": true.`,
+          ]
+        : []),
       ...reviewDeck(snapshot, next, edited(changes)).map((issue) => tellIssue(issue, next).model),
     ];
     // A slide that is asked to go takes its figures with it.

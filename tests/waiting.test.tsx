@@ -12,6 +12,7 @@ import { assistantTasks } from '../src/core/tasks';
 import type { HostBridge, HostKind } from '../src/core/types';
 import { setUiLanguage, type UiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -175,6 +176,7 @@ describe('a card that waits', () => {
   it("waits for a deck's plan as its whole card", async () => {
     reply.mockImplementationOnce(never);
     renderAssistant(createDemoBridge('powerpoint', vi.fn()));
+    pickTool('做一份 PPT');
     say('做一份 3 页的季度汇报');
     const card = await screen.findByRole('region', { name: '页面规划' });
     expect(await within(card).findByRole('status')).toHaveTextContent('正在规划页面测试模型');
@@ -289,6 +291,7 @@ it('reads as a sentence in either language in PowerPoint', async () => {
       onBusyChange={vi.fn()}
     />,
   );
+  pickTool('Make a deck');
   const request = screen.getByRole('textbox', { name: 'Your request' });
   fireEvent.change(request, { target: { value: 'Make a deck: a 3-slide review' } });
   fireEvent.keyDown(request, { key: 'Enter' });

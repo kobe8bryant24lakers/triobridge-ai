@@ -117,21 +117,28 @@ export interface Question {
   progress?: Progress;
   /** Slides to show in full, besides the selected ones and those the words name. */
   wanted?: number[];
+  /** Only the selected objects may change. */
+  only?: boolean;
 }
 
 /** The conversation so far and the request with the deck as it is now. */
 export function deckMessages(question: Question): ChatMessage[] {
-  const { words, read, context, can, automatic, turns, progress, wanted = [] } = question;
+  const { words, read, context, can, automatic, turns, progress, wanted = [], only } = question;
   const { slides } = read.snapshot;
   const numbers = read.selectedSlides
     .map((id) => slides.findIndex((slide) => slide.id === id) + 1)
     .filter(Boolean);
-  const objects = numbers.length === 1 ? read.selectedObjects : [];
+  const objects = read.selectedObjects;
   const selected = !numbers.length
     ? 'nothing'
-    : `slide${numbers.length > 1 ? 's' : ''} ${numbers.join(', ')}${
-        objects.length ? `, on it ${objects.map((id) => `#${id}`).join(', ')}` : ''
-      }`;
+    : [
+        `slide${numbers.length > 1 ? 's' : ''} ${numbers.join(', ')}`,
+        objects.length ? `, on it ${objects.map((id) => `#${id}`).join(', ')}` : '',
+        read.cursorIn ? `, with the cursor in #${read.cursorIn}` : '',
+        only
+          ? '. Only these objects may change. When the request clearly means more than them (the whole slide, other slides, a new one), add "beyond": true to your answer'
+          : '',
+      ].join('');
   const files = context.materials.length ? packed(context) : '';
   if (files.length > MATERIAL_LIMITS.text)
     throw new Error(

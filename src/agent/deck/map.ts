@@ -13,6 +13,8 @@ export interface DeckRead {
   selectedSlides: string[];
   /** Objects selected on the one selected slide. */
   selectedObjects: string[];
+  /** The text the cursor is in, which is no selection: it can be there from before. */
+  cursorIn?: string;
   details?: SlideDetails;
 }
 
@@ -48,10 +50,12 @@ export async function readDeck(access: PresentationAccess): Promise<DeckRead> {
           )
           .catch(() => undefined)
       : undefined;
+  const objects = selected?.slides.length === 1 ? selected.selectedShapeIds : [];
   return {
     snapshot,
     selectedSlides: selected?.slides.map(({ id }) => id) ?? [],
-    selectedObjects: selected?.selectedShapeIds ?? [],
+    selectedObjects: selected?.typing ? [] : objects,
+    ...(selected?.typing && objects.length === 1 && { cursorIn: objects[0] }),
     ...(details && { details }),
   };
 }

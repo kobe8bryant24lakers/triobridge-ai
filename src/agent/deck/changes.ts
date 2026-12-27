@@ -45,10 +45,17 @@ export interface DeckAbilities {
   reorder: boolean;
   backgrounds: boolean;
 }
+/** The objects a request is about, when some are selected: nothing else changes. */
+export interface Only {
+  slideId: string;
+  shapeIds: string[];
+}
 export interface Resolved {
   changes: DeckChange[];
   /** What can't be made: its place in the list, its op and why. */
   refused: string[];
+  /** Changes to more than the objects a request is about, which are not in the list. */
+  beyond: DeckChange[];
   /** A deck of its own, for the deck builder. */
   deck?: { pages: number; brief: string };
 }
@@ -113,7 +120,7 @@ const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 export function resolveChanges(
   value: unknown,
   read: DeckRead,
-  { context, can }: { context: MaterialContext; can: DeckAbilities },
+  { context, can, only }: { context: MaterialContext; can: DeckAbilities; only?: Only },
 ): Resolved {
   const { snapshot } = read;
   const { slides } = snapshot;
@@ -332,7 +339,8 @@ export function resolveChanges(
   };
 
   const wanted = value === undefined || value === null ? [] : value;
-  if (!Array.isArray(wanted)) return { changes: [], refused: ['"changes" must be a list'] };
+  if (!Array.isArray(wanted))
+    return { changes: [], refused: ['"changes" must be a list'], beyond: [] };
   wanted.forEach((one, i) => {
     let name = 'change';
     try {
@@ -352,22 +360,28 @@ export function resolveChanges(
       one.kind === 'delete' || (one.kind === 'rebuild' && !one.keep) ? one.slideIds : [],
     ),
   );
+  const all: DeckChange[] = [
+    ...[...patches.values()]
+      .filter(({ slideId }) => !gone.has(slideId))
+      .sort(
+        (a, b) =>
+          slides.findIndex((s) => s.id === a.slideId) - slides.findIndex((s) => s.id === b.slideId),
+      )
+      .map((patch): DeckChange => ({ id: id(), kind: 'edit', patch })),
+    ...[...fills]
+      .filter(([slideId]) => !gone.has(slideId))
+      .map(([slideId, fill]): DeckChange => ({ id: id(), kind: 'background', slideId, fill })),
+    ...whole,
+  ];
+  const within = (one: DeckChange) =>
+    !only ||
+    (one.kind === 'edit' &&
+      one.patch.slideId === only.slideId &&
+      only.shapeIds.includes(one.patch.shapeId));
   return {
-    changes: [
-      ...[...patches.values()]
-        .filter(({ slideId }) => !gone.has(slideId))
-        .sort(
-          (a, b) =>
-            slides.findIndex((s) => s.id === a.slideId) -
-            slides.findIndex((s) => s.id === b.slideId),
-        )
-        .map((patch): DeckChange => ({ id: id(), kind: 'edit', patch })),
-      ...[...fills]
-        .filter(([slideId]) => !gone.has(slideId))
-        .map(([slideId, fill]): DeckChange => ({ id: id(), kind: 'background', slideId, fill })),
-      ...whole,
-    ],
+    changes: all.filter(within),
     refused,
+    beyond: all.filter((one) => !within(one)),
     ...(deck && { deck }),
   };
 }

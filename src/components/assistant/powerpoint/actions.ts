@@ -8,12 +8,6 @@ import type { Material } from '../../../presentation/types';
  */
 export type CardKind = 'assist' | 'deck' | 'slides' | 'redesign' | 'chart';
 
-const CARD_KINDS: readonly string[] = ['deck', 'slides', 'redesign', 'chart'];
-
-export function isCardKind(id: string): id is CardKind {
-  return CARD_KINDS.includes(id);
-}
-
 /**
  * A card action as a task: its label and description, for the pill, the starters and the
  * tag on a sent message. It never builds a prompt: each card asks the model in its own way.

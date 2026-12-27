@@ -15,15 +15,13 @@ interface MessageActions {
   redo?: { entries: MenuEntry[]; disabled: boolean };
   /** A request that read nothing and never ran offers 重试: the same request, read again. */
   retry?: { onRetry: () => void; disabled: boolean };
-  /** …and, in PowerPoint, another way to run its words, such as 改为修改选中的页. */
-  instead?: { label: string; onSelect: () => void; disabled: boolean };
 }
 
 /**
  * One sent message: its words, or its task when it was sent without any, then a line on what
  * went with them. What was read opens under that line, exactly as the model received it.
  */
-function Message({ message, redo, retry, instead }: { message: RunMessage } & MessageActions) {
+function Message({ message, redo, retry }: { message: RunMessage } & MessageActions) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { text, context, files, detail, error } = message;
@@ -89,28 +87,16 @@ function Message({ message, redo, retry, instead }: { message: RunMessage } & Me
           {uiMessage(error)}
         </p>
       )}
-      {error && (retry || instead) && message.kind === 'request' && (
+      {error && retry && message.kind === 'request' && (
         <div className="assistant-message-actions">
-          {retry && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={retry.onRetry}
-              disabled={retry.disabled}
-            >
-              {t('重试', 'Try again')}
-            </Button>
-          )}
-          {instead && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={instead.onSelect}
-              disabled={instead.disabled}
-            >
-              {instead.label}
-            </Button>
-          )}
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={retry.onRetry}
+            disabled={retry.disabled}
+          >
+            {t('重试', 'Try again')}
+          </Button>
         </div>
       )}
     </article>

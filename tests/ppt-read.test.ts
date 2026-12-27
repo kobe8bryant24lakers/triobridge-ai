@@ -2,7 +2,6 @@ import { act } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   chartSource,
-  isTextReadError,
   readSlides,
   slideSource,
   slidesLabel,
@@ -10,7 +9,6 @@ import {
   writtenSource,
 } from '../src/components/assistant/powerpoint/read';
 import { setUiLanguage } from '../src/i18n';
-import { NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
 import { createDemoPresentation } from '../src/office/presentation-demo';
 import { DEFAULT_THEME } from '../src/presentation/design-themes';
 import type { MaterialContext, PresentationSnapshot } from '../src/presentation/types';
@@ -83,15 +81,6 @@ describe('reading slides for a slide change', () => {
     expect(slidesText(read)).toBe(
       'Slide 1: 季度回顾\n收入增长 12%\n客户满意度 92%\n\nSlide 3\n下一步：扩大试点',
     );
-  });
-
-  it('knows a text read that found no text selected', () => {
-    expect(isTextReadError(new Error(NO_SELECTION))).toBe(true);
-    expect(isTextReadError(new Error(NO_TEXT_SELECTION))).toBe(true);
-    expect(isTextReadError(new Error('当前 Office 无法读取选区。可将内容粘贴到输入框。'))).toBe(
-      false,
-    );
-    expect(isTextReadError(NO_SELECTION)).toBe(false);
   });
 });
 

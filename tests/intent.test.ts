@@ -58,210 +58,7 @@ describe('chooseTask picks a task from the request and what was read', () => {
   });
 });
 
-describe('PowerPoint', () => {
-  const route = (text: string, files = false) =>
-    chooseTask('powerpoint', text, { selection: false, files });
-
-  it.each([
-    '做一份季度经营汇报 PPT，10 页',
-    '帮我做一套产品发布会演示',
-    '生成 8 页幻灯片介绍新产品',
-    '制作一个培训课件',
-    'make a 10-slide deck about Q3 results',
-    'Create a presentation for the board',
-    'build slides about our roadmap',
-    'make me a deck on hiring',
-    'make a deck with an agenda slide',
-    '做一份带图表的 5 页 PPT',
-    '做一份 5 页的汇报，把营收 10、12、15 做成表格',
-  ])('routes deck requests to deck: %s', (text) => {
-    expect(route(text)).toMatchObject({ taskId: 'deck', reason: 'deck' });
-  });
-
-  it.each([
-    'make all slides shorter',
-    'make the slides consistent',
-    '这页幻灯片做得更紧凑',
-    '把所有幻灯片的字体统一',
-    'make slide 3 shorter',
-    '更简洁',
-    '背景换成深蓝',
-    '把标题改成“今年的目标是什么？”',
-    '请把标题改短一点？',
-    '把标题改成“增长了多少”',
-    '润色第 2 页的文字',
-    '把表格的字放大',
-    'make the table text bigger',
-    '把图片换成浅色背景',
-    '把图标做得小一点',
-  ])('routes slide edits that mention slides to slides: %s', (text) => {
-    expect(route(text)).toMatchObject({ taskId: 'slides', reason: 'default' });
-  });
-
-  it.each([
-    ['用柱状图展示各区域销售额', 'chart'],
-    // 柱形图 is what the chart builder and Office call a column chart.
-    ['把这些数据做成柱形图', 'chart'],
-    ['Plot revenue by month', 'chart'],
-    ['把 Q1 10、Q2 12、Q3 15 画成图', 'chart'],
-    ['给这组数字画个图', 'chart'],
-    ['把这一页的数字可视化', 'chart'],
-    ['Visualize these numbers', 'chart'],
-    // A table slide comes from the same card.
-    ['把三个方案的价格和周期做成表格', 'chart'],
-    ['整理成一张表格', 'chart'],
-    ['Make a table of the three plans', 'chart'],
-    ['Put these numbers in a table', 'chart'],
-    ['生成一份项目复盘的演示大纲', 'outline'],
-    ['写一个提纲', 'outline'],
-    ['Outline a talk on onboarding', 'outline'],
-    ['write an agenda for Monday', 'outline'],
-    ['整理成要点', 'organize'],
-    ['Turn this into bullet points', 'organize'],
-    ['润色这段文案', 'rewrite'],
-    ['Polish this paragraph', 'rewrite'],
-  ])('routes charts, outlines, key points and text rewrites: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
-  it('routes to deck when files are attached', () => {
-    expect(route('季度经营汇报', true)).toEqual({ taskId: 'deck', reason: 'files' });
-  });
-
-  it.each([
-    '重做这一页',
-    '把这页重做一下',
-    '重做第 4 页',
-    '重做第 3、5 页，用图表说话',
-    '重新设计选中的页',
-    '重新设计选中的两页',
-    '这页帮我重新排版',
-    '重做这张幻灯片',
-    '重做幻灯片',
-    '重新设计一下',
-    '把这页拆成两页',
-    '这一页分成 3 页',
-    '这页换个版式',
-    '换一种布局试试',
-    '把这页做成数据看板',
-    '改成仪表盘',
-    '做一个销售看板',
-    '这一页太挤了',
-    '这页内容有点满，帮我理一下',
-    '重做这页，能更好看吗？',
-    'redesign this slide',
-    'Redo slide 4',
-    'rebuild the selected slides',
-    'redesign this',
-    'Please redesign slides 2–3 with charts',
-    'split this slide into two',
-    'break this slide up into 3 slides',
-    'turn this slide into a dashboard',
-    'make this slide a sales dashboard',
-    'try a different layout for this slide',
-    'this slide is too crowded',
-    '帮我重做一下这个页面',
-    '把这页的内容重新排版',
-    '把这一页的内容拆到两页',
-    '把内容分两页',
-    '让这页不那么挤',
-    '给这页加上卡片和柱形图',
-    '把数字做成卡片',
-    '把关键数字放到卡片上',
-    '用三张卡片展示这些数字',
-    'redesign it with cards and a column chart',
-    'add cards and a column chart to this slide',
-    'make this slide less crowded',
-    '用新版式重做',
-    '用另一种版式',
-    '试试别的布局',
-    '页面重新设计一下',
-    '重新设计页面',
-    '重新生成这一页',
-    'Redesign with new layouts',
-    'new layout please',
-    'Regenerate this slide',
-    'remake this as a timeline',
-    'redo this one with a chart',
-    'put the figures into cards',
-    'add a row of KPI cards on top',
-  ])('routes a slide to be made again to redesign: %s', (text) => {
-    expect(route(text)).toEqual({ taskId: 'redesign', reason: 'redesign' });
-    // Files attached are its sources, not a deck to make.
-    expect(route(text, true).taskId).toBe('redesign');
-  });
-
-  it.each([
-    // A new deck.
-    ['重做一份 PPT', 'deck'],
-    ['重做一份 8 页的季度汇报', 'deck'],
-    ['重新做 10 页幻灯片介绍新产品', 'deck'],
-    ['做一份 PPT，分成 5 页', 'deck'],
-    ['make a deck about our sales dashboard', 'deck'],
-    // A chart of what is on the slide.
-    ['重做图表', 'chart'],
-    ['重做这页的图表', 'chart'],
-    ['把这页重新做成柱形图', 'chart'],
-    ['redo the chart on this slide', 'chart'],
-    // A change to a part of it.
-    ['重做这页的标题', 'slides'],
-    ['把这页标题重新设计一下', 'slides'],
-    ['把看板的标题改短', 'slides'],
-    ['把正文拆成两栏', 'slides'],
-    ['调整版式，左右对齐', 'slides'],
-    ['美化这一页', 'slides'],
-    ['标题太挤，字距调大', 'slides'],
-    ['redo the title of this slide', 'slides'],
-    ['redo the slide title', 'slides'],
-    ['make the dashboard title shorter', 'slides'],
-    ['split the body into two columns', 'slides'],
-    ['把第一部分 3 页的标题改短', 'slides'],
-    ['把卡片的颜色改成蓝色', 'slides'],
-    ['改一下卡片的颜色', 'slides'],
-    ['放大卡片', 'slides'],
-    ['加大卡片间距', 'slides'],
-    ['加粗卡片标题', 'slides'],
-    ['把这组数据分成三张图', 'slides'],
-    ['优化这一页的布局', 'slides'],
-    ['redo this column chart', 'chart'],
-    ['remake this as a column chart', 'chart'],
-    ['重做这张图表', 'chart'],
-    ['重做这页图表', 'chart'],
-    ['重做页面标题', 'slides'],
-    ['重做页面的标题', 'slides'],
-    ['重做第 3 页标题', 'slides'],
-    ['重新设计页面配色', 'slides'],
-    ['重做页脚', 'slides'],
-    ['重新设计页眉', 'slides'],
-    ['重做页码', 'slides'],
-    ['redesign the page numbers', 'slides'],
-    ['redo this paragraph', 'slides'],
-    ['rework this sentence', 'slides'],
-    ['rebuild this list', 'slides'],
-    // The order of the slides.
-    ['重排页面顺序', 'slides'],
-    ['重排幻灯片顺序', 'slides'],
-    // Every slide there is, not the selected ones.
-    ['重新设计整个演示稿', 'slides'],
-    ['重做所有页', 'slides'],
-    ['Redesign all slides', 'slides'],
-    ['redesign every slide', 'slides'],
-    ['Rebuild this deck in blue', 'slides'],
-    ['redesign this presentation', 'slides'],
-    // Cards of another kind.
-    ['Add a slide about credit cards', 'slides'],
-    ['Add a business card at the bottom', 'slides'],
-    ['add a thank-you card slide', 'slides'],
-    ['加一页介绍会员卡片', 'slides'],
-    // Advice.
-    ['为什么这页看起来太挤？', 'ask'],
-    ['怎么重新设计这一页？', 'ask'],
-    ['how would you redesign this slide?', 'ask'],
-    ['怎么拆分预算？', 'ask'],
-  ])('leaves other work where it was: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
+describe('the words of a PowerPoint request', () => {
   it.each([
     ['重做第 4 页', [4]],
     ['把第四页重做一下', [4]],
@@ -309,38 +106,6 @@ describe('PowerPoint', () => {
   });
 
   it.each([
-    '这页讲清楚了吗？',
-    '当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。',
-    '当前页的标题是什么',
-    '这页的报名人数是多少。只回答数字。',
-    'Attendance on this slide? Answer with a number.',
-    '这份 PPT 还缺什么？',
-    '怎样让这页更有说服力？',
-    '为什么这页看起来很乱？',
-    'how can I improve this slide?',
-    "what's missing from this deck?",
-    'Is the story clear?',
-  ])('answers questions: %s', (text) => {
-    expect(route(text)).toEqual({ taskId: 'ask', reason: 'question' });
-  });
-
-  it.each([
-    ['能帮我做一份季度汇报 PPT 吗？', 'deck'],
-    ['这页的要点是什么？', 'organize'],
-    ['能帮我把这段改写得更正式吗？', 'rewrite'],
-  ])('job words win over a question: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
-  it('a question with files attached still makes a deck', () => {
-    expect(route('这些资料讲了什么？', true)).toEqual({ taskId: 'deck', reason: 'files' });
-  });
-
-  it("requests that aren't questions still change the selected slides", () => {
-    expect(route('标题改短一点')).toEqual({ taskId: 'slides', reason: 'default' });
-  });
-
-  it.each([
     ['做 10 页', 10],
     ['十二页', 12],
     ['两页', 2],
@@ -379,23 +144,21 @@ describe('PowerPoint', () => {
 // them all as questions, which is why they live behind the 对话… starter (phase 3).
 describe("Chat's suggestions, typed into the box", () => {
   it.each([
-    // text, Word, Excel, PowerPoint
-    ['这个插件怎么用？请介绍主要功能和操作步骤。', 'generate', 'ask', 'slides'],
-    ['How do I use this add-in? Explain its main features and steps.', 'ask', 'explain', 'ask'],
-    ['帮我梳理一份 PPT 的思路，先问我主题、听众和希望达到的目标。', 'generate', 'ask', 'slides'],
+    // text, Word, Excel
+    ['这个插件怎么用？请介绍主要功能和操作步骤。', 'generate', 'ask'],
+    ['How do I use this add-in? Explain its main features and steps.', 'ask', 'explain'],
+    ['帮我梳理一份 PPT 的思路，先问我主题、听众和希望达到的目标。', 'generate', 'ask'],
     [
       'Help me plan a presentation. Start by asking about the topic, audience, and goal.',
       'generate',
       'ask',
-      'slides',
     ],
-    ['怎样把一个复杂的问题拆解成可执行的步骤？', 'ask', 'ask', 'ask'],
-    ['How can I break a complex problem into actionable steps?', 'ask', 'ask', 'ask'],
-  ] as const)('%s → Word %s, Excel %s, PowerPoint %s', (text, word, excel, powerpoint) => {
+    ['怎样把一个复杂的问题拆解成可执行的步骤？', 'ask', 'ask'],
+    ['How can I break a complex problem into actionable steps?', 'ask', 'ask'],
+  ] as const)('%s → Word %s, Excel %s', (text, word, excel) => {
     const context = { selection: false, files: false };
     expect(chooseTask('word', text, context).taskId).toBe(word);
     expect(chooseTask('excel', text, context).taskId).toBe(excel);
-    expect(chooseTask('powerpoint', text, context).taskId).toBe(powerpoint);
   });
 });
 

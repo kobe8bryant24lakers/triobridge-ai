@@ -202,7 +202,8 @@ export function DeckAnswer({
   onUndo,
   onGoTo,
 }: DeckAnswerProps) {
-  const { say, earlier, rounds, proposal, issues, undone, discarded } = state;
+  const { say, earlier, rounds, proposal, issues, omitted, undone, discarded } = state;
+  const notes = undone ? [] : [...omitted, ...issues.slice(0, 5).map(({ person }) => person)];
   return (
     <section
       ref={panelRef}
@@ -247,12 +248,12 @@ export function DeckAnswer({
           )}
         </div>
       ))}
-      {!undone && issues.length > 0 && (
+      {notes.length > 0 && (
         <ul className="deck-answer__issues">
-          {issues.slice(0, 5).map(({ person }, i) => (
+          {notes.map((note, i) => (
             <li key={i}>
               <AlertCircle size={16} />
-              {person()}
+              {note()}
             </li>
           ))}
         </ul>

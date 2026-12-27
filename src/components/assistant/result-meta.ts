@@ -283,7 +283,7 @@ export function refineExample(kind: CardKind | TaskSpec['output'] = 'text'): str
   }
 }
 
-/** The empty box after a write: on to the next thing. */
+/** The empty box after a write, and in PowerPoint after any answer: on to the next thing. */
 export function nextPlaceholder(host: HostKind): string {
   switch (host) {
     case 'word':
@@ -291,7 +291,7 @@ export function nextPlaceholder(host: HostKind): string {
     case 'excel':
       return t('选中下一处数据，继续输入要求', 'Select the next cells, then type');
     case 'powerpoint':
-      return t('继续输入要求，或选中要改的页', 'Type, or select slides to change');
+      return t('继续说要改什么，或提问', 'Say what to change next, or ask');
   }
 }
 
@@ -302,7 +302,7 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
       return host === 'excel'
         ? t('例如：哪个区域增长最快？', 'e.g. which region leads?')
         : host === 'powerpoint'
-          ? t('例如：季度经营汇报，10 页', 'e.g. a 10-slide review')
+          ? t('例如：把第 3 页讲得更清楚', 'e.g. make slide 3 clearer')
           : t('例如：更正式一些', 'e.g. make it more formal');
     case 'deck':
       return t(
@@ -326,24 +326,15 @@ export function taskPlaceholder(taskId: string, host: HostKind): string {
         '例如：计算每个区域的毛利率（毛利 ÷ 销售额）',
         "Example: Calculate each region's margin (profit ÷ revenue).",
       );
-    case 'outline':
-      return t(
-        '例如：为季度工作回顾生成 5 页演示大纲，面向团队成员',
-        "Example: Create a five-slide outline for the team's quarterly review.",
-      );
     case 'ask':
       return host === 'word'
         ? t('例如：这段内容的重点是什么？', 'Example: What is the main point here?')
-        : host === 'powerpoint'
-          ? t('例如：这页讲清楚了吗？', 'Example: Is this slide clear?')
-          : t(
-              '例如：哪个区域的季度合计最高？',
-              'Example: Which region has the highest quarterly total?',
-            );
+        : t(
+            '例如：哪个区域的季度合计最高？',
+            'Example: Which region has the highest quarterly total?',
+          );
     case 'chat':
-      return host === 'powerpoint'
-        ? t('例如：帮我梳理一份 PPT 的思路', 'Example: Help me plan a presentation')
-        : t('例如：这个插件怎么用？', 'Example: How do I use this add-in?');
+      return t('例如：这个插件怎么用？', 'Example: How do I use this add-in?');
     case 'generate':
       return t(
         '例如：写一封项目进度邮件，包含已完成事项和下周计划',

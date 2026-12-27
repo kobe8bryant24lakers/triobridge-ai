@@ -346,8 +346,8 @@ describe('the app', () => {
     expect(screen.getByRole('button', { name: '写公式…' })).toBeInTheDocument();
     await openOverflow(user);
     await user.click(screen.getByRole('menuitemradio', { name: 'PowerPoint' }));
-    expect(screen.getByRole('button', { name: '做一份 PPT…' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '改进整份演示稿' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改方式：先问我' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^任务：/ })).not.toBeInTheDocument();
   });
 

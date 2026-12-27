@@ -100,13 +100,8 @@ const ANALYZE = /分析|趋势|异常|洞察|analy|trend|insight|anomal/i;
 const CALCULATE = /计算|求和|合计|平均|占比|calculate|\bsum\b|total|average|percent/i;
 
 /** The task a request runs. Rules apply in order; the first match wins. */
-export function chooseTask(
-  host: 'word' | 'excel' | 'powerpoint',
-  text: string,
-  context: ReadContext,
-): TaskChoice {
+export function chooseTask(host: 'word' | 'excel', text: string, context: ReadContext): TaskChoice {
   const request = text.trim();
-  if (host === 'powerpoint') return choosePowerPointTask(request, context);
   if (host === 'word') {
     if (context.files) return { taskId: 'report', reason: 'files' };
     if (TRANSLATE.test(request))
@@ -130,99 +125,13 @@ export function chooseTask(
   return { taskId: 'ask', reason: 'default' };
 }
 
-// PowerPoint. Outline nouns come first: the outline action is called 演示大纲, which also
-// names a presentation.
-const OUTLINE = /大纲|提纲|\boutline/i;
-// A new deck: a verb that makes something, then a measure or the noun at once (做一份…汇报,
-// 生成 8 页幻灯片, 做个 PPT), so "这页幻灯片做得更紧凑" stays an edit. In English, an article
-// or a number between the verb and the noun ("make a deck", not "make the slides shorter").
-const DECK_NOUN = '(?:PPT|演示|幻灯片|汇报|课件)';
-const DECK_ZH = new RegExp(
-  `(?:做|生成|制作|创建|新建|准备)\\s*(?:(?:一份|一套|一个|一版|个|份|套|[0-9一二两三四五六七八九十]+\\s*页)[\\s\\S]{0,20}?${DECK_NOUN}|${DECK_NOUN})`,
-  'i',
-);
-const DECK_EN =
-  /\b(?:make|create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:a|an|one|another|\d+|\d+-(?:slide|page)|[a-z]+-(?:slide|page))\b[\s\S]{0,40}?\b(?:deck|presentation|slides|slideshow|ppt)\b|\b(?:create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:slides|a deck|a presentation)\s+(?:about|for|on|from)\b/i;
-const CHART =
-  /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|可视化|(?:画|绘|做|生)(?:制|成|出)?(?:一?[个张幅])?图(?![片标像形案层])|\bchart|\bgraph|\bplot|\bvisuali[sz]/i;
-// A table slide comes from the same card: a verb that makes one, so a change to a table that is
-// already there ("把表格的字放大") stays an edit.
-const TABLE_SLIDE =
-  /(?:做|生成|制作|创建|新建|整理|列|转|变)(?:成[^\s，。,、]{0,8}|(?:为|出)?(?:一?[个张份][^\s，。,、]{0,8})?)表格|\b(?:make|create|build|draw)\s+(?:me\s+)?an?\s+(?:[\w-]+\s+){0,3}table\b|\b(?:in|into|as)\s+an?\s+(?:[\w-]+\s+){0,2}table\b/i;
-const AGENDA = /议程|\bagenda/i;
-const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
-const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
-const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
-
-// A slide made again: the slide itself is what is done again. 重做图表 stays a chart, 重做这页的
-// 标题 and 重做页脚 a change, and 重做一份 PPT a new deck, each by what follows the verb.
+// PowerPoint's tools: what a request to redesign slides says about which slides and how many.
 const AGAIN = '(?:重做|重新(?:做|设计|排版|布局|制作|生成)|重排)';
 const NUMBER_ZH = '(?:\\d{1,3}|[一二两三四五六七八九十]{1,3})';
 const NUMBERS_ZH = `第\\s*(${NUMBER_ZH}(?:\\s*[页张]?\\s*(?:[、，,和与及]|到|至|[-–—~～])\\s*第?\\s*${NUMBER_ZH})*)\\s*[页张]`;
-// After a slide: a part of it, their order, or the deck they are counted for.
-const NOT_PART_ZH =
-  '(?!面?(?:的|顺序|次序|标题|背景|配色|颜色|字体|动画|切换|备注|大小|尺寸|比例|图|表|照片|海报|卡片)|[脚眉码数]|\\s*(?:PPT|演示|幻灯片|汇报|课件))';
-const SLIDE_ZH = `(?:页面?|张(?:幻灯片|PPT)?|幻灯片)${NOT_PART_ZH}`;
 // Words that may stand between a slide and the verb: 把这页[帮我]重新排版, not 这页[标题]重新设计.
 const BETWEEN = '(?:的?内容|整体|全部|都|再|请|帮我|给我|也|直接|想|要|可以|能不能|[，,\\s])*';
-const REDESIGN_ZH = new RegExp(
-  [
-    `${AGAIN}(?:一下|一遍)?\\s*(?:[这那该此]个?|选中的?|所选的?|当前的?)?\\s*(?:${NUMBERS_ZH}${NOT_PART_ZH}|(?:[\\d一二两三四五六七八九十几]+\\s*)?${SLIDE_ZH})`,
-    `(?:页面?|幻灯片)${BETWEEN}${AGAIN}(?!\\S{0,3}(?:图|表|标题))`,
-    `^\\s*(?:请|帮我)?\\s*${AGAIN}(?:一下|一遍)?\\s*[。！!]?\\s*$`,
-  ].join('|'),
-  'i',
-);
-const THIS_EN = '(?:(?:this|these|that|those|the|my|our|selected|current|crowded)\\s+){0,3}';
 const AGAIN_EN = '(?:redesign|rebuild|redo|remake|rework|regenerate)';
-const REDESIGN_EN = new RegExp(
-  [
-    // Not all of them: that is the whole deck.
-    `\\b${AGAIN_EN}\\s+${THIS_EN}(?:(?!all\\b|every\\b|each\\b)\\w+\\s+)?(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|fonts?|notes|order|numbers?|headers?|footers?)\\b)`,
-    // This, and nothing that says it is a paragraph, a list or the deck.
-    `\\b${AGAIN_EN}\\s+(?:this|it|these|those|them)(?:\\s+ones?)?(?=\\s*(?:$|[.,;:!?()–—-])|\\s+(?:as|with|without|into|in|on|onto|using|so|to|for|and|but|please|again|from|keeping|like|better|now)\\b)(?!\\s+(?:as|into|to)\\s+(?:\\w+\\s+){0,3}(?:charts?|graphs?|tables?)\\b)`,
-  ].join('|'),
-  'i',
-);
-// Split over several slides, a new layout, cards or a dashboard. A new deck may ask for these too,
-// so they come after its rule.
-const SPLIT = new RegExp(
-  `(?:^|[^部])[拆分](?:成|为|到|开成)?\\s*(?:${NUMBER_ZH}|几|多)\\s*[页张](?!图)|\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\b(?:into|across|over)\\s+(?:two|three|four|five|several|\\d+)\\b(?!\\s+(?:columns?|bullets?|points?|parts?|lines?|rows?|boxes)\\b)`,
-  'i',
-);
-const NEW_LAYOUT =
-  /(?:换成?(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套])?|(?:用|试试?|试一?下)(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套]))(?:版式|布局|排版|版面)|(?:^|\b(?:use|try|give|with|need|want)\b[^.,;]{0,30}?\b)(?:an?\s+)?(?:new|different|another)\s+layouts?\b/i;
-const DASHBOARD =
-  /(?:做成|改成|变成|换成|转成|改为|变为|做一?[个张])[^，。,；;]{0,8}(?:看板|仪表[盘板]|dashboard)|\b(?:make|build|create|turn|convert)\b[^.,;]{0,40}?\ban?\s+(?:[\w-]+\s+){0,2}dashboard\b/i;
-// Not a page about cards, nor a card of another kind.
-const CARDS =
-  /(?:加(?!\s*\S{0,3}\s*页)|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b(?:(?!\b(?:about|slides?|business|credit|debit|gift|greeting|membership|thank[- ]you)\b)[^.,;]){0,24}?\bcards?\b/i;
-const CROWDED =
-  /(?:页|幻灯片|内容|版面|排版)[^，。,；;]{0,4}(?:太|过于|有点|比较|这么|那么)(?:拥挤|挤|密集|密|满|乱)|\bless\s+(?:crowded|dense|busy|cluttered)\b|\bslides?\s+(?:is|are|looks?|feels?)\s+(?:too|very|so|a bit)\s+(?:crowded|dense|busy|cluttered|full|messy)\b/i;
-
-const NEW_FORM = [SPLIT, NEW_LAYOUT, CARDS, DASHBOARD];
-const ADVICE = /^(?:怎么|怎样|如何|为什么|为何)|^(?:how|why|should|what|which)\b/i;
-
-function choosePowerPointTask(request: string, context: ReadContext): TaskChoice {
-  const redesign = { taskId: 'redesign', reason: 'redesign' };
-  if (OUTLINE.test(request)) return { taskId: 'outline', reason: 'outline' };
-  // Before the deck: 重做幻灯片 holds 做幻灯片. A question about how to do it wants advice.
-  const wantsAdvice = ADVICE.test(request);
-  if (!wantsAdvice && (REDESIGN_ZH.test(request) || REDESIGN_EN.test(request))) return redesign;
-  if (DECK_ZH.test(request) || DECK_EN.test(request)) return { taskId: 'deck', reason: 'deck' };
-  if (!wantsAdvice && NEW_FORM.some((pattern) => pattern.test(request))) return redesign;
-  if (CHART.test(request) || TABLE_SLIDE.test(request)) return { taskId: 'chart', reason: 'chart' };
-  if (AGENDA.test(request)) return { taskId: 'outline', reason: 'outline' };
-  if (ORGANIZE.test(request)) return { taskId: 'organize', reason: 'organize' };
-  if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))
-    return { taskId: 'rewrite', reason: 'rewrite' };
-  if (CROWDED.test(request) && !isQuestion(request)) return redesign;
-  if (context.files) return { taskId: 'deck', reason: 'files' };
-  // A question takes only what would otherwise change the selected slides: every job word
-  // above wins, so "能帮我做一份 PPT 吗？" still plans a deck.
-  if (isQuestion(request)) return { taskId: 'ask', reason: 'question' };
-  return { taskId: 'slides', reason: 'default' };
-}
 
 const DEFAULT_SLIDES = 8;
 const MIN_SLIDES = 2;

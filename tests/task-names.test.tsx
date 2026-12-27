@@ -9,7 +9,7 @@ import { setUiLanguage, type UiLanguage } from '../src/i18n';
 
 const HOSTS: HostKind[] = ['word', 'excel', 'powerpoint'];
 const LANGUAGES: UiLanguage[] = ['zh-CN', 'en'];
-/** What the action menu lists in each app: the text tasks, and PowerPoint's cards. */
+/** What each app does by name: from the action menu, and in PowerPoint from "+". */
 const actions = (host: HostKind): TaskSpec[] =>
   host === 'powerpoint' ? pptActions() : assistantTasks(host);
 
@@ -36,11 +36,6 @@ const NAMES: Record<HostKind, Record<string, [string, string]>> = {
     deck: ['做一份 PPT', 'Make a deck'],
     slides: ['修改选中的页', 'Change selected slides'],
     redesign: ['重做选中的页', 'Redesign selected slides'],
-    outline: ['演示大纲', 'Presentation outline'],
-    rewrite: ['改写文案', 'Rewrite slide text'],
-    organize: ['整理要点', 'Organize key points'],
-    ask: ['提问', 'Ask'],
-    chat: ['对话', 'Chat'],
     chart: ['数据图表', 'Chart'],
   },
 };
@@ -60,10 +55,11 @@ const PROMPT_NAMES: Record<HostKind, Record<string, [string, string]>> = {
     table: ['创建数据表', 'Create a Table'],
   },
   powerpoint: {
-    ...NAMES.powerpoint,
     outline: ['演示大纲', 'Presentation Outline'],
     rewrite: ['改写文案', 'Rewrite Slide Text'],
     organize: ['整理要点', 'Organize Key Points'],
+    ask: ['提问', 'Ask'],
+    chat: ['对话', 'Chat'],
   },
 };
 // SHA-256 of every text task's messages as v0.17.4 (5b94521) built them.
@@ -84,30 +80,34 @@ describe.each(LANGUAGES)('actions in %s', (language) => {
     );
   });
 
-  it.each(HOSTS)('%s: a starter carries its action’s name, and … when it needs words', (host) => {
-    setUiLanguage(language);
-    const onStart = vi.fn();
-    render(<Starters host={host} language={language} onStart={onStart} disabled={false} />);
-    const buttons = within(screen.getByRole('list')).getAllByRole('button');
-    expect(buttons.length).toBeGreaterThan(2);
-    for (const button of buttons) {
-      onStart.mockClear();
-      act(() => button.click());
-      const { taskId, send } = onStart.mock.calls[0][0] as { taskId: string; send: boolean };
-      const name = NAMES[host][taskId][at];
-      // The translation says which way it goes; 修改 and 重做选中的页 already say what they work on.
-      const expected =
-        taskId === 'translate'
-          ? { 'zh-CN': '翻译成英文', en: 'Translate to Chinese' }[language]
-          : send || ['slides', 'redesign'].includes(taskId)
-            ? name
-            : `${name}…`;
-      expect(button).toHaveAccessibleName(expected);
-      expect(button).toHaveAccessibleDescription(
-        actions(host).find((task) => task.id === taskId)!.description,
-      );
-    }
-  });
+  // PowerPoint's starters are requests in words of their own.
+  it.each(['word', 'excel'] as const)(
+    '%s: a starter carries its action’s name, and … when it needs words',
+    (host) => {
+      setUiLanguage(language);
+      const onStart = vi.fn();
+      render(<Starters host={host} language={language} onStart={onStart} disabled={false} />);
+      const buttons = within(screen.getByRole('list')).getAllByRole('button');
+      expect(buttons.length).toBeGreaterThan(2);
+      for (const button of buttons) {
+        onStart.mockClear();
+        act(() => button.click());
+        const { taskId, send } = onStart.mock.calls[0][0] as { taskId: string; send: boolean };
+        const name = NAMES[host][taskId][at];
+        // The translation says which way it goes.
+        const expected =
+          taskId === 'translate'
+            ? { 'zh-CN': '翻译成英文', en: 'Translate to Chinese' }[language]
+            : send
+              ? name
+              : `${name}…`;
+        expect(button).toHaveAccessibleName(expected);
+        expect(button).toHaveAccessibleDescription(
+          actions(host).find((task) => task.id === taskId)!.description,
+        );
+      }
+    },
+  );
 
   it('sends the model what it always was: the names, and every other word', () => {
     setUiLanguage(language);

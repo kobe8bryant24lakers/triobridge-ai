@@ -8,6 +8,7 @@ import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { planMessages } from '../src/presentation/plan';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -52,6 +53,11 @@ function say(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   fireEvent.keyDown(box(), { key: 'Enter' });
 }
+/** A new request with 做一份 PPT, chosen in "+". */
+function makeDeck(text: string) {
+  pickTool('做一份 PPT');
+  say(text);
+}
 const layoutsOf = (count: number) =>
   Array.from({ length: count }, (_, i) =>
     i === 0 ? 'cover' : i === count - 1 ? 'closing' : 'bullets',
@@ -92,7 +98,7 @@ const planRows = (card: HTMLElement) =>
   within(card).queryAllByRole('button', { name: /^第 \d+ 页 / });
 
 async function buildDeck(user: ReturnType<typeof userEvent.setup>, words: string) {
-  say(words);
+  makeDeck(words);
   await waitFor(() => expect(planRows(planCard()).length).toBeGreaterThan(0));
   await user.click(within(planCard()).getByRole('button', { name: BUILD }));
   return screen.findByRole('region', { name: '演示稿' });
@@ -103,7 +109,7 @@ describe('decks from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(planJson(10)).mockResolvedValueOnce(deckJson(10));
     const { onWrite } = renderPpt();
-    say('做一份 10 页的季度汇报');
+    makeDeck('做一份 10 页的季度汇报');
     const message = within(log()).getAllByRole('article')[0];
     expect(within(message).getByText('做一份 PPT')).toBeInTheDocument();
     expect(within(message).getByText('10 页')).toBeInTheDocument();
@@ -124,7 +130,7 @@ describe('decks from the PowerPoint box', () => {
     );
     expect(await within(deck).findByText('已在末尾插入 10 页')).toBeInTheDocument();
     // Inserting is the write the card was for: the next Send is a new request.
-    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('修改上面的结果')).toBeNull());
   });
 
   it('refines the deck by reply', async () => {
@@ -136,7 +142,7 @@ describe('decks from the PowerPoint box', () => {
     renderPpt();
     const deck = await buildDeck(user, '做一份 3 页的季度汇报');
     await within(deck).findByRole('button', { name: /^第 1 页：/ });
-    expect(screen.getByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
+    expect(screen.getByText('修改上面的结果')).toBeInTheDocument();
     say('更简洁');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(3));
     expect(lastUserText(reply.mock.calls[2][1])).toContain('更简洁');
@@ -171,7 +177,7 @@ describe('decks from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockImplementationOnce(held).mockResolvedValueOnce(planJson(8));
     renderPpt();
-    say('做一份季度汇报 PPT');
+    makeDeck('做一份季度汇报 PPT');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
     // A second Send while the plan is coming is ignored.
     say('再做一份年度总结 PPT');
@@ -190,14 +196,14 @@ describe('decks from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(planJson(8)).mockResolvedValueOnce(planJson(8));
     renderPpt();
-    say('做一份季度汇报 PPT');
+    makeDeck('做一份季度汇报 PPT');
     await waitFor(() => expect(planRows(planCard())).toHaveLength(8));
     await user.click(within(planCard()).getByRole('button', { name: '设计' }));
     await user.click(within(planCard()).getByRole('radio', { name: '醒目' }));
     expect(within(planCard()).getByRole('radio', { name: '醒目' })).toBeChecked();
     await user.click(within(planCard()).getByRole('button', { name: '放弃' }));
     expect(within(log()).getByRole('group', { name: '页面规划 · 未使用' })).toBeInTheDocument();
-    say('再做一份年度总结 PPT');
+    makeDeck('再做一份年度总结 PPT');
     await waitFor(() => expect(planRows(planCard())).toHaveLength(8));
     await user.click(within(planCard()).getByRole('button', { name: '设计' }));
     expect(within(planCard()).getByRole('radio', { name: '醒目' })).toBeChecked();
@@ -212,7 +218,7 @@ describe('decks from the PowerPoint box', () => {
     fireEvent.change(screen.getByRole('textbox', { name: '参考内容' }), {
       target: { value: '本季度收入增长 18%。' },
     });
-    say('做一份季度汇报 PPT');
+    makeDeck('做一份季度汇报 PPT');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
     expect(JSON.stringify(reply.mock.calls[0][1])).toContain('本季度收入增长 18%。');
     const message = within(log()).getAllByRole('article')[0];

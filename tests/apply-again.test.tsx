@@ -9,6 +9,7 @@ import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import type { PresentationSnapshot } from '../src/presentation/types';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -42,6 +43,11 @@ function say(text: string) {
   fireEvent.change(box, { target: { value: text } });
   fireEvent.keyDown(box, { key: 'Enter' });
 }
+/** A new request with 修改选中的页, chosen in "+". */
+function ask(text: string) {
+  pickTool('(修改选中的页|Change selected slides)');
+  say(text);
+}
 const changesCard = () => screen.findByRole('region', { name: /^(幻灯片修改|Slide changes)$/ });
 const change = (shapeId: string, more: object) => ({ slideId: 'demo-1', shapeId, ...more });
 const answer = (...changes: object[]) => JSON.stringify({ summary: '改好了', changes });
@@ -56,7 +62,7 @@ describe('applying a card’s changes more than once', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(three);
     const { read, apply } = renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await user.click(await within(card).findByRole('checkbox', { name: '第 1 页 · 要点 2' }));
     await user.click(within(card).getByRole('button', { name: '应用所选 2 项改动' }));
@@ -87,7 +93,7 @@ describe('applying a card’s changes more than once', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(three);
     const { apply } = renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 3 项改动' }));
     await user.click(await within(card).findByText('再次应用…'));
@@ -103,7 +109,7 @@ describe('applying a card’s changes more than once', () => {
       answer(change('title', { text: '回顾' }), change('body-1', { top: 300 })),
     );
     renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await user.click(await within(card).findByRole('checkbox', { name: '第 1 页 · 要点 1' }));
     await user.click(within(card).getByRole('button', { name: '应用所选 1 项改动' }));
@@ -123,7 +129,7 @@ describe('applying a card’s changes more than once', () => {
       left: [{ slideId: 'demo-1', shapeId: 'body-1', why: 'refused' }],
       differs: [],
     });
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 3 项改动' }));
     expect(await within(card).findByText('已应用 2 项改动')).toBeInTheDocument();
@@ -140,12 +146,12 @@ describe('applying a card’s changes more than once', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(three).mockResolvedValueOnce(three);
     const { read } = renderPpt();
-    say('更清楚');
+    ask('更清楚');
     await user.click(
       await within(await changesCard()).findByRole('button', { name: '应用所选 3 项改动' }),
     );
-    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
-    say('再清楚一点');
+    await waitFor(() => expect(screen.queryByText('修改上面的结果')).toBeNull());
+    ask('再清楚一点');
     expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
     expect(read).toHaveBeenCalledTimes(2);
   });
@@ -155,7 +161,7 @@ describe('applying a card’s changes more than once', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(three);
     renderPpt();
-    say('Clearer');
+    ask('Clearer');
     const card = await changesCard();
     await user.click(await within(card).findByRole('checkbox', { name: 'Slide 1 · Title' }));
     await user.click(within(card).getByRole('button', { name: 'Apply 2 selected changes' }));
@@ -178,7 +184,7 @@ describe('the list of changes', () => {
       ),
     );
     renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await within(card).findByRole('button', { name: '应用所选 1 项改动' });
     const value = (label: string) =>
@@ -197,7 +203,7 @@ describe('the list of changes', () => {
   it('says how many there are once: in the header and on the button', async () => {
     reply.mockResolvedValueOnce(three);
     renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await within(card).findByRole('button', { name: '应用所选 3 项改动' });
     expect(
@@ -215,7 +221,7 @@ describe('a change that can’t be made', () => {
       answer(change('title', { text: '回顾' }), change('body-1', { left: 5000 })),
     );
     const { apply } = renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await user.click(await within(card).findByText('有 1 项改动做不到，已略过'));
     expect(
@@ -243,7 +249,7 @@ describe('a reply longer than the model writes at once', () => {
     let finish = (_rest: string) => {};
     reply.mockRejectedValueOnce(cutAfter(three, '"body-2"'));
     reply.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     await within(card).findByText('正在生成已有页面的编辑方案，已收到 2 项改动');
     finish(answer(change('body-2', { fontSize: 24 })));
@@ -256,7 +262,7 @@ describe('a reply longer than the model writes at once', () => {
     const user = userEvent.setup();
     reply.mockRejectedValue(cutAfter(three, '"body-2"'));
     renderPpt();
-    say('更清楚');
+    ask('更清楚');
     const card = await changesCard();
     const button = await within(card).findByRole('button', { name: '应用所选 2 项改动' });
     const note = /^模型没有写完，这里只有已收到的改动。/;
@@ -319,7 +325,7 @@ describe('a whole deck', () => {
       waits.push(document.querySelector('.waiting__label')?.textContent ?? '');
       return firstBoxes(messages);
     });
-    say('把整份演示稿的正文统一成 24 磅');
+    ask('把整份演示稿的正文统一成 24 磅');
     const card = await changesCard();
     const button = await within(card).findByRole('button', { name: '应用所选 40 项改动' });
     const asked = reply.mock.calls.map(([, messages]) => requestOf(messages));
@@ -349,7 +355,7 @@ describe('a whole deck', () => {
       }
       return firstBoxes(messages);
     });
-    say('把整份演示稿的正文统一成 24 磅');
+    ask('把整份演示稿的正文统一成 24 磅');
     const card = await changesCard();
     const failedAt = await waitFor(() => {
       expect(within(card).getByRole('button', { name: '重试' })).toBeEnabled();
@@ -369,7 +375,7 @@ describe('a whole deck', () => {
     const { read } = renderPpt();
     read.mockResolvedValue(largeDeck());
     reply.mockImplementation(async (_model, messages) => firstBoxes(messages));
-    say('把整份演示稿的正文统一成 24 磅');
+    ask('把整份演示稿的正文统一成 24 磅');
     const card = await changesCard();
     await within(card).findByRole('button', { name: '应用所选 40 项改动' });
     const parts = reply.mock.calls.length;

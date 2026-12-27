@@ -8,6 +8,7 @@ import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { UnsupportedEditError } from '../src/presentation/editing';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -46,6 +47,13 @@ function say(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   fireEvent.keyDown(box(), { key: 'Enter' });
 }
+/** A new request with 修改选中的页, chosen in "+". */
+function change(text: string) {
+  pickTool('修改选中的页');
+  say(text);
+}
+/** Shown while a reply goes to the card above. */
+const refining = () => screen.queryByText('修改上面的结果');
 /** The thread's sent messages, without the change rows inside a card. */
 async function sentMessages() {
   const log = await screen.findByRole('log', { name: '对话记录' });
@@ -60,22 +68,17 @@ const changesCard = async (finished = 0) => {
   );
   return screen.findByRole('region', { name: '幻灯片修改' });
 };
-async function pin(user: ReturnType<typeof userEvent.setup>, label: string) {
-  await user.click(screen.getByRole('button', { name: '操作：自动' }));
-  await user.click(screen.getByRole('menuitemradio', { name: label }));
-}
 const shorterTitle = JSON.stringify({
   summary: '标题更短',
   changes: [{ slideId: 'demo-1', shapeId: 'title', text: '回顾' }],
 });
-const NOT_IN_TEXT = '无法读取选区。请进入文本编辑状态，选中文字后重试。';
 
 describe('slide changes from the PowerPoint box', () => {
   it('reads the selected slides on Send and applies at once', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(shorterTitle).mockResolvedValueOnce(shorterTitle);
     const { onWrite, read, apply, readSelection } = renderPpt();
-    say('更简洁');
+    change('更简洁');
     const card = await changesCard();
     expect(read).toHaveBeenCalledWith('selected');
     expect(readSelection).not.toHaveBeenCalled();
@@ -91,8 +94,8 @@ describe('slide changes from the PowerPoint box', () => {
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('演示编辑：标题更短'));
     expect(await within(card).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
     // Applying is the write the card was for: the next Send reads the slides again.
-    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
-    say('统一字体');
+    await waitFor(() => expect(refining()).toBeNull());
+    change('统一字体');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('group', { name: '幻灯片修改 · 已写入' })).toBeInTheDocument();
   });
@@ -113,14 +116,14 @@ describe('slide changes from the PowerPoint box', () => {
       left: [{ slideId: 'demo-1', shapeId: 'body-1', why: 'changed' }],
       differs: [],
     });
-    say('更简洁');
+    change('更简洁');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 2 项改动' }));
     expect(await within(card).findByText('已应用 1 项改动')).toBeInTheDocument();
     // One slide was read, so its objects need no number.
     expect(within(card).getByText('没有应用 1 项：要点 1（发送后改过）')).toBeVisible();
     // It is done: the next request reads the slides again.
-    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    await waitFor(() => expect(refining()).toBeNull());
   });
 
   it('applies a second request for a gradient after a successful first write', async () => {
@@ -140,11 +143,10 @@ describe('slide changes from the PowerPoint box', () => {
         ],
       }),
     );
-    say('更简洁');
+    change('更简洁');
     await user.click(await screen.findByRole('button', { name: '应用所选 1 项改动' }));
     await screen.findByText(/^已应用 \d+ 项改动$/);
-    await pin(user, '修改选中的页');
-    say('优化背景色，改得更漂亮些');
+    change('优化背景色，改得更漂亮些');
     const second = await changesCard(1);
     expect(await within(second).findByText(/双色渐变将作为背景图片写入/)).toBeInTheDocument();
     await user.click(within(second).getByRole('button', { name: '应用所选 1 项改动' }));
@@ -166,7 +168,7 @@ describe('slide changes from the PowerPoint box', () => {
           changes: [{ slideId: 'demo-1', shapeId: 'title', text: title }],
         }),
       );
-      say('更新这页标题');
+      change('更新这页标题');
       const card = await changesCard(round - 1);
       const button = await within(card).findByRole('button', { name: '应用所选 1 项改动' });
       expect(lastUserText(reply.mock.calls[round - 1][1])).toContain(previous);
@@ -195,7 +197,7 @@ describe('slide changes from the PowerPoint box', () => {
       }),
     );
     apply.mockRejectedValueOnce(new UnsupportedEditError('请在 PPTX 工作副本中复制此背景。'));
-    say('优化标题和背景');
+    change('优化标题和背景');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 2 项改动' }));
     await within(card).findByText('请在 PPTX 工作副本中复制此背景。');
@@ -214,7 +216,7 @@ describe('slide changes from the PowerPoint box', () => {
       }),
     );
     const { read } = renderPpt();
-    say('第 2 页标题改短');
+    change('第 2 页标题改短');
     const card = await changesCard();
     expect(read).toHaveBeenCalledWith('all');
     const [message] = await sentMessages();
@@ -232,8 +234,7 @@ describe('slide changes from the PowerPoint box', () => {
       }),
     );
     const { apply } = renderPpt();
-    await pin(user, '修改选中的页');
-    say('调换第 1 页和第 2 页');
+    change('调换第 1 页和第 2 页');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 1 项改动' }));
     expect(within(card).getByRole('button', { name: '确认应用改动' })).toBeInTheDocument();
@@ -243,33 +244,11 @@ describe('slide changes from the PowerPoint box', () => {
     expect(await within(card).findByText(/^已应用 \d+ 项改动$/)).toBeInTheDocument();
   });
 
-  it('offers the slide change when no text is selected', async () => {
-    const user = userEvent.setup();
-    reply.mockResolvedValueOnce(shorterTitle);
-    const { read, readSelection } = renderPpt();
-    readSelection.mockRejectedValue(new Error(NOT_IN_TEXT));
-    await pin(user, '改写文案');
-    say('更短');
-    const [message] = await sentMessages();
-    expect(await within(message).findByText(NOT_IN_TEXT)).toBeInTheDocument();
-    expect(within(message).getByRole('button', { name: '重试' })).toBeInTheDocument();
-    expect(reply).not.toHaveBeenCalled();
-    await user.click(within(message).getByRole('button', { name: '改为修改选中的页' }));
-    await changesCard();
-    expect(read).toHaveBeenCalledWith('selected');
-    const sent = await sentMessages();
-    const instead = sent[sent.length - 1];
-    expect(within(instead).getByText('修改选中的页')).toBeInTheDocument();
-    expect(within(instead).getByText('更短')).toBeInTheDocument();
-    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
-    expect(lastUserText(reply.mock.calls[0][1])).toContain('更短');
-  });
-
   it('shows a failed slide read with retry', async () => {
     const user = userEvent.setup();
     const { read } = renderPpt();
     read.mockRejectedValue(new Error('请在左侧缩略图中选中至少一页。'));
-    say('更简洁');
+    change('更简洁');
     const [message] = await sentMessages();
     expect(await within(message).findByText('请在左侧缩略图中选中至少一页。')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '幻灯片修改' })).toBeNull();
@@ -287,24 +266,22 @@ describe('slide changes from the PowerPoint box', () => {
 // The box has none: it asks for the slides and Send again. More tools keeps its wording.
 describe("the PowerPoint box's refusals", () => {
   it('explains how to start a fresh slide read after a local cross-slide preview', async () => {
-    const user = userEvent.setup();
     const { read } = renderPpt();
-    say('把整稿背景改为米白色');
+    change('把整稿背景改为米白色');
     const card = await changesCard();
     await within(card).findByRole('button', { name: /^应用所选 \d+ 项改动$/ });
     expect(read.mock.calls).toEqual([['selected'], ['all']]);
     say('精简每页的标题');
     expect(
       await within(card).findByText(
-        '跨页背景已在本机预览。要让模型编辑整稿，请在缩略图中选中全部页面，将「修改结果」切换为「修改选中的页」后再发送。',
+        '跨页背景已在本机预览。要让模型编辑整稿，请在缩略图中选中全部页面，在「+」中选「修改选中的页」后再发送。',
       ),
     ).toBeInTheDocument();
     expect(reply).not.toHaveBeenCalled();
     // Refine would reuse the local preview. Follow the message to read on Send instead.
-    await user.click(screen.getByRole('button', { name: '操作：修改结果' }));
-    await user.click(screen.getByRole('menuitemradio', { name: '修改选中的页' }));
+    expect(refining()).toBeInTheDocument();
     reply.mockResolvedValueOnce(shorterTitle);
-    say('精简每页的标题');
+    change('精简每页的标题');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
     expect(read.mock.calls).toEqual([['selected'], ['all'], ['all']]);
   });
@@ -316,7 +293,7 @@ describe("the PowerPoint box's refusals", () => {
     apply.mockRejectedValueOnce(
       new Error('页面或内容已变化，尚未应用改动。请重新读取并生成方案。'),
     );
-    say('更简洁');
+    change('更简洁');
     const card = await changesCard();
     await user.click(await within(card).findByRole('button', { name: '应用所选 1 项改动' }));
     expect(
@@ -325,8 +302,8 @@ describe("the PowerPoint box's refusals", () => {
     expect(within(card).getByText('方案已过期。请重新选中页面后再发送。')).toBeInTheDocument();
     expect(card).not.toHaveTextContent(/重新读取|文件或模型已变化/);
     // The refused proposal takes no reply: Send is a new request, and reads the slides again.
-    expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
-    say('更简洁');
+    expect(refining()).toBeNull();
+    change('更简洁');
     await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
     const retry = await changesCard();
     await user.click(await within(retry).findByRole('button', { name: '应用所选 1 项改动' }));
@@ -338,7 +315,7 @@ describe("the PowerPoint box's refusals", () => {
     const user = userEvent.setup();
     const { read } = renderPpt();
     read.mockRejectedValue(new Error('目标页面已经删除，请重新读取。'));
-    say('更简洁');
+    change('更简洁');
     const [message] = await sentMessages();
     expect(
       await within(message).findByText('目标页面已经删除。请重新选中页面后再发送。'),
