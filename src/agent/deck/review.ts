@@ -1,0 +1,195 @@
+import { extractFigures } from '../../core/figures';
+import { t } from '../../i18n';
+import { contrast } from '../../presentation/design-themes';
+import { textUnits } from '../../presentation/text-width';
+import type { PresentationSnapshot, ShapeState, SlideState } from '../../presentation/types';
+import type { DeckChange } from './changes';
+
+// Looks at slides after a change, or as they would be after it, for what a person would see at
+// once. Only what the change brought about counts: a slide that was crowded before may stay so.
+
+export interface Issue {
+  kind: 'overflow' | 'overlap' | 'outside' | 'small' | 'contrast';
+  slideId: string;
+  shapeId: string;
+  /** The other object, of two that overlap. */
+  other?: string;
+}
+
+/** How high a text is in its box, in points, as nearly as can be told without drawing it. */
+function textHeight({ text, font, width }: ShapeState): number {
+  const size = font?.size;
+  if (!text?.trim() || !size) return 0;
+  // PowerPoint's own margins inside a text box.
+  const room = Math.max(size, width - 14.4);
+  const lines = text
+    .split(/\r\n?|[\n\v]/)
+    .reduce((n, line) => n + Math.max(1, Math.ceil((textUnits(line) * size) / room)), 0);
+  return lines * size * 1.2 + 7.2;
+}
+/** By how much a text is higher than its box: 0 when it fits. */
+const overflow = (shape: ShapeState) => {
+  const over = textHeight(shape) / Math.max(1, shape.height);
+  return over > 1.15 ? over : 0;
+};
+
+/** Objects that hide what is under them, or can't be read when something lies over them. */
+const solid = ({ text, type }: ShapeState) =>
+  Boolean(text?.trim()) || /image|picture|table|chart|smart|media|graphic/i.test(type);
+/** How much of the smaller of two objects lies under or over the other. */
+function overlap(a: ShapeState, b: ShapeState): number {
+  const width = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
+  const height = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
+  if (width <= 0 || height <= 0) return 0;
+  const smaller = Math.max(1, Math.min(a.width * a.height, b.width * b.height));
+  return (width * height) / smaller;
+}
+
+function outside(shape: ShapeState, size: PresentationSnapshot['size']): boolean {
+  if (!size) return false;
+  const { left, top, width, height } = shape;
+  return left < -1 || top < -1 || left + width > size.width + 1 || top + height > size.height + 1;
+}
+const isColor = (value: string | null | undefined): value is string =>
+  /^#[0-9a-f]{6}$/i.test(value ?? '');
+function unreadable(shape: ShapeState, slide: SlideState): boolean {
+  const ink = shape.font?.color;
+  const page = slide.background?.kind === 'solid' ? slide.background.color : undefined;
+  const under = shape.fill === 'none' || shape.fill === undefined ? page : shape.fill;
+  return (
+    Boolean(shape.text?.trim()) && isColor(ink) && isColor(under) && contrast(under, ink) < 2.5
+  );
+}
+
+/** What is wrong on `slideIds` now that wasn't before. */
+export function reviewDeck(
+  before: PresentationSnapshot,
+  after: PresentationSnapshot,
+  slideIds: string[],
+): Issue[] {
+  const issues: Issue[] = [];
+  for (const slide of after.slides) {
+    if (!slideIds.includes(slide.id)) continue;
+    const old = before.slides.find(({ id }) => id === slide.id);
+    const was = (id: string) => old?.shapes.find((shape) => shape.id === id);
+    const add = (kind: Issue['kind'], shape: ShapeState, other?: ShapeState) =>
+      issues.push({
+        kind,
+        slideId: slide.id,
+        shapeId: shape.id,
+        ...(other && { other: other.id }),
+      });
+    slide.shapes.forEach((shape, i) => {
+      const earlier = was(shape.id);
+      const over = overflow(shape);
+      if (over && over > (earlier ? overflow(earlier) * 1.1 : 0)) add('overflow', shape);
+      if (outside(shape, after.size) && !(earlier && outside(earlier, before.size)))
+        add('outside', shape);
+      const size = shape.font?.size;
+      if (shape.text?.trim() && size && size < 9 && !((earlier?.font?.size ?? 9) < 9))
+        add('small', shape);
+      if (unreadable(shape, slide) && !(earlier && old && unreadable(earlier, old)))
+        add('contrast', shape);
+      if (!solid(shape)) return;
+      for (const other of slide.shapes.slice(0, i)) {
+        if (!solid(other) || overlap(shape, other) < 0.12) continue;
+        const [one, two] = [earlier, was(other.id)];
+        if (one && two && overlap(one, two) >= overlap(shape, other) - 0.05) continue;
+        // The one that moved is the one to look at.
+        const changed = (now: ShapeState, then?: ShapeState) =>
+          JSON.stringify(now) !== JSON.stringify(then);
+        if (changed(shape, one) || !changed(other, two)) add('overlap', shape, other);
+        else add('overlap', other, shape);
+      }
+    });
+  }
+  return issues;
+}
+
+/** An issue in the model's terms, and in the person's. */
+export function tellIssue(
+  { kind, slideId, shapeId, other }: Issue,
+  { slides }: PresentationSnapshot,
+): { model: string; person: () => string } {
+  const slide = slides.find(({ id }) => id === slideId);
+  const number = (slide?.index ?? 0) + 1;
+  const called = (id: string) => {
+    const shape = slide?.shapes.find((one) => one.id === id);
+    const words = shape?.text?.replace(/\s+/g, ' ').trim() || shape?.name || id;
+    return words.length > 24 ? `${words.slice(0, 24)}…` : words;
+  };
+  const what = {
+    overflow: 'has more text than fits its box',
+    outside: 'reaches beyond the slide',
+    small: 'has text under 9 pt',
+    contrast: 'has text that can hardly be read on its fill',
+    overlap: `lies over #${other}`,
+  }[kind];
+  return {
+    model: `slide ${number} #${shapeId} ${what}`,
+    person: () => {
+      const name = called(shapeId);
+      const zh = {
+        overflow: '的文字可能放不下',
+        outside: '超出了页面',
+        small: '的字号小于 9 磅',
+        contrast: '的文字和底色太接近',
+        overlap: `和“${called(other ?? '')}”重叠`,
+      }[kind];
+      const en = {
+        overflow: 'may have more text than fits',
+        outside: 'reaches beyond the slide',
+        small: 'has text under 9 pt',
+        contrast: 'is hard to read on its fill',
+        overlap: `overlaps “${called(other ?? '')}”`,
+      }[kind];
+      return t(`第 ${number} 页“${name}”${zh}`, `Slide ${number}: “${name}” ${en}`);
+    },
+  };
+}
+
+/** The deck as it will be once the edits among `changes` are made. */
+export function afterChanges(
+  snapshot: PresentationSnapshot,
+  changes: DeckChange[],
+): PresentationSnapshot {
+  const next = structuredClone(snapshot);
+  for (const change of changes) {
+    if (change.kind === 'background') {
+      const slide = next.slides.find(({ id }) => id === change.slideId);
+      if (slide) slide.background = change.fill;
+    }
+    if (change.kind !== 'edit') continue;
+    const { slideId, shapeId, fontName, fontSize, fontColor, bold, fillColor, lineColor, ...own } =
+      change.patch;
+    const shape = next.slides
+      .find(({ id }) => id === slideId)
+      ?.shapes.find(({ id }) => id === shapeId);
+    if (!shape) continue;
+    Object.assign(shape, own);
+    if (shape.font)
+      Object.assign(shape.font, {
+        ...(fontName !== undefined && { name: fontName }),
+        ...(fontSize !== undefined && { size: fontSize }),
+        ...(fontColor !== undefined && { color: fontColor }),
+        ...(bold !== undefined && { bold }),
+      });
+    if (fillColor !== undefined) shape.fill = fillColor;
+    if (lineColor !== undefined) shape.line = lineColor;
+  }
+  return next;
+}
+
+/** Figures that the deck had and has no more, wherever they were. */
+export function lostFigures(
+  before: PresentationSnapshot,
+  after: PresentationSnapshot,
+  more = '',
+): string[] {
+  const words = ({ slides }: PresentationSnapshot) =>
+    slides.flatMap(({ shapes }) => shapes.map(({ text }) => text ?? '')).join('\n');
+  const there = new Set(extractFigures(`${words(after)}\n${more}`).map(({ key }) => key));
+  return extractFigures(words(before))
+    .filter(({ key }) => !there.has(key))
+    .map(({ shown }) => shown);
+}
