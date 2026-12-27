@@ -106,5 +106,6 @@ export function boxPresentation(access: PresentationAccess): PresentationAccess 
       details: (...args: Parameters<Details>) => access.details!(...args),
     }),
     ...(access.focus && { focus: (...args: Parameters<Focus>) => access.focus!(...args) }),
+    ...(access.remove && { remove: (ids: string[]) => access.remove!(ids) }),
   };
 }

@@ -1,10 +1,12 @@
 import { t } from '../../../i18n';
-import { assistantTasks } from '../../../core/tasks';
 import type { TaskSpec } from '../../../core/types';
 import type { Material } from '../../../presentation/types';
 
-/** PowerPoint's actions whose result is a card of its own, not a text result. */
-export type CardKind = 'deck' | 'slides' | 'redesign' | 'chart';
+/**
+ * PowerPoint's actions whose result is a card of its own, not a text result. `assist` is the
+ * conversation, which decides what to do by itself; the others are tools for one purpose.
+ */
+export type CardKind = 'assist' | 'deck' | 'slides' | 'redesign' | 'chart';
 
 const CARD_KINDS: readonly string[] = ['deck', 'slides', 'redesign', 'chart'];
 
@@ -18,6 +20,14 @@ export function isCardKind(id: string): id is CardKind {
  */
 export function cardTask(kind: CardKind): TaskSpec {
   const base = { instruction: '', needsSource: false, output: 'text' as const };
+  if (kind === 'assist')
+    return {
+      ...base,
+      id: 'assist',
+      label: t('助手', 'Assistant'),
+      description: '',
+      needsInstruction: true,
+    };
   if (kind === 'deck')
     return {
       ...base,
@@ -49,18 +59,9 @@ export function cardTask(kind: CardKind): TaskSpec {
   };
 }
 
-/**
- * The pill's PowerPoint actions, in order: deck, slides, redesign, outline, rewrite, organize,
- * ask, chat, chart.
- */
+/** The tools in PowerPoint's "+", for those who know which one they want. */
 export function pptActions(): TaskSpec[] {
-  return [
-    cardTask('deck'),
-    cardTask('slides'),
-    cardTask('redesign'),
-    ...assistantTasks('powerpoint'),
-    cardTask('chart'),
-  ];
+  return [cardTask('deck'), cardTask('slides'), cardTask('redesign'), cardTask('chart')];
 }
 
 /** Text pasted above the box, sent with a deck as one more source, like a file. */

@@ -1,0 +1,64 @@
+import { useMemo, useRef, useState } from 'react';
+import { createDeckEditor } from '../../../agent/deck/apply';
+import { DeckTurn, type TurnOptions, type TurnState } from '../../../agent/deck/turn';
+import { t } from '../../../i18n';
+import type { PresentationAccess } from '../../../presentation/types';
+import { englishCount } from '../../presentation-runtime';
+
+/** The conversation about the open deck: its turns, by the run each one is in the thread. */
+export function useDeckChat(access: PresentationAccess | undefined) {
+  const editor = useMemo(() => access && createDeckEditor(access), [access]);
+  const turns = useRef(new Map<number, DeckTurn>());
+  const [states, setStates] = useState<Record<number, TurnState>>({});
+  /** The latest turn whose changes are still there: only that one can be taken back. */
+  const last = [...turns.current.keys()]
+    .reverse()
+    .find((id) => (states[id]?.rounds.length ?? 0) > 0 && !states[id].undone);
+  return {
+    states,
+    turn: (id: number) => turns.current.get(id),
+    /** A turn that knows the ones before it. It starts when it is run. */
+    open(id: number, options: Pick<TurnOptions, 'words' | 'automatic' | 'context' | 'request'>) {
+      if (!access || !editor) return undefined;
+      const turn = new DeckTurn({
+        ...options,
+        access,
+        editor,
+        turns: [...turns.current.values()].map((one) => one.past()),
+        onChange: (state) => setStates((all) => ({ ...all, [id]: state })),
+      });
+      turns.current.set(id, turn);
+      setStates((all) => ({ ...all, [id]: turn.state }));
+      return turn;
+    },
+    /** Whether the changes of a turn can be taken back now. */
+    undoable: (id: number) =>
+      id === last && states[id].rounds.some(({ applied }) => applied.undo.length > 0),
+    /** What a turn read, for its message: 12 页 · 选中第 3 页. */
+    label(id: number): string {
+      const deck = turns.current.get(id)?.state.deck;
+      if (!deck) return t('整份演示稿', 'The whole deck');
+      const { slides, selected, objects } = deck;
+      const all = t(`${slides} 页`, englishCount(slides, 'slide'));
+      if (!selected.length || selected.length === slides) return all;
+      const some =
+        selected.length > 3
+          ? t(`选中 ${selected.length} 页`, `${selected.length} selected`)
+          : t(
+              `选中第 ${selected.join('、')} 页`,
+              `slide${selected.length > 1 ? 's' : ''} ${selected.join(', ')} selected`,
+            );
+      const on =
+        objects && selected.length === 1
+          ? t(`的 ${objects} 个对象`, `, ${englishCount(objects, 'object')}`)
+          : '';
+      return `${all} · ${some}${on}`;
+    },
+    /** 新对话: the deck stays as it is, and nothing earlier is known any more. */
+    reset() {
+      turns.current.clear();
+      setStates({});
+    },
+  };
+}
+export type DeckChat = ReturnType<typeof useDeckChat>;

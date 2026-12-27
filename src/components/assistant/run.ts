@@ -73,6 +73,8 @@ export interface FrozenRun {
   result: string;
   /** An answer stays open in the thread, formatted, rather than folding to one line. */
   answer?: boolean;
+  /** A turn of PowerPoint's conversation stays as it was, with what it changed. */
+  assist?: boolean;
 }
 
 const count = (length: number) =>

@@ -28,6 +28,8 @@ export type MenuEntry =
       id: string;
       label: string;
       checked: boolean;
+      /** A note under its label. */
+      description?: string;
       disabled?: boolean;
       onSelect: () => void;
     }
@@ -214,10 +216,14 @@ export function MenuList({
             aria-checked={entry.kind === 'item' ? undefined : entry.checked}
             aria-disabled={entry.disabled || undefined}
             aria-label={entry.kind === 'item' ? entry.accessibleLabel : undefined}
-            // A checkbox's note describes it; it is not part of its name.
-            aria-labelledby={entry.kind === 'checkbox' ? `${uid}-${entry.id}-label` : undefined}
+            // A note describes the choice; it is not part of its name.
+            aria-labelledby={
+              entry.kind !== 'item' && (entry.kind === 'checkbox' || entry.description)
+                ? `${uid}-${entry.id}-label`
+                : undefined
+            }
             aria-describedby={
-              entry.kind === 'checkbox' && entry.description
+              entry.kind !== 'item' && entry.description
                 ? `${uid}-${entry.id}-description`
                 : undefined
             }
@@ -232,7 +238,7 @@ export function MenuList({
               </span>
             )}
             {entry.kind === 'item' && entry.icon}
-            {entry.kind === 'checkbox' ? (
+            {entry.kind !== 'item' && (entry.kind === 'checkbox' || entry.description) ? (
               <span className="ui-menu__label">
                 <span id={`${uid}-${entry.id}-label`}>{entry.label}</span>
                 {entry.description && (

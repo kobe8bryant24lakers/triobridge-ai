@@ -1,0 +1,293 @@
+import { useId, useState, type ReactNode, type Ref } from 'react';
+import type { NewSlides } from '../../../agent/deck/changes';
+import type { TurnState } from '../../../agent/deck/turn';
+import { changeLines, valuesOf, type ChangeLine } from '../../../agent/deck/wording';
+import { t } from '../../../i18n';
+import { PATCH_LABELS } from '../../../presentation/editing';
+import { WIDE } from '../../../presentation/render';
+import type { PresentationSnapshot } from '../../../presentation/types';
+import { Button } from '../../../ui/Button';
+import { AlertCircle, Check, Undo2 } from '../../../ui/icons';
+import { ChangeValue, editOutcome, OutcomeNotes } from '../../EditOutcome';
+import { SlideCanvas } from '../../SlideCanvas';
+import { WordTextPreview } from '../../WordTextPreview';
+import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
+import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
+
+/** New slides as they will look, small. */
+function NewSlidePictures({ made, size }: { made: NewSlides; size: PresentationSnapshot['size'] }) {
+  const { slides, context, theme } = made;
+  return (
+    <ul className="deck-answer__pictures">
+      {slides.map((slide, i) => (
+        <li key={i}>
+          <SlideCanvas
+            page={slide}
+            index={i}
+            total={slides.length}
+            context={context}
+            theme={theme}
+            size={size ?? WIDE}
+            label={slide.title}
+            decorative
+          />
+          <span>{slide.title}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** What each object of a line had, and what it gets. */
+function Values({ line, before }: { line: ChangeLine; before: PresentationSnapshot }) {
+  const mixed = t('混合样式', 'mixed');
+  return (
+    <details className="deck-answer__values">
+      <summary>{t('查看改动', 'Show changes')}</summary>
+      <dl>
+        {valuesOf(line, before).map(({ id, object, values }) => (
+          <div key={id}>
+            <dt>{object}</dt>
+            {values.map(({ key, from, to }) =>
+              key === 'text' ? (
+                <dd key={key} className="deck-answer__text">
+                  <del>{String(from ?? '')}</del>
+                  <ins>{String(to)}</ins>
+                </dd>
+              ) : (
+                <dd key={key}>
+                  {PATCH_LABELS[key]}
+                  {t('：', ': ')}
+                  <ChangeValue value={from} empty={mixed} /> →{' '}
+                  <ChangeValue value={to} empty={mixed} />
+                </dd>
+              ),
+            )}
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+function Line({
+  line,
+  before,
+  lead,
+  onGoTo,
+}: {
+  line: ChangeLine;
+  before: PresentationSnapshot;
+  lead: ReactNode;
+  onGoTo?: (slideId: string) => void;
+}) {
+  const { slideId } = line;
+  return (
+    <li>
+      {lead}
+      {slideId && onGoTo && (
+        <button type="button" className="deck-answer__go" onClick={() => onGoTo(slideId)}>
+          {t('去这一页', 'Go to slide')}
+        </button>
+      )}
+      {line.made && <NewSlidePictures made={line.made} size={before.size} />}
+      {line.edits.length > 0 && <Values line={line} before={before} />}
+    </li>
+  );
+}
+
+/** Changes that wait for the person: tick what to apply. */
+function ProposalList({
+  state,
+  busy,
+  onApply,
+  onDiscard,
+  onAlways,
+}: {
+  state: TurnState;
+  busy: boolean;
+  onApply: (ids: string[]) => void;
+  onDiscard: () => void;
+  onAlways: () => void;
+}) {
+  const id = useId();
+  const { changes, before } = state.proposal!;
+  const lines = changeLines(changes, before);
+  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
+  const chosen = lines.filter(({ ids }) => !left.has(ids[0]));
+  const toggle = (key: string) =>
+    setLeft((now) => {
+      const next = new Set(now);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  return (
+    <div role="group" aria-labelledby={`${id}-title`} className="deck-answer__proposal">
+      <h3 id={`${id}-title`}>{t('准备这样改', 'Proposed changes')}</h3>
+      <ul className="deck-answer__lines">
+        {lines.map((line) => (
+          <Line
+            key={line.ids[0]}
+            line={line}
+            before={before}
+            lead={
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={!left.has(line.ids[0])}
+                  disabled={busy}
+                  onChange={() => toggle(line.ids[0])}
+                />
+                {line.text}
+              </label>
+            }
+          />
+        ))}
+      </ul>
+      <div className="deck-answer__actions">
+        <Button
+          variant="primary"
+          disabled={busy || !chosen.length}
+          onClick={() => onApply(chosen.flatMap(({ ids }) => ids))}
+        >
+          {t(
+            `应用 ${chosen.length} 项改动`,
+            chosen.length === 1 ? 'Apply 1 change' : `Apply ${chosen.length} changes`,
+          )}
+        </Button>
+        <Button
+          disabled={busy || !chosen.length}
+          onClick={() => {
+            onAlways();
+            onApply(chosen.flatMap(({ ids }) => ids));
+          }}
+        >
+          {t('应用，以后不再问', 'Apply, and don’t ask again')}
+        </Button>
+        <Button variant="subtle" disabled={busy} onClick={onDiscard}>
+          {t('放弃', 'Discard')}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export interface DeckAnswerProps {
+  state: TurnState;
+  panelRef?: Ref<HTMLElement>;
+  /** Something runs in the pane: nothing can be pressed. */
+  busy: boolean;
+  /** This turn is under way. */
+  waiting?: WaitingInfo;
+  failure?: FailureNoteProps;
+  onApply?: (ids: string[]) => void;
+  onDiscard?: () => void;
+  /** Switches to Auto-edit for the changes to come. */
+  onAlways?: () => void;
+  /** The changes of this turn can be taken back. */
+  onUndo?: () => void;
+  onGoTo?: (slideId: string) => void;
+}
+
+/** The assistant's side of a turn: what it says, what it did or would do, and the way back. */
+export function DeckAnswer({
+  state,
+  panelRef,
+  busy,
+  waiting,
+  failure,
+  onApply,
+  onDiscard,
+  onAlways,
+  onUndo,
+  onGoTo,
+}: DeckAnswerProps) {
+  const { say, earlier, rounds, proposal, issues, undone, discarded } = state;
+  return (
+    <section
+      ref={panelRef}
+      tabIndex={-1}
+      className="deck-answer"
+      aria-label={t('回答', 'Answer')}
+      aria-busy={Boolean(waiting)}
+    >
+      {earlier.map((text, i) => (
+        <WordTextPreview key={i} text={text} className="deck-answer__earlier" />
+      ))}
+      {say && <WordTextPreview text={say} className="deck-answer__say" />}
+      {rounds.map(({ changes, before, applied }, i) => (
+        <div key={i} className="deck-answer__done" data-undone={undone ? '' : undefined}>
+          <ul className="deck-answer__lines">
+            {changeLines(changes, before).map((line) => (
+              <Line
+                key={line.ids[0]}
+                line={line}
+                before={before}
+                onGoTo={undone ? undefined : onGoTo}
+                lead={
+                  <span className="deck-answer__made">
+                    <Check size={16} />
+                    {line.text}
+                  </span>
+                }
+              />
+            ))}
+          </ul>
+          {!undone && (
+            <OutcomeNotes
+              outcome={editOutcome(
+                before,
+                {
+                  summary: '',
+                  changes: changes.flatMap((one) => (one.kind === 'edit' ? [one.patch] : [])),
+                },
+                applied,
+              )}
+            />
+          )}
+        </div>
+      ))}
+      {!undone && issues.length > 0 && (
+        <ul className="deck-answer__issues">
+          {issues.slice(0, 5).map(({ person }, i) => (
+            <li key={i}>
+              <AlertCircle size={16} />
+              {person()}
+            </li>
+          ))}
+        </ul>
+      )}
+      {proposal && !waiting && onApply && onDiscard && onAlways && (
+        <ProposalList
+          state={state}
+          busy={busy}
+          onApply={onApply}
+          onDiscard={onDiscard}
+          onAlways={onAlways}
+        />
+      )}
+      {discarded && <p className="field-help">{t('没有应用这些改动。', 'Not applied.')}</p>}
+      {waiting && <Waiting {...waiting} lines={!say && !rounds.length} />}
+      {failure && !waiting && <FailureNote {...failure} inFooter={Boolean(say || rounds.length)} />}
+      {undone ? (
+        <p className="field-help" role="status">
+          {undone.left
+            ? t(
+                `已撤销。有 ${undone.left} 处后来改过或无法还原，保持原样。`,
+                `Undone. ${undone.left === 1 ? '1 value was' : `${undone.left} values were`} changed since or can’t be restored, and stay.`,
+              )
+            : t('已撤销，页面和之前一样。', 'Undone. The slides are as they were.')}
+        </p>
+      ) : (
+        onUndo &&
+        !waiting && (
+          <div className="deck-answer__actions">
+            <Button size="compact" icon={<Undo2 size={16} />} disabled={busy} onClick={onUndo}>
+              {t('撤销', 'Undo')}
+            </Button>
+          </div>
+        )
+      )}
+    </section>
+  );
+}

@@ -59,7 +59,9 @@ import type {
 import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
+import { demoAnswer } from '../../agent/deck/demo';
 import { demoComplete } from '../../office/demo';
+import { phaseLabel } from '../../agent/deck/wording';
 import { REDESIGN_LIMITS, type Redesign } from '../../presentation/redesign';
 import { objectsToChange } from '../../presentation/selected-objects';
 import { hasFigures, mayHaveFigures } from '../../presentation/text-data';
@@ -73,13 +75,17 @@ import { focusIsLost } from '../../ui/focus';
 import {
   ChatAdd,
   Check,
+  DesignIdeas,
   FileText,
   FolderOpen,
   ListOrdered,
   PanelsTopLeft,
   Pencil,
   ShieldCheck,
+  SlideEdit,
+  Slides,
   Sparkles,
+  Trending,
   X,
 } from '../../ui/icons';
 import type { MenuEntry } from '../../ui/MenuButton';
@@ -107,7 +113,10 @@ import { FailureNote, type FailureNoteProps } from '../workbench/FailureNote';
 import { figureNotes } from '../workbench/figure-notes';
 import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
-import { isCardKind, pastedSource, pptActions } from './powerpoint/actions';
+import { cardTask, isCardKind, pastedSource, pptActions } from './powerpoint/actions';
+import { DeckAnswer } from './powerpoint/DeckAnswer';
+import { editModes, useEditMode, type EditMode } from './powerpoint/edit-mode';
+import { useDeckChat } from './powerpoint/useDeckChat';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
 import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
 import {
@@ -180,11 +189,17 @@ const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
 const structured = (output: OutputKind) =>
   output === 'document' || output === 'table' || output === 'outline';
 const NO_REJECTIONS: ReadonlySet<number> = new Set();
-/** What the pill offers: PowerPoint's card actions sit around its text tasks. */
+/** What can be asked for by name: in Word and Excel in the action menu, in PowerPoint in "+". */
 const tasksFor = (host: HostKind): TaskSpec[] =>
   host === 'powerpoint' ? pptActions() : assistantTasks(host);
 /** An outline slide with more text than this may shrink when PowerPoint fits it. */
 const DENSE_SLIDE = 450;
+const TOOL_ICONS: Record<string, ReactNode> = {
+  deck: <Slides size={16} />,
+  slides: <SlideEdit size={16} />,
+  redesign: <DesignIdeas size={16} />,
+  chart: <Trending size={16} />,
+};
 /** What a deck card starts from: the words, the page count read from them, and any paste. */
 interface DeckEntry {
   brief: string;
@@ -410,6 +425,9 @@ export function Assistant({
   });
   // The pane is busy while the box or a More tools operation runs.
   const paneBusy = active || moreBusy;
+  // PowerPoint's conversation: it reads the whole deck and decides by itself what to do.
+  const chat = useDeckChat(host === 'powerpoint' ? presentation : undefined);
+  const [editMode, setEditMode] = useEditMode();
   const hasResult = Boolean(resultModel);
   const task = live?.task;
 
@@ -444,9 +462,13 @@ export function Assistant({
         ? refineExample(live?.card?.kind ?? task?.output)
         : action.id === 'followup'
           ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-          : action.id === 'auto' && liveWritten
-            ? nextPlaceholder(host)
-            : taskPlaceholder(action.id, host);
+          : action.id === 'auto' && host === 'powerpoint'
+            ? live || frozen.length
+              ? t('继续说要改什么，或提问', 'Say what to change next, or ask')
+              : t('例如：把第 3 页讲得更清楚', 'For example: make slide 3 clearer')
+            : action.id === 'auto' && liveWritten
+              ? nextPlaceholder(host)
+              : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -598,6 +620,15 @@ export function Assistant({
   useEffect(() => {
     if (cardShown) setRevealed((count) => count + 1);
   }, [cardShown]);
+  // So does the assistant's answer in PowerPoint, and each list of changes that waits there.
+  const answer = live?.card?.kind === 'assist' ? chat.states[live.id] : undefined;
+  const answered =
+    live && answer && (answer.phase === 'waiting' || answer.phase === 'done')
+      ? `${live.id}:${answer.phase}:${answer.rounds.length}`
+      : '';
+  useEffect(() => {
+    if (answered) setRevealed((count) => count + 1);
+  }, [answered]);
   // What the live card has just said comes up above the box: a notice in its footer, such as a
   // failed write, or a request that has started or is stuck, even one sent from further up.
   const waits = busy === 'generating';
@@ -668,6 +699,7 @@ export function Assistant({
           messages: live.messages,
           title: cardTitle(status?.title ?? ''),
           outcome: status?.written ? 'written' : 'unused',
+          assist: Boolean(chat.turn(live.id)),
           text: status?.text ?? '',
           output: live.task.output,
           result: status?.text ?? '',
@@ -753,13 +785,17 @@ export function Assistant({
           }
         : undefined;
     if (choice === 'followup' && !followUp) return;
+    if (host === 'powerpoint' && choice === 'auto') {
+      await startAssist(words, typed);
+      return;
+    }
     const chosen = followUp?.task ?? tasks.find((item) => item.id === choice);
     // 先列提纲 applies to a report pinned in the box.
     const outlining = choice === 'report' && outlineFirst && action.id === 'report';
     if (!chosen && !words) return;
     if (chosen?.needsInstruction && !words) return;
     if ((typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
-    // Excel's and PowerPoint's rules read only the words, so their task is known before reading.
+    // Excel's rules read only the words, so its task is known before reading.
     const routed =
       chosen ??
       (host === 'word'
@@ -1557,6 +1593,91 @@ export function Assistant({
   }
 
   /**
+   * A request in PowerPoint's conversation: it goes to the assistant with the whole deck, what
+   * is selected, the files, and the turns before it. What it does is shown under the message.
+   */
+  async function startAssist(words: string, typed: boolean) {
+    if (!words || (typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
+    const paste = pasted.trim() ? pasted : '';
+    const context = paste
+      ? { ...files, materials: [...files.materials, pastedSource(paste)] }
+      : files;
+    const id = ++ids.current;
+    freezeLive();
+    clearResult();
+    const turn = chat.open(id, {
+      words,
+      automatic: editMode === 'auto',
+      context,
+      request: (messages, signal, purpose) =>
+        ppt.runtime.request(messages, signal, demoAnswer(words), purpose ?? 'presentation-deck'),
+    });
+    setLive({
+      id,
+      task: cardTask('assist'),
+      language: '',
+      instruction: words,
+      source: paste,
+      files,
+      card: { kind: 'assist', entry: undefined },
+      messages: [
+        {
+          id,
+          kind: 'request',
+          text: words,
+          tag: () => '',
+          context: paste ? { label: () => pastedLabel(paste), text: paste } : undefined,
+          files: files.materials.length || undefined,
+          detail: () => chat.label(id),
+        },
+      ],
+    });
+    if (typed) setText('');
+    setActionId('default');
+    setNotice(undefined);
+    setPasted('');
+    setPasteOpen(false);
+    setFilesOpen(false);
+    setFilesError('');
+    if (!turn) return;
+    await ppt.runtime.run(t('处理要求', 'Working on it'), (signal) => turn.run(signal), true);
+    planDeck(id);
+  }
+
+  /** In Ask first a whole deck goes on in the deck builder, under the same message. */
+  function planDeck(id: number) {
+    const builder = chat.turn(id)?.state.builder;
+    if (!builder) return;
+    setLive((run) =>
+      run?.id === id
+        ? {
+            ...run,
+            task: cardTask('deck'),
+            card: {
+              kind: 'deck',
+              entry: {
+                brief: builder.brief,
+                count: builder.pages,
+                ...(run.source ? { pasted: pastedSource(run.source) } : {}),
+              } satisfies DeckEntry,
+            },
+          }
+        : run,
+    );
+  }
+
+  async function applyProposal(id: number, changes: string[]) {
+    const turn = chat.turn(id);
+    if (!turn) return;
+    await ppt.runtime.run(
+      t('应用改动', 'Applying'),
+      // 重试 after it failed halfway goes on from what is done.
+      (signal) => (turn.state.proposal ? turn.apply(changes, signal) : turn.run(signal)),
+      true,
+    );
+  }
+
+  /**
    * 做一份 PPT: a card that plans the deck from the words, with the page count read from them
    * (P2-1), the attached files, and pasted text as one more source.
    */
@@ -1609,7 +1730,14 @@ export function Assistant({
     openMoreTools('copy');
   }
 
-  function start({ taskId, send: now, language }: Start) {
+  function start({ taskId, send: now, language, words }: Start) {
+    // PowerPoint's say what to do in words of their own.
+    if (words !== undefined) {
+      input.current?.focus();
+      if (now) void send({ taskId: 'auto', words });
+      else setText(words);
+      return;
+    }
     if (now) {
       // The starters give way to the conversation: focus goes to the box, as after Send.
       input.current?.focus();
@@ -1626,6 +1754,7 @@ export function Assistant({
     setFrozen([]);
     setLive(undefined);
     clearResult();
+    chat.reset();
     setActionId('default');
     // A fresh start: reference files would otherwise make every Auto request a report.
     setFiles(NO_FILES);
@@ -1706,6 +1835,18 @@ export function Assistant({
       ? [
           filesEntry,
           pasteEntry,
+          { kind: 'separator', id: 'tools' },
+          ...tasks.map((tool): MenuEntry => ({
+            kind: 'item',
+            id: tool.id,
+            label: tool.needsInstruction ? `${tool.label}…` : tool.label,
+            icon: TOOL_ICONS[tool.id],
+            onSelect: () => {
+              setActionId(tool.id);
+              requestAnimationFrame(() => input.current?.focus());
+            },
+          })),
+          { kind: 'separator', id: 'settings' },
           ...(proAvailable
             ? [
                 {
@@ -1832,6 +1973,23 @@ export function Assistant({
         disabled={active}
         onClick={() => {
           setProProfile(undefined);
+          input.current?.focus();
+        }}
+      />
+    </span>
+  );
+  // A tool chosen in PowerPoint's "+", for the next Send only.
+  const toolChip = host === 'powerpoint' && pinnedTask && (
+    <span className="assistant-chip assistant-chip--setting">
+      {TOOL_ICONS[pinnedTask.id]}
+      <span>{pinnedTask.label}</span>
+      <IconButton
+        size="compact"
+        label={t(`不用「${pinnedTask.label}」`, `Don’t use ${pinnedTask.label}`)}
+        icon={<X size={14} />}
+        disabled={active}
+        onClick={() => {
+          setActionId('default');
           input.current?.focus();
         }}
       />
@@ -2044,20 +2202,64 @@ export function Assistant({
   ) : showMarkup && markup ? (
     <MarkupView markup={markup} rejected={rejected} onDecide={decide} />
   ) : undefined;
-  const redoEntries: MenuEntry[] = live
-    ? tasks
-        .filter((item) => item.id !== live.task.id)
-        .map((item) => ({
-          kind: 'item' as const,
-          id: item.id,
-          label: t(`换成 ${item.label}`, `Redo as ${item.label}`),
-          onSelect: () => redo(item.id),
-        }))
-    : [];
+  const redoEntries: MenuEntry[] =
+    live && host !== 'powerpoint'
+      ? tasks
+          .filter((item) => item.id !== live.task.id)
+          .map((item) => ({
+            kind: 'item' as const,
+            id: item.id,
+            label: t(`换成 ${item.label}`, `Redo as ${item.label}`),
+            onSelect: () => redo(item.id),
+          }))
+      : [];
+
+  /** The assistant's answer under a message, live or earlier in the conversation. */
+  const deckAnswer = (id: number) => {
+    const state = chat.states[id];
+    if (!state) return null;
+    const now = live?.id === id && live.card?.kind === 'assist';
+    const goTo = presentation?.focus;
+    return (
+      <DeckAnswer
+        state={state}
+        panelRef={now ? card : undefined}
+        busy={active}
+        waiting={
+          now && ppt.state.label
+            ? {
+                label: ppt.state.cancellable
+                  ? phaseLabel(state, chat.turn(id)?.deck)
+                  : t(`正在${ppt.state.label}`, ppt.state.label),
+                model: ['thinking', 'planning', 'building'].includes(state.phase)
+                  ? modelName
+                  : undefined,
+              }
+            : undefined
+        }
+        failure={
+          now && ppt.state.error ? stuck(ppt.state.error.failure, ppt.state.error.retry) : undefined
+        }
+        onApply={(ids) => void applyProposal(id, ids)}
+        onDiscard={() => chat.turn(id)?.discard()}
+        onAlways={() => {
+          setEditMode('auto');
+          chat.turn(id)?.dontAsk();
+        }}
+        onUndo={
+          chat.undoable(id)
+            ? () => void ppt.runtime.run(t('撤销改动', 'Undoing'), () => chat.turn(id)!.undo())
+            : undefined
+        }
+        onGoTo={goTo && ((slideId) => void goTo(slideId).catch(() => {}))}
+      />
+    );
+  };
 
   /** The card around a deck, slide change or chart: its state from the box's runs. */
   const pptFrame: CardFrame = (parts) =>
-    live?.card && (
+    live?.card &&
+    live.card.kind !== 'assist' && (
       <PptCard
         {...parts}
         panelRef={card}
@@ -2172,6 +2374,7 @@ export function Assistant({
             {frozen.map((run) => (
               <div key={run.id} className="assistant-run assistant-run--frozen">
                 <RunMessages messages={run.messages} />
+                {run.assist && deckAnswer(run.id)}
                 {run.result &&
                   (run.answer ? <FrozenAnswer run={run} /> : <FrozenSummary run={run} />)}
               </div>
@@ -2180,7 +2383,7 @@ export function Assistant({
               <div className="assistant-run">
                 <RunMessages
                   messages={live.messages}
-                  redo={{ entries: redoEntries, disabled: active }}
+                  redo={redoEntries.length ? { entries: redoEntries, disabled: active } : undefined}
                   // Stopped before the model, by what it couldn't read: nothing else re-sends it.
                   retry={
                     !showCard && live.messages[0]?.error
@@ -2197,6 +2400,7 @@ export function Assistant({
                       : undefined
                   }
                 />
+                {deckAnswer(live.id)}
                 {deckEntry && (
                   <DeckGenerator
                     key={live.id}
@@ -2419,9 +2623,14 @@ export function Assistant({
         <Composer
           value={text}
           onChange={setText}
-          action={action}
-          actions={actions}
-          onAction={setActionId}
+          {...(host === 'powerpoint'
+            ? {
+                actionName: t('修改方式', 'Changes'),
+                action: editModes().find(({ id }) => id === editMode)!,
+                actions: editModes(),
+                onAction: (id: string) => setEditMode(id as EditMode),
+              }
+            : { action, actions, onAction: setActionId })}
           onSend={() => void send()}
           onStop={() => request.current?.abort()}
           generating={busy === 'generating'}
@@ -2438,8 +2647,9 @@ export function Assistant({
             )
           }
           attachments={
-            (filesChip || proChip) && (
+            (toolChip || filesChip || proChip) && (
               <>
+                {toolChip}
                 {filesChip}
                 {proChip}
               </>

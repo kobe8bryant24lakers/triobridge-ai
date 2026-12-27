@@ -71,6 +71,12 @@ export function createDemoPresentation(
   });
   let stored: PresentationSnapshot | undefined;
   const current = () => (stored ??= initialSnapshot());
+  let made = 0;
+  const renumber = () => {
+    const { slides } = current();
+    slides.forEach((slide, i) => (slide.index = i));
+    current().slideIds = slides.map(({ id }) => id);
+  };
   const read = async (scope: 'selected' | 'all') =>
     structuredClone({
       ...current(),
@@ -141,12 +147,32 @@ ${JSON.stringify(plan, null, 2)}`,
     insert: async (_base64, count, target, afterSlideId) => {
       const anchor = target.afterSlideId ?? afterSlideId;
       const page = anchor ? target.slideIds.indexOf(anchor) + 1 : 0;
+      const { slides } = current();
+      const at = anchor ? page : anchor === null ? 0 : slides.length;
+      // The demo has no PowerPoint to open the file, so it only knows that they are there.
+      const added = Array.from({ length: count }, () => {
+        const id = `demo-new-${++made}`;
+        return { id, index: 0, title: t('新页', 'New slide'), shapes: [] };
+      });
+      slides.splice(at, 0, ...added);
+      renumber();
       onWrite(
         t(
           `演示：已模拟在${page ? '第 ' + page + ' 页后' : '末尾'}插入 ${count} 页。`,
           `Demo: inserted ${count} slides ${page ? 'after slide ' + page : 'at the end'}.`,
         ),
       );
+    },
+    remove: async (ids) => {
+      const before = [...current().slides];
+      current().slides = before.filter(({ id }) => !ids.includes(id));
+      renumber();
+      return async () => {
+        const later = current().slides.filter((slide) => !before.includes(slide));
+        current().slides = [...before, ...later];
+        renumber();
+        return {};
+      };
     },
     create: async () => {
       throw new Error(

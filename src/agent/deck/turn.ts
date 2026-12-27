@@ -382,11 +382,25 @@ export class DeckTurn {
         .filter((one) => !chosen.includes(one))
         .map((one) => noted(one, proposal.before)),
     );
-    // A connection that fails leaves the proposal there to be applied again.
-    await this.carryOut(chosen, signal);
-    this.set({ proposal: undefined });
+    const { length } = this.state.rounds;
+    try {
+      await this.carryOut(chosen, signal);
+    } finally {
+      // When nothing could be done, the proposal stays there to be applied again.
+      if (this.state.rounds.length > length) this.set({ proposal: undefined });
+    }
     if (this.hasMore(true)) await this.goOn(signal);
     else this.set({ phase: 'done' });
+  }
+
+  /** The deck as it was when the request was sent. */
+  get deck(): PresentationSnapshot | undefined {
+    return this.read?.snapshot;
+  }
+
+  /** Makes what is still to come without asking. */
+  dontAsk() {
+    this.options.automatic = true;
   }
 
   /** Lets a proposal go. */
