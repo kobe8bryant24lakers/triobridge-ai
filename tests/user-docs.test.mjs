@@ -349,12 +349,20 @@ test('the READMEs teach the request box, not the retired screens', () => {
   }
 });
 
-test('the READMEs and the homepage name what PowerPoint starts from, in both languages', () => {
+// In PowerPoint nothing is chosen first: one conversation decides by itself. Both ways it can make
+// changes, the way back and what goes to the model have to be said wherever PowerPoint is.
+test('everything about PowerPoint tells of the conversation, its two modes and Undo', () => {
+  const en = ['Ask first', 'Auto-edit', 'Undo'];
+  const zh = ['先问我', '自动编辑', '撤销'];
   for (const [file, names] of [
-    ['README.md', ['Make a deck', 'Change selected slides', 'Redesign selected slides', 'Chart']],
-    ['docs/index.html', ['Make a deck', 'Redesign selected slides']],
-    ['README.zh-CN.md', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
-    ['docs/zh-CN.html', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
+    ['README.md', [...en, 'the whole deck', 'Redesign selected slides', 'Chart']],
+    ['README.zh-CN.md', [...zh, '整份演示稿', '重做选中的页', '数据图表']],
+    ['docs/index.html', [...en, 'the whole deck']],
+    ['docs/zh-CN.html', [...zh, '整份演示稿']],
+    ['src/components/GuidePage.tsx', [...en, ...zh, 'the whole deck', '整份演示稿']],
+    ['src/core/conversation.ts', [...en, ...zh, 'the whole deck', '整份演示稿']],
+    ['docs/POWERPOINT.md', [...zh, '整份演示稿']],
+    ['DESIGN.md', [...zh, 'Ask first', 'Auto-edit']],
   ])
     for (const name of names) assert.ok(read(file).includes(name), `${file} should name "${name}"`);
 });
@@ -364,7 +372,11 @@ test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   for (const term of ['做一份 PPT…', '修改选中的页', '重做选中的页', '数据图表', '更多工具']) {
     assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
   }
-  for (const term of ['素材生成', '编辑现有', '生成预览']) {
+  // The conversation does what these were for.
+  for (const file of ['docs/POWERPOINT.md', 'src/core/conversation.ts', 'DESIGN.md'])
+    for (const term of ['演示大纲', '改写文案', '整理要点', '改为修改选中的页'])
+      assert.ok(!read(file).includes(term), `${file} names "${term}"`);
+  for (const term of ['素材生成', '编辑现有', '生成预览', '操作按钮']) {
     assert.ok(!doc.includes(term), `POWERPOINT.md names "${term}"`);
   }
 });
