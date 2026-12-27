@@ -230,11 +230,105 @@ describe('a turn', () => {
     expect(asked[0][4].content).toContain('then undone by the person');
   });
 
-  it('hands a whole deck over, and stops where it is told to', async () => {
-    const { state } = await run('A deck about our cafés, 12 slides', [
-      { say: 'I will plan 12 slides.', changes: [{ op: 'deck', pages: 12, brief: 'Our cafés' }] },
+  const cafes = {
+    say: 'I will make 2 slides.',
+    changes: [{ op: 'deck', pages: 2, brief: 'Our cafés' }],
+  };
+  it('in Ask first a whole deck goes to the deck builder, with its plan', async () => {
+    const { state } = await run('A deck about our cafés', [cafes], { automatic: false });
+    expect(state).toMatchObject({ phase: 'done', builder: { pages: 2, brief: 'Our cafés' } });
+  });
+
+  it('in Auto-edit plans and writes a whole deck, and corrects what can’t be used', async () => {
+    const plan = {
+      title: 'Our cafés',
+      slides: ['Three cafés pay for themselves', 'A fourth opens in May'].map((title) => ({
+        title,
+        layout: 'bullets',
+        points: ['One', 'Two'],
+        sources: [],
+      })),
+    };
+    const written = {
+      title: 'Our cafés',
+      slides: plan.slides.map(({ title }) => ({
+        title,
+        layout: 'bullets',
+        bullets: ['One', 'Two'],
+        notes: '',
+        sources: [],
+      })),
+    };
+    const { state, deck, said, states } = await run('A deck about our cafés', [
+      cafes,
+      plan,
+      { ...written, slides: written.slides.slice(1) },
+      written,
     ]);
-    expect(state).toMatchObject({ phase: 'done', builder: { pages: 12, brief: 'Our cafés' } });
+    expect(said(3)).toContain('Answer again with the whole JSON');
+    expect(deck.log).toEqual(['insert 2 after s3']);
+    expect(state.rounds).toHaveLength(1);
+    const phases = states.map(({ phase }) => phase).filter((one, i, all) => one !== all[i - 1]);
+    expect(phases).toEqual([
+      'reading',
+      'thinking',
+      'planning',
+      'building',
+      'changing',
+      'checking',
+      'done',
+    ]);
+  });
+
+  it('a deck takes the place of the empty slide a new presentation starts with', async () => {
+    const empty = fakeDeck(deckOf([[shape('2', { type: 'Placeholder', text: '' })]]), ['s1']);
+    const { state, deck } = await run(
+      'A deck about our cafés',
+      [
+        { ...cafes, changes: [{ op: 'deck', pages: 1, brief: 'Our cafés' }] },
+        { title: 'Cafés', slides: [{ title: 'Cafés', layout: 'cover', points: [], sources: [] }] },
+        { title: 'Cafés', slides: [{ title: 'Cafés', layout: 'cover', notes: '', sources: [] }] },
+      ],
+      { deck: empty },
+    );
+    expect(state.phase).toBe('done');
+    expect(deck.now.slideIds).toEqual(['new-1']);
+  });
+
+  it('goes on where it failed when it is run again', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const answers: (object | Error)[] = [
+      { say: 'First.', changes: [set(1, 'Up 12%')], more: 'slide 2' },
+      new Error('The connection broke.'),
+      { say: 'All done.', changes: [set(2, 'Costs down')] },
+    ];
+    const asked: string[] = [];
+    const turn = new DeckTurn({
+      words: 'Shorten 1 and 2',
+      automatic: true,
+      turns: [],
+      access: deck,
+      editor: createDeckEditor(deck),
+      context: { materials: [], includeImages: false },
+      request: async (messages) => {
+        asked.push(JSON.stringify(messages.slice(-1)[0].content));
+        const next = answers.shift()!;
+        if (next instanceof Error) throw next;
+        return JSON.stringify(next);
+      },
+      onChange: () => {},
+    });
+    const { signal } = new AbortController();
+    await expect(turn.run(signal)).rejects.toThrow('The connection broke.');
+    await turn.run(signal);
+    expect(asked[2]).toContain('WHAT YOU SAID IS LEFT');
+    expect(deck.log).toEqual(['edit 1', 'edit 1']);
+    await turn.undo();
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
+      'Revenue rose 12%',
+      'Costs fell',
+      'Open a store',
+    ]);
   });
 
   it('keeps what is done when it is stopped, and says what it did for the next turn', async () => {

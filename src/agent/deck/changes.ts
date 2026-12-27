@@ -91,6 +91,23 @@ function replaced(value: string, find: string, next: string): string {
   );
 }
 
+/**
+ * The look new slides get beside slide `at`: that of the nearest slides with text. The cover
+ * rarely looks like the rest, so it only counts in a very short deck.
+ */
+export function lookAt({ snapshot, details }: DeckRead, at: number): PresentationTheme {
+  const { slides, size } = snapshot;
+  const texts = slides.filter(
+    ({ shapes, index }) =>
+      (index > 0 || slides.length < 4) &&
+      shapes.some(({ role, text }) => role === 'body' && text?.trim()),
+  );
+  const near = [...texts].sort((a, b) => Math.abs(a.index - at) - Math.abs(b.index - at));
+  const from = near.length ? near.slice(0, 3) : slides.slice(0, 1);
+  if (!from.some(({ shapes }) => shapes.some(({ text }) => text?.trim()))) return DEFAULT_THEME;
+  return joiningLook(from, DEFAULT_THEME, details?.colors, size);
+}
+
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 export function resolveChanges(
@@ -132,7 +149,7 @@ export function resolveChanges(
   }
 
   /** New slides as the model writes them: a chart's or a table's figures are in the slide. */
-  function newSlides(written: unknown, near: SlideState[], source?: Material): NewSlides {
+  function newSlides(written: unknown, theme: PresentationTheme, source?: Material): NewSlides {
     const specs = list(written, 20, 'as').map((one) => ({ ...object(one, 'a slide in "as"') }));
     if (!specs.length) throw new Error('"as" needs at least one slide');
     const tables: MaterialTable[] = [];
@@ -183,7 +200,6 @@ export function resolveChanges(
     };
     const parsed = parseDeck(JSON.stringify({ title: '-', slides: specs }), own);
     const made = parsed.slides.map((slide): DeckSlide => ({ ...slide, sources: [] }));
-    const theme = joiningLook(near, DEFAULT_THEME, read.details?.colors, snapshot.size);
     const size = snapshot.size ?? WIDE;
     made.forEach((slide, i) => {
       const [problem] = layoutSlide(slide, i, made.length, own, theme, size).problems;
@@ -191,17 +207,6 @@ export function resolveChanges(
     });
     return { slides: made, context: own, theme };
   }
-  /** Slides whose look new ones take: the nearest with text, without the cover if there are more. */
-  function neighbours(at: number): SlideState[] {
-    const texts = slides.filter(
-      (slide) =>
-        slide.shapes.some(({ role, text }) => role === 'body' && text?.trim()) &&
-        (slide.index > 0 || slides.length < 4),
-    );
-    const near = [...texts].sort((a, b) => Math.abs(a.index - at) - Math.abs(b.index - at));
-    return near.length ? near.slice(0, 3) : slides.slice(0, 1);
-  }
-
   const ops: { [name: string]: ((op: Op) => void) | undefined } = {
     set(op) {
       const slide = slideAt(op.slide);
@@ -266,7 +271,8 @@ export function resolveChanges(
         DEFAULT_THEME,
         read.details,
       );
-      const made = newSlides(op.as, old, source);
+      const look = joiningLook(old, DEFAULT_THEME, read.details?.colors, snapshot.size);
+      const made = newSlides(op.as, look, source);
       const lost = Object.entries({
         ...left,
         table: made.slides.some(({ tableId, chart }) => tableId || chart)
@@ -296,7 +302,7 @@ export function resolveChanges(
         id: id(),
         kind: 'add',
         ...(anchor && { afterId: anchor.id }),
-        made: newSlides(op.as ?? op.slides, neighbours(after - 1)),
+        made: newSlides(op.as ?? op.slides, lookAt(read, after - 1)),
       });
     },
     delete(op) {

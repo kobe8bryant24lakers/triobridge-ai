@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { ModelError } from '../../core/model-client';
-import type { ChatMessage } from '../../core/types';
+import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { askedOf } from '../../presentation/apply-check';
 import type {
   MaterialContext,
@@ -8,6 +8,7 @@ import type {
   PresentationSnapshot,
 } from '../../presentation/types';
 import type { Applied, DeckEditor } from './apply';
+import { buildDeck } from './builder';
 import { resolveChanges, type DeckAbilities, type DeckChange, type Resolved } from './changes';
 import { readDeck, type DeckRead } from './map';
 import {
@@ -39,7 +40,8 @@ export interface Round {
   applied: Applied;
 }
 export interface TurnState {
-  phase: 'reading' | 'thinking' | 'changing' | 'checking' | 'waiting' | 'done';
+  phase:
+    'reading' | 'thinking' | 'planning' | 'building' | 'changing' | 'checking' | 'waiting' | 'done';
   /** While changing: the slide being made, moved or taken out. */
   change?: DeckChange;
   /** What was read: how many slides, and the numbers of the selected ones. */
@@ -49,7 +51,7 @@ export interface TurnState {
   earlier: string[];
   rounds: Round[];
   proposal?: Proposal;
-  /** A deck of its own, to be planned by the deck builder. */
+  /** In Ask first: a deck of its own, whose plan the person sees in the deck builder. */
   builder?: { pages: number; brief: string };
   /** What still doesn't look right after the changes. */
   issues: { person: () => string }[];
@@ -66,7 +68,11 @@ export interface TurnOptions {
   access: PresentationAccess;
   editor: DeckEditor;
   context: MaterialContext;
-  request: (messages: ChatMessage[], signal: AbortSignal) => Promise<string>;
+  request: (
+    messages: ChatMessage[],
+    signal: AbortSignal,
+    purpose?: CompletionPurpose,
+  ) => Promise<string>;
   onChange: (state: TurnState) => void;
 }
 interface Answer {
@@ -163,12 +169,17 @@ export class DeckTurn {
     this.options.onChange(this.state);
   }
 
-  /** Reads the deck and does what is asked, or proposes it. It rejects when it is stopped. */
+  /**
+   * Reads the deck and does what is asked, or proposes it. It rejects when it is stopped or
+   * something fails. Run again, it goes on from what is done.
+   */
   async run(signal: AbortSignal): Promise<void> {
     this.set({ phase: 'reading' });
     const read = await readDeck(this.options.access);
     check(signal);
-    this.first = this.read = read;
+    this.first ??= read;
+    this.read = read;
+    this.extra = [];
     const { slides } = read.snapshot;
     this.set({
       deck: {
@@ -187,7 +198,19 @@ export class DeckTurn {
       const resolved = resolveChanges(answer.changes, this.read!, { context, can: this.can });
       if (resolved.deck) {
         this.speak(answer.say);
-        this.set({ builder: resolved.deck });
+        this.extra = [];
+        if (!this.options.automatic) {
+          this.set({ builder: resolved.deck });
+          break;
+        }
+        const changes = await buildDeck(resolved.deck, this.read!, {
+          context,
+          ask: this.options.request,
+          signal,
+          progress: (phase) => this.set({ phase }),
+          canRemove: this.can.remove,
+        });
+        await this.carryOut(changes, signal);
         break;
       }
       const problems = this.foreseen(resolved);
