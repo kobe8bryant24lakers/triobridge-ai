@@ -151,6 +151,19 @@ describe('slides', () => {
     expect(only('add', resolve([{ op: 'add', as: [risks] }]).changes)[0].afterId).toBe('s3');
   });
 
+  it('names a chart of several series by what they are, not by the slide’s title', () => {
+    const chart = (...names: string[]) => ({
+      ...growth,
+      chart: { ...growth.chart, series: names.map((name) => ({ name, values: [10, 12, 15] })) },
+    });
+    const named = (slide: object) =>
+      only('add', resolve([{ op: 'add', as: [slide] }]).changes)[0].made.context.materials.flatMap(
+        ({ tables }) => tables,
+      )[0].name;
+    expect(named(chart('Revenue', 'Costs'))).toBe('Revenue, Costs');
+    expect(named(chart('营收', '成本'))).toBe('营收、成本');
+  });
+
   it('says what a new slide lacks or has too much of', () => {
     const { refused, changes } = resolve([
       { op: 'add', after: 1, as: [{ title: 'Empty', layout: 'bullets' }] },

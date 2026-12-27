@@ -206,12 +206,14 @@ export function resolveChanges(
             throw new Error('each of chart.series needs one value for every category');
           return { name: String(name ?? ''), values: values as number[] };
         });
+        const measures = series.map(({ name }) => name);
         slide.chart = {
           type: chart.type,
+          // A chart of several says what it measures: the slide's title says the point.
           tableId: table(
-            ['', ...series.map(({ name }) => name)],
+            ['', ...measures],
             names.map((name, i) => [name, ...series.map(({ values }) => values[i])]),
-            slide.title,
+            measures.join(/[\u3400-\u9fff]/.test(measures.join('')) ? '、' : ', '),
           ),
           category: 0,
           series: series.map((_, i) => i + 1),

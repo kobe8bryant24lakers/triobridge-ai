@@ -124,7 +124,15 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
         slideId: change.slideIds[0],
       });
   }
-  return lines;
+  // In the order of the slides. What comes after a slide follows what is done to it.
+  const place = (change: DeckChange) => {
+    if (change.kind === 'edit') return at(change.patch.slideId);
+    if (change.kind === 'background') return at(change.slideId);
+    if (change.kind === 'add') return change.afterId ? at(change.afterId) + 0.5 : 0;
+    return at(change.slideIds[0]);
+  };
+  const places = new Map(changes.map((change) => [change.id, place(change)]));
+  return lines.sort((a, b) => places.get(a.ids[0])! - places.get(b.ids[0])!);
 }
 
 /** What each object of a line had, and gets. */

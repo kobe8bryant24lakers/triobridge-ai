@@ -33,24 +33,25 @@ describe('changes in words', () => {
       { id: '8', kind: 'delete', slideIds: ['s1', 's2'] },
       { id: '9', kind: 'move', slideIds: ['s3'], afterId: 's1' },
     ];
+    // In the order of the slides, whatever is done to them.
     expect(lines(changes)).toEqual([
-      '第 1 页：2 个对象的文字、字号',
-      '第 2 页：1 个对象的文字颜色，页面背景',
-      '第 3 页：换成新版式',
-      '第 2 页后新增 1 页',
       '最前面新增 1 页',
+      '第 1 页：2 个对象的文字、字号',
       '删除第 1、2 页',
+      '第 2 页：1 个对象的文字颜色，页面背景',
+      '第 2 页后新增 1 页',
+      '第 3 页：换成新版式',
       '第 3 页移到第 1 页后',
     ]);
-    expect(changeLines(changes, before)[0].ids).toEqual(['1', '2']);
+    expect(changeLines(changes, before)[1].ids).toEqual(['1', '2']);
     setUiLanguage('en');
     expect(lines(changes)).toEqual([
-      'Slide 1: text and font size of 2 objects',
-      'Slide 2: text color of 1 object, and the background',
-      'Slide 3: a new layout',
-      '1 new slide after slide 2',
       '1 new slide at the front',
+      'Slide 1: text and font size of 2 objects',
       'Slides 1 and 2 deleted',
+      'Slide 2: text color of 1 object, and the background',
+      '1 new slide after slide 2',
+      'Slide 3: a new layout',
       'Slide 3 moved after slide 1',
     ]);
   });
