@@ -25,9 +25,12 @@ export function embeddedTaskpaneLauncher(action) {
   return `#!/bin/bash
 set -euo pipefail
 package_root=$(cd "$(dirname "$0")" && pwd)
-cat <<'TRIOBRIDGE_NOTICE'
+action=${action}
+# From the app itself (update.sh), with Office open.
+if [ "$action" = install ] && [ "\${1:-}" = --update ]; then action=update; else cat <<'TRIOBRIDGE_NOTICE'
 ${introduction}
 TRIOBRIDGE_NOTICE
+fi
 if [ ! -f "$package_root/${MAC_ARCHIVE}" ]; then
   echo '请先完整解压安装包，再双击其中的命令。'; exit 1
 fi
@@ -39,7 +42,7 @@ if ! /usr/bin/tar -xJf "$package_root/${MAC_ARCHIVE}" -C "$unpacked"; then
   echo '安装包已损坏或不完整，请重新下载。'; exit 1
 fi
 set +e
-"$unpacked/${EMBEDDED_DIRECTORY}/runtime/node" "$unpacked/${EMBEDDED_DIRECTORY}/app/scripts/install-local.mjs" ${action}
+"$unpacked/${EMBEDDED_DIRECTORY}/runtime/node" "$unpacked/${EMBEDDED_DIRECTORY}/app/scripts/install-local.mjs" "$action"
 result=$?
 set -e
 if [ -t 0 ]; then read -r -p '按回车关闭此窗口…' || true; fi

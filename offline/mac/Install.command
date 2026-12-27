@@ -1,6 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+# From the app itself (update.sh). It is still open, and opens again when this is done.
+update=0; [ "${1:-}" != --update ] || update=1
 apps="$HOME/Applications"
 services="$HOME/Library/Services"
 mkdir -p "$apps" "$services"
@@ -14,7 +16,7 @@ verify_bundle "$provider" ai.triobridge.workbench.service
 if [ ! -f TrioBridge.tar.xz ]; then
   echo '请先完整解压安装包，再双击其中的 Install.command。'; exit 1
 fi
-if /usr/bin/pgrep -x 'TrioBridge AI' >/dev/null; then
+if [ "$update" = 0 ] && /usr/bin/pgrep -x 'TrioBridge AI' >/dev/null; then
   echo '请先关闭三桥 AI 工作台，再重新双击安装。'; exit 1
 fi
 stage=$(/usr/bin/mktemp -d "$apps/.triobridge-install.XXXXXX")
@@ -49,6 +51,7 @@ lsregister='/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 "$lsregister" -f "$provider"
 /System/Library/CoreServices/pbs -update
 trap - ERR
+if [ "$update" = 1 ]; then echo '独立窗口已更新。'; exit 0; fi
 echo '安装完成。在 Word、Excel 或 PowerPoint 的应用菜单中选择“服务 → 打开三桥 AI”。'
 echo '安装包未经 Apple 公证。首次使用时，如果 macOS 拦截服务入口或工作台，请打开“系统设置 → 隐私与安全性”，点“仍要打开”，再从服务菜单重试。'
 echo '也可以直接打开“应用程序”文件夹（个人目录下）中的 TrioBridge AI，再选择正在使用的 Office 应用。'

@@ -2,7 +2,7 @@ import { getOrCreateLocalCapability } from './local-capability.mjs';
 import { acceptsLocalOrigin } from './local-request-guard.mjs';
 import { storageDetailHeader, storageFailureDetail } from './model-storage-diagnostic.mjs';
 import { createSharedModelStore, sharedModelsDirectory } from './shared-model-store.mjs';
-import { createSharedModelMiddleware } from './shared-model-http.mjs';
+import { createSharedModelMiddleware, isLocalCall } from './shared-model-http.mjs';
 
 /** Only the installed HTTPS loopback app can use the per-user shared catalog. */
 export async function createSharedModelRuntime(allowedOrigin, env = process.env, options = {}) {
@@ -17,7 +17,8 @@ export async function createSharedModelRuntime(allowedOrigin, env = process.env,
       const authToken = await getOrCreateLocalCapability(directory);
       fallback = 'STORE_INIT';
       const store = createSharedModelStore({ directory, proxyTarget: env.MODEL_PROXY_TARGET });
-      const middleware = createSharedModelMiddleware({ store, allowedOrigin, authToken });
+      const { updates } = options;
+      const middleware = createSharedModelMiddleware({ store, allowedOrigin, authToken, updates });
       // Each authenticated state request reads the catalog again. A failed first
       // read must never replace the middleware for the lifetime of the process.
       await store.cleanup().catch(() => {
@@ -38,7 +39,7 @@ export async function createSharedModelRuntime(allowedOrigin, env = process.env,
   }
   getReady();
   return async (req, res, next) => {
-    if (!req.url?.startsWith('/local-models/')) return next();
+    if (!isLocalCall(req.url)) return next();
     if (!acceptsLocalOrigin(req, allowedOrigin)) {
       res.writeHead(403, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
       return res.end(

@@ -123,3 +123,44 @@ test('a pane has no start of its own', async () => {
     await rpc.close();
   }
 });
+
+test('a page asks about updates, and the window is asked to start again', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const messages = createInterface({ input: output })[Symbol.asyncIterator]();
+  const closed = servePane({
+    host: 'word',
+    root: '.',
+    input,
+    output,
+    updates: (restart) => async (action, data) => {
+      if (action === 'install') await restart();
+      return { action, data };
+    },
+  });
+  const send = (message) => input.write(JSON.stringify(message) + '\n');
+  const read = async () => JSON.parse((await messages.next()).value);
+  try {
+    send({ id: 1, method: 'app', action: 'daily', data: { daily: false } });
+    assert.deepEqual(await read(), {
+      id: 1,
+      ok: true,
+      value: { action: 'daily', data: { daily: false } },
+    });
+    send({ id: 2, method: 'app', action: 'install' });
+    const { call, op } = await read();
+    assert.equal(op, 'restart');
+    send({ reply: call, ok: true });
+    assert.deepEqual(await read(), { id: 2, ok: true, value: { action: 'install' } });
+  } finally {
+    input.end();
+    await closed;
+  }
+  const none = pane('word');
+  try {
+    none.send({ id: 1, method: 'app', action: 'state' });
+    assert.equal((await none.read()).ok, false);
+  } finally {
+    await none.close();
+  }
+});

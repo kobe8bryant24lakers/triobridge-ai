@@ -59,6 +59,7 @@ final class PageWindow: NSObject {
             "release", "selection", "target", "presentation", "presentationDetails",
             "presentationCopy", "presentationTarget", "write", "edit", "create", "append",
         ],
+        "app": ["state", "check", "daily", "install"],
     ]
     let host: String
     let window: NSWindow
@@ -79,6 +80,7 @@ final class PageWindow: NSObject {
     var languageChanged: () -> Void = {}
     var ready: () -> Void = {}
     var closed: () -> Void = {}
+    var restart: () -> Void = {}
 
     init(host: String, package: Package) {
         self.host = host
@@ -111,6 +113,7 @@ final class PageWindow: NSObject {
             }
         }
         worker.saveDeck = { [weak self] done in self?.chooseDeck(done) }
+        worker.restart = { [weak self] in self?.restart() }
     }
 
     func open() {
@@ -185,6 +188,7 @@ final class PageWindow: NSObject {
             model: (requestId, action, payload) => invoke({ method: 'model', requestId, action, payload }),
             cancel: (requestId) => { void tell({ method: 'cancel', requestId }); },
             office: (action, data) => invoke({ method: 'office', action, data }),
+            app: (action, data) => invoke({ method: 'app', action, data }),
           }), writable: false, configurable: false });
           // The system's file dialog isn't told which files an input takes.
           addEventListener('click', ({ target }) => {
@@ -213,7 +217,7 @@ final class PageWindow: NSObject {
         case "model":
             return keys == ["method", "requestId", "action", "payload"] && known && request != nil
                 && message["payload"] is String ? message : nil
-        case "office":
+        case "office", "app":
             return keys.isSubset(of: ["method", "action", "data"]) && known ? message : nil
         default: return nil
         }

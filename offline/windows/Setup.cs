@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
 using Microsoft.Win32;
 
 namespace TrioBridge
@@ -21,6 +23,8 @@ class Setup
     static readonly string Parent = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TrioBridgeAI");
     static readonly string Dest = Path.Combine(Parent, "Workbench");
+    // Where the app keeps the updates it downloads (scripts/update-installer.mjs).
+    static readonly string Updates = Path.Combine(Parent, "updates");
     static string PaneAssembly(string root)
     {
         return Path.Combine(root, "pane", "TrioBridge.TaskPane.dll");
@@ -147,13 +151,56 @@ class Setup
                     root.DeleteSubKeyTree(path, false);
             }
     }
+    static bool InUse()
+    {
+        int session = Process.GetCurrentProcess().SessionId;
+        return new[] { "WINWORD", "EXCEL", "POWERPNT", "TrioBridge AI" }.Any(
+            name => Process.GetProcessesByName(name).Any(p => p.SessionId == session));
+    }
     static void CheckClosed()
     {
-        foreach (string name in new[] { "WINWORD", "EXCEL", "POWERPNT", "TrioBridge AI" })
-            if (Process.GetProcessesByName(name).Any(p => p.SessionId ==
-                                                          Process.GetCurrentProcess().SessionId))
-                throw new IOException(
-                    "请保存文档，完全退出 Word、Excel、PowerPoint 和三桥 AI，然后重新运行安装或卸载。");
+        if (InUse())
+            throw new IOException(
+                "请保存文档，完全退出 Word、Excel、PowerPoint 和三桥 AI，然后重新运行安装或卸载。");
+    }
+    /// For the app itself, which can't be replaced while it is open: waits for that. It returns
+    /// false when another update is waiting already.
+    static bool InstallOnceClosed()
+    {
+        Directory.CreateDirectory(Updates);
+        FileStream waiting;
+        // Nobody else can open the file for as long as this runs. The app tells by it that an
+        // update is waiting.
+        try
+        {
+            waiting = new FileStream(Path.Combine(Updates, "waiting"), FileMode.Create, FileAccess.Write,
+                                     FileShare.None, 1, FileOptions.DeleteOnClose);
+        }
+        catch (IOException) { return false; }
+        using (waiting)
+            for (int failures = 0;; failures++)
+            {
+                while (InUse()) Thread.Sleep(500);
+                try
+                {
+                    Install();
+                    return true;
+                }
+                catch (Exception e)
+                {
+                    // What Office started lets go of the files a little later than Office.
+                    if (failures == 10 || !(e is IOException || e is UnauthorizedAccessException)) throw;
+                    Thread.Sleep(1500);
+                }
+            }
+    }
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int MessageBox(IntPtr owner, string text, string caption, uint type);
+    /// It runs without a window, some time after Update was clicked.
+    static void Say(string text, bool failed = false)
+    {
+        const uint Error = 0x10, Information = 0x40, InFront = 0x10000 | 0x40000;
+        MessageBox(IntPtr.Zero, text, "TrioBridge AI", InFront | (failed ? Error : Information));
     }
     static bool HasRuntime()
     {
@@ -221,14 +268,26 @@ class Setup
     [STAThread]
     static int Main(string[] args)
     {
+        // The checks after a build add --quiet: nobody is there to close a message.
+        bool quiet = args.Contains("--quiet");
+        bool update = args.Contains("--update");
         try
         {
+            if (update)
+            {
+                if (InstallOnceClosed() && !quiet)
+                    Say("三桥 AI 已更新，可以重新打开 Office 了。\n\n" +
+                        "TrioBridge AI has been updated. You can open Office again.");
+                return 0;
+            }
             CheckClosed();
             if (args.SequenceEqual(new[] { "--uninstall" }))
             {
                 RemoveKeys();
                 if (Owned(Dest))
                     Directory.Delete(Dest, true);
+                if (Directory.Exists(Updates))
+                    Directory.Delete(Updates, true);
                 Console.WriteLine("已卸载。你的模型配置和凭据已保留。");
             }
             else if (args.Length == 0)
@@ -249,6 +308,10 @@ class Setup
         }
         catch (Exception e)
         {
+            if (update && !quiet)
+                Say("三桥 AI 未能更新，仍是原来的版本。" + e.Message + "\n\n" +
+                    "TrioBridge AI wasn’t updated and stays as it was. Try again, or download it from " +
+                    "kobe8bryant24lakers.github.io/triobridge-ai.", true);
             Console.Error.WriteLine("操作未完成。" + e.Message);
             return 1;
         }

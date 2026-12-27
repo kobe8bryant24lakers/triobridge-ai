@@ -51,6 +51,8 @@ async function stageApp(target) {
     'private-local-permissions',
     'model-connection-error',
     'model-storage-diagnostic',
+    'updates',
+    'update-installer',
   ])
     await copy(`scripts/${file}.mjs`, `shared/${file}.mjs`);
   const binding = `keyring-${platform}-${arch}${platform === 'win32' ? '-msvc' : ''}`;
@@ -80,7 +82,7 @@ if (platform === 'darwin') {
     join(payload, MAC_ARCHIVE),
     [app, service, EMBEDDED_DIRECTORY].map((path) => basename(path)),
   );
-  for (const file of ['Install.command', 'Uninstall.command']) {
+  for (const file of ['Install.command', 'Uninstall.command', 'update.sh']) {
     await copyFile(join(root, 'offline/mac', file), join(payload, file));
     await chmod(join(payload, file), 0o755);
   }

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createSharedModelStore } from '../scripts/shared-model-store.mjs';
 import { createSharedModelMiddleware } from '../scripts/shared-model-http.mjs';
+import { createUpdateActions } from '../scripts/updates.mjs';
 const authToken = 'a'.repeat(64);
 
 const profile = {
@@ -30,6 +31,7 @@ async function fixture(
       }),
       { headers: { 'x-request-id': 'provider-request-id', 'x-private': 'do-not-return' } },
     ),
+  updates,
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'triobridge-shared-http-'));
   const keys = new Map();
@@ -61,14 +63,14 @@ async function fixture(
   await once(server, 'listening');
   const port = server.address().port;
   const origin = `https://localhost:${port}`;
-  handler = createSharedModelMiddleware({ store, allowedOrigin: origin, authToken });
+  handler = createSharedModelMiddleware({ store, allowedOrigin: origin, authToken, updates });
   t.after(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
     await rm(directory, { recursive: true, force: true });
   });
-  const request = (action = 'state', input = {}, options = {}) =>
-    fetch(`http://127.0.0.1:${port}/local-models/${action}`, {
+  const request = (action = 'state', input = {}, { area = 'models', ...options } = {}) =>
+    fetch(`http://127.0.0.1:${port}/local-${area}/${action}`, {
       method: 'POST',
       headers: {
         Origin: origin,
@@ -644,4 +646,35 @@ test('shared service cannot be mounted on public or plaintext origins', () => {
     'https://user:pass@localhost:3000',
   ])
     assert.throws(() => createSharedModelMiddleware({ store: {}, allowedOrigin }));
+});
+
+test('the installed pane asks about updates behind the same checks as for models', async (t) => {
+  const asked = [];
+  const state = async () => ({ version: '0.20.0', available: false, daily: true });
+  const updates = createUpdateActions({
+    state,
+    setDaily: async (daily) => asked.push(['daily', daily]),
+    install: async () => asked.push(['install']),
+  });
+  const { request, origin } = await fixture(t, undefined, updates);
+  const area = 'app';
+  const response = await request('daily', { daily: false }, { area });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal((await response.json()).version, '0.20.0');
+  assert.deepEqual(asked, [['daily', false]]);
+  assert.equal((await request('apply', {}, { area })).status, 400);
+  assert.equal((await request('state', {}, { area, body: '[]' })).status, 400);
+  const json = { 'Content-Type': 'application/json' };
+  assert.equal((await request('install', {}, { area, headers: json })).status, 403);
+  assert.equal(
+    (await request('install', {}, { area, headers: { ...json, Origin: origin } })).status,
+    401,
+  );
+  assert.equal(asked.length, 1);
+});
+
+test('a copy that wasn’t installed has nothing to say about updates', async (t) => {
+  const { request } = await fixture(t);
+  assert.equal((await request('state', {}, { area: 'app' })).status, 404);
 });

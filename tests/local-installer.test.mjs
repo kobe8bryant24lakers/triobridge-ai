@@ -20,7 +20,7 @@ import {
   verifyPackage,
   stagePackage,
 } from '../scripts/local-install-files.mjs';
-import { recoverInstallation } from '../scripts/install-local.mjs';
+import { recoverInstallation, sameManifest } from '../scripts/install-local.mjs';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(await realpath(tmpdir()), 'triobridge-local-package-test-'));
@@ -172,4 +172,16 @@ test('invalid recovery paths do not stop services or touch files', async (t) => 
     }),
     /恢复记录无效/,
   );
+});
+
+test('an update leaves Office’s manifests alone when only the version number is new', async (t) => {
+  const { directory } = await fixture(t);
+  const kept = join(directory, 'kept.xml');
+  const manifest = (version, button) =>
+    `<OfficeApp><Id>x</Id>\n  <Version>${version}</Version>\n  <Label>${button}</Label></OfficeApp>`;
+  // Without the one that was installed there is nothing to compare with.
+  assert.equal(await sameManifest(kept, manifest('0.21.0.0', 'Open')), false);
+  await writeFile(kept, manifest('0.20.0.0', 'Open'));
+  assert.equal(await sameManifest(kept, manifest('0.21.0.0', 'Open')), true);
+  assert.equal(await sameManifest(kept, manifest('0.21.0.0', 'Open TrioBridge')), false);
 });

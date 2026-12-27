@@ -6,16 +6,24 @@ enum Handover {
     private static let identifier = Bundle.main.bundleIdentifier ?? "ai.triobridge.workbench"
     private static let asked = Notification.Name(identifier + ".open")
     private static let answered = Notification.Name(identifier + ".opened")
+    /// The argument of a start that takes over from a version that was just replaced.
+    static let update = "--updated"
 
-    /// Whether this start is the first. It then holds the lock for as long as it runs.
-    static func isFirst() -> Bool {
+    /// Whether this start is the first. It then holds the lock for as long as it runs. After an
+    /// update the version before is still closing, and this waits for it.
+    static func isFirst(waiting seconds: TimeInterval) -> Bool {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/TrioBridge AI")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let lock = Darwin.open(
             folder.appendingPathComponent(identifier + ".lock").path, O_CREAT | O_RDWR | O_CLOEXEC,
             0o600)
-        return lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0
+        let end = Date().addingTimeInterval(seconds)
+        while lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
+            guard Date() < end else { return false }
+            usleep(100_000)
+        }
+        return true
     }
 
     /// Asks until the first start answers: it may be starting itself.
@@ -53,7 +61,7 @@ enum Handover {
 final class Workbench: NSObject, NSApplicationDelegate {
     static let hosts = ["word", "excel", "powerpoint"]
     private let package: Package
-    private let first: String?
+    private let first: [String]
     private var windows: [String: PageWindow] = [:]
     private var choosing = false
 
@@ -67,12 +75,12 @@ final class Workbench: NSObject, NSApplicationDelegate {
         for name in typing { UserDefaults.standard.register(defaults: ["WebAutomatic\(name)Enabled": false]) }
     }
 
-    /// The Office app named by a start's `--office=word`.
-    static func host(in arguments: [String]) -> String? {
-        hosts.first { arguments.contains("--office=" + $0) }
+    /// The Office apps named by a start's `--office=word`.
+    static func hosts(in arguments: [String]) -> [String] {
+        hosts.filter { arguments.contains("--office=" + $0) }
     }
 
-    init(package: Package, first: String?) {
+    init(package: Package, first: [String]) {
         self.package = package
         self.first = first
     }
@@ -80,7 +88,8 @@ final class Workbench: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         speak(english: false)
         Handover.listen { [weak self] in self?.open($0) }
-        open(first)
+        if first.isEmpty { open(nil) }
+        first.forEach { open($0) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -100,6 +109,7 @@ final class Workbench: NSObject, NSApplicationDelegate {
             guard let page, !page.window.isVisible, !page.window.isMiniaturized else { return }
             page.bringForward()
         }
+        page.restart = { [weak self] in self?.restart() }
         page.closed = { [weak self] in
             self?.windows[host] = nil
             // A window that never came up doesn't count as the last one closed.
@@ -108,6 +118,16 @@ final class Workbench: NSObject, NSApplicationDelegate {
             }
         }
         page.open()
+    }
+
+    /// After an update: opens the version that is on the disk now, with the same windows, and ends.
+    private func restart() {
+        let settings = NSWorkspace.OpenConfiguration()
+        settings.createsNewApplicationInstance = true
+        settings.arguments = [Handover.update] + windows.keys.map { "--office=" + $0 }
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: settings) { _, _ in
+            DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
+        }
     }
 
     /// Started by itself, as from Finder, it asks which Office app it is for.

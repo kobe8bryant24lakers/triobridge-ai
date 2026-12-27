@@ -38,6 +38,8 @@ const runtimeScripts = [
   'model-storage-diagnostic.mjs',
   'local-install-files.mjs',
   'local-install-platform.mjs',
+  'updates.mjs',
+  'update-installer.mjs',
   'native-local.ps1',
   'local-catalog-share.ps1',
   'uninstall-local.ps1',
