@@ -1,51 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deckListing, readDeck, slidesNamed } from '../src/agent/deck/map';
-import type {
-  PresentationAccess,
-  PresentationSnapshot,
-  ShapeState,
-} from '../src/presentation/types';
-
-const shape = (id: string, more: Partial<ShapeState> = {}): ShapeState => ({
-  id,
-  name: `Shape ${id}`,
-  type: 'GeometricShape',
-  left: 40,
-  top: 100,
-  width: 400,
-  height: 60,
-  fill: 'none',
-  line: 'none',
-  ...(more.text !== undefined && {
-    font: { name: 'Arial', size: 18, color: '#333333', bold: false },
-    alignment: 'Left',
-    role: 'body',
-  }),
-  ...more,
-});
-const deck = (slides: ShapeState[][], more: Partial<PresentationSnapshot> = {}) =>
-  ({
-    scope: 'all',
-    slideIds: slides.map((_, i) => `s${i + 1}`),
-    selectedShapeIds: [],
-    size: { width: 960, height: 540 },
-    skipped: 0,
-    slides: slides.map((shapes, index) => ({
-      id: `s${index + 1}`,
-      index,
-      title: shapes.find((one) => one.role === 'title')?.text ?? `Slide ${index + 1}`,
-      background: { kind: 'master' },
-      shapes,
-    })),
-    ...more,
-  }) as PresentationSnapshot;
-const title = (text: string) =>
-  shape('2', {
-    text,
-    role: 'title',
-    top: 20,
-    font: { name: 'Arial', size: 28, color: '#18202F', bold: true },
-  });
+import type { PresentationAccess } from '../src/presentation/types';
+import { deckOf as deck, shape, title } from './helpers/deck';
 
 describe('the deck as the model sees it', () => {
   it('lists every slide with its objects, their places, looks and texts', () => {
@@ -69,12 +25,12 @@ describe('the deck as the model sees it', () => {
         '2 slides, 960×540 pt. Font: Arial.',
         '',
         'Slide 1',
-        '#2 title 40,20 400×60 28pt bold #18202F "Quarter three"',
+        '#2 title 40,20 880×60 28pt bold #18202F "Quarter three"',
         '#3 text 40,100 400×60 18pt #333333 fill #F3F6FC line #C9D5EE "Revenue 12\\nCost \\"5\\""',
         '#4 Image 40,100 400×60 (Logo)',
         '',
         'Slide 2 (selected)',
-        '#2 title 40,20 400×60 28pt bold #18202F "Plan"',
+        '#2 title 40,20 880×60 28pt bold #18202F "Plan"',
         '#3 text 40,100 400×60 Aptos mixed (selected) "Open a store"',
       ].join('\n'),
     );

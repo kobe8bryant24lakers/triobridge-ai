@@ -36,15 +36,18 @@ export async function readDeck(access: PresentationAccess): Promise<DeckRead> {
       skipped: 0,
     };
   }
+  // Tables' cells, and the presentation's own colors for slides that join it.
   const withTables = snapshot.slides.filter(({ shapes }) => shapes.some(isTable));
-  const details = withTables.length
-    ? await access
-        .details?.(
-          snapshot,
-          withTables.map(({ id }) => id),
-        )
-        .catch(() => undefined)
-    : undefined;
+  const asked = withTables.length ? withTables : snapshot.slides.slice(0, 1);
+  const details =
+    asked.length > 0
+      ? await access
+          .details?.(
+            snapshot,
+            asked.map(({ id }) => id),
+          )
+          .catch(() => undefined)
+      : undefined;
   return {
     snapshot,
     selectedSlides: selected?.slides.map(({ id }) => id) ?? [],
