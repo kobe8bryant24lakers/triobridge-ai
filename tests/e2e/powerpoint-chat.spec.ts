@@ -111,6 +111,25 @@ for (const width of [320, 1280])
     const room = (await answer(page).boundingBox())!;
     for (const one of [first, second])
       expect(one.x + one.width).toBeLessThanOrEqual(room.x + room.width + 1);
+    // The words in them are as large and as colored as on the slide: nothing around them leaks in.
+    const words = await pictures.first().evaluate((picture) =>
+      [...picture.querySelectorAll('.slide-canvas-text [data-text]')].map((one) => {
+        const [own, slide] = [one, one.closest('.slide-canvas-text')!].map((element) => {
+          const { fontSize, color } = getComputedStyle(element);
+          return `${fontSize} ${color}`;
+        });
+        return own === slide ? '' : `${one.getAttribute('data-text')}: ${own}, not ${slide}`;
+      }),
+    );
+    expect(words.length).toBeGreaterThan(0);
+    expect(words.filter(Boolean)).toEqual([]);
+    // One of them at a time can be looked at closely.
+    const look = answer(page).getByRole('button', { name: /^第 1 页：/ });
+    await look.click();
+    await expect(look).toHaveAttribute('aria-expanded', 'true');
+    expect((await pictures.nth(0).boundingBox())!.width).toBeGreaterThan(room.width - 40);
+    await noOverflow(page);
+    await look.click();
     await expect(answer(page).getByRole('button', { name: '撤销' })).toBeEnabled();
     await noOverflow(page);
     await expect(page.locator('.demo-document')).toContainText('第 1 页后插入 2 页');

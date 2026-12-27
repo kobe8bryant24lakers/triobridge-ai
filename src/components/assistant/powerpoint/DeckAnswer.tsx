@@ -14,24 +14,37 @@ import { WordTextPreview } from '../../WordTextPreview';
 import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
 import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
 
-/** New slides as they will look, small. */
+/** New slides as they will look, small, and one of them large when it is pressed. */
 function NewSlidePictures({ made, size }: { made: NewSlides; size: PresentationSnapshot['size'] }) {
   const { slides, context, theme } = made;
+  const [large, setLarge] = useState<number>();
   return (
     <ul className="deck-answer__pictures">
       {slides.map((slide, i) => (
-        <li key={i}>
-          <SlideCanvas
-            page={slide}
-            index={i}
-            total={slides.length}
-            context={context}
-            theme={theme}
-            size={size ?? WIDE}
-            label={slide.title}
-            decorative
-          />
-          <span>{slide.title}</span>
+        <li key={i} data-large={large === i ? '' : undefined}>
+          <button
+            type="button"
+            aria-expanded={large === i}
+            aria-label={
+              slides.length > 1
+                ? t(`第 ${i + 1} 页：${slide.title}`, `Slide ${i + 1}: ${slide.title}`)
+                : slide.title
+            }
+            title={large === i ? t('缩小', 'Make smaller') : t('放大', 'Enlarge')}
+            onClick={() => setLarge(large === i ? undefined : i)}
+          >
+            <SlideCanvas
+              page={slide}
+              index={i}
+              total={slides.length}
+              context={context}
+              theme={theme}
+              size={size ?? WIDE}
+              label={slide.title}
+              decorative
+            />
+          </button>
+          <span aria-hidden="true">{slide.title}</span>
         </li>
       ))}
     </ul>

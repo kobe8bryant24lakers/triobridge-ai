@@ -691,16 +691,49 @@ textarea.assistant-paste {
 }
 .deck-answer__pictures {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 10px;
   padding: 0;
   list-style: none;
 }
-.deck-answer__pictures .slide-canvas {
+/* One slide has the room to itself, and so does the one that is looked at. */
+.deck-answer__pictures li:only-child,
+.deck-answer__pictures li[data-large] {
+  grid-column: 1 / -1;
+}
+.deck-answer__pictures li:only-child:not([data-large]) {
+  max-width: 320px;
+}
+.deck-answer__pictures button {
+  display: block;
+  width: 100%;
+  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-small);
+  background: none;
+  cursor: zoom-in;
 }
-.deck-answer__pictures span {
+.deck-answer__pictures [data-large] button {
+  cursor: zoom-out;
+}
+.deck-answer__pictures button:hover {
+  border-color: var(--brand);
+}
+.deck-answer__pictures .slide-canvas {
+  border: 0;
+  border-radius: inherit;
+}
+/* A large slide says its title itself. */
+.deck-answer__pictures li:only-child > span,
+.deck-answer__pictures li[data-large] > span {
+  display: none;
+}
+@media (min-width: 720px) {
+  .deck-answer__pictures {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+.deck-answer__pictures li > span {
   display: block;
   margin-top: 4px;
   overflow: hidden;

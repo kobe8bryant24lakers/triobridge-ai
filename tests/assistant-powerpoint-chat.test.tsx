@@ -177,14 +177,19 @@ describe('Auto-edit', () => {
           })),
         }),
       );
-    const { insert } = renderPpt({ auto: true });
+    const { insert, user } = renderPpt({ auto: true });
     say('做一份 3 页的季度汇报');
     await waitFor(() => expect(insert).toHaveBeenCalledTimes(1), { timeout: 4000 });
     expect(insert.mock.calls[0][1]).toBe(3);
     await idle();
     expect(within(latest()).getByText('第 3 页后新增 3 页')).toBeInTheDocument();
-    // Its pages are shown as pictures.
-    expect(within(latest()).getByText('营收', { selector: 'span' })).toBeInTheDocument();
+    // Its pages are shown as pictures, and one at a time as large as there is room.
+    const second = within(latest()).getByRole('button', { name: '第 2 页：营收' });
+    expect(second).toHaveAttribute('aria-expanded', 'false');
+    await user.click(second);
+    expect(second).toHaveAttribute('aria-expanded', 'true');
+    await user.click(within(latest()).getByRole('button', { name: '第 1 页：封面' }));
+    expect(second).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('region', { name: '页面规划' })).toBeNull();
   });
 });
