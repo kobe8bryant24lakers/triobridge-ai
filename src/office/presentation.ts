@@ -587,14 +587,14 @@ async function applyEdits(
 async function removeSlides(ids: string[]) {
   const order = await PowerPoint.run(async (ctx) => {
     const { slides } = ctx.presentation;
-    slides.load('items/id');
+    slides.load('items/id,items/slideMaster/id');
     const files = ids.map((id) => slides.getItem(id).exportAsBase64());
     await ctx.sync();
-    const all = slides.items.map((slide) => slide.id);
+    const all = slides.items.map((slide) => ({ id: slide.id, master: slide.slideMaster.id }));
     ids.forEach((id) => slides.getItem(id).delete());
     await ctx.sync();
     const file = new Map(ids.map((id, i) => [id, files[i].value]));
-    return all.map((id) => ({ id, file: file.get(id) }));
+    return all.map((slide) => ({ ...slide, file: file.get(slide.id) }));
   });
   return async () => {
     const renamed: Record<string, string> = {};
@@ -603,17 +603,17 @@ async function removeSlides(ids: string[]) {
       slides.load('items/id');
       await ctx.sync();
       let there = slides.items.map((slide) => slide.id);
-      for (const [at, { id, file }] of order.entries()) {
+      for (const [at, { id, master, file }] of order.entries()) {
         if (!file) continue;
         // After the nearest slide before it that is still there, or at the front.
-        const after = order
-          .slice(0, at)
-          .map((one) => renamed[one.id] ?? one.id)
-          .reverse()
-          .find((one) => there.includes(one));
+        const before = order.slice(0, at).reverse();
+        const after = before.find((one) => there.includes(renamed[one.id] ?? one.id));
+        // In a design of its own it would bring that along a second time.
+        const same = (after ? [after] : order).every((one) => one.master === master);
+        const { useDestinationTheme, keepSourceFormatting } = PowerPoint.InsertSlideFormatting;
         ctx.presentation.insertSlidesFromBase64(file, {
-          formatting: PowerPoint.InsertSlideFormatting.keepSourceFormatting,
-          ...(after && { targetSlideId: after }),
+          formatting: same ? useDestinationTheme : keepSourceFormatting,
+          ...(after && { targetSlideId: renamed[after.id] ?? after.id }),
         });
         await ctx.sync();
         slides.load('items/id');

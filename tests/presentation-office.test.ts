@@ -50,6 +50,7 @@ function office() {
     footer = shape('source', '来源：经营表', 500, 9);
   const slides = ['a', 'b', 'c'].map((id) => ({
     id,
+    slideMaster: { id: 'own' },
     shapes: {
       items: id === 'b' ? [heading, footer] : [shape(`${id}-text`, `页 ${id}`)],
       load,
@@ -89,8 +90,15 @@ function office() {
       pageSetup: { slideWidth: 720, slideHeight: 540, load },
       getSelectedSlides: vi.fn(() => ({ items: [slides.find((s) => s.id === 'b')!], load })),
       getSelectedShapes: vi.fn(() => ({ items: [heading], load })),
-      insertSlidesFromBase64: (bytes: string, options: { targetSlideId?: string }) => {
-        writes.push(bytes.startsWith('file of') ? `insert ${bytes}` : 'insert');
+      insertSlidesFromBase64: (
+        bytes: string,
+        options: { targetSlideId?: string; formatting?: string },
+      ) => {
+        writes.push(
+          bytes.startsWith('file of')
+            ? `insert ${bytes}${options.formatting === 'UseDestinationTheme' ? ', in the design there' : ''}`
+            : 'insert',
+        );
         const at = options.targetSlideId
           ? slides.findIndex((s) => s.id === options.targetSlideId) + 1
           : 0;
@@ -111,7 +119,10 @@ function office() {
   vi.stubGlobal('Office', { context: { requirements: { isSetSupported: () => true } } });
   vi.stubGlobal('PowerPoint', {
     run: async (fn: (c: typeof ctx) => unknown) => fn(ctx),
-    InsertSlideFormatting: { keepSourceFormatting: 'KeepSourceFormatting' },
+    InsertSlideFormatting: {
+      keepSourceFormatting: 'KeepSourceFormatting',
+      useDestinationTheme: 'UseDestinationTheme',
+    },
   });
   return {
     access: createPresentationAccess(),
@@ -493,8 +504,19 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(host.writes).toEqual(['delete a', 'delete b']);
     expect(host.slides.map((s) => s.id)).toEqual(['c']);
     expect(await restore()).toEqual({ a: 'inserted0', b: 'inserted1' });
-    expect(host.writes.slice(2)).toEqual(['insert file of a', 'insert file of b']);
+    expect(host.writes.slice(2)).toEqual([
+      'insert file of a, in the design there',
+      'insert file of b, in the design there',
+    ]);
     expect(host.slides.map((s) => s.id)).toEqual(['inserted0', 'inserted1', 'c']);
+  });
+  it('brings the design of a slide along where the presentation has several', async () => {
+    const host = office();
+    host.slides[1].slideMaster.id = 'other';
+    const restore = await host.access.remove!(['b'], await host.access.read('all'));
+    await restore();
+    // In the design of the slide before it, it would look different.
+    expect(host.writes).toEqual(['delete b', 'insert file of b']);
   });
   it('takes nothing out that it couldn’t put back', async () => {
     const host = office();

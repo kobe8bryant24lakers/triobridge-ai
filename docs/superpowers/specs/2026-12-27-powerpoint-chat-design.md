@@ -23,7 +23,9 @@ Step 2 of [the assistant for the whole file](2026-12-27-whole-file-assistant-des
 2. **Ask the model.** The rules, the earlier turns, the request, the deck and the attached files. The answer is JSON: `say` (what the person reads), `changes`, `read` (slide numbers to see in full), `more` (true when work is left).
 3. **Check** every change here, against the slides as read and as they would be afterwards. What can't be made goes back to the model with the reason, before a person sees it.
 4. **Apply**, at once or after a click. Then read the changed slides again and check them.
-5. Go on while there is `more`, something to fix or something to read, up to the limits.
+5. Go on while there is `more`, something to fix or something to read, up to the limits. When it stops at a limit, the answer says that not everything is done, and the next request knows what is left.
+
+**With objects selected**, only those change. The answer has to say `beyond` when the request clearly means more, such as another slide or a new one; words that name the whole slide, the deck or a slide number say it themselves. Changes that go further without it are sent back, and left out in the end, which the person is told.
 
 ## The changes
 
@@ -50,16 +52,19 @@ Each step notes how to go back: the old values of what was set, the new slides t
 
 | | Pane (Office.js) | Window on Windows | Window on a Mac |
 | --- | --- | --- | --- |
-| Delete slides | 1.2 | yes | yes |
-| Put old slides back | `exportAsBase64`, 1.8 | from a copy of the file | from a copy of the file |
-| Move | 1.8 | yes | by putting back at another place |
-| Read a whole deck | seconds | seconds | about 0.1 s an object: titles and texts at once, the rest when needed |
+| Delete slides | `delete`, 1.2 | `Slide.Delete` | `delete` |
+| Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package on the clipboard, which gets its old content back |
+| Put them back | `insertSlidesFromBase64`, in the deck's own design | `InsertFromFile`, then its layout | pasted, then moved |
+| Move | `moveTo`, 1.8 | `MoveTo` | AppleScript `move … to before …`, only upwards |
+| Read a whole deck | seconds | seconds | quickly first: all texts and places at a sixtieth of a second each; fonts and colors for the selected slides and those a change is about |
+
+Nothing is deleted without a copy at hand. Copies are kept until the window closes. A window can have several presentations open, so every step checks that the one in front is still the one that was read.
 
 Where a connection can't do something, the rules for the model leave it out.
 
 ## The screen
 
-- The box has "+", then **Ask first** or **Auto-edit** where the action button was, then Send. The tools that can be used directly (a deck with its plan, redesign, chart) are in "+".
+- The box has "+", then **Ask first** or **Auto-edit** where the action button was, then Send. The tools for one purpose (a deck with its plan, a change of selected slides only, a redesign beside the original, a chart) are in "+". A chip says when Send goes to one of them, or to the card above, instead of the assistant.
 - An answer is text, then what was done, one line a slide, with pictures of new slides; at its end **Undo** and **Show changes**. In Ask first: the list with tick boxes, **Apply 6 changes** and **Discard**.
 - While it works, one line says what is happening: reading, thinking, changing slide 5, checking.
 - Earlier turns stay open in the conversation.
@@ -68,7 +73,7 @@ Where a connection can't do something, the rules for the model leave it out.
 
 - `src/agent/deck/`: `map.ts` (the deck as the model sees it), `changes.ts` (reading and checking the model's changes), `prompt.ts`, `apply.ts` (doing and undoing), `review.ts` (looking at the result), `turn.ts` (the loop).
 - `src/components/assistant/powerpoint/`: the turn's view and the mode.
-- `PresentationAccess` gets `remove`, `keep` and `restore`.
+- `PresentationAccess` gets `remove`, which returns the way back, and `overview` and `complete` for a deck that is slow to read.
 
 ## Left out for now
 
