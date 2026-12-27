@@ -638,12 +638,26 @@ test("the changelog's 0.20.0 notes cover the selected objects, colors, applying 
   }
 });
 
-test('page 24 of both guides shows a change of three selected objects', () => {
-  for (const [lang, words] of [
-    ['en', ['Select slides or objects', 'only some objects on one', 'Apply 3 selected changes']],
-    ['zh-CN', ['选中页面或对象', '或只选一页上的几个对象', '应用所选 3 项改动']],
-  ]) {
-    const { text } = readDeck(GUIDES[lang], lang).slides[23];
-    for (const word of words) assert.ok(text.includes(word), `${lang}: ${word}`);
+// The conversation comes first in PowerPoint, then the tools in "+".
+test('pages 22 and 23 of both guides show the conversation, page 26 a change of selected objects', () => {
+  for (const [lang, pages] of Object.entries({
+    en: {
+      22: ['Say what the deck needs', 'Nothing to choose first', 'It remembers'],
+      23: ['Ask first', 'Auto-edit', 'Apply 3 changes', 'Undo'],
+      26: ['Select slides or objects', 'Change selected slides…', 'Apply 3 selected changes'],
+    },
+    'zh-CN': {
+      22: ['直接说要怎么改', '不用先选什么', '它记得前面的内容'],
+      23: ['先问我', '自动编辑', '应用 3 项改动', '撤销'],
+      26: ['选中页面或对象', '修改选中的页…', '应用所选 3 项改动'],
+    },
+  })) {
+    const { slides } = readDeck(GUIDES[lang], lang);
+    for (const [number, words] of Object.entries(pages))
+      for (const word of words)
+        assert.ok(slides[number - 1].text.includes(word), `${lang} ${number}: ${word}`);
+    for (const [i, slide] of slides.entries())
+      for (const term of ['Presentation outline', 'Rewrite slide text', '演示大纲', '改写文案'])
+        assert.ok(!(slide.text + slide.notes).includes(term), `${lang} ${i + 1} names ${term}`);
   }
 });
