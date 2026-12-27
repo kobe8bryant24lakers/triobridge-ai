@@ -696,12 +696,13 @@ textarea.assistant-paste {
   padding: 0;
   list-style: none;
 }
-/* One slide has the room to itself, and so does the one that is looked at. */
-.deck-answer__pictures li:only-child,
-.deck-answer__pictures li[data-large] {
+/* One slide has the room to itself, and so does the one that is looked at. The slides have lists
+   of their own, so only the list's own items are meant. */
+.deck-answer__pictures > li:only-child,
+.deck-answer__pictures > li[data-large] {
   grid-column: 1 / -1;
 }
-.deck-answer__pictures li:only-child:not([data-large]) {
+.deck-answer__pictures > li:only-child:not([data-large]) {
   max-width: 320px;
 }
 .deck-answer__pictures button {
@@ -724,8 +725,8 @@ textarea.assistant-paste {
   border-radius: inherit;
 }
 /* A large slide says its title itself. */
-.deck-answer__pictures li:only-child > span,
-.deck-answer__pictures li[data-large] > span {
+.deck-answer__pictures > li:only-child > span,
+.deck-answer__pictures > li[data-large] > span {
   display: none;
 }
 @media (min-width: 720px) {
@@ -733,7 +734,7 @@ textarea.assistant-paste {
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   }
 }
-.deck-answer__pictures li > span {
+.deck-answer__pictures > li > span {
   display: block;
   margin-top: 4px;
   overflow: hidden;

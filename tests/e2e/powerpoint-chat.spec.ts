@@ -50,6 +50,14 @@ const steps = {
     { title: 'Open', detail: 'In August' },
   ],
 };
+const places = {
+  title: 'Two places are left to look at',
+  layout: 'twoColumn',
+  columns: [
+    { heading: 'Seen', bullets: ['The old station'] },
+    { heading: 'To see', bullets: ['The harbour', 'The market hall'] },
+  ],
+};
 
 for (const language of ['zh-CN', 'en'] as const)
   for (const theme of ['light', 'dark'] as const)
@@ -91,16 +99,16 @@ for (const width of [320, 1280])
     await useTestModel(
       page,
       JSON.stringify({
-        say: '补了两页：营收走势和开店步骤。',
-        changes: [{ op: 'add', after: 1, as: [quarter, steps] }],
+        say: '补了三页：营收走势、开店步骤和选址。',
+        changes: [{ op: 'add', after: 1, as: [quarter, steps, places] }],
       }),
     );
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/?demo-host=powerpoint');
     await send(page, '补上营收和开店计划');
-    await expect(answer(page).getByText('第 1 页后新增 2 页')).toBeVisible();
+    await expect(answer(page).getByText('第 1 页后新增 3 页')).toBeVisible();
     const pictures = answer(page).locator('.slide-canvas');
-    await expect(pictures).toHaveCount(2);
+    await expect(pictures).toHaveCount(3);
     // Side by side, each big enough to make out, within the answer.
     const [first, second] = [
       (await pictures.nth(0).boundingBox())!,
@@ -111,15 +119,19 @@ for (const width of [320, 1280])
     const room = (await answer(page).boundingBox())!;
     for (const one of [first, second])
       expect(one.x + one.width).toBeLessThanOrEqual(room.x + room.width + 1);
-    // The words in them are as large and as colored as on the slide: nothing around them leaks in.
-    const words = await pictures.first().evaluate((picture) =>
-      [...picture.querySelectorAll('.slide-canvas-text [data-text]')].map((one) => {
-        const [own, slide] = [one, one.closest('.slide-canvas-text')!].map((element) => {
-          const { fontSize, color } = getComputedStyle(element);
-          return `${fontSize} ${color}`;
-        });
-        return own === slide ? '' : `${one.getAttribute('data-text')}: ${own}, not ${slide}`;
-      }),
+    // The words in them, lists too, look as they do on the slide: nothing around them leaks in.
+    const words = await pictures.evaluateAll((all) =>
+      all
+        .flatMap((picture) => [...picture.querySelectorAll('.slide-canvas-text [data-text]')])
+        .map((one) => {
+          const [own, slide] = [one, one.closest('.slide-canvas-text')!].map((element) => {
+            const { fontSize, color, whiteSpace } = getComputedStyle(element);
+            return `${fontSize} ${color} ${whiteSpace}`;
+          });
+          const word = one.getAttribute('data-text');
+          if (!one.getClientRects().length) return `${word}: not shown`;
+          return own === slide ? '' : `${word}: ${own}, not ${slide}`;
+        }),
     );
     expect(words.length).toBeGreaterThan(0);
     expect(words.filter(Boolean)).toEqual([]);
@@ -132,7 +144,7 @@ for (const width of [320, 1280])
     await look.click();
     await expect(answer(page).getByRole('button', { name: '撤销' })).toBeEnabled();
     await noOverflow(page);
-    await expect(page.locator('.demo-document')).toContainText('第 1 页后插入 2 页');
+    await expect(page.locator('.demo-document')).toContainText('第 1 页后插入 3 页');
   });
 
 test('says what it is doing, and can be stopped', async ({ page }) => {
