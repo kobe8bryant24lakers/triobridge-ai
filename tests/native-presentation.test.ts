@@ -19,6 +19,7 @@ describe('native PowerPoint insertion targets', () => {
       host: 'powerpoint',
       model: vi.fn(),
       cancel: vi.fn(),
+      app: vi.fn(),
       office: vi.fn(async (action) => {
         if (action === 'presentationTarget') {
           const index = prepared++;
@@ -57,6 +58,7 @@ describe('native PowerPoint insertion targets', () => {
       host: 'powerpoint',
       model: vi.fn(),
       cancel: vi.fn(),
+      app: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -78,6 +80,7 @@ describe('native PowerPoint insertion targets', () => {
       host: 'powerpoint',
       model: vi.fn(),
       cancel: vi.fn(),
+      app: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -107,6 +110,7 @@ describe('native PowerPoint insertion targets', () => {
       host: 'powerpoint',
       model: vi.fn(),
       cancel: vi.fn(),
+      app: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -183,6 +187,7 @@ describe('native PowerPoint insertion targets', () => {
         host: 'powerpoint',
         model: vi.fn(),
         cancel: vi.fn(),
+        app: vi.fn(),
         office: vi.fn(async (action) => ({
           ok: true,
           value:

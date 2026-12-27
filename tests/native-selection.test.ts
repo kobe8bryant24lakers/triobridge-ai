@@ -14,7 +14,7 @@ function bridgeReading(host: 'word' | 'excel', text: string) {
         }
       : { ok: true },
   );
-  const native: NativeWorkbench = { host, model: vi.fn(), cancel: vi.fn(), office };
+  const native: NativeWorkbench = { host, model: vi.fn(), cancel: vi.fn(), app: vi.fn(), office };
   return { bridge: createNativeBridge(native), office };
 }
 

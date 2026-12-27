@@ -339,15 +339,20 @@ test('an update goes on in the background, and what went wrong stays to be read'
   });
   const act = createUpdateActions(app);
   await act('check', {});
+  let download;
+  files[FILE] = (res) => (download = () => res.writeHead(200).end(PACKAGE));
   const started = await act('install', {});
   assert.equal(started.installing.step, 'downloading');
   // Asked again, by another window for example, it doesn't start over.
   await act('install', {});
+  await until(act, () => download);
+  download();
   const ended = await until(act, (state) => !state.installing);
   assert.equal(ended.error, 'failed');
   assert.equal((await act('state', {})).error, 'failed');
   assert.equal(asked.filter((name) => name === FILE).length, 1);
   fail = false;
+  files[FILE] = PACKAGE;
   assert.equal((await act('install', {})).error, undefined);
   assert.equal((await until(act, (state) => !state.installing)).error, undefined);
 });
