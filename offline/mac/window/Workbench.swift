@@ -125,7 +125,8 @@ final class Workbench: NSObject, NSApplicationDelegate {
         let settings = NSWorkspace.OpenConfiguration()
         settings.createsNewApplicationInstance = true
         settings.arguments = [Handover.update] + windows.keys.map { "--office=" + $0 }
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: settings) { _, _ in
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: settings) { _, error in
+            if let error { NSLog("The new version could not be opened: %@", "\(error)") }
             DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
         }
     }

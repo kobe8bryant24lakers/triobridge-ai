@@ -125,6 +125,12 @@ async function onMac() {
     await age(windowApp, 'shared');
     await execute('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
   };
+  const picture = async (name) => {
+    await mkdir(join(work, 'pictures'), { recursive: true });
+    await execute('/usr/sbin/screencapture', ['-x', join(work, `pictures/${name}.png`)]).catch(
+      () => {},
+    );
+  };
   try {
     assert.match(await command('Install.command'), /安装完成/);
     assert.match((await enablePane()).stdout, /安装完成/);
@@ -221,19 +227,28 @@ async function onMac() {
       async () => (await left()) === 'update.log,updates.json',
       'the unpacked files to go',
     );
-    await mkdir(join(work, 'pictures'), { recursive: true });
-    await execute('/usr/sbin/screencapture', ['-x', join(work, 'pictures/updated.png')]).catch(
-      () => {},
-    );
+    await picture('updated');
     process.kill(Number(next.pid));
     await until(async () => !(await programs()).length, 'the window to close');
     console.log('The window updated itself and opened again, for both apps.');
   } catch (error) {
+    await picture('update-failed');
+    const { stdout } = await execute('/bin/ps', ['-axww', '-o', 'pid=,lstart=,command=']);
     console.error(
-      await readFile(join(updates, 'update.log'), 'utf8').catch(() => 'No update.log.'),
+      stdout
+        .split('\n')
+        .filter((line) => /triobridge/i.test(line))
+        .join('\n'),
     );
-    const log = join(local, 'logs/service-error.log');
-    console.error(await readFile(log, 'utf8').catch(() => ''));
+    const about = 'process == "TrioBridge AI" OR eventMessage CONTAINS "ai.triobridge.workbench"';
+    const told = ['show', '--last', '4m', '--style', 'compact', '--predicate', about];
+    const log = await execute('/usr/bin/log', told, { maxBuffer: 1e8 }).catch(() => ({
+      stdout: '',
+    }));
+    const lines = log.stdout.split('\n').slice(-90);
+    console.error(lines.map((line) => line.slice(0, 400)).join('\n'));
+    for (const file of [join(updates, 'update.log'), join(local, 'logs/service-error.log')])
+      console.error(await readFile(file, 'utf8').catch(() => `No ${file}.`));
     throw error;
   } finally {
     await execute('/usr/bin/pkill', ['-x', 'TrioBridge AI']).catch(() => {});
