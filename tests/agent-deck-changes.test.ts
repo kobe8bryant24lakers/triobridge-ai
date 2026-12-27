@@ -216,6 +216,20 @@ describe('slides', () => {
     expect(refused).toHaveLength(2);
   });
 
+  it('takes each slide out once, whatever is said of it twice', () => {
+    const risks = { title: 'Risks', layout: 'process', steps: [{ title: 'Rent', detail: 'Up' }] };
+    const { changes, refused } = resolve([
+      { op: 'rebuild', slides: [1, 3], as: [risks] },
+      { op: 'delete', slides: [3] },
+      { op: 'delete', slides: [2, 3] },
+      { op: 'delete', slides: [2] },
+      { op: 'rebuild', slides: [1], as: [risks] },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['rebuild', 'delete']);
+    expect(only('delete', changes)[0].slideIds).toEqual(['s2']);
+    expect(refused).toEqual([expect.stringContaining('slide 1 is made again already')]);
+  });
+
   it('copies slides as they are, each after itself unless told otherwise', () => {
     const { changes } = resolve([
       { op: 'duplicate', slide: 2 },

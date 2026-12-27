@@ -172,6 +172,9 @@ export function resolveChanges(
       throw new Error(`there is no slide ${String(number)}; the deck has ${slides.length}`);
     return slide;
   }
+  /** The slides that new ones take the place of, so far. */
+  const remade = () =>
+    new Set(whole.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])));
   const slidesOf = (numbers: unknown): SlideState[] => {
     if (numbers === undefined || numbers === 'all') return slides;
     const found = (Array.isArray(numbers) ? numbers : [numbers]).map(slideAt);
@@ -308,6 +311,11 @@ export function resolveChanges(
       if (!can.insert) throw new Error('this PowerPoint can’t insert slides');
       const old = slidesOf(op.slides ?? op.slide);
       if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
+      const twice = old.find((slide) => remade().has(slide.id));
+      if (twice)
+        throw new Error(
+          `slide ${twice.index + 1} is made again already: give all that takes its place in one "as"`,
+        );
       const { source, left } = redesignOf(
         { ...snapshot, slides: old },
         '',
@@ -407,12 +415,15 @@ export function resolveChanges(
     }
   });
 
+  // A slide goes once: one that is made again, or was named before, has gone by then.
+  const gone = remade();
+  const once = whole.flatMap((one): DeckChange[] => {
+    if (one.kind !== 'delete') return [one];
+    const slideIds = one.slideIds.filter((slideId) => !gone.has(slideId));
+    slideIds.forEach((slideId) => gone.add(slideId));
+    return slideIds.length ? [{ ...one, slideIds }] : [];
+  });
   // What is done to a slide that goes, or is made again, is no longer needed.
-  const gone = new Set(
-    whole.flatMap((one) =>
-      one.kind === 'delete' || (one.kind === 'rebuild' && !one.keep) ? one.slideIds : [],
-    ),
-  );
   const all: DeckChange[] = [
     ...[...patches.values()]
       .filter(({ slideId }) => !gone.has(slideId))
@@ -424,7 +435,7 @@ export function resolveChanges(
     ...[...fills]
       .filter(([slideId]) => !gone.has(slideId))
       .map(([slideId, fill]): DeckChange => ({ id: id(), kind: 'background', slideId, fill })),
-    ...whole,
+    ...once,
   ];
   const within = (one: DeckChange) =>
     !only ||
