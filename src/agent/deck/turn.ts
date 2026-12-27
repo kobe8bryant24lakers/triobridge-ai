@@ -118,7 +118,7 @@ function readAnswer(raw: string): Answer | undefined {
 }
 
 /** What a request may change when objects are selected, unless its words name more. */
-function selection(read: DeckRead, words: string): Only | undefined {
+function selectionFor(read: DeckRead, words: string): Only | undefined {
   const { selectedSlides, selectedObjects, snapshot } = read;
   if (!selectedObjects.length || asksForWholeSlide(words) || slideScope(words) === 'all')
     return undefined;
@@ -178,7 +178,7 @@ export class DeckTurn {
   private progress?: Progress;
   private wanted: number[] = [];
   /** The selected objects, until the request turns out to mean more. */
-  private only?: Only;
+  private selection?: Only;
   /** What the person left out of a proposal. */
   private leftOut: string[] = [];
   private more?: string;
@@ -207,7 +207,7 @@ export class DeckTurn {
     this.set({ phase: 'reading' });
     const read = await readDeck(this.options.access);
     check(signal);
-    if (!this.first) this.only = selection(read, this.options.words);
+    if (!this.first) this.selection = selectionFor(read, this.options.words);
     this.first ??= read;
     this.read = read;
     this.extra = [];
@@ -226,8 +226,8 @@ export class DeckTurn {
     while (this.asked < MOST_ROUNDS) {
       const answer = await this.ask(signal);
       const { context } = this.options;
-      if (answer.beyond) this.only = undefined;
-      const { can, only } = this;
+      if (answer.beyond) this.selection = undefined;
+      const { can, selection: only } = this;
       const resolved = resolveChanges(answer.changes, this.read!, { context, can, only });
       if (resolved.deck && !only) {
         this.speak(answer.say);
@@ -310,7 +310,7 @@ export class DeckTurn {
         turns,
         progress: this.progress,
         wanted: this.wanted,
-        only: Boolean(this.only),
+        only: Boolean(this.selection),
       });
       let raw: string;
       try {
@@ -340,7 +340,7 @@ export class DeckTurn {
 
   /** Tells the person what the model asked for and didn't get, after it was told why. */
   private omit({ refused, beyond, deck }: Resolved) {
-    const { only } = this;
+    const only = this.selection;
     const objects = only?.shapeIds.length ?? 0;
     const more = beyond.length + (only && deck ? 1 : 0);
     const omitted = [
@@ -368,7 +368,7 @@ export class DeckTurn {
 
   /** What is wrong with changes before any of them is made. */
   private foreseen({ changes, refused, beyond, deck }: Resolved): string[] {
-    const { only } = this;
+    const only = this.selection;
     const { snapshot } = this.read!;
     const number = (id: string) => snapshot.slides.findIndex((slide) => slide.id === id) + 1;
     const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
@@ -467,6 +467,11 @@ export class DeckTurn {
   /** The deck as it was when the request was sent. */
   get deck(): PresentationSnapshot | undefined {
     return this.read?.snapshot;
+  }
+
+  /** The selected objects this is about, when it is about them only. */
+  get only(): string[] | undefined {
+    return this.selection?.shapeIds;
   }
 
   /** Makes what is still to come without asking. */

@@ -607,7 +607,7 @@ export function DeckGenerator({
       true,
     );
   }
-  /** A reply to a plan: the plan as it stands, revised; it keeps its slide count. */
+  /** A reply to a plan: the plan as it stands, revised. It can ask for more or fewer slides. */
   async function refinePlan(words: string) {
     const instruction = words.trim();
     if (!plan || busy || !instruction) return;
@@ -629,9 +629,10 @@ export function DeckGenerator({
         );
         if (signal.aborted) return;
         // Data the reply leaves out stays as it is.
-        const result = parsePlan(raw, planContext(plan, context), pages);
+        const result = parsePlan(raw, planContext(plan, context));
         setPreviousPlan(plan);
         setPlan(result);
+        if (result.slides.length < pages) setPlanSlide(undefined);
         setPlanStamp(fingerprint);
         setPlanTurns((previous) =>
           appendEditingTurn(previous, current, instruction, JSON.stringify(result)),
@@ -676,7 +677,7 @@ export function DeckGenerator({
         const sources = localPictures.withPictures(usedContext);
         const { tables, ...result } = redesign
           ? parseRedesign(raw, sources, redesign, reply)
-          : parseDeck(raw, sources, pages);
+          : parseDeck(raw, sources);
         setUsedContext(withTextTables(usedContext, tables));
         setDraft(result);
         setPage((shown) => Math.min(shown, result.slides.length - 1));

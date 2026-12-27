@@ -154,6 +154,26 @@ describe('decks from the PowerPoint box', () => {
     ).toBeInTheDocument();
   });
 
+  it('gives the deck as many slides as a reply asks for', async () => {
+    const user = userEvent.setup();
+    reply
+      .mockResolvedValueOnce(planJson(3))
+      .mockResolvedValueOnce(deckJson(3))
+      .mockResolvedValueOnce(deckJson(4))
+      .mockResolvedValueOnce(deckJson(2));
+    renderPpt();
+    const deck = await buildDeck(user, '做一份 3 页的季度汇报');
+    await within(deck).findByRole('button', { name: /^第 3 页：/ });
+    say('加一页风险');
+    await within(deck).findByRole('button', { name: /^第 4 页：/ });
+    expect(within(deck).getByText('4 页', { selector: '.result-count' })).toBeVisible();
+    expect(JSON.stringify(reply.mock.calls[2][1][0].content)).toContain('随之增减');
+    say('只留两页');
+    await waitFor(() =>
+      expect(within(deck).queryByRole('button', { name: /^第 3 页：/ })).toBeNull(),
+    );
+  });
+
   it('sends a reply with Pro once it is turned on after the first draft', async () => {
     const user = userEvent.setup();
     reply

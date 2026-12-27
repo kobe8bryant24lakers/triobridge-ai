@@ -1,0 +1,428 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { Assistant } from '../src/components/assistant/Assistant';
+import { complete, ModelError } from '../src/core/model-client';
+import { emptyProfile, type ProfileState } from '../src/core/profile-store';
+import type { ChatMessage } from '../src/core/types';
+import { setUiLanguage } from '../src/i18n';
+import type { DemoScenario } from '../src/office/complex-samples';
+import { createDemoBridge } from '../src/office/demo';
+
+vi.mock('../src/core/model-client', async (original) => ({
+  ...(await original<typeof import('../src/core/model-client')>()),
+  complete: vi.fn(),
+}));
+const reply = vi.mocked(complete);
+
+beforeEach(() => {
+  act(() => setUiLanguage('zh-CN'));
+  localStorage.clear();
+  reply.mockReset();
+});
+
+const profile = { ...emptyProfile(), name: '测试模型', model: 'm', baseUrl: 'https://x.test/v1' };
+const withModel: ProfileState = { profiles: [profile], activeId: profile.id };
+
+function renderPpt({
+  auto = false,
+  profiles = withModel,
+  sample = 'basic' as DemoScenario,
+}: { auto?: boolean; profiles?: ProfileState; sample?: DemoScenario } = {}) {
+  if (auto) localStorage.setItem('triobridge.edit-mode.v1', 'auto');
+  const onWrite = vi.fn();
+  const bridge = createDemoBridge('powerpoint', onWrite, sample);
+  const access = bridge.presentation!;
+  const apply = vi.spyOn(access, 'apply');
+  const insert = vi.spyOn(access, 'insert');
+  const onSettings = vi.fn();
+  render(
+    <Assistant
+      bridge={bridge}
+      profiles={profiles}
+      onChooseModel={vi.fn()}
+      onSettings={onSettings}
+      onBusyChange={vi.fn()}
+    />,
+  );
+  /** The text of an object of the deck, as it is now. */
+  const textOf = async (slide: number, object = 'title') =>
+    (await access.read('all')).slides[slide - 1].shapes.find(({ id }) => id === object)!.text;
+  return { access, apply, insert, onSettings, textOf, user: userEvent.setup() };
+}
+const box = () => screen.getByRole('textbox', { name: /^(输入要求|Your request)$/ });
+function say(text: string) {
+  fireEvent.change(box(), { target: { value: text } });
+  fireEvent.keyDown(box(), { key: 'Enter' });
+}
+const answer = (value: object) => reply.mockResolvedValueOnce(JSON.stringify(value));
+const title = (slide: number, text: string) => ({ op: 'set', slide, object: 'title', text });
+/** The assistant's answers so far, the latest last. */
+const answers = () => screen.getAllByRole('region', { name: /^(回答|Answer)$/ });
+const latest = () => answers().slice(-1)[0];
+const idle = () => waitFor(() => expect(latest()).toHaveAttribute('aria-busy', 'false'));
+const button = (name: string | RegExp) => within(latest()).queryByRole('button', { name });
+const asked = (call: number): ChatMessage[] => reply.mock.calls[call][1];
+
+describe('a change in Ask first', () => {
+  it('is a list to choose from, and one click applies it', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快'), title(2, '挑战')] });
+    const { apply, textOf, user } = renderPpt();
+    say('标题短一点');
+    expect(await screen.findByText('标题改成了结论。')).toBeInTheDocument();
+    const proposal = within(latest()).getByRole('group', { name: '准备这样改' });
+    const lines = within(proposal).getAllByRole('checkbox');
+    expect(lines.map((line) => line.closest('label')!.textContent)).toEqual([
+      '第 1 页：1 个对象的文字',
+      '第 2 页：1 个对象的文字',
+    ]);
+    // What it had and what it gets can be looked at first.
+    await user.click(within(proposal).getAllByText('查看改动')[0]);
+    expect(within(proposal).getByText('季度业务回顾', { selector: 'del' })).toBeVisible();
+    expect(within(proposal).getByText('响应更快', { selector: 'ins' })).toBeVisible();
+    expect(apply).not.toHaveBeenCalled();
+    await user.click(lines[1]);
+    await user.click(button('应用 1 项改动')!);
+    await waitFor(() => expect(apply).toHaveBeenCalledTimes(1));
+    await idle();
+    expect(await textOf(1)).toBe('响应更快');
+    expect(await textOf(2)).toBe('增长与挑战');
+    expect(within(latest()).queryByRole('group', { name: '准备这样改' })).toBeNull();
+    expect(within(latest()).getByText('第 1 页：1 个对象的文字')).toBeInTheDocument();
+    expect(button('撤销')).toBeEnabled();
+  });
+
+  it('can be turned down', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    const { apply, user } = renderPpt();
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    await user.click(button('放弃')!);
+    expect(within(latest()).getByText('没有应用这些改动。')).toBeInTheDocument();
+    expect(button(/^应用/)).toBeNull();
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('can be the last one that asks', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '又短了一点。', changes: [title(1, '更快')] });
+    const { textOf, user } = renderPpt();
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    await user.click(button('应用，以后不再问')!);
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+    expect(screen.getByRole('button', { name: '修改方式：自动编辑' })).toBeInTheDocument();
+    expect(localStorage.getItem('triobridge.edit-mode.v1')).toBe('auto');
+    await idle();
+    say('再短一点');
+    await waitFor(async () => expect(await textOf(1)).toBe('更快'));
+  });
+});
+
+describe('Auto-edit', () => {
+  it('makes the changes without a click, and takes them back with one', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+    await idle();
+    expect(screen.queryByRole('group', { name: '准备这样改' })).toBeNull();
+    // The message says what was read: the whole deck, and what was selected in it.
+    expect(screen.getByText('3 页 · 选中第 1 页')).toBeInTheDocument();
+    await user.click(button('撤销')!);
+    expect(await within(latest()).findByText('已撤销，页面和之前一样。')).toBeInTheDocument();
+    expect(await textOf(1)).toBe('季度业务回顾');
+    expect(button('撤销')).toBeNull();
+  });
+
+  it('goes on in steps until all is done, and says what each one did', async () => {
+    answer({ say: '先改第 1 页。', changes: [title(1, '响应更快')], more: '第 2 页' });
+    answer({ say: '第 2 页也改好了。', changes: [title(2, '挑战')] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('所有标题都短一点');
+    await waitFor(async () => expect(await textOf(2)).toBe('挑战'));
+    await idle();
+    expect(within(latest()).getByText('先改第 1 页。')).toBeInTheDocument();
+    expect(within(latest()).getByText('第 2 页也改好了。')).toBeInTheDocument();
+    // One Undo for the request, whatever it took.
+    await user.click(button('撤销')!);
+    await within(latest()).findByText('已撤销，页面和之前一样。');
+    expect([await textOf(1), await textOf(2)]).toEqual(['季度业务回顾', '增长与挑战']);
+  });
+
+  it('makes a whole deck by itself, and puts it into the presentation', async () => {
+    const pages = ['封面', '营收', '下一步'];
+    answer({ say: '做一份 3 页的新演示稿。', changes: [{ op: 'deck', pages: 3, brief: '季度' }] });
+    reply
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          title: '季度汇报',
+          slides: pages.map((one, i) => ({
+            title: one,
+            layout: ['cover', 'bullets', 'closing'][i],
+            points: i === 1 ? ['要点'] : [],
+            sources: [],
+          })),
+        }),
+      )
+      .mockResolvedValueOnce(
+        JSON.stringify({
+          title: '季度汇报',
+          slides: pages.map((one, i) => ({
+            title: one,
+            layout: ['cover', 'bullets', 'closing'][i],
+            ...(i === 1 && { bullets: ['要点'] }),
+            notes: '',
+            sources: [],
+          })),
+        }),
+      );
+    const { insert } = renderPpt({ auto: true });
+    say('做一份 3 页的季度汇报');
+    await waitFor(() => expect(insert).toHaveBeenCalledTimes(1), { timeout: 4000 });
+    expect(insert.mock.calls[0][1]).toBe(3);
+    await idle();
+    expect(within(latest()).getByText('第 3 页后新增 3 页')).toBeInTheDocument();
+    // Its pages are shown as pictures.
+    expect(within(latest()).getByText('营收', { selector: 'span' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '页面规划' })).toBeNull();
+  });
+});
+
+describe('the conversation', () => {
+  it('knows what was said and done before, and what was undone', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '因为结论更有用。', changes: [] });
+    answer({ say: '好的。', changes: [] });
+    const { user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(() => expect(button('撤销')).toBeInTheDocument());
+    say('为什么这样改？');
+    await screen.findByText('因为结论更有用。');
+    // Both answers stay, and the change can still be taken back from where it was made.
+    expect(answers()).toHaveLength(2);
+    expect(asked(1).slice(1, 3)).toEqual([
+      { role: 'user', content: '标题短一点' },
+      { role: 'assistant', content: '标题改成了结论。\n[Changes made: slide 1 #title: text]' },
+    ]);
+    await user.click(within(answers()[0]).getByRole('button', { name: '撤销' }));
+    await within(answers()[0]).findByText('已撤销，页面和之前一样。');
+    say('那换一种说法');
+    await screen.findByText('好的。');
+    expect(asked(2).map(({ content }) => String(content))).toContainEqual(
+      expect.stringContaining('[Changes made, then undone by the person: slide 1 #title: text]'),
+    );
+  });
+
+  it('takes back the latest changes first', async () => {
+    answer({ say: '一。', changes: [title(1, '甲')] });
+    answer({ say: '二。', changes: [title(1, '乙')] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('改标题');
+    await waitFor(() => expect(button('撤销')).toBeInTheDocument());
+    say('再改');
+    await screen.findByText('二。');
+    await waitFor(() => expect(button('撤销')).toBeInTheDocument());
+    expect(within(answers()[0]).queryByRole('button', { name: '撤销' })).toBeNull();
+    await user.click(button('撤销')!);
+    await waitFor(async () => expect(await textOf(1)).toBe('甲'));
+    await user.click(await within(answers()[0]).findByRole('button', { name: '撤销' }));
+    await waitFor(async () => expect(await textOf(1)).toBe('季度业务回顾'));
+  });
+
+  it('starts afresh with a new conversation, and leaves the deck as it is', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '好的。', changes: [] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(() => expect(button('撤销')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: '新对话' }));
+    expect(screen.queryByRole('region', { name: '回答' })).toBeNull();
+    expect(await textOf(1)).toBe('响应更快');
+    say('这份演示稿讲什么？');
+    await screen.findByText('好的。');
+    expect(asked(1)).toHaveLength(2);
+  });
+
+  it('answers a question, and changes nothing', async () => {
+    answer({ say: '讲了 **3 件事**。', changes: [] });
+    const { apply } = renderPpt({ auto: true });
+    say('这份演示稿讲什么？');
+    expect(await screen.findByText('3 件事')).toBeInTheDocument();
+    expect(within(latest()).queryAllByRole('button')).toEqual([]);
+    expect(apply).not.toHaveBeenCalled();
+    expect(box()).toHaveAttribute('placeholder', '继续说要改什么，或提问');
+  });
+
+  it('sends pasted text with one request only', async () => {
+    answer({ say: '好的。', changes: [] });
+    answer({ say: '也好。', changes: [] });
+    const { user } = renderPpt();
+    await user.click(screen.getByRole('button', { name: '添加内容' }));
+    await user.click(screen.getByRole('menuitem', { name: '粘贴文字' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '参考内容' }), {
+      target: { value: '四季度目标 18 万元' },
+    });
+    say('按这段改');
+    await screen.findByText('好的。');
+    expect(JSON.stringify(asked(0))).toContain('四季度目标 18 万元');
+    expect(screen.getByRole('button', { name: /^粘贴的文字 · / })).toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: '参考内容' })).toBeNull();
+    say('继续');
+    await screen.findByText('也好。');
+    expect(JSON.stringify(asked(1).slice(-1))).not.toContain('四季度目标 18 万元');
+  });
+});
+
+describe('what can go wrong', () => {
+  it('can be stopped, and goes on with what is left', async () => {
+    answer({ say: '先改第 1 页。', changes: [title(1, '响应更快')], more: '第 2 页' });
+    reply.mockImplementationOnce(
+      (_model, _messages, signal) =>
+        new Promise((_, reject) =>
+          signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError'))),
+        ),
+    );
+    answer({ say: '第 2 页也改好了。', changes: [title(2, '挑战')] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('所有标题都短一点');
+    await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: '停止' }));
+    expect(await within(latest()).findByText(/已停止/)).toBeInTheDocument();
+    // What is done stays, and can be taken back or gone on with.
+    expect(await textOf(1)).toBe('响应更快');
+    expect(button('撤销')).toBeEnabled();
+    await user.click(button('重试')!);
+    await waitFor(async () => expect(await textOf(2)).toBe('挑战'));
+    expect(JSON.stringify(asked(2))).toContain('WHAT YOU SAID IS LEFT');
+  });
+
+  it('says what a refused key needs, and tries again', async () => {
+    reply.mockRejectedValueOnce(new ModelError('鉴权失败', 'auth', 401));
+    answer({ say: '好的。', changes: [] });
+    const { onSettings, user } = renderPpt();
+    say('这份演示稿讲什么？');
+    expect(await within(latest()).findByRole('alert')).toHaveTextContent('API Key 无效或已过期');
+    await user.click(button('更新密钥')!);
+    expect(onSettings).toHaveBeenCalledWith('key');
+    await user.click(button('重试')!);
+    expect(await screen.findByText('好的。')).toBeInTheDocument();
+  });
+
+  it('says so when PowerPoint refuses, and leaves the list to apply again', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    const { apply, textOf, user } = renderPpt();
+    apply.mockRejectedValueOnce(new Error('PowerPoint 正忙，请稍后再试。'));
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    await user.click(button('应用 1 项改动')!);
+    expect(await within(latest()).findByText(/PowerPoint 正忙/)).toBeInTheDocument();
+    await user.click(button('应用 1 项改动')!);
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+  });
+});
+
+describe('a deck of its own in Ask first', () => {
+  const plan = (count: number) =>
+    JSON.stringify({
+      title: '季度汇报',
+      slides: Array.from({ length: count }, (_, i) => ({
+        title: `第 ${i + 1} 页标题`,
+        layout: i ? 'bullets' : 'cover',
+        points: i ? ['要点'] : [],
+        sources: [],
+      })),
+    });
+
+  it('goes on as a plan under the same message, and the next words refine it', async () => {
+    answer({
+      say: '先看一下规划。',
+      changes: [{ op: 'deck', pages: 4, brief: '季度汇报，面向管理层' }],
+    });
+    reply.mockResolvedValueOnce(plan(4)).mockResolvedValueOnce(plan(5));
+    renderPpt();
+    say('做一份季度汇报');
+    const card = await screen.findByRole('region', { name: '页面规划' });
+    await within(card).findByRole('button', { name: '按规划生成 4 页' });
+    expect(screen.getByText('先看一下规划。')).toBeInTheDocument();
+    // The builder starts from what the assistant took from the conversation.
+    expect(JSON.stringify(asked(1))).toContain('季度汇报，面向管理层');
+    expect(await screen.findByText('修改上面的结果')).toBeInTheDocument();
+    say('加一页风险');
+    await within(card).findByRole('button', { name: '按规划生成 5 页' });
+    expect(JSON.stringify(asked(2))).toContain('加一页风险');
+  });
+
+  it('can be left for a new request', async () => {
+    answer({ say: '先看一下规划。', changes: [{ op: 'deck', pages: 4, brief: '季度汇报' }] });
+    reply.mockResolvedValueOnce(plan(4));
+    answer({ say: '讲了三件事。', changes: [] });
+    const { user } = renderPpt();
+    say('做一份季度汇报');
+    await screen.findByRole('button', { name: '按规划生成 4 页' });
+    await user.click(await screen.findByRole('button', { name: '不改它，发新要求' }));
+    expect(screen.queryByText('修改上面的结果')).toBeNull();
+    say('现在这份讲了什么？');
+    expect(await screen.findByText('讲了三件事。')).toBeInTheDocument();
+    expect(JSON.stringify(asked(2))).toContain('went to the deck builder');
+    expect(screen.getByRole('group', { name: '页面规划 · 未使用' })).toBeInTheDocument();
+  });
+});
+
+describe('with objects selected', () => {
+  it('changes only those, and says what it left out', async () => {
+    const both = {
+      say: '改成蓝色了。',
+      changes: [
+        { op: 'set', slide: 1, object: 'body-1', fill: '#2447A8' },
+        { op: 'set', slide: 1, object: 'title', color: '#2447A8' },
+      ],
+    };
+    [both, both, both].forEach(answer);
+    const { access } = renderPpt({ auto: true, sample: 'objects' });
+    say('改成蓝色');
+    expect(
+      await screen.findByText('只改选中的 3 个对象，没有采用对其他内容的 1 项改动。'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3 页 · 选中第 1 页的 3 个对象')).toBeInTheDocument();
+    const [{ shapes }] = (await access.read('all')).slides;
+    expect(shapes[1].fill).toBe('#2447A8');
+    expect(shapes[0].font!.color).toBe('#333333');
+  });
+
+  it('shows so in the demo too', async () => {
+    const { access } = renderPpt({
+      auto: true,
+      sample: 'objects',
+      profiles: { profiles: [], activeId: '' },
+    });
+    say('改成蓝色');
+    await waitFor(() => expect(button('撤销')).toBeInTheDocument());
+    expect(reply).not.toHaveBeenCalled();
+    const [{ shapes }] = (await access.read('all')).slides;
+    expect(shapes.map(({ fill }) => fill)).toEqual(['none', ...Array(3).fill('#2447A8')]);
+    expect(within(latest()).queryByText(/没有采用/)).toBeNull();
+  });
+});
+
+describe('in English', () => {
+  it('has every word of it', async () => {
+    act(() => setUiLanguage('en'));
+    answer({ say: 'The title says it now.', changes: [title(1, 'Faster'), title(2, 'Risks')] });
+    const { user } = renderPpt();
+    say('Shorter titles');
+    const proposal = await screen.findByRole('group', { name: 'Proposed changes' });
+    expect(
+      within(proposal).getByRole('checkbox', { name: 'Slide 1: text of 1 object' }),
+    ).toBeChecked();
+    for (const name of ['Apply 2 changes', 'Apply, and don’t ask again', 'Discard'])
+      expect(button(name)).toBeEnabled();
+    await user.click(button('Apply 2 changes')!);
+    await waitFor(() => expect(button('Undo')).toBeInTheDocument());
+    await user.click(button('Undo')!);
+    expect(
+      await within(latest()).findByText('Undone. The slides are as they were.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('3 slides · slide 1 selected')).toBeInTheDocument();
+  });
+});

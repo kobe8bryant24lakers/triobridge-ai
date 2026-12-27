@@ -457,7 +457,7 @@ describe('after a write', () => {
   ] as const)('asks for the next thing in %s', async (_, write, zh, en) => {
     const root = await WRITES[write][1]();
     await waitFor(() => expect(root.querySelector('.written')).not.toBeNull());
-    expect(box()).toHaveAttribute('placeholder', zh);
+    await waitFor(() => expect(box()).toHaveAttribute('placeholder', zh));
     act(() => setUiLanguage('en'));
     expect(box()).toHaveAttribute('placeholder', en);
   });

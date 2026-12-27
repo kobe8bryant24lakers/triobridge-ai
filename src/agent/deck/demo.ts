@@ -2,9 +2,10 @@ import { t } from '../../i18n';
 
 /**
  * What the browser demo's model answers, without a model: a fixed change of the sample slides
- * for a request, and an answer for a question.
+ * for a request, and an answer for a question. In the sample with three boxes selected, the
+ * change is about them.
  */
-export function demoAnswer(words: string): string {
+export function demoAnswer(words: string, objects: string[] = []): string {
   if (/[?？]|吗|什么|哪|为什么|怎么|\b(?:what|why|how|which|where|who)\b/i.test(words))
     return JSON.stringify({
       say: t(
@@ -12,6 +13,20 @@ export function demoAnswer(words: string): string {
         'The deck has 3 slides: a quarterly review, growth and challenges, and next quarter’s actions. The main change is the response time, down from 24 hours to 8 (slide 1).\n\n*Fixed demo content. No model was called.*',
       ),
       changes: [],
+    });
+  if (objects.length)
+    return JSON.stringify({
+      say: t(
+        `我把选中的 ${objects.length} 个文本框改成了蓝底白字，其他内容没有动。\n\n*固定演示内容，未调用模型。*`,
+        `I made the ${objects.length} selected boxes blue with white text and left everything else alone.\n\n*Fixed demo content. No model was called.*`,
+      ),
+      changes: objects.map((object) => ({
+        op: 'set',
+        slide: 1,
+        object,
+        fill: '#2447A8',
+        color: '#FFFFFF',
+      })),
     });
   return JSON.stringify({
     say: t(

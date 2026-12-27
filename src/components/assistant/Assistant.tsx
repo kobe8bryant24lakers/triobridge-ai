@@ -1573,7 +1573,12 @@ export function Assistant({
       automatic: editMode === 'auto',
       context,
       request: (messages, signal, purpose) =>
-        ppt.runtime.request(messages, signal, demoAnswer(words), purpose ?? 'presentation-deck'),
+        ppt.runtime.request(
+          messages,
+          signal,
+          demoAnswer(words, chat.turn(id)?.only),
+          purpose ?? 'presentation-deck',
+        ),
     });
     setLive({
       id,
