@@ -653,7 +653,10 @@ test('the installed pane asks about updates behind the same checks as for models
   const state = async () => ({ version: '0.20.0', available: false, daily: true });
   const updates = createUpdateActions({
     state,
-    setDaily: async (daily) => asked.push(['daily', daily]),
+    setDaily: async (daily) => {
+      asked.push(['daily', daily]);
+      return state();
+    },
     install: async () => asked.push(['install']),
   });
   const { request, origin } = await fixture(t, undefined, updates);

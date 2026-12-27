@@ -9,7 +9,7 @@ import { join } from 'node:path';
 
 export const RELEASES = 'https://github.com/kobe8bryant24lakers/triobridge-ai/releases';
 /** The public half of the releases' key: tools/release/sign.mjs has the other. */
-export const RELEASE_KEY = '';
+export const RELEASE_KEY = 'MCowBQYDK2VwAyEAvFf3Z26O4/pXORPoY5XtnaQ78O5eHM1Z/Y3VoVWmFHk=';
 const DAY = 24 * 60 * 60 * 1000;
 /** After a day's look failed, as without a connection, the next one waits this long. */
 const AGAIN = 60 * 60 * 1000;
@@ -24,6 +24,9 @@ export class UpdateError extends Error {
     this.code = code;
   }
 }
+
+/** What the page gets to know of an error: it has the words for each. */
+const codeOf = (error) => (error instanceof UpdateError ? error.code : 'failed');
 
 const VERSION = /^\d{1,4}\.\d{1,4}\.\d{1,4}$/;
 /** Whether version `a` comes after `b`. Anything that isn't a plain version doesn't. */
@@ -90,6 +93,8 @@ export function createUpdates({
 }) {
   const file = `TrioBridge-AI-${target}.zip`;
   let installing;
+  /** Why the last install didn't work. */
+  let failure;
 
   async function get(url, signal) {
     let response;
@@ -143,6 +148,7 @@ export function createUpdates({
   }
   async function says({ daily, checkedAt, release }) {
     const available = Boolean(release?.files[file]) && isNewer(release.version, version);
+    const waits = await waiting();
     return {
       version,
       ...(release && { latest: release.version }),
@@ -151,8 +157,8 @@ export function createUpdates({
       ...((available || release?.version === version) && { summary: release.summary }),
       ...(checkedAt && { checkedAt }),
       daily,
-      ...(installing && { installing }),
-      ...((await waiting()) && { waiting: true }),
+      ...(waits && { waiting: true }),
+      ...(installing ? { installing } : failure && { error: failure }),
     };
   }
 
@@ -242,6 +248,7 @@ export function createUpdates({
     },
     /** Looks now, because somebody asked, and says why when it can't. */
     async check() {
+      if (!installing) failure = undefined;
       return says(await look(await noted()));
     },
     async setDaily(daily) {
@@ -258,6 +265,7 @@ export function createUpdates({
         progress(next);
       };
       installing = { step: 'downloading' };
+      failure = undefined;
       const to = join(directory, `${randomUUID()}.zip`);
       try {
         if (await waiting()) throw busy();
@@ -271,9 +279,12 @@ export function createUpdates({
         step({ step: 'installing', done: wanted.size, size: wanted.size });
         await apply(to, release.version);
         return { version: release.version };
+      } catch (error) {
+        if (error.code !== 'busy') failure = codeOf(error);
+        throw error;
       } finally {
-        installing = undefined;
         await rm(to, { force: true });
+        installing = undefined;
       }
     },
   };
@@ -287,27 +298,17 @@ const ACTIONS = { state: [], check: [], daily: ['daily'], install: [] };
  * the page has the words for it. An update goes on by itself, and the page asks how far it is.
  */
 export function createUpdateActions(updates) {
-  let failed;
-  const code = (error) => (error instanceof UpdateError ? error.code : 'failed');
-  const said = async () => ({ ...(await updates.state()), ...(failed && { error: failed }) });
   const act = {
-    state: said,
-    daily: async ({ daily }) => {
-      await updates.setDaily(daily);
-      return said();
-    },
-    check: async () => {
-      failed = undefined;
-      const error = await updates.check().then(() => undefined, code);
-      return { ...(await said()), ...(error && { error }) };
-    },
-    install: async () => {
-      const running = updates.install();
-      failed = undefined;
-      running.catch((error) => {
-        if (code(error) !== 'busy') failed = code(error);
-      });
-      return said();
+    state: () => updates.state(),
+    daily: ({ daily }) => updates.setDaily(daily),
+    check: () =>
+      updates.check().catch(async (error) => ({
+        ...(await updates.state()),
+        error: codeOf(error),
+      })),
+    install: () => {
+      updates.install().catch(() => {});
+      return updates.state();
     },
   };
   return async (action, data = {}) => {

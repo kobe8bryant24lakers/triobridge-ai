@@ -264,7 +264,8 @@ test('an installer that waits for Office to be closed is said, and not started t
   await assert.rejects(app.install(), { code: 'busy' });
   assert.deepEqual(app.applied, []);
   waits = false;
-  assert.equal((await app.state()).waiting, undefined);
+  const { waiting, error } = await app.state();
+  assert.deepEqual([waiting, error], [undefined, undefined]);
   await app.install();
   assert.equal(app.applied.length, 1);
 });
