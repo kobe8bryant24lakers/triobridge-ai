@@ -83,26 +83,6 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
   );
 });
 
-test('PowerPoint: an outline card, edit validation, and slide creation', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  await chooseAction(page, '演示大纲');
-  await send(page, '季度工作回顾');
-  const card = page.getByRole('region', { name: '大纲', exact: true });
-  await expect(card.locator('.slide-outline > li')).toHaveCount(4);
-  await card.getByRole('button', { name: '编辑', exact: true }).click();
-  await card.getByRole('button', { name: '编辑 JSON', exact: true }).click();
-  const original = await card.getByLabel('编辑结果').inputValue();
-  await card.getByLabel('编辑结果').fill('{"slides":[]}');
-  await expect(card.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
-  await card.getByLabel('编辑结果').fill(original);
-  await card.getByRole('button', { name: '完成编辑' }).click();
-  // Creating slides happens on the click, as every write from the box does.
-  await card.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(card.getByText(/^已在末尾添加 \d+ 页$/)).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-});
-
 test('a stopped request and a model HTTP error both stay recoverable', async ({ page }) => {
   await page.goto('/');
   await startWith(page, '改写润色');

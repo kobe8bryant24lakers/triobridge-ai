@@ -5,6 +5,7 @@ import {
   BUILD,
   lowContrast,
   openPlanSlide,
+  pickTool,
   send,
   thumbnail,
   useLanguage,
@@ -49,6 +50,7 @@ test('a sentence with figures becomes an editable chart', async ({ page }) => {
   await open(page, 'zh-CN');
   await useTestModel(page, chart({ title: '前三季度营收', unit: '万元' }));
   await page.goto('/?demo-host=powerpoint');
+  await pickTool(page, '数据图表|Chart');
   await send(page, '把 Q1–Q3 营收 10、12、15 万元做成柱形图');
   await expect(card(page).getByRole('heading', { name: '前三季度营收' })).toBeVisible();
   await expect(
@@ -66,6 +68,7 @@ test('a sentence with figures becomes an editable chart', async ({ page }) => {
 test('the selected slide’s figures become a chart right after it', async ({ page }) => {
   await open(page, 'zh-CN');
   await page.goto('/?demo-host=powerpoint');
+  await pickTool(page, '数据图表|Chart');
   await send(page, '把这一页的数据做成图表');
   await expect(card(page).getByText('插在第 1 页之后。')).toBeVisible();
   await expect(card(page).getByText('固定演示数据，未调用模型。')).toBeVisible();
@@ -86,6 +89,7 @@ test('data is put right from the keyboard, and the chart follows', async ({ page
     }),
   );
   await page.goto('/?demo-host=powerpoint');
+  await pickTool(page, '数据图表|Chart');
   await send(page, REQUEST);
   await expect(card(page).getByText(/^Check 0\.012: not in the text/)).toBeVisible();
   const edit = card(page).getByRole('button', { name: 'Edit data' });
@@ -130,6 +134,7 @@ for (const language of ['zh-CN', 'en'] as const)
         const footer = card(page).getByRole('button', { name: /^(插入可编辑|Insert editable)/ });
         expect(await inReach(footer)).toBe(true);
       };
+      await pickTool(page, '数据图表|Chart');
       await send(page, say(language, '把 Q1 10、Q2 12、Q3 15 做成柱形图', REQUEST));
       await expect(card(page).locator('.result-check--warning')).toBeVisible();
       await check();
@@ -148,6 +153,7 @@ for (const language of ['zh-CN', 'en'] as const)
         }),
       );
       await page.goto('/?demo-host=powerpoint');
+      await pickTool(page, '数据图表|Chart');
       await send(
         page,
         say(
@@ -199,6 +205,7 @@ test('a deck charts the figures in its request', async ({ page }) => {
   });
   await useTestModel(page, plan);
   await page.goto('/?demo-host=powerpoint');
+  await pickTool(page, '做一份 PPT');
   await send(page, '做一份 3 页的咖啡店经营汇报，用柱形图展示前三季度营收：10、12、15 万元');
   const planned = page.getByRole('region', { name: '页面规划' });
   await expect(planned.getByText('数据图表 · 文字中的数据 · 前三季度营收')).toBeVisible();

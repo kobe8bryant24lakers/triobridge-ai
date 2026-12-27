@@ -1,5 +1,5 @@
 import { expect, test, type Route } from '@playwright/test';
-import { BUILD, chooseAction, send } from './shell-helpers';
+import { BUILD, pickTool, send } from './shell-helpers';
 
 test('a deck from an attached file finishes after the model timeout, and a reply can still be stopped', async ({
   page,
@@ -31,7 +31,7 @@ test('a deck from an attached file finishes after the model timeout, and a reply
     buffer: Buffer.from('Workshop attendance was 24.'),
   });
   await expect(page.getByRole('button', { name: '参考文件 · 1', exact: true })).toBeVisible();
-  await chooseAction(page, '做一份 PPT');
+  await pickTool(page, '做一份 PPT');
   await page.clock.install();
   const endpoint = '**/delayed-model/v1/messages';
   /** Holds the next model request until the test answers it. */

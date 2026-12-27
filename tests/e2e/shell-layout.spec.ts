@@ -139,7 +139,7 @@ test('the action menu works from the keyboard', async ({ page, browserName }) =>
   );
   await useTestModel(page, 'unused');
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto(OFFICE_PANE + '?host=powerpoint');
+  await page.goto(OFFICE_PANE + '?host=word');
   const trigger = page.getByRole('button', { name: /^操作：/ });
   for (let i = 0; i < 16 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
     await page.keyboard.press('Tab');
@@ -149,7 +149,32 @@ test('the action menu works from the keyboard', async ({ page, browserName }) =>
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(trigger).toBeFocused();
-  await expect(trigger).toHaveAccessibleName('操作：做一份 PPT');
+  await expect(trigger).toHaveAccessibleName('操作：改写润色');
+});
+
+test('how PowerPoint changes are made is chosen from the keyboard, and stays', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(
+    browserName === 'webkit',
+    'Safari skips buttons when tabbing without Full Keyboard Access',
+  );
+  await useTestModel(page, 'unused');
+  await page.setViewportSize({ width: 360, height: 720 });
+  await page.goto(OFFICE_PANE + '?host=powerpoint');
+  const trigger = page.getByRole('button', { name: /^修改方式：/ });
+  for (let i = 0; i < 16 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press('Tab');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('menuitemradio', { name: '先问我' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName('修改方式：自动编辑');
+  await page.reload();
+  await expect(trigger).toHaveAccessibleName('修改方式：自动编辑');
 });
 
 test('the box stays pinned and a long answer starts in view, from its title', async ({ page }) => {

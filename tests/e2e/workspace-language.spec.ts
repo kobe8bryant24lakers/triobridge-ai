@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { chooseAction, send, startWith } from './shell-helpers';
+import { send, startWith } from './shell-helpers';
 
 // Word and Excel: a request in English, then back to Chinese. The thread and the result stay,
 // and the labels on the messages and the card follow the language.
@@ -52,28 +52,25 @@ for (const host of ['word', 'excel'] as const)
     else await expect(first).toContainText('Sum B2:B4');
   });
 
-// PowerPoint: an outline in English, then back to Chinese. The card keeps the slides, and its
-// labels follow the language.
-test('powerpoint runs its English demo and keeps the outline when switching back to Chinese', async ({
+// PowerPoint: a change asked for in English, then back to Chinese. What the assistant said stays
+// as it is, and everything around it follows the language.
+test('powerpoint runs its English demo and keeps the answer when switching back to Chinese', async ({
   page,
 }) => {
   await page.goto('/?demo-host=powerpoint');
   const language = page.getByRole('button', { name: /Switch interface language/ });
   await language.click();
-  await chooseAction(page, 'Presentation outline');
-  await send(page, 'Create a quarterly review outline');
-  const card = page.getByRole('region', { name: 'Outline', exact: true });
-  const content = card.getByRole('region', { name: 'Result content' });
-  await expect(content).toContainText('Quarterly review');
-  await expect(card.getByRole('button', { name: 'Create slides', exact: true })).toBeVisible();
-  const draft = await content.innerText();
+  await send(page, 'A shorter title');
+  const answer = page.getByRole('region', { name: 'Answer', exact: true });
+  await expect(answer).toContainText('I turned the title of slide 1 into its message');
+  await expect(answer.getByRole('button', { name: 'Apply 1 change' })).toBeVisible();
+  await expect(answer.getByRole('checkbox', { name: 'Slide 1: text of 2 objects' })).toBeChecked();
   await language.click();
-  const after = page.getByRole('region', { name: '大纲', exact: true });
-  await expect(after.getByRole('region', { name: '结果内容' })).toHaveText(draft, {
-    useInnerText: true,
-  });
-  await expect(after.getByRole('button', { name: '创建幻灯片', exact: true })).toBeVisible();
+  const after = page.getByRole('region', { name: '回答', exact: true });
+  await expect(after).toContainText('I turned the title of slide 1 into its message');
+  await expect(after.getByRole('checkbox', { name: '第 1 页：2 个对象的文字' })).toBeChecked();
+  await expect(after.getByRole('button', { name: '应用 1 项改动' })).toBeVisible();
   const first = page.getByRole('log', { name: '对话记录' }).getByRole('article').first();
-  await expect(first.locator('.assistant-message-tag')).toHaveText('演示大纲');
-  await expect(first).toContainText('Create a quarterly review outline');
+  await expect(first).toContainText('A shorter title');
+  await expect(first).toContainText('3 页 · 选中第 1 页');
 });
