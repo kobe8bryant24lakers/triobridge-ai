@@ -638,7 +638,7 @@ export async function readMaterials(
 }
 
 /** The request and the checked files, as the text the model gets. */
-function packed(context: MaterialContext, request: unknown): string {
+export function packed(context: MaterialContext, request?: unknown): string {
   const documents = context.materials.map((m) => ({
     id: m.id,
     name: m.name,
