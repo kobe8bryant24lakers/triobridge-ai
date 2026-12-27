@@ -583,6 +583,50 @@ async function applyEdits(
   };
 }
 
+/** Takes slides out after keeping a file of each, from which they can be put back. */
+async function removeSlides(ids: string[]) {
+  const order = await PowerPoint.run(async (ctx) => {
+    const { slides } = ctx.presentation;
+    slides.load('items/id');
+    const files = ids.map((id) => slides.getItem(id).exportAsBase64());
+    await ctx.sync();
+    const all = slides.items.map((slide) => slide.id);
+    ids.forEach((id) => slides.getItem(id).delete());
+    await ctx.sync();
+    const file = new Map(ids.map((id, i) => [id, files[i].value]));
+    return all.map((id) => ({ id, file: file.get(id) }));
+  });
+  return async () => {
+    const renamed: Record<string, string> = {};
+    await PowerPoint.run(async (ctx) => {
+      const { slides } = ctx.presentation;
+      slides.load('items/id');
+      await ctx.sync();
+      let there = slides.items.map((slide) => slide.id);
+      for (const [at, { id, file }] of order.entries()) {
+        if (!file) continue;
+        // After the nearest slide before it that is still there, or at the front.
+        const after = order
+          .slice(0, at)
+          .map((one) => renamed[one.id] ?? one.id)
+          .reverse()
+          .find((one) => there.includes(one));
+        ctx.presentation.insertSlidesFromBase64(file, {
+          formatting: PowerPoint.InsertSlideFormatting.keepSourceFormatting,
+          ...(after && { targetSlideId: after }),
+        });
+        await ctx.sync();
+        slides.load('items/id');
+        await ctx.sync();
+        const now = slides.items.map((slide) => slide.id);
+        renamed[id] = now.find((one) => !there.includes(one)) ?? id;
+        there = now;
+      }
+    });
+    return renamed;
+  };
+}
+
 async function backupPresentation(): Promise<Blob> {
   return new Promise((resolve, reject) => {
     Office.context.document.getFileAsync(
@@ -650,6 +694,7 @@ export function createPresentationAccess(): PresentationAccess {
     },
     prepareInsert: (position) => PowerPoint.run((ctx) => loadInsertTarget(ctx, position)),
     apply: applyEdits,
+    ...(supports('1.8') && { remove: removeSlides }),
     create: async (base64) => {
       await PowerPoint.createPresentation(base64);
     },
@@ -679,12 +724,13 @@ export function createPresentationAccess(): PresentationAccess {
           const slides = ctx.presentation.slides;
           const before = now.slideIds;
           const anchor = target.afterSlideId ?? afterSlideId;
-          const pos = anchor === undefined ? before.length : before.indexOf(anchor) + 1;
-          if (anchor !== undefined && !pos)
-            throw Error(t('插入位置已变化。', 'The insertion point changed.'));
+          const pos =
+            anchor === undefined ? before.length : anchor === null ? 0 : before.indexOf(anchor) + 1;
+          if (anchor && !pos) throw Error(t('插入位置已变化。', 'The insertion point changed.'));
+          // Without a slide to go after, PowerPoint puts them at the front.
           ctx.presentation.insertSlidesFromBase64(base64, {
             formatting: PowerPoint.InsertSlideFormatting.keepSourceFormatting,
-            ...(before.length ? { targetSlideId: before[pos - 1] } : {}),
+            ...(pos ? { targetSlideId: before[pos - 1] } : {}),
           });
           started = true;
           await ctx.sync();

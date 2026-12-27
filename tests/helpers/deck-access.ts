@@ -1,0 +1,133 @@
+import { stillApplies, outcome } from '../../src/presentation/apply-check';
+import { reorderedIds, validateEdit } from '../../src/presentation/editing';
+import type {
+  PresentationAccess,
+  PresentationSnapshot,
+  ShapePatch,
+  SlideState,
+} from '../../src/presentation/types';
+import { shape } from './deck';
+
+/** What was done, for tests to look at: 'insert 2 after s1', 'remove s3', 'restore', 'order …'. */
+export interface FakeDeck extends PresentationAccess {
+  now: PresentationSnapshot;
+  log: string[];
+  /** Patches PowerPoint takes differently, such as text it shrinks to fit. */
+  adjust?: (patch: ShapePatch) => ShapePatch;
+}
+
+/** A PowerPoint in memory that keeps slides, inserts empty ones, and can take slides out. */
+export function fakeDeck(snapshot: PresentationSnapshot, selected: string[] = []): FakeDeck {
+  const log: string[] = [];
+  let last = 0;
+  const renumber = () => {
+    deck.now.slides.forEach((slide, i) => (slide.index = i));
+    deck.now.slideIds = deck.now.slides.map(({ id }) => id);
+  };
+  const target = () => ({ slideIds: [...deck.now.slideIds], size: deck.now.size });
+  const deck: FakeDeck = {
+    now: structuredClone(snapshot),
+    log,
+    capabilities: {
+      read: true,
+      selected: true,
+      reorder: true,
+      insert: true,
+      create: false,
+      thumbnail: false,
+      backup: false,
+      backgrounds: true,
+    },
+    async read(scope) {
+      const copy = structuredClone(deck.now);
+      return scope === 'all'
+        ? copy
+        : { ...copy, scope, slides: copy.slides.filter(({ id }) => selected.includes(id)) };
+    },
+    async apply(before, input) {
+      const plan = validateEdit(input, before);
+      const { changes, left } = stillApplies(before, deck.now, plan);
+      const was = structuredClone(deck.now);
+      for (const asked of changes) {
+        const patch = deck.adjust?.(asked) ?? asked;
+        const one = deck.now.slides
+          .find(({ id }) => id === patch.slideId)!
+          .shapes.find(({ id }) => id === patch.shapeId)!;
+        for (const key of ['text', 'left', 'top', 'width', 'height', 'alignment'] as const)
+          if (patch[key] !== undefined) Object.assign(one, { [key]: patch[key] });
+        if (patch.fontName !== undefined) one.font!.name = patch.fontName;
+        if (patch.fontSize !== undefined) one.font!.size = patch.fontSize;
+        if (patch.fontColor !== undefined) one.font!.color = patch.fontColor;
+        if (patch.bold !== undefined) one.font!.bold = patch.bold;
+        if (patch.fillColor !== undefined) one.fill = patch.fillColor;
+        if (patch.lineColor !== undefined) one.line = patch.lineColor;
+      }
+      for (const action of plan.actions ?? [])
+        if (action.kind === 'background')
+          deck.now.slides.find(({ id }) => id === action.slideId)!.background =
+            action.fill as SlideState['background'];
+      if (changes.length) log.push(`edit ${changes.length}`);
+      if (plan.slideOrder) {
+        const order = reorderedIds(before, plan.slideOrder);
+        deck.now.slides.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        renumber();
+        log.push(`order ${order.join(' ')}`);
+      }
+      const made = outcome(changes, was, deck.now);
+      return {
+        snapshot: await deck.read('all'),
+        left: [...left, ...made.left],
+        differs: made.differs,
+      };
+    },
+    async prepareInsert() {
+      return target();
+    },
+    async insert(_base64, count, _target, afterSlideId) {
+      const at =
+        afterSlideId === null
+          ? 0
+          : afterSlideId === undefined
+            ? deck.now.slides.length
+            : deck.now.slideIds.indexOf(afterSlideId) + 1;
+      const made = Array.from({ length: count }, (): SlideState => {
+        const id = `new-${++last}`;
+        return { id, index: 0, title: id, shapes: [shape('2', { text: id, role: 'title' })] };
+      });
+      deck.now.slides.splice(at, 0, ...made);
+      renumber();
+      log.push(
+        `insert ${count} ${afterSlideId ? `after ${afterSlideId}` : afterSlideId === null ? 'first' : 'last'}`,
+      );
+    },
+    async remove(ids) {
+      const before = [...deck.now.slideIds];
+      const gone = deck.now.slides.filter(({ id }) => ids.includes(id));
+      deck.now.slides = deck.now.slides.filter(({ id }) => !ids.includes(id));
+      renumber();
+      log.push(`remove ${ids.join(' ')}`);
+      return async () => {
+        const renamed: Record<string, string> = {};
+        for (const slide of gone) {
+          const ahead = before.slice(0, before.indexOf(slide.id)).reverse();
+          const anchor = ahead
+            .map((id) => renamed[id] ?? id)
+            .find((id) => deck.now.slideIds.includes(id));
+          const id = `back-${++last}`;
+          renamed[slide.id] = id;
+          deck.now.slides.splice(anchor ? deck.now.slideIds.indexOf(anchor) + 1 : 0, 0, {
+            ...slide,
+            id,
+          });
+          renumber();
+        }
+        log.push(`restore ${gone.length}`);
+        return renamed;
+      };
+    },
+    create: async () => {},
+    thumbnail: async () => '',
+    backup: async () => new Blob([]),
+  };
+  return deck;
+}

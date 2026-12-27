@@ -277,12 +277,18 @@ export interface PresentationAccess {
   ) => Promise<AppliedEdit>;
   focus?: (slideId: string, shapeId?: string) => Promise<void>;
   prepareInsert: (position?: 'selected') => Promise<PresentationInsertTarget>;
+  /** After a slide, at the end without one, or at the front with null. */
   insert: (
     base64: string,
     count: number,
     target: PresentationInsertTarget,
-    afterSlideId?: string,
+    afterSlideId?: string | null,
   ) => Promise<void>;
+  /**
+   * Takes slides out. What it returns puts them back where they were, and says which IDs they
+   * have then.
+   */
+  remove?: (slideIds: string[]) => Promise<() => Promise<Record<string, string>>>;
   create: (base64: string) => Promise<void>;
   thumbnail: (id: string) => Promise<string>;
   backup: () => Promise<Blob>;

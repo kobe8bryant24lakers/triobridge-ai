@@ -57,6 +57,14 @@ function office() {
         return this.items.find((s) => s.id === shapeId)!;
       },
     },
+    exportAsBase64() {
+      if (id === unexportable) throw new Error('Simulated slide that cannot be exported');
+      return { value: `file of ${id}` };
+    },
+    delete() {
+      writes.push(`delete ${id}`);
+      slides.splice(slides.indexOf(this), 1);
+    },
     moveTo(index: number) {
       writes.push('order');
       const at = slides.indexOf(this);
@@ -72,22 +80,27 @@ function office() {
     getItem: (id: string) => slides.find((s) => s.id === id)!,
   };
   let partial = false,
-    insertCount = 1;
+    insertCount = 1,
+    unexportable = '',
+    inserted = 0;
   const ctx = {
     presentation: {
       slides: collection,
       pageSetup: { slideWidth: 720, slideHeight: 540, load },
       getSelectedSlides: vi.fn(() => ({ items: [slides.find((s) => s.id === 'b')!], load })),
       getSelectedShapes: vi.fn(() => ({ items: [heading], load })),
-      insertSlidesFromBase64: (_bytes: string, options: { targetSlideId?: string }) => {
-        writes.push('insert');
+      insertSlidesFromBase64: (bytes: string, options: { targetSlideId?: string }) => {
+        writes.push(bytes.startsWith('file of') ? `insert ${bytes}` : 'insert');
         const at = options.targetSlideId
           ? slides.findIndex((s) => s.id === options.targetSlideId) + 1
           : 0;
         slides.splice(
           at,
           0,
-          ...Array.from({ length: insertCount }, (_, i) => ({ ...slides[0], id: `inserted${i}` })),
+          ...Array.from({ length: insertCount }, () => ({
+            ...slides[0],
+            id: `inserted${inserted++}`,
+          })),
         );
       },
     },
@@ -112,6 +125,9 @@ function office() {
     },
     insertTwo: () => {
       insertCount = 2;
+    },
+    unexportable: (id: string) => {
+      unexportable = id;
     },
   };
 }
@@ -465,6 +481,26 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     await expect(bad.access.insert('test', 1, await bad.access.prepareInsert())).rejects.toThrow(
       '不要直接重复插入',
     );
+  });
+  it('puts slides at the front when asked to', async () => {
+    const host = office();
+    await host.access.insert('data', 1, await host.access.prepareInsert(), null);
+    expect(host.slides.map((s) => s.id)).toEqual(['inserted0', 'a', 'b', 'c']);
+  });
+  it('takes slides out, and puts them back where they were under new IDs', async () => {
+    const host = office();
+    const restore = await host.access.remove!(['a', 'b']);
+    expect(host.writes).toEqual(['delete a', 'delete b']);
+    expect(host.slides.map((s) => s.id)).toEqual(['c']);
+    expect(await restore()).toEqual({ a: 'inserted0', b: 'inserted1' });
+    expect(host.writes.slice(2)).toEqual(['insert file of a', 'insert file of b']);
+    expect(host.slides.map((s) => s.id)).toEqual(['inserted0', 'inserted1', 'c']);
+  });
+  it('takes nothing out that it couldn’t put back', async () => {
+    const host = office();
+    host.unexportable('b');
+    await expect(host.access.remove!(['a', 'b'])).rejects.toThrow();
+    expect(host.slides.map((s) => s.id)).toEqual(['a', 'b', 'c']);
   });
   it('reorders the whole deck and verifies IDs independently of the old indexes', async () => {
     const f = office(),
