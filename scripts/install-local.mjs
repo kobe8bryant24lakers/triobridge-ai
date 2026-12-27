@@ -299,7 +299,7 @@ async function install(root, driver, update = false) {
         await rm(next, { recursive: true, force: true });
         renew = false;
       }
-    } else await driver.trustCertificate(certificate, previous.id);
+    } else if (!update) await driver.trustCertificate(certificate, previous.id);
     console.log('3/5 正在启动随登录运行的本机服务…');
     const nextState = { ...previous, active };
     const capability = await startAndVerify(root, driver, nextState, metadata.version, async () => {

@@ -8,6 +8,7 @@ import { request } from 'node:https';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 // Installs the package that was just built, makes that copy an older version whose releases are
@@ -82,11 +83,10 @@ const versionOf = async (app) =>
 
 async function onMac() {
   const { getOrCreateLocalCapability } = await import('../scripts/local-capability.mjs');
-  const { initializeInstallation, installedRoot } =
-    await import('../scripts/local-install-files.mjs');
-  const { platformDriver } = await import('../scripts/local-install-platform.mjs');
+  const { installedRoot } = await import('../scripts/local-install-files.mjs');
   const { sharedModelsDirectory } = await import('../scripts/shared-model-store.mjs');
   const { buildWindowCheck } = await import('./mac/window-driver.mjs');
+  const local = installedRoot();
   const folder = join(work, 'update-check');
   await mkdir(folder, { recursive: true });
   await execute('/usr/bin/ditto', ['-x', '-k', join('dist-install', name), folder]);
@@ -94,16 +94,26 @@ async function onMac() {
     const { stdout } = await execute('/bin/bash', [join(folder, 'bundle', file)], { cwd: '/' });
     return stdout;
   };
-  // macOS asks the person before it trusts the pane's certificate, and nobody is here to answer.
-  // The installer uses a certificate that is there and trusted already, so this makes one.
-  const local = installedRoot();
-  const { id } = await initializeInstallation(local);
-  await platformDriver(local).generateCertificate(join(local, 'certificates'), id);
-  const sudo = (...words) => execute('/usr/bin/sudo', ['/usr/bin/security', ...words]);
-  await sudo('authorizationdb', 'write', 'com.apple.trust-settings.admin', 'allow');
-  const trust = ['-d', '-r', 'trustRoot', '-p', 'ssl', '-s', 'localhost'];
-  const keychain = ['-k', '/Library/Keychains/System.keychain'];
-  await sudo('add-trusted-cert', ...trust, ...keychain, join(local, 'certificates/server.crt'));
+  // Trusting the pane's certificate asks the person, and nobody is here to answer. The packaged
+  // installer runs without that one step. An update has nothing to ask.
+  const unpacked = join(folder, 'unpacked');
+  await mkdir(unpacked);
+  await execute('/usr/bin/tar', ['-xJf', join(folder, 'bundle/TrioBridge.tar.xz'), '-C', unpacked]);
+  const scripts = join(unpacked, 'Embedded-Taskpane/app/scripts');
+  const enablePane = () =>
+    execute(
+      join(unpacked, 'Embedded-Taskpane/runtime/node'),
+      [
+        '--input-type=module',
+        '-e',
+        `const { runInstaller } = await import('${pathToFileURL(join(scripts, 'install-local.mjs'))}');
+        const { platformDriver } = await import('${pathToFileURL(join(scripts, 'local-install-platform.mjs'))}');
+        const driver = { ...platformDriver(process.argv[1]), trustCertificate: async () => {} };
+        await runInstaller('install', { driver });`,
+        local,
+      ],
+      { cwd: '/' },
+    );
   const support = join(homedir(), 'Library/Application Support/TrioBridge AI');
   const updates = join(support, 'updates');
   const bundle = join(homedir(), 'Applications/TrioBridge AI.app');
@@ -117,7 +127,7 @@ async function onMac() {
   };
   try {
     assert.match(await command('Install.command'), /安装完成/);
-    assert.match(await command('Enable-Embedded-Taskpane.command'), /安装完成/);
+    assert.match((await enablePane()).stdout, /安装完成/);
 
     // The pane, asked as its page asks. The window isn't open, so it is updated as well.
     const before = await active();
