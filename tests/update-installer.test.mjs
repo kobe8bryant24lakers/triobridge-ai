@@ -77,8 +77,8 @@ test(
       await readFile(join(directory, 'update.log'), 'utf8'),
       'from window\noptions []\n/\nupdate.sh\n',
     );
-    // What was unpacked is gone by the time the window starts again.
-    assert.deepEqual(restarts, [['package.zip', 'ran', 'update.log']]);
+    // The package and what was unpacked are gone by the time the window starts again.
+    assert.deepEqual(restarts, [['ran', 'update.log']]);
   },
 );
 

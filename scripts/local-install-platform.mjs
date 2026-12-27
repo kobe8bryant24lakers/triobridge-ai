@@ -223,7 +223,9 @@ export function platformDriver(root, platform = process.platform) {
           keychain,
         ]);
       } catch (error) {
-        if (!String(error.stderr).includes('could not be found')) throw error;
+        // It isn't in the keychain any more, or never was.
+        if (!/could not be found|Unable to delete certificate matching/.test(error.stderr))
+          throw error;
       }
     },
     async stop() {

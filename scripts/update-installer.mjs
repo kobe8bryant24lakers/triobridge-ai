@@ -45,11 +45,14 @@ export function updateInstaller({
   platform = process.platform,
   arch = process.arch,
 }) {
-  /** Unpacks into a folder of its own and hands it to `install`. */
-  async function unpacked(install) {
+  /** Unpacks a package into a folder of its own with `unpack`, and hands that to `install`. */
+  async function unpacked(file, unpack, install) {
     const folder = join(directory, randomUUID());
     await mkdir(folder, { mode: 0o700 });
     try {
+      await unpack(folder);
+      // Now: on a Mac the installer ends the service that would do it later.
+      await rm(file, { force: true });
       return await install(folder);
     } catch (error) {
       await rm(folder, { recursive: true, force: true });
@@ -62,8 +65,8 @@ export function updateInstaller({
     return {
       target: `Mac-${arch}`,
       async apply(file) {
-        await unpacked(async (folder) => {
-          await run('/usr/bin/ditto', ['-x', '-k', file, folder]);
+        const unpack = (folder) => run('/usr/bin/ditto', ['-x', '-k', file, folder]);
+        await unpacked(file, unpack, async (folder) => {
           const log = await open(join(directory, 'update.log'), 'w', 0o600);
           try {
             // In a group of its own, because it also replaces the service that may be running this.
@@ -90,13 +93,11 @@ export function updateInstaller({
       target: `Windows-${arch}`,
       waiting,
       async apply(file) {
-        await unpacked(async (folder) => {
-          // Relative names, because Windows' own tar can't open every person's folder by its path.
-          await run(
-            join(process.env.SystemRoot, 'System32', 'tar.exe'),
-            ['-xf', join('..', basename(file))],
-            { cwd: folder, windowsHide: true },
-          );
+        // Relative names, because Windows' own tar can't open every person's folder by its path.
+        const tar = join(process.env.SystemRoot, 'System32', 'tar.exe');
+        const unpack = (folder) =>
+          run(tar, ['-xf', join('..', basename(file))], { cwd: folder, windowsHide: true });
+        await unpacked(file, unpack, async (folder) => {
           const setup = spawn(join(folder, 'Setup.exe'), ['--update'], {
             cwd: folder,
             env: environment(),
