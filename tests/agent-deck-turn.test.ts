@@ -356,6 +356,7 @@ describe('a turn', () => {
       words: 'Shorten everything',
       say: 'First.',
       done: ['slide 1 #3: text'],
+      left: 'the rest',
     });
     await turn.undo();
     expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
@@ -588,5 +589,142 @@ describe('another presentation in front', () => {
       ),
     ).rejects.toThrow('当前演示稿已切换或另存');
     expect(deck.log).toEqual([]);
+  });
+});
+
+describe('when something goes wrong halfway', () => {
+  const next = { title: 'Next steps', layout: 'statement' };
+  /** A turn whose answers come one after the other, run and run again by the test. */
+  function halfway(deck: FakeDeck, answers: object[], automatic = true) {
+    const asked: string[] = [];
+    const turn = new DeckTurn({
+      words: 'Do it',
+      automatic,
+      turns: [],
+      access: deck,
+      editor: createDeckEditor(deck),
+      context: { materials: [], includeImages: false },
+      request: async (messages) => {
+        asked.push(JSON.stringify(messages.slice(-1)[0].content));
+        return JSON.stringify(answers.shift());
+      },
+      onChange: () => {},
+    });
+    return { turn, asked, signal: new AbortController().signal };
+  }
+
+  it('knows what is done when it is tried again, and shows only that', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const insert = deck.insert;
+    deck.insert = async () => {
+      throw new Error('PowerPoint is busy.');
+    };
+    const { turn, asked, signal } = halfway(deck, [
+      {
+        say: 'Shorter, and one more.',
+        changes: [set(1, 'Up 12%'), { op: 'add', after: 3, as: [next] }],
+      },
+      { say: 'Added.', changes: [{ op: 'add', after: 3, as: [next] }] },
+    ]);
+    await expect(turn.run(signal)).rejects.toThrow('PowerPoint is busy.');
+    expect(turn.state.rounds[0].changes.map(({ kind }) => kind)).toEqual(['edit']);
+    deck.insert = insert;
+    await turn.run(signal);
+    expect(asked[1]).toContain('DONE SO FAR FOR THIS REQUEST\\nslide 1 #3: text\\n');
+    expect(deck.log).toEqual(['edit 1', 'insert 1 after s3']);
+    await turn.undo();
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
+  });
+
+  it('takes the rest back when Undo is pressed again', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const { turn, signal } = halfway(deck, [
+      { say: 'Done.', changes: [set(1, 'Up 12%'), { op: 'delete', slides: [3] }] },
+    ]);
+    await turn.run(signal);
+    const read = deck.read;
+    deck.read = async () => {
+      throw new Error('PowerPoint is busy.');
+    };
+    await expect(turn.undo()).rejects.toThrow('PowerPoint is busy.');
+    expect(deck.log.filter((line) => line.startsWith('restore'))).toHaveLength(1);
+    deck.read = read;
+    await turn.undo();
+    expect(deck.log.filter((line) => line.startsWith('restore'))).toHaveLength(1);
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
+      'Revenue rose 12%',
+      'Costs fell',
+      'Open a store',
+    ]);
+  });
+
+  it('lets a waiting proposal go when what came before it is taken back', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const { turn, signal } = halfway(
+      deck,
+      [
+        { say: 'First.', changes: [set(1, 'Up 12%')], more: 'the rest' },
+        { say: 'Then.', changes: [set(2, 'Costs down')] },
+      ],
+      false,
+    );
+    await turn.run(signal);
+    await turn.apply([turn.state.proposal!.changes[0].id], signal);
+    expect(turn.state.proposal).toBeDefined();
+    await turn.undo();
+    expect(turn.state).toMatchObject({ phase: 'done', undone: { left: 0 } });
+    expect(turn.state.proposal).toBeUndefined();
+  });
+
+  it('keeps a slide that the person has changed since, beside the new one', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const { turn, signal } = halfway(
+      deck,
+      [
+        {
+          say: 'Made again.',
+          changes: [{ op: 'rebuild', slides: [2], as: [{ ...next, notes: '' }] }],
+        },
+      ],
+      false,
+    );
+    await turn.run(signal);
+    deck.now.slides[1].shapes[1].text = 'Costs fell by 4%, I just heard';
+    await turn.apply([turn.state.proposal!.changes[0].id], signal);
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 'new-1', 's3']);
+    expect(turn.state.omitted.map((note) => note())).toEqual([
+      '第 2 页在读取后改过，所以原页保留，新页在它后面。',
+    ]);
+  });
+});
+
+describe('a model that doesn’t get on', () => {
+  it('isn’t asked again and again', async () => {
+    const promise = { say: 'I will do it now.', changes: [], more: 'everything' };
+    const { asked, state } = await run('Shorter', [promise, promise, promise, promise]);
+    expect(asked).toHaveLength(3);
+    expect(state.phase).toBe('done');
+  });
+
+  it('is stopped after twelve steps, and the next request knows what was left', async () => {
+    const step = (i: number) => ({
+      say: `Step ${i}.`,
+      changes: [set(1, `Text ${i}`)],
+      more: 'rest',
+    });
+    const { turn, state, left } = await run(
+      'Shorter',
+      Array.from({ length: 14 }, (_, i) => step(i)),
+    );
+    expect(left).toBe(2);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '这次先做到这里，还没有全部做完。说“继续”就接着做。',
+    ]);
+    const { said, asked } = await run('Go on', [{ say: 'Fine.', changes: [] }], {
+      turns: [turn.past()],
+    });
+    expect(said(0)).toContain('Go on');
+    expect(JSON.stringify(asked[0][2].content)).toContain('Not done yet: rest');
   });
 });

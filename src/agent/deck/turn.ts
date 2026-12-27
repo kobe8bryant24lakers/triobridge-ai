@@ -35,6 +35,8 @@ const MOST_ROUNDS = 12;
 const MOST_CORRECTIONS = 2;
 /** How often the result is put right after a look at it. */
 const MOST_REPAIRS = 2;
+/** How often the model may promise more without a change. */
+const MOST_PROMISES = 2;
 
 /** Changes the person decides on, in Ask first. */
 export interface Proposal {
@@ -176,13 +178,17 @@ export class DeckTurn {
   private figuresAsked = false;
   /** An answer that went back, and why. It is over once something is applied. */
   private extra: ChatMessage[] = [];
-  private progress?: Progress;
+  /** What is seen to be wrong after the changes, for the model to put right. */
+  private problems: string[] = [];
+  private promises = 0;
   private wanted: number[] = [];
   /** The selected objects, until the request turns out to mean more. */
   private selection?: Only;
   /** What the person left out of a proposal. */
   private leftOut: string[] = [];
   private more?: string;
+  /** What is still to be taken back, once Undo was pressed. */
+  private back?: { steps: Applied['undo']; left: number };
 
   constructor(options: TurnOptions) {
     this.options = options;
@@ -267,26 +273,46 @@ export class DeckTurn {
         return;
       }
       if (changes.length) await this.carryOut(changes, signal);
-      if (!this.hasMore(Boolean(changes.length))) break;
+      this.promises = changes.length || this.wanted.length ? 0 : this.promises + 1;
+      if (this.promises > MOST_PROMISES || !this.hasMore(Boolean(changes.length))) {
+        this.more = undefined;
+        break;
+      }
     }
+    if (this.more)
+      this.note(() =>
+        t(
+          '这次先做到这里，还没有全部做完。说“继续”就接着做。',
+          'That is as far as this goes at once, and not everything is done. Say “go on” to continue.',
+        ),
+      );
     this.set({ phase: 'done', change: undefined });
   }
 
-  /** Whether to ask again, and with what. */
+  private note(...notes: (() => string)[]) {
+    this.set({ omitted: [...this.state.omitted, ...notes] });
+  }
+
+  /** Whether to ask again. */
   private hasMore(changed: boolean): boolean {
     const { snapshot } = this.read!;
-    const problems = changed ? this.seen().map((issue) => tellIssue(issue, snapshot).model) : [];
-    const repair = problems.length > 0 && this.repairs < MOST_REPAIRS;
+    this.problems = changed ? this.seen().map((issue) => tellIssue(issue, snapshot).model) : [];
+    const repair = this.problems.length > 0 && this.repairs < MOST_REPAIRS;
     if (repair && !this.more) this.repairs++;
-    const done = this.state.rounds.flatMap(({ changes, before }) =>
-      changes.map((change) => noted(change, before)),
-    );
-    this.progress = {
-      done: [...done, ...this.leftOut.map((one) => `left out by the person: ${one}`)],
-      next: this.more,
-      problems,
-    };
     return Boolean(this.more) || repair || this.wanted.length > 0;
+  }
+  /** What has become of the request so far, once there is something to say. */
+  private get progress(): Progress | undefined {
+    const done = [
+      ...this.state.rounds.flatMap(({ changes, before }) =>
+        changes.map((change) => noted(change, before)),
+      ),
+      ...this.leftOut.map((one) => `left out by the person: ${one}`),
+    ];
+    const { more: next, problems } = this;
+    return done.length || next || problems.length || this.wanted.length
+      ? { done, next, problems }
+      : undefined;
   }
 
   /**
@@ -390,7 +416,7 @@ export class DeckTurn {
           ]
         : []),
     ];
-    if (omitted.length) this.set({ omitted: [...this.state.omitted, ...omitted] });
+    if (omitted.length) this.note(...omitted);
   }
 
   /** What is wrong with changes before any of them is made. */
@@ -458,11 +484,25 @@ export class DeckTurn {
       progress: (_kind, change) => this.set({ phase: 'changing', change }),
     });
     this.read = applied.read;
+    // Only what was done is shown, and told to the model when it goes on.
+    const done = changes.filter(({ id }) => !applied.skipped.includes(id));
+    const { snapshot: was } = before;
     this.set({
       phase: 'checking',
       change: undefined,
-      rounds: [...this.state.rounds, { changes, before: before.snapshot, applied }],
+      ...(done.length && {
+        rounds: [...this.state.rounds, { changes: done, before: was, applied }],
+      }),
     });
+    for (const id of applied.kept) {
+      const number = was.slides.findIndex((slide) => slide.id === id) + 1;
+      this.note(() =>
+        t(
+          `第 ${number} 页在读取后改过，所以原页保留，新页在它后面。`,
+          `Slide ${number} was changed after it was read, so it stays, before the new one.`,
+        ),
+      );
+    }
     const { snapshot } = this.read;
     this.set({ issues: this.seen().map((issue) => tellIssue(issue, snapshot)) });
     if (applied.failed !== undefined) throw applied.failed;
@@ -513,8 +553,18 @@ export class DeckTurn {
 
   /** Takes back all that this request changed. */
   async undo(): Promise<void> {
-    const steps = [...this.state.rounds].reverse().flatMap(({ applied }) => applied.undo);
-    this.set({ undone: await this.options.editor.undo(steps) });
+    const back = (this.back ??= {
+      steps: [...this.state.rounds].reverse().flatMap(({ applied }) => applied.undo),
+      left: 0,
+    });
+    // One by one: after a step that fails, the next try goes on with it.
+    while (back.steps.length) {
+      const [step] = back.steps;
+      back.left += (await this.options.editor.undo([step])).left;
+      back.steps.shift();
+    }
+    // What was still proposed was about the deck with those changes.
+    this.set({ phase: 'done', proposal: undefined, undone: { left: back.left } });
   }
 
   /** This request as later ones know it. */
@@ -527,6 +577,7 @@ export class DeckTurn {
         ...rounds.flatMap(({ changes, before }) => changes.map((change) => noted(change, before))),
         ...(builder ? [`a deck of ${builder.pages} slides went to the deck builder`] : []),
       ],
+      ...(this.more && !undone && { left: this.more }),
       ...(undone && { undone: true }),
     };
   }

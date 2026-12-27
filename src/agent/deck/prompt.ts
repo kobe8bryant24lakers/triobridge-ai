@@ -11,6 +11,8 @@ export interface PastTurn {
   say: string;
   /** What was done, a line each. */
   done: string[];
+  /** What the model said is left when it was stopped. */
+  left?: string;
   undone?: boolean;
 }
 
@@ -86,11 +88,12 @@ If you are asked how it works: it is an add-in that uses the person's own AI mod
 function past(turns: PastTurn[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   let room = PAST_ROOM;
-  for (const { words, say, done, undone } of turns.slice(-PAST_TURNS).reverse()) {
+  for (const { words, say, done, left, undone } of turns.slice(-PAST_TURNS).reverse()) {
     const made = done.length
       ? `\n[${undone ? 'Changes made, then undone by the person' : 'Changes made'}: ${done.join('; ')}]`
       : '';
-    const answer = `${say}${made}`.trim() || '[No changes were made.]';
+    const open = left ? `\n[Not done yet: ${left}]` : '';
+    const answer = `${say}${made}${open}`.trim() || '[No changes were made.]';
     room -= words.length + answer.length;
     if (room < 0) break;
     messages.unshift({ role: 'user', content: words }, { role: 'assistant', content: answer });

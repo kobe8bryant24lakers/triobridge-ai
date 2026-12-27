@@ -25,6 +25,10 @@ export interface Applied {
   differs: DifferentValue[];
   /** The slides each change made, by its id. */
   made: Record<string, string[]>;
+  /** Changes, by id, that it didn't come to: it was stopped, or something failed before. */
+  skipped: string[];
+  /** Slides that were to be replaced, and stay because someone changed them since. */
+  kept: string[];
   /** What was done, last first. */
   undo: Undo[];
   /** It was stopped before all of it was done. */
@@ -92,6 +96,18 @@ export function createDeckEditor(access: PresentationAccess) {
   /** New slides out again. Where slides can't be taken out, PowerPoint's own undo is left. */
   const withoutNew = (ids: string[], read: PresentationSnapshot): Undo[] =>
     access.remove ? [async () => (await access.remove!(ids.map(now), read), 0)] : [];
+
+  /** Which of these slides have other words by now than when they were read. */
+  async function changedSince(read: PresentationSnapshot, slideIds: string[]) {
+    const words = (deck: PresentationSnapshot, id: string) =>
+      JSON.stringify(
+        deck.slides.find((slide) => slide.id === id)?.shapes.map(({ text = '' }) => text),
+      );
+    const deck = access.complete
+      ? await access.complete(read, slideIds.map(now))
+      : await access.read('all');
+    return slideIds.filter((id) => words(read, id) !== words(deck, now(id)));
+  }
 
   /** The values before `patches`, for objects that still have what was set. */
   function oldValues(patches: ShapePatch[], before: PresentationSnapshot): Undo {
@@ -163,6 +179,7 @@ export function createDeckEditor(access: PresentationAccess) {
       const left: LeftChange[] = [];
       const differs: DifferentValue[] = [];
       const made: Record<string, string[]> = {};
+      const kept: string[] = [];
       const patches = changes.flatMap((one) => (one.kind === 'edit' ? [one.patch] : []));
       const fills = changes.flatMap((one): PageEdit[] =>
         one.kind === 'background'
@@ -172,41 +189,46 @@ export function createDeckEditor(access: PresentationAccess) {
       const { snapshot } = read;
       // The deck after the changes, when PowerPoint has said it with them and nothing else moved.
       let after: PresentationSnapshot | undefined;
-      const steps: (() => Promise<void>)[] = [];
-      if (patches.length || fills.length)
-        steps.push(async () => {
-          progress('edit');
-          const ids = fills.map(({ slideId }) => slideId);
-          try {
-            const result = await access.apply(snapshot, {
-              summary: '-',
-              changes: patches,
-              ...(fills.length && { actions: fills }),
-            });
-            after = result.snapshot;
-            left.push(...result.left);
-            differs.push(...result.differs);
-          } catch (error) {
-            // It took none of them. The rest can still be done.
-            if (!(error instanceof UnsupportedEditError)) throw error;
-            left.push(
-              ...patches.map(({ slideId, shapeId }) => ({
-                slideId,
-                shapeId,
-                why: 'refused' as const,
-              })),
-              ...ids.map((slideId) => ({ slideId, why: 'refused' as const })),
-            );
-          }
-          const out = new Set(left.map(({ slideId, shapeId }) => `${slideId}/${shapeId ?? ''}`));
-          const written = patches.filter((one) => !out.has(`${one.slideId}/${one.shapeId}`));
-          const filled = ids.filter((id) => !out.has(`${id}/`));
-          if (written.length) undo.unshift(oldValues(written, snapshot));
-          if (filled.length) undo.unshift(oldBackgrounds(filled, snapshot));
-        });
+      const steps: { ids: string[]; run: () => Promise<void> }[] = [];
+      const step = (ids: string[], run: () => Promise<void>) => steps.push({ ids, run });
+      const inPlace = changes.filter(({ kind }) => kind === 'edit' || kind === 'background');
+      if (inPlace.length)
+        step(
+          inPlace.map(({ id }) => id),
+          async () => {
+            progress('edit');
+            const ids = fills.map(({ slideId }) => slideId);
+            try {
+              const result = await access.apply(snapshot, {
+                summary: '-',
+                changes: patches,
+                ...(fills.length && { actions: fills }),
+              });
+              after = result.snapshot;
+              left.push(...result.left);
+              differs.push(...result.differs);
+            } catch (error) {
+              // It took none of them. The rest can still be done.
+              if (!(error instanceof UnsupportedEditError)) throw error;
+              left.push(
+                ...patches.map(({ slideId, shapeId }) => ({
+                  slideId,
+                  shapeId,
+                  why: 'refused' as const,
+                })),
+                ...ids.map((slideId) => ({ slideId, why: 'refused' as const })),
+              );
+            }
+            const out = new Set(left.map(({ slideId, shapeId }) => `${slideId}/${shapeId ?? ''}`));
+            const written = patches.filter((one) => !out.has(`${one.slideId}/${one.shapeId}`));
+            const filled = ids.filter((id) => !out.has(`${id}/`));
+            if (written.length) undo.unshift(oldValues(written, snapshot));
+            if (filled.length) undo.unshift(oldBackgrounds(filled, snapshot));
+          },
+        );
       for (const one of changes)
         if (one.kind === 'add' || one.kind === 'rebuild')
-          steps.push(async () => {
+          step([one.id], async () => {
             progress(one.kind, one);
             const place = one.kind === 'add' ? (one.afterId ?? null) : one.slideIds.slice(-1)[0];
             const ids = await insert(
@@ -216,18 +238,21 @@ export function createDeckEditor(access: PresentationAccess) {
             );
             made[one.id] = ids;
             undo.unshift(...withoutNew(ids, snapshot));
-            if (one.kind === 'rebuild' && !one.keep)
-              undo.unshift(await takeOut(one.slideIds, snapshot));
+            if (one.kind !== 'rebuild' || one.keep) return;
+            const changed = await changedSince(snapshot, one.slideIds);
+            kept.push(...changed);
+            const old = one.slideIds.filter((id) => !changed.includes(id));
+            if (old.length) undo.unshift(await takeOut(old, snapshot));
           });
       for (const one of changes)
         if (one.kind === 'delete')
-          steps.push(async () => {
+          step([one.id], async () => {
             progress('delete', one);
             undo.unshift(await takeOut(one.slideIds, snapshot));
           });
       for (const one of changes)
         if (one.kind === 'move')
-          steps.push(async () => {
+          step([one.id], async () => {
             progress('move', one);
             const deck = await current(snapshot);
             const moved = one.slideIds.map(now).filter((id) => deck.slideIds.includes(id));
@@ -239,14 +264,19 @@ export function createDeckEditor(access: PresentationAccess) {
           });
       let stopped = false;
       let failed: unknown;
-      for (const step of steps) {
+      const skipped = new Set(steps.flatMap(({ ids }) => ids));
+      for (const { ids, run } of steps) {
         if (signal?.aborted) {
           stopped = true;
           break;
         }
+        const { length } = undo;
         try {
-          await step();
+          await run();
+          ids.forEach((id) => skipped.delete(id));
         } catch (error) {
+          // It did a part of this one: a new slide is there, and the old one too.
+          if (undo.length > length) ids.forEach((id) => skipped.delete(id));
           // With nothing done there is nothing to show or to take back.
           if (!undo.length) throw error;
           failed = error;
@@ -261,15 +291,20 @@ export function createDeckEditor(access: PresentationAccess) {
         left,
         differs,
         made,
+        kept,
+        skipped: [...skipped],
         undo,
         ...(stopped && { stopped }),
         ...(failed !== undefined && { failed }),
       };
     },
-    /** Takes back what a turn did. `left` counts what it had to leave as it is. */
+    /**
+     * Takes back what a turn did. `left` counts what it had to leave as it is. A step leaves the
+     * list once it is done: after one that fails, the rest can be taken back later.
+     */
     async undo(steps: Undo[]): Promise<{ left: number }> {
       let left = 0;
-      for (const step of steps) left += await step();
+      for (; steps.length; steps.shift()) left += await steps[0]();
       return { left };
     },
   };
