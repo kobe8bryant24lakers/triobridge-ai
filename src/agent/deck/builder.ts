@@ -87,7 +87,7 @@ export async function buildDeck(
       id: 'deck',
       kind: 'add',
       ...(last && { afterId: last.id }),
-      made: { slides: deck.slides, context: sources, theme: lookAt(read, slides.length) },
+      made: { slides: deck.slides, context: sources, theme: lookAt(read, slides.length - 1) },
     },
     ...(blank && canRemove ? [{ id: 'blank', kind: 'delete' as const, slideIds: [last.id] }] : []),
   ];

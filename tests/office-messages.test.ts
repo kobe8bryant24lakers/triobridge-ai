@@ -235,3 +235,18 @@ describe("PowerPoint's Apply refusals", () => {
       expect(source(file), file).not.toMatch(/页面、选区或内容已变化|slides, selection or content/);
   });
 });
+
+describe('what the desktop window’s helpers say', () => {
+  it.each([
+    'offline/mac/office-mac.js',
+    'offline/windows/Office.cs',
+    'offline/app/office-session.mjs',
+  ])('has English for every message: %s', (path) => {
+    const said = [...source(path).matchAll(/'([^'\n]+)'|"([^"\n]+)"/g)]
+      .map(([, single, double]) => single ?? double)
+      // Whole sentences: one that begins with a space is put together with an app's name.
+      .filter((text) => /[一-龥]/.test(text) && /^\S.*。$/.test(text));
+    expect(said.length).toBeGreaterThan(5);
+    expect(said.filter((text) => !(text in officeUiMessages))).toEqual([]);
+  });
+});

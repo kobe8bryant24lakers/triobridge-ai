@@ -176,6 +176,8 @@ export interface SlideState {
   masterBackground?: SlideBackground;
   backgroundStamp?: string;
   comments?: { id: string; text: string; shapeId?: string }[];
+  /** Read quickly: its texts and places are there, not their fonts and colors. */
+  brief?: boolean;
 }
 export interface PresentationSnapshot {
   scope: 'selected' | 'all';
@@ -261,6 +263,13 @@ export interface PresentationAccess {
     charts?: boolean;
   };
   read: (scope: 'selected' | 'all') => Promise<PresentationSnapshot>;
+  /**
+   * The whole deck, quickly, for a PowerPoint that takes long to say how texts look: the
+   * selected slides in full and the others briefly. What is selected comes with it.
+   */
+  overview?: () => Promise<{ snapshot: PresentationSnapshot; selected: string[] }>;
+  /** A quick read with these slides in full. */
+  complete?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<PresentationSnapshot>;
   /** What the read of these slides left out, where this PowerPoint can say. */
   details?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<SlideDetails>;
   /** For a desktop workbench that can switch between open presentations: whether a read is of the
@@ -285,10 +294,13 @@ export interface PresentationAccess {
     afterSlideId?: string | null,
   ) => Promise<void>;
   /**
-   * Takes slides out. What it returns puts them back where they were, and says which IDs they
-   * have then.
+   * Takes slides out of the presentation `read` is of. What it returns puts them back where they
+   * were, and says which IDs they have then.
    */
-  remove?: (slideIds: string[]) => Promise<() => Promise<Record<string, string>>>;
+  remove?: (
+    slideIds: string[],
+    read: PresentationSnapshot,
+  ) => Promise<() => Promise<Record<string, string>>>;
   create: (base64: string) => Promise<void>;
   thumbnail: (id: string) => Promise<string>;
   backup: () => Promise<Blob>;

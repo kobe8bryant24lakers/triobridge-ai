@@ -18,14 +18,44 @@ export interface DeckRead {
   details?: SlideDetails;
 }
 
+/** What PowerPoint says at most about the tables of so many slides at once. */
+const DETAILS_AT_ONCE = 5;
+async function detailsOf(
+  access: PresentationAccess,
+  snapshot: PresentationSnapshot,
+  ids: string[],
+): Promise<SlideDetails | undefined> {
+  if (!access.details) return undefined;
+  let found: SlideDetails | undefined;
+  for (let i = 0; i < ids.length; i += DETAILS_AT_ONCE) {
+    const some = await access
+      .details(snapshot, ids.slice(i, i + DETAILS_AT_ONCE))
+      .catch(() => undefined);
+    if (some) found = found ? { ...found, tables: [...found.tables, ...some.tables] } : some;
+  }
+  return found;
+}
+const withTables = (slides: SlideState[]) =>
+  slides.filter(({ shapes }) => shapes.some(isTable)).map(({ id }) => id);
+
 /** Reads the whole deck and what is selected in it. A presentation without slides is one too. */
 export async function readDeck(access: PresentationAccess): Promise<DeckRead> {
-  const selected = access.capabilities.selected
-    ? await access.read('selected').catch(() => undefined)
-    : undefined;
+  let selected: Pick<PresentationSnapshot, 'selectedShapeIds' | 'typing'> | undefined;
+  let selectedSlides: string[] = [];
   let snapshot: PresentationSnapshot;
   try {
-    snapshot = await access.read('all');
+    if (access.overview) {
+      const quick = await access.overview();
+      snapshot = selected = quick.snapshot;
+      selectedSlides = quick.selected;
+    } else {
+      const read = access.capabilities.selected
+        ? await access.read('selected').catch(() => undefined)
+        : undefined;
+      selected = read;
+      selectedSlides = read?.slides.map(({ id }) => id) ?? [];
+      snapshot = await access.read('all');
+    }
   } catch (error) {
     const place = await access.prepareInsert().catch(() => undefined);
     if (!place || place.slideIds.length) throw error;
@@ -39,27 +69,44 @@ export async function readDeck(access: PresentationAccess): Promise<DeckRead> {
     };
   }
   // Tables' cells, and the presentation's own colors for slides that join it.
-  const withTables = snapshot.slides.filter(({ shapes }) => shapes.some(isTable));
-  const asked = withTables.length ? withTables : snapshot.slides.slice(0, 1);
-  const details =
-    asked.length > 0
-      ? await access
-          .details?.(
-            snapshot,
-            asked.map(({ id }) => id),
-          )
-          .catch(() => undefined)
-      : undefined;
-  const objects = selected?.slides.length === 1 ? selected.selectedShapeIds : [];
+  const { slides } = snapshot;
+  const tables = withTables(slides.filter((slide) => !slide.brief));
+  const asked = tables.length ? tables : slides.slice(0, 1).map(({ id }) => id);
+  const details = await detailsOf(access, snapshot, asked);
+  const objects = selectedSlides.length === 1 ? (selected?.selectedShapeIds ?? []) : [];
   return {
     snapshot,
-    selectedSlides: selected?.slides.map(({ id }) => id) ?? [],
+    selectedSlides,
     selectedObjects: selected?.typing ? [] : objects,
     ...(selected?.typing && objects.length === 1 && { cursorIn: objects[0] }),
     ...(details && { details }),
   };
 }
 const isTable = ({ type }: ShapeState) => /table|^19$/i.test(type);
+
+/** The deck with these slides, by number, in full: what a quick read left out of them. */
+export async function completeSlides(
+  access: PresentationAccess,
+  read: DeckRead,
+  numbers: number[],
+): Promise<DeckRead> {
+  const wanted = read.snapshot.slides.filter(
+    ({ brief, index }) => brief && numbers.includes(index + 1),
+  );
+  if (!wanted.length || !access.complete) return read;
+  const snapshot = await access.complete(
+    read.snapshot,
+    wanted.map(({ id }) => id),
+  );
+  const more = await detailsOf(access, snapshot, withTables(wanted));
+  return {
+    ...read,
+    snapshot,
+    ...(more && {
+      details: { ...more, tables: [...(read.details?.tables ?? []), ...more.tables] },
+    }),
+  };
+}
 
 /** Slides that words name by number: 第 5 到 8 页, slides 2-4. Only those the deck has. */
 export function slidesNamed(words: string, count: number): number[] {
@@ -137,7 +184,9 @@ export function slideListing(
         ? `, background ${fill.kind === 'other' ? fill.label : fill.kind}`
         : '';
   return [
-    `Slide ${slide.index + 1}${own}${picked ? ' (selected)' : ''}`,
+    `Slide ${slide.index + 1}${own}${picked ? ' (selected)' : ''}${
+      slide.brief ? ' (without fonts and colors)' : ''
+    }`,
     ...slide.shapes.map((shape) =>
       objectLine(
         shape,

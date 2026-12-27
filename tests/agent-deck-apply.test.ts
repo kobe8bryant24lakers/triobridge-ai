@@ -70,6 +70,22 @@ describe('doing and undoing', () => {
     expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
   });
 
+  it('can take back a new slide whose old one PowerPoint wouldn’t give up', async () => {
+    const deck = start();
+    const remove = deck.remove!;
+    deck.remove = async (ids, read) => {
+      if (ids.includes('s2')) throw new Error('No copy of slide 2 could be kept.');
+      return remove(ids, read);
+    };
+    const { editor, applied } = await make(deck, [
+      { op: 'rebuild', slides: [2], as: [{ ...risks, notes: 'Costs fell' }] },
+    ]);
+    expect(applied.failed).toEqual(new Error('No copy of slide 2 could be kept.'));
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 'new-1', 's3']);
+    await editor.undo(applied.undo);
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+  });
+
   it('a slide made again takes the old one’s place, and undo brings that back', async () => {
     const deck = start();
     const { editor, applied } = await make(deck, [

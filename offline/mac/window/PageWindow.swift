@@ -56,8 +56,9 @@ final class PageWindow: NSObject {
     private static let actions: [String: Set<String>] = [
         "model": ["state", "language", "complete", "activate", "delete", "import", "upsert"],
         "office": [
-            "release", "selection", "target", "presentation", "presentationDetails",
-            "presentationCopy", "presentationTarget", "write", "edit", "create", "append",
+            "release", "selection", "target", "presentation", "presentationOverview",
+            "presentationSlides", "presentationDetails", "presentationCopy", "presentationTarget",
+            "write", "edit", "create", "append", "remove", "restore",
         ],
         "app": ["state", "check", "daily", "install"],
     ]

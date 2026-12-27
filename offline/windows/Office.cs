@@ -681,6 +681,10 @@ internal class Office
         Same(q["guard"], guard);
         if (op == "presentationDetails")
             return Details(doc, A(q["ids"]).Select(S).ToList());
+        if (op == "remove")
+            return Remove(app, doc, A(q["ids"]).Select(S).ToList(), S(q["folder"]));
+        if (op == "restore")
+            return Restore(app, doc, A(q["slides"]).Select(D).ToList(), S(q["folder"]));
         if (op == "append")
         {
             var prepared = D(q["target"]);
@@ -688,7 +692,9 @@ internal class Office
             if (prepared.ContainsKey("afterSlideId"))
                 Check(S(Get(q, "afterSlideId")) == S(prepared["afterSlideId"]), "选中页已变化，请重新选择插入位置。");
             int before = doc.Slides.Count;
-            int position = q.ContainsKey("afterSlideId") ? I(doc.Slides.FindBySlideID(I(q["afterSlideId"])).SlideIndex) : before;
+            // null is the front.
+            int position = !q.ContainsKey("afterSlideId") ? before
+                : q["afterSlideId"] == null ? 0 : I(doc.Slides.FindBySlideID(I(q["afterSlideId"])).SlideIndex);
             var originals = A(D(q["target"])["slideIds"]).Select(S).ToArray();
             var added = new List<int>();
             try
@@ -808,6 +814,64 @@ internal class Office
             }
         }
         return new { left };
+    }
+    static List<string> SlideIds(dynamic doc)
+    {
+        var ids = new List<string>();
+        foreach (dynamic slide in doc.Slides)
+            ids.Add(S(slide.SlideID));
+        return ids;
+    }
+    // Takes slides out. First a copy of the presentation is kept, so that Undo can bring them back:
+    // without one, nothing is deleted.
+    static object Remove(dynamic app, dynamic doc, List<string> ids, string folder)
+    {
+        List<string> order = SlideIds(doc);
+        Check(ids.Count > 0 && ids.All(id => order.Contains(id)), SlideDeleted);
+        string copy = Path.Combine(folder, KeptDeck);
+        doc.SaveCopyAs(copy, 24);
+        Check(File.Exists(copy), "PowerPoint 没有交出可以留底的页面，没有删除。");
+        var gone = order.Where(id => ids.Contains(id)).ToList();
+        var kept = new List<object>();
+        foreach (string id in gone)
+        {
+            dynamic slide = doc.Slides.FindBySlideID(I(id));
+            kept.Add(new { id, number = I(slide.SlideIndex), design = I(slide.Design.Index), layout = I(slide.CustomLayout.Index) });
+        }
+        app.StartNewUndoEntry();
+        for (int i = gone.Count - 1; i >= 0; i--)
+            doc.Slides.FindBySlideID(I(gone[i])).Delete();
+        Same(order.Where(id => !gone.Contains(id)).ToList(), SlideIds(doc), "没有删除全部页面。请在 PowerPoint 中撤销后再试。");
+        return new { order, kept };
+    }
+    const string KeptDeck = "deck.pptx";
+    // Puts them back, each after the nearest slide before it that is still there. Says which IDs they
+    // have now.
+    static object Restore(dynamic app, dynamic doc, List<Dictionary<string, object>> slides, string folder)
+    {
+        string copy = Path.Combine(folder, KeptDeck);
+        Check(File.Exists(copy), "无法读取留底的页面。可以用 PowerPoint 的撤销。");
+        var ids = new Dictionary<string, string>();
+        app.StartNewUndoEntry();
+        foreach (var slide in slides)
+        {
+            List<string> order = SlideIds(doc);
+            string anchor = A(slide["after"]).Select(S).Select(id => ids.ContainsKey(id) ? ids[id] : id)
+                                             .FirstOrDefault(id => order.Contains(id));
+            int position = anchor == null ? 0 : order.IndexOf(anchor) + 1, number = I(slide["number"]);
+            int added = doc.Slides.InsertFromFile(copy, position, number, number);
+            Check(added == 1 && doc.Slides.Count == order.Count + 1, "可能只放回了部分页面，请检查后再试。");
+            dynamic made = doc.Slides[position + 1];
+            // An inserted slide takes the design of the one beside it. Of several, it gets its own.
+            try
+            {
+                if (I(made.Design.Index) != I(slide["design"]) || I(made.CustomLayout.Index) != I(slide["layout"]))
+                    made.CustomLayout = doc.Designs[I(slide["design"])].SlideMaster.CustomLayouts[I(slide["layout"])];
+            }
+            catch (Exception) { }
+            ids[S(slide["id"])] = S(made.SlideID);
+        }
+        return new { ids };
     }
     static void Reorder(dynamic doc, string[] ids)
     {

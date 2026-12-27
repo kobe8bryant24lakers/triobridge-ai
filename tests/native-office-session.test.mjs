@@ -724,3 +724,217 @@ test('native Word reports escape markup, preserve Chinese and contain real RTF t
   assert.ok(output.includes('a\\\\b'));
   assert.match(output, /\\u-?\d+\?/);
 });
+
+// The assistant works on the whole deck. Where that takes long to read, it reads it quickly.
+function quickDeck({ slides = 12, objects = 3, limit = Infinity } = {}) {
+  const ids = Array.from({ length: slides }, (_, i) => String(i + 1));
+  const guard = { doc: 'deck.pptx' };
+  const texts = Object.fromEntries(ids.map((id) => [id, `Text ${id}`]));
+  const calls = [];
+  const slide = (id, brief) => ({
+    id,
+    title: texts[id],
+    ...(brief && { brief }),
+    shapes: Array.from({ length: objects }, (_, n) => ({
+      id: String(n + 1),
+      text: texts[id],
+      ...(!brief && { font: { size: 18 } }),
+    })),
+  });
+  const run = async (_root, q) => {
+    calls.push(q);
+    if (q.guard) assert.deepEqual(q.guard, guard);
+    if (q.op === 'edit') {
+      for (const { slideId, text } of q.proposal.changes) texts[slideId] = text;
+      return { left: [] };
+    }
+    const snapshot = { scope: q.scope, slideIds: ids, selectedShapeIds: ['2'], size: null };
+    if (q.lean && !q.ids && slides * objects > limit)
+      return { guard, selected: ['2'], sizes: ids.map((id) => ({ id, objects })), snapshot };
+    const wanted = (q.ids ?? ids).map((id) => slide(id, q.lean && !(id === '2' && !q.ids)));
+    return {
+      guard,
+      ...(q.lean && { selected: ['2'] }),
+      snapshot: { ...snapshot, slides: wanted, skipped: 0 },
+    };
+  };
+  return { ids, calls, texts, session: createOfficeSession('powerpoint', '.', { run }) };
+}
+
+test('a deck is read quickly, and slides of it in full when they are asked for', async () => {
+  const { calls, session } = quickDeck();
+  const { value } = await session.invoke('presentationOverview');
+  assert.deepEqual(calls, [{ host: 'powerpoint', op: 'presentation', scope: 'all', lean: true }]);
+  assert.deepEqual(value.selected, ['2']);
+  assert.deepEqual(value.snapshot.selectedShapeIds, ['2']);
+  assert.deepEqual(
+    value.snapshot.slides.filter((slide) => !slide.brief).map(({ id }) => id),
+    ['2'],
+  );
+  const full = await session.invoke('presentationSlides', { token: value.token, ids: ['5', '7'] });
+  assert.deepEqual(
+    full.value.slides.map(({ id, brief, shapes }) => [id, brief, shapes[0].font.size]),
+    [
+      ['5', undefined, 18],
+      ['7', undefined, 18],
+    ],
+  );
+  assert.equal(calls[1].lean, undefined);
+  for (const ids of [[], ['99'], 'all', undefined])
+    assert.equal(
+      (await session.invoke('presentationSlides', { token: value.token, ids })).message,
+      '要读取的页面无效。',
+    );
+});
+
+test('after an edit only its slides are read again, and the next edit starts from there', async () => {
+  const { calls, session } = quickDeck();
+  const { token, documentId } = (await session.invoke('presentationOverview')).value;
+  await session.invoke('presentationSlides', { token, ids: ['5'] });
+  calls.length = 0;
+  const edit = (slideId, text) =>
+    session.invoke('edit', {
+      token,
+      proposal: { summary: '', changes: [{ slideId, shapeId: '1', text }] },
+      refresh: true,
+    });
+  const { value } = await edit('5', 'Shorter');
+  assert.deepEqual(
+    calls.map(({ op, ids }) => [op, ids]),
+    [
+      ['edit', undefined],
+      ['presentation', ['5']],
+    ],
+  );
+  // The slide the proposal was made from goes along as it was read, and is known as it is now.
+  assert.deepEqual(
+    calls[0].snapshot.slides.map(({ id }) => id),
+    ['5'],
+  );
+  assert.equal(value.token, token);
+  assert.equal(value.documentId, documentId);
+  assert.equal(value.snapshot.slides.length, 12);
+  assert.equal(value.snapshot.slides[4].shapes[0].text, 'Shorter');
+  assert.equal(value.snapshot.slides[5].brief, true);
+  calls.length = 0;
+  await edit('5', 'Shorter still');
+  assert.equal(calls[0].snapshot.slides[0].shapes[0].text, 'Shorter');
+});
+
+test('a large deck is read quickly in larger groups', async () => {
+  const { calls, session } = quickDeck({ slides: 200, objects: 10, limit: 1200 });
+  const { value } = await session.invoke('presentationOverview');
+  assert.equal(value.snapshot.slides.length, 200);
+  assert.deepEqual(value.selected, ['2']);
+  assert.ok(calls.length >= 3 && calls.length <= 5, String(calls.length));
+  // The selected slide is in full all the same.
+  assert.deepEqual(
+    value.snapshot.slides.filter((slide) => !slide.brief).map(({ id }) => id),
+    ['2'],
+  );
+});
+
+function removing({ fail } = {}) {
+  let ids = ['1', '2', '3', '4'];
+  let last = 100;
+  const guards = { front: 'deck.pptx' };
+  const calls = [];
+  const folders = [];
+  const run = async (_root, q) => {
+    calls.push(q);
+    const guard = { doc: guards.front };
+    if (q.guard && q.guard.doc !== guard.doc) throw Error('文档、选区或内容已变化，请重新读取。');
+    if (fail?.(q)) throw Error(fail(q));
+    if (q.op === 'remove') {
+      folders.push(q.folder);
+      assert.equal(existsSync(q.folder), true);
+      const order = ids;
+      ids = ids.filter((id) => !q.ids.includes(id));
+      return { order, kept: q.ids.map((id) => ({ id, type: 'slides' })) };
+    }
+    if (q.op === 'restore') {
+      const made = {};
+      for (const { id, after } of q.slides) {
+        const anchor = after.map((one) => made[one] ?? one).find((one) => ids.includes(one));
+        made[id] = String(++last);
+        ids.splice(anchor ? ids.indexOf(anchor) + 1 : 0, 0, made[id]);
+      }
+      return { ids: made };
+    }
+    return {
+      guard,
+      snapshot: { scope: 'all', slideIds: ids, slides: ids.map((id) => ({ id, shapes: [] })) },
+    };
+  };
+  const session = createOfficeSession('powerpoint', '.', { run });
+  return { calls, folders, guards, session, now: () => ids };
+}
+
+test('slides taken out are kept, and come back where they were', async () => {
+  const { calls, folders, session, now } = removing();
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const first = (await session.invoke('remove', { documentId, ids: ['2', '3'] })).value;
+  const second = (await session.invoke('remove', { documentId, ids: ['1'] })).value;
+  assert.deepEqual(now(), ['4']);
+  assert.deepEqual(Object.keys(first), ['token']);
+  assert.deepEqual((await session.invoke('restore', second)).value, { ids: { 1: '101' } });
+  // It goes after the slide that was before it, by the number that one has now.
+  assert.deepEqual((await session.invoke('restore', first)).value, {
+    ids: { 2: '102', 3: '103' },
+  });
+  assert.deepEqual(calls.filter(({ op }) => op === 'restore')[1].slides, [
+    { id: '2', after: ['101'], type: 'slides' },
+    { id: '3', after: ['2', '101'], type: 'slides' },
+  ]);
+  assert.deepEqual(now(), ['101', '102', '103', '4']);
+  assert.ok(folders.every((folder) => !existsSync(folder)));
+  assert.equal(
+    (await session.invoke('restore', first)).message,
+    '这些页面已经放回，或留底已经清除。可以用 PowerPoint 的撤销。',
+  );
+});
+
+test('nothing is kept of slides that stay, of another presentation, or of a closed window', async () => {
+  const REFUSED = 'PowerPoint 没有交出可以留底的页面，没有删除。';
+  let refuses = true;
+  const { folders, guards, session, now } = removing({ fail: () => refuses && REFUSED });
+  refuses = false;
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  for (const data of [
+    { documentId, ids: [] },
+    { documentId, ids: ['x'.repeat(40)] },
+    { documentId: 'other', ids: ['1'] },
+    { ids: ['1'] },
+  ])
+    assert.equal((await session.invoke('remove', data)).message, '要删除的页面无效。');
+  refuses = true;
+  assert.equal((await session.invoke('remove', { documentId, ids: ['1'] })).message, REFUSED);
+  refuses = false;
+  guards.front = 'other.pptx';
+  assert.equal((await session.invoke('remove', { documentId, ids: ['1'] })).ok, false);
+  assert.deepEqual(now(), ['1', '2', '3', '4']);
+  guards.front = 'deck.pptx';
+  await session.invoke('remove', { documentId, ids: ['4'] });
+  assert.equal(folders.length, 1);
+  assert.equal(existsSync(folders[0]), true);
+  session.close();
+  assert.equal(existsSync(folders[0]), false);
+});
+
+test('slides go to the front when they are to', async () => {
+  const calls = [];
+  const session = createOfficeSession('powerpoint', '.', {
+    importDirectory: tmpdir(),
+    run: async (_root, q) => {
+      calls.push(q);
+      return { guard: { doc: 'a' }, target: { slideIds: ['1', '2'], size: null } };
+    },
+  });
+  const { token } = (await session.invoke('presentationTarget')).value;
+  const base64 = Buffer.concat([Buffer.from('504b0304', 'hex'), Buffer.alloc(30)]).toString(
+    'base64',
+  );
+  const { ok } = await session.invoke('append', { token, base64, count: 1, afterSlideId: null });
+  assert.equal(ok, true);
+  assert.equal(calls[1].afterSlideId, null);
+});

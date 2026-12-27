@@ -99,23 +99,54 @@ function replaced(value: string, find: string, next: string): string {
 }
 
 /**
- * The look new slides get beside slide `at`: that of the nearest slides with text. The cover
- * rarely looks like the rest, so it only counts in a very short deck.
+ * The slides that new ones beside slide `at` look like: the nearest with text. The cover rarely
+ * looks like the rest, so it only counts in a very short deck.
  */
-export function lookAt({ snapshot, details }: DeckRead, at: number): PresentationTheme {
-  const { slides, size } = snapshot;
+function lookFrom({ snapshot: { slides } }: DeckRead, at: number): SlideState[] {
   const texts = slides.filter(
     ({ shapes, index }) =>
       (index > 0 || slides.length < 4) &&
       shapes.some(({ role, text }) => role === 'body' && text?.trim()),
   );
   const near = [...texts].sort((a, b) => Math.abs(a.index - at) - Math.abs(b.index - at));
-  const from = near.length ? near.slice(0, 3) : slides.slice(0, 1);
+  return near.length ? near.slice(0, 3) : slides.slice(0, 1);
+}
+export function lookAt(read: DeckRead, at: number): PresentationTheme {
+  const { size } = read.snapshot;
+  const { details } = read;
+  const from = lookFrom(read, at);
   if (!from.some(({ shapes }) => shapes.some(({ text }) => text?.trim()))) return DEFAULT_THEME;
   return joiningLook(from, DEFAULT_THEME, details?.colors, size);
 }
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+/** The slides, by number, whose looks the model's changes depend on: they have to be in full. */
+export function slidesNeeded(value: unknown, read: DeckRead): number[] {
+  const { slides } = read.snapshot;
+  const needed = new Set<number>();
+  for (const one of Array.isArray(value) ? value : []) {
+    const { op, slide, slides: some, after, find } = (one ?? {}) as Op;
+    const named =
+      (some === undefined && slide === undefined) || some === 'all'
+        ? slides.map(({ index }) => index + 1)
+        : [some ?? slide].flat().map(Number);
+    if (op === 'set' || op === 'style' || op === 'rebuild') named.forEach((n) => needed.add(n));
+    if (op === 'replace')
+      for (const n of named)
+        if (
+          slides[n - 1]?.shapes.some(({ text: words }) =>
+            words?.toLowerCase().includes(String(find ?? '').toLowerCase()),
+          )
+        )
+          needed.add(n);
+    if (op === 'add' || op === 'deck') {
+      const at = op === 'deck' || after === undefined ? slides.length : Number(after);
+      for (const { index } of lookFrom(read, at - 1)) needed.add(index + 1);
+    }
+  }
+  return [...needed];
+}
 
 export function resolveChanges(
   value: unknown,

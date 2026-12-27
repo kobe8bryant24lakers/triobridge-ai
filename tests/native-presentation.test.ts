@@ -251,3 +251,109 @@ describe('native PowerPoint insertion targets', () => {
     });
   });
 });
+
+describe('the assistant’s work on a whole deck in the window', () => {
+  const shape = (id: string, more = {}): ShapeState => ({
+    id,
+    name: id,
+    type: 'text',
+    left: 0,
+    top: 0,
+    width: 100,
+    height: 20,
+    text: `Text ${id}`,
+    ...more,
+  });
+  const quick = (): PresentationSnapshot => ({
+    scope: 'all',
+    slideIds: ['1', '2'],
+    selectedShapeIds: [],
+    size: { width: 960, height: 540 },
+    skipped: 0,
+    slides: ['1', '2'].map((id, index) => ({
+      id,
+      index,
+      title: id,
+      ...(id === '2' && { brief: true }),
+      shapes: [shape('3')],
+    })),
+  });
+  function windowed(answers: Record<string, unknown>, platform = 'MacIntel') {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue(platform);
+    const office = vi.fn(async (action: string, _data?: unknown) =>
+      action in answers ? { ok: true, value: answers[action] } : { ok: false, message: action },
+    );
+    const native = {
+      host: 'powerpoint',
+      model: vi.fn(),
+      cancel: vi.fn(),
+      app: vi.fn(),
+      office,
+    } as unknown as NativeWorkbench;
+    return { office, access: createNativeBridge(native).presentation! };
+  }
+
+  it('reads quickly on a Mac, and then what is needed in full', async () => {
+    const full = { ...quick().slides[1], brief: undefined, shapes: [shape('3', { fill: 'none' })] };
+    const snapshot = quick();
+    const blue = quick();
+    blue.slides[1] = { ...full, shapes: [shape('3', { fill: '#2447A8' })] };
+    const { access, office } = windowed({
+      presentationOverview: { token: 'read', documentId: 'deck', selected: ['1'], snapshot },
+      presentationSlides: { slides: [full] },
+      edit: { left: [], token: 'read', documentId: 'deck', snapshot: blue },
+    });
+    const read = await access.overview!();
+    expect(read).toEqual({ snapshot, selected: ['1'] });
+    const more = await access.complete!(read.snapshot, ['2']);
+    expect(office).toHaveBeenLastCalledWith('presentationSlides', { token: 'read', ids: ['2'] });
+    expect(more.slides).toEqual([snapshot.slides[0], full]);
+    expect(access.sameDocument!(read.snapshot, more)).toBe(true);
+    // Changes to it go by the same read.
+    await access.apply(more, {
+      summary: '-',
+      changes: [{ slideId: '2', shapeId: '3', fillColor: '#2447A8' }],
+    });
+    expect(office).toHaveBeenLastCalledWith('edit', expect.objectContaining({ token: 'read' }));
+    expect((await access.apply(more, { summary: '-', changes: [] })).snapshot).toBe(blue);
+  });
+
+  it('reads everything at once on Windows, where that is fast', () => {
+    const { access } = windowed({}, 'Win32');
+    expect(access.overview).toBeUndefined();
+    expect(access.complete).toBeUndefined();
+  });
+
+  it.each(['MacIntel', 'Win32'])('takes slides out, and puts them back: %s', async (platform) => {
+    const snapshot = quick();
+    const { access, office } = windowed(
+      {
+        presentation: { token: 'read', documentId: 'deck', snapshot },
+        remove: { token: 'kept' },
+        restore: { ids: { 2: '301' } },
+      },
+      platform,
+    );
+    const read = await access.read('all');
+    const restore = await access.remove!(['2'], read);
+    expect(office).toHaveBeenLastCalledWith('remove', { documentId: 'deck', ids: ['2'] });
+    expect(await restore()).toEqual({ 2: '301' });
+    expect(office).toHaveBeenLastCalledWith('restore', { token: 'kept' });
+    expect(access.capabilities.reorder).toBe(true);
+  });
+
+  it('puts slides at the front, which isn’t the end', async () => {
+    const target = { slideIds: ['1'], size: null };
+    const { access, office } = windowed({
+      presentationTarget: { token: 'at', target },
+      append: null,
+    });
+    await access.insert('deck', 1, await access.prepareInsert(), null);
+    expect(office).toHaveBeenLastCalledWith('append', {
+      token: 'at',
+      base64: 'deck',
+      count: 1,
+      afterSlideId: null,
+    });
+  });
+});

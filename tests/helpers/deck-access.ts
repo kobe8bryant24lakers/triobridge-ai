@@ -16,8 +16,24 @@ export interface FakeDeck extends PresentationAccess {
   adjust?: (patch: ShapePatch) => ShapePatch;
 }
 
-/** A PowerPoint in memory that keeps slides, inserts empty ones, and can take slides out. */
-export function fakeDeck(snapshot: PresentationSnapshot, selected: string[] = []): FakeDeck {
+/** A slide as a quick read has it: its texts and their places, not how they look. */
+function brief(slide: SlideState): SlideState {
+  return {
+    ...slide,
+    brief: true,
+    shapes: slide.shapes.map(({ font, alignment, fill, line, ...shape }) => shape),
+  };
+}
+
+/**
+ * A PowerPoint in memory that keeps slides, inserts empty ones, and can take slides out. A slow
+ * one reads quickly first, as the window does on a Mac, and logs each read.
+ */
+export function fakeDeck(
+  snapshot: PresentationSnapshot,
+  selected: string[] = [],
+  { slow = false } = {},
+): FakeDeck {
   const log: string[] = [];
   let last = 0;
   const renumber = () => {
@@ -74,8 +90,9 @@ export function fakeDeck(snapshot: PresentationSnapshot, selected: string[] = []
         log.push(`order ${order.join(' ')}`);
       }
       const made = outcome(changes, was, deck.now);
+      const changed = plan.changes.map(({ slideId }) => slideId);
       return {
-        snapshot: await deck.read('all'),
+        snapshot: slow ? merged(before, changed.length ? changed : []) : await deck.read('all'),
         left: [...left, ...made.left],
         differs: made.differs,
       };
@@ -128,6 +145,32 @@ export function fakeDeck(snapshot: PresentationSnapshot, selected: string[] = []
     create: async () => {},
     thumbnail: async () => '',
     backup: async () => new Blob([]),
+    ...(slow && {
+      async overview() {
+        log.push('overview');
+        const copy = structuredClone(deck.now);
+        return {
+          snapshot: {
+            ...copy,
+            slides: copy.slides.map((one) => (selected.includes(one.id) ? one : brief(one))),
+          },
+          selected: [...selected],
+        };
+      },
+      async complete(before: PresentationSnapshot, ids: string[]) {
+        log.push(`complete ${ids.join(' ')}`);
+        return merged(before, ids);
+      },
+    }),
   };
+  /** A read with these slides as they are now, in full. */
+  const merged = (before: PresentationSnapshot, ids: string[]) => ({
+    ...structuredClone(before),
+    slides: before.slides.map((one) =>
+      structuredClone(
+        ids.includes(one.id) ? deck.now.slides.find(({ id }) => id === one.id)! : one,
+      ),
+    ),
+  });
   return deck;
 }

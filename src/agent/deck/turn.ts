@@ -12,12 +12,13 @@ import type { Applied, DeckEditor } from './apply';
 import { buildDeck } from './builder';
 import {
   resolveChanges,
+  slidesNeeded,
   type DeckAbilities,
   type DeckChange,
   type Only,
   type Resolved,
 } from './changes';
-import { readDeck, slidesNamed, type DeckRead } from './map';
+import { completeSlides, readDeck, slidesNamed, type DeckRead } from './map';
 import {
   correction,
   deckMessages,
@@ -227,6 +228,8 @@ export class DeckTurn {
       const answer = await this.ask(signal);
       const { context } = this.options;
       if (answer.beyond) this.selection = undefined;
+      await this.complete(slidesNeeded(answer.changes, this.read!));
+      check(signal);
       const { can, selection: only } = this;
       const resolved = resolveChanges(answer.changes, this.read!, { context, can, only });
       if (resolved.deck && !only) {
@@ -286,6 +289,28 @@ export class DeckTurn {
     return Boolean(this.more) || repair || this.wanted.length > 0;
   }
 
+  /**
+   * Reads slides in full that were only read quickly. They haven't been changed yet, so this is
+   * how they were when the request was sent, too.
+   */
+  private async complete(numbers: number[]) {
+    const { access } = this.options;
+    const read = await completeSlides(access, this.read!, numbers);
+    if (read === this.read) return;
+    this.read = read;
+    const now = new Map(read.snapshot.slides.map((slide) => [slide.id, slide]));
+    const first = this.first!;
+    this.first = {
+      ...first,
+      snapshot: {
+        ...first.snapshot,
+        slides: first.snapshot.slides.map((slide) =>
+          slide.brief ? (now.get(slide.id) ?? slide) : slide,
+        ),
+      },
+    };
+  }
+
   private speak(say: string) {
     const { say: before, earlier, rounds } = this.state;
     if (!say) return;
@@ -297,6 +322,8 @@ export class DeckTurn {
 
   private async ask(signal: AbortSignal): Promise<Answer> {
     const { words, context, automatic, turns, request } = this.options;
+    const { length } = this.read!.snapshot.slides;
+    await this.complete([...this.wanted, ...slidesNamed(words, length)]);
     for (let misses = 0; ; misses++) {
       check(signal);
       this.set({ phase: 'thinking', change: undefined });

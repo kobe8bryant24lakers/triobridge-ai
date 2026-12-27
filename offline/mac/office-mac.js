@@ -442,34 +442,40 @@ function pptInsertTarget(app, selected) {
   return { guard: documentKey(doc), target };
 }
 
-// PowerPoint pastes entire slides at the end. Its AppleScript move command accepts
-// a relative insertion location, which the JavaScript scripting bridge cannot express.
-function positionPastedSlides(name, ids, anchor, following) {
+// Puts slides into the order `wanted`. PowerPoint's AppleScript move command accepts a relative
+// insertion location, which the JavaScript scripting bridge cannot express. Slides only move up,
+// each checked by its ID and that of the one it goes before.
+function pptOrder(dest, name, wanted) {
+  const order = pptSlideIds(dest),
+    D = $.NSAppleEventDescriptor,
+    list = (values) => {
+      const made = D.listDescriptor;
+      values.forEach((v, i) => made.insertDescriptorAtIndex(v, i + 1));
+      return made;
+    },
+    moves = [];
+  if (wanted.length !== order.length || wanted.some((id) => !order.includes(id)))
+    fail('插入位置已变化。');
+  wanted.forEach((id, i) => {
+    const from = order.indexOf(id);
+    if (from === i) return;
+    moves.push([id, from + 1, order[i], i + 1].map((n) => D.descriptorWithInt32(Number(n))));
+    order.splice(i, 0, order.splice(from, 1)[0]);
+  });
+  if (!moves.length) return;
   const source = [
-    'on positionSlides(docName, addedIDs, firstAdded, nextOriginal, nextID)',
+    'on moveSlides(docName, moves)',
     'tell application "Microsoft PowerPoint"',
     'set dest to presentation docName',
-    'repeat with expectedID in addedIDs',
-    'if (slide ID of slide firstAdded of dest) is not (contents of expectedID) then error "source changed"',
-    'if (slide ID of slide nextOriginal of dest) is not nextID then error "anchor changed"',
-    'move slide firstAdded of dest to before slide nextOriginal of dest',
-    'set firstAdded to firstAdded + 1',
-    'set nextOriginal to nextOriginal + 1',
+    'repeat with i from 1 to count of moves',
+    'set {movedID, fromPlace, nextID, toPlace} to item i of moves',
+    'if (slide ID of slide fromPlace of dest) is not movedID then error "source changed"',
+    'if (slide ID of slide toPlace of dest) is not nextID then error "anchor changed"',
+    'move slide fromPlace of dest to before slide toPlace of dest',
     'end repeat',
     'end tell',
-    'end positionSlides',
+    'end moveSlides',
   ].join('\n');
-  const D = $.NSAppleEventDescriptor,
-    list = D.listDescriptor,
-    added = D.listDescriptor;
-  ids.forEach((id, i) => added.insertDescriptorAtIndex(D.descriptorWithInt32(Number(id)), i + 1));
-  [
-    D.descriptorWithString(name),
-    added,
-    D.descriptorWithInt32(anchor.originalCount + 1),
-    D.descriptorWithInt32(anchor.position + 1),
-    D.descriptorWithInt32(Number(following)),
-  ].forEach((v, i) => list.insertDescriptorAtIndex(v, i + 1));
   const code = (s) => s.split('').reduce((n, c) => n * 256 + c.charCodeAt(0), 0);
   const event = D.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
     code('ascr'),
@@ -478,37 +484,25 @@ function positionPastedSlides(name, ids, anchor, following) {
     -1,
     0,
   );
-  event.setParamDescriptorForKeyword(D.descriptorWithString('positionSlides'), code('snam'));
-  event.setParamDescriptorForKeyword(list, code('----'));
+  event.setParamDescriptorForKeyword(D.descriptorWithString('moveSlides'), code('snam'));
+  event.setParamDescriptorForKeyword(
+    list([D.descriptorWithString(name), list(moves.map(list))]),
+    code('----'),
+  );
   const error = Ref();
   $.NSAppleScript.alloc.initWithSource(source).executeAppleEventError(event, error);
   if (error[0] && !error[0].isNil()) fail('插入位置已变化。');
+  same(wanted, pptSlideIds(dest));
 }
 
-function pastePowerPointSlides(app, q) {
+// Works through the clipboard, and gives it back as it was. Something copied by the person in the
+// meantime stops the work: pasting it would put that into the deck.
+function withClipboard(work) {
   ObjC.import('AppKit');
-  const now = pptInsertTarget(app, Boolean(q.target.afterSlideId));
-  same(q.guard, now.guard);
-  same(q.target, now.target);
-  const before = now.target.slideIds,
-    position = q.afterSlideId === undefined ? before.length : before.indexOf(q.afterSlideId) + 1;
-  if (
-    (q.afterSlideId !== undefined && !position) ||
-    (now.target.afterSlideId && now.target.afterSlideId !== q.afterSlideId)
-  )
-    fail('选中页已变化，请重新选择插入位置。');
-  // Bind the original document before opening the temporary source presentation.
-  const dest = app.presentations.byName(now.guard[0]),
-    ids = () => pptSlideIds(dest);
-  const path = $(q.file).stringByResolvingSymlinksInPath.js,
-    name = $(q.file).lastPathComponent.js;
-  const added = [],
-    board = $.NSPasteboard.generalPasteboard,
-    saved = $.NSMutableArray.alloc.init;
-  let source,
-    ownClipboard,
-    changed = false;
-  const previousClipboard = Number(board.changeCount);
+  const board = $.NSPasteboard.generalPasteboard,
+    saved = $.NSMutableArray.alloc.init,
+    before = Number(board.changeCount);
+  let own;
   for (let i = 0; i < board.pasteboardItems.count; i++) {
     const old = board.pasteboardItems.objectAtIndex(i),
       copy = $.NSPasteboardItem.alloc.init;
@@ -521,63 +515,172 @@ function pastePowerPointSlides(app, q) {
     saved.addObject(copy);
   }
   try {
-    app.open(Path(q.file));
-    const opened = app.presentations.byName(name);
-    if ($(String(opened.fullName())).stringByResolvingSymlinksInPath.js !== path)
-      fail('无法确认生成页的来源。');
-    source = opened;
-    if (source.slides.length !== q.count) fail('导入页数与预览不一致。');
-    for (let i = 0; i < q.count; i++) {
-      same(now.guard, documentKey(dest));
-      same(before.concat(added), ids());
-      if (
-        Number(board.changeCount) !==
-        (ownClipboard === undefined ? previousClipboard : ownClipboard)
-      )
-        fail('剪贴板已变化，请重新选择插入位置。');
-      app.copyObject(source.slides[i]);
-      ownClipboard = Number(board.changeCount);
-      changed = true;
-      app.pasteObject(dest);
-      const after = ids(),
-        expected = before.concat(added);
-      if (
-        after.length !== expected.length + 1 ||
-        expected.includes(after[after.length - 1]) ||
-        expected.some((id, n) => id !== after[n])
-      )
-        fail('插入后的页数或位置核对未通过。');
-      added.push(after[after.length - 1]);
-    }
-    if (position < before.length)
-      positionPastedSlides(
-        now.guard[0],
-        added,
-        { originalCount: before.length, position },
-        before[position],
-      );
-    same(before.slice(0, position).concat(added, before.slice(position)), ids());
-  } catch (e) {
-    if (changed) {
-      // Remove only IDs positively observed as ours. Never delete unrelated slides.
-      try {
-        for (const id of added.slice().reverse()) {
-          const index = ids().indexOf(id);
-          if (index >= 0) app.delete(dest.slides[index]);
-        }
-        same(before, ids());
-      } catch (_) {
-        fail('可能已插入部分页面，请检查插入位置后再试。');
-      }
-    }
-    throw e;
+    return work({
+      board,
+      check() {
+        if (Number(board.changeCount) !== (own === undefined ? before : own))
+          fail('剪贴板已变化，请重新选择插入位置。');
+      },
+      mine() {
+        own = Number(board.changeCount);
+      },
+    });
   } finally {
-    if (source) optional(() => app.close(source, { saving: 'no' }), null);
-    if (ownClipboard !== undefined && Number(board.changeCount) === ownClipboard) {
+    if (own !== undefined && Number(board.changeCount) === own) {
       board.clearContents;
       if (saved.count) board.writeObjects(saved);
     }
   }
+}
+// PowerPoint pastes entire slides at the end. Says which ID the new one has.
+function pptPaste(app, dest, expected) {
+  app.pasteObject(dest);
+  const after = pptSlideIds(dest),
+    made = after[after.length - 1];
+  if (
+    after.length !== expected.length + 1 ||
+    expected.includes(made) ||
+    expected.some((id, n) => id !== after[n])
+  )
+    fail('插入后的页数或位置核对未通过。');
+  return made;
+}
+// The presentation that was read, by its name: another one may come to the front meanwhile.
+function pptNamed(app, guard) {
+  same(guard, documentKey(app.activePresentation));
+  const dest = app.presentations.byName(guard[0]);
+  same(guard, documentKey(dest));
+  return dest;
+}
+
+function pastePowerPointSlides(app, q) {
+  const now = pptInsertTarget(app, Boolean(q.target.afterSlideId));
+  same(q.guard, now.guard);
+  same(q.target, now.target);
+  const before = now.target.slideIds,
+    atEnd = q.afterSlideId === undefined,
+    // null is the front.
+    position = atEnd ? before.length : before.indexOf(q.afterSlideId) + 1;
+  if (
+    (!atEnd && q.afterSlideId !== null && !position) ||
+    (now.target.afterSlideId && now.target.afterSlideId !== q.afterSlideId)
+  )
+    fail('选中页已变化，请重新选择插入位置。');
+  // Bind the original document before opening the temporary source presentation.
+  const dest = app.presentations.byName(now.guard[0]),
+    ids = () => pptSlideIds(dest);
+  const path = $(q.file).stringByResolvingSymlinksInPath.js,
+    name = $(q.file).lastPathComponent.js;
+  const added = [];
+  let source,
+    changed = false;
+  withClipboard((clipboard) => {
+    try {
+      app.open(Path(q.file));
+      const opened = app.presentations.byName(name);
+      if ($(String(opened.fullName())).stringByResolvingSymlinksInPath.js !== path)
+        fail('无法确认生成页的来源。');
+      source = opened;
+      if (source.slides.length !== q.count) fail('导入页数与预览不一致。');
+      for (let i = 0; i < q.count; i++) {
+        same(now.guard, documentKey(dest));
+        const expected = before.concat(added);
+        same(expected, ids());
+        clipboard.check();
+        app.copyObject(source.slides[i]);
+        clipboard.mine();
+        changed = true;
+        added.push(pptPaste(app, dest, expected));
+      }
+      const wanted = before.slice(0, position).concat(added, before.slice(position));
+      pptOrder(dest, now.guard[0], wanted);
+      same(wanted, ids());
+    } catch (e) {
+      if (changed) {
+        // Remove only IDs positively observed as ours. Never delete unrelated slides.
+        try {
+          for (const id of added.slice().reverse()) {
+            const index = ids().indexOf(id);
+            if (index >= 0) app.delete(dest.slides[index]);
+          }
+          same(before, ids());
+        } catch (_) {
+          fail('可能已插入部分页面，请检查插入位置后再试。');
+        }
+      }
+      throw e;
+    } finally {
+      if (source) optional(() => app.close(source, { saving: 'no' }), null);
+    }
+  });
+}
+// A copied slide is on the clipboard as a package too, which can be pasted later on. PowerPoint's
+// other types are pictures, or handles that stop working. Says which type it has.
+function pptKeepCopy(board, path) {
+  const items = board.pasteboardItems;
+  for (let i = 0; i < items.count; i++) {
+    const item = items.objectAtIndex(i);
+    for (let j = 0; j < item.types.count; j++) {
+      const type = item.types.objectAtIndex(j);
+      if (!/PowerPoint.*Slide/i.test(type.js)) continue;
+      const data = item.dataForType(type);
+      if (!data || data.isNil() || Number(data.length) < 100) continue;
+      const start = data.subdataWithRange($.NSMakeRange(0, 4)).base64EncodedStringWithOptions(0).js;
+      // A ZIP package begins with PK\x03\x04.
+      if (start === 'UEsDBA==' && data.writeToFileAtomically(path, true)) return type.js;
+    }
+  }
+  fail(NO_COPY);
+}
+const NO_COPY = 'PowerPoint 没有交出可以留底的页面，没有删除。';
+// Takes slides out. First a copy of each is kept, so that Undo can bring it back: without one,
+// nothing is deleted.
+function pptRemove(app, q) {
+  const dest = pptNamed(app, q.guard),
+    order = pptSlideIds(dest);
+  if (q.ids.some((id) => !order.includes(id))) fail(SLIDE_DELETED);
+  const ids = order.filter((id) => q.ids.includes(id)),
+    kept = withClipboard((clipboard) =>
+      ids.map((id, i) => {
+        clipboard.check();
+        app.copyObject(dest.slides[order.indexOf(id)]);
+        clipboard.mine();
+        return { id, type: pptKeepCopy(clipboard.board, q.folder + '/' + i + '.pptx') };
+      }),
+    ),
+    rest = order.slice();
+  same(order, pptSlideIds(dest));
+  for (const id of ids.slice().reverse()) {
+    const index = rest.indexOf(id);
+    app.delete(dest.slides[index]);
+    rest.splice(index, 1);
+    same(rest, pptSlideIds(dest), '没有删除全部页面。请在 PowerPoint 中撤销后再试。');
+  }
+  return { order, kept };
+}
+// Puts them back, each after the nearest slide before it that is still there. Says which IDs
+// they have now.
+function pptRestore(app, q) {
+  const dest = pptNamed(app, q.guard),
+    ids = {};
+  withClipboard((clipboard) =>
+    q.slides.forEach(({ id, type, after }, i) => {
+      const order = pptSlideIds(dest),
+        anchor = after.map((one) => ids[one] || one).find((one) => order.includes(one)),
+        data = $.NSData.dataWithContentsOfFile(q.folder + '/' + i + '.pptx'),
+        item = $.NSPasteboardItem.alloc.init;
+      if (!data || data.isNil() || !item.setDataForType(data, type))
+        fail('无法读取留底的页面。可以用 PowerPoint 的撤销。');
+      clipboard.check();
+      clipboard.board.clearContents;
+      clipboard.board.writeObjects($.NSArray.arrayWithObject(item));
+      clipboard.mine();
+      ids[id] = pptPaste(app, dest, order);
+      order.splice(anchor ? order.indexOf(anchor) + 1 : 0, 0, ids[id]);
+      pptOrder(dest, q.guard[0], order);
+    }),
+  );
+  return { ids };
 }
 // The colour of a text: what its runs say, since the whole range counts its last paragraph mark,
 // which often has no colour of its own, and is then called black. Several colours are black too,
@@ -694,8 +797,11 @@ const SLIDE_DELETED = '目标页面已经删除，请重新读取。';
 // How many objects are read in one go. More, over several slides, are asked for by slide: a
 // helper has 95 seconds, and an object takes about an eighth of one.
 const ONE_READ = 250;
-// `bare` leaves out how things look: Apply only has to know the objects again.
-function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
+// Without how things look an object takes about a sixtieth of a second.
+const ONE_QUICK_READ = 1200;
+// `bare` leaves out how things look: Apply only has to know the objects again. `lean` does so for
+// the assistant, which reads the whole deck: all slides but the few that are selected.
+function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare, lean } = {}) {
   const doc = a.activePresentation,
     window = a.activeWindow;
   // Apply checks the presentation before it looks for the reviewed slides in it.
@@ -704,6 +810,7 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
   if (slideIds.length > 500) fail('演示稿超过 500 页，请拆分后再编辑。');
   let ids = slideIds,
     selectedShapeIds = [];
+  const chosen = lean && !reviewed ? pptSelectedSlideIds(window) : [];
   if (reviewed) {
     // Apply reads the slides the proposal was made from, by ID, whatever is selected now.
     if (reviewed.some((id) => !slideIds.includes(id))) fail(SLIDE_DELETED);
@@ -717,9 +824,12 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
     if (index < 0) fail('无法识别所选页面。');
     return { id, objects: doc.slides[index].shapes.length };
   });
-  if (!reviewed && ids.length > 1 && sizes.reduce((n, s) => n + s.objects + 2, 0) > ONE_READ)
+  const most = lean ? ONE_QUICK_READ : ONE_READ,
+    selection = lean && !reviewed && { selected: chosen };
+  if (!reviewed && ids.length > 1 && sizes.reduce((n, s) => n + s.objects + 2, 0) > most)
     return {
       guard: documentKey(doc),
+      ...selection,
       sizes,
       snapshot: { scope, slideIds, selectedShapeIds, size: pptPageSize(doc) },
     };
@@ -728,8 +838,12 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
   const slides = sizes.map(({ id, objects: n }) => {
     const index = slideIds.indexOf(id),
       slide = doc.slides[index];
-    const selected =
-      !reviewed && scope === 'selected' && ids.length === 1 ? pptSelected(window, slide, n) : null;
+    const alone = lean ? chosen.length === 1 && chosen[0] === id : ids.length === 1,
+      selected =
+        !reviewed && (lean || scope === 'selected') && alone ? pptSelected(window, slide, n) : null,
+      // A few selected slides are what the request is about.
+      brief = lean && !(chosen.length <= 3 && chosen.includes(id)),
+      plain = bare || brief;
     // Every question takes PowerPoint about a sixtieth of a second. What belongs to the objects
     // themselves is asked for all of them at once, and what belongs to a text's font together.
     const asked = {},
@@ -754,7 +868,7 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
       if (selected && selected(k, name)) selectedShapeIds.push(shape.id);
       // Asked for all objects at once, PowerPoint answers with nothing for each of them.
       const paint = (kinds, key) =>
-          !bare && kinds.test(shape.type) && optional(() => s[key].properties(), null),
+          !plain && kinds.test(shape.type) && optional(() => s[key].properties(), null),
         fill = paint(FILLED, 'fillFormat'),
         line = paint(LINED, 'lineFormat');
       if (fill) shape.fill = pptFillColor(fill);
@@ -767,17 +881,19 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
           : /title|标题/i.test(name)
             ? 'title'
             : 'body';
-        if (!bare) pptReadStyle(shape, s.textFrame.textRange);
+        if (!plain) pptReadStyle(shape, s.textFrame.textRange);
       } else skipped++;
       shapes.push(shape);
     }
     // A cursor in a text selects its box as well.
-    typing =
-      selectedShapeIds.length === 1 &&
-      /text/.test(String(optional(() => window.selection.selectionType(), '')));
+    if (selected)
+      typing =
+        selectedShapeIds.length === 1 &&
+        /text/.test(String(optional(() => window.selection.selectionType(), '')));
     return {
       id,
       index,
+      ...(brief && { brief }),
       background: optional(() => pptBackground(slide), undefined),
       title:
         (shapes.find((s) => s.role === 'title' && s.text) || shapes.find((s) => s.text) || {})
@@ -787,6 +903,7 @@ function pptSnapshot(a, scope, { reviewed, guard, tooLong, bare } = {}) {
   });
   return {
     guard: documentKey(doc),
+    ...selection,
     snapshot: {
       scope,
       slides,
@@ -905,7 +1022,9 @@ function powerpoint(a, q) {
     return;
   }
   if (q.op === 'presentation')
-    return pptSnapshot(a, q.scope, { reviewed: q.ids, guard: q.guard });
+    return pptSnapshot(a, q.scope, { reviewed: q.ids, guard: q.guard, lean: q.lean });
+  if (q.op === 'remove') return pptRemove(a, q);
+  if (q.op === 'restore') return pptRestore(a, q);
   if (q.op === 'presentationCopy') {
     const current = a.activePresentation,
       path = String(current.fullName());
@@ -969,9 +1088,9 @@ function powerpoint(a, q) {
       bare: true,
     });
   same(q.snapshot.size, now.snapshot.size, SLIDES_CHANGED);
-  if (q.proposal.slideOrder) fail('请在 PowerPoint 中调整页面顺序。');
   const namedDoc = a.presentations.byName(q.guard[0]);
   same(q.guard, documentKey(namedDoc));
+  let placeOf = (id) => now.snapshot.slides.find((s) => s.id === id).index;
   const backgrounds = (q.proposal.actions || []).map((action) => {
     const target = now.snapshot.slides.find((s) => s.id === action.slideId);
     if (
@@ -998,9 +1117,30 @@ function powerpoint(a, q) {
     if (why) left.push({ slideId: p.slideId, shapeId: p.shapeId, why });
     else changes.push(p);
   }
-  if (left.length && !changes.length && !backgrounds.length) fail(SLIDES_CHANGED);
+  if (left.length && !changes.length && !backgrounds.length && !q.proposal.slideOrder)
+    fail(SLIDES_CHANGED);
+  // The order goes first: if it can't be changed, nothing else has been written. It is that of the
+  // slides the proposal is about, and the others keep their places.
+  if (q.proposal.slideOrder) {
+    const previous = now.snapshot.slideIds,
+      about = q.proposal.slideOrder.map(String);
+    same(q.snapshot.slideIds, previous, SLIDES_CHANGED);
+    let at = 0;
+    const order = previous.map((id) => (about.includes(id) ? about[at++] : id));
+    try {
+      pptOrder(namedDoc, q.guard[0], order);
+    } catch (e) {
+      try {
+        pptOrder(namedDoc, q.guard[0], previous);
+      } catch (_) {
+        fail('请在 PowerPoint 中撤销部分改动并检查目标页面。');
+      }
+      throw e;
+    }
+    placeOf = (id) => order.indexOf(id);
+  }
   for (const task of backgrounds) {
-    const slide = namedDoc.slides[task.target.index];
+    const slide = namedDoc.slides[placeOf(task.target.id)];
     try {
       pptSetBackground(a, slide, task.fill);
       same(task.fill, pptBackground(slide));
@@ -1010,10 +1150,10 @@ function powerpoint(a, q) {
     }
   }
   for (const p of changes) {
-    const { index } = now.snapshot.slides.find((s) => s.id === p.slideId),
-      undo = [];
+    const undo = [];
     try {
-      pptChange(a, namedDoc.slides[index].shapes[Number(p.shapeId) - 1], p, undo);
+      const slide = namedDoc.slides[placeOf(p.slideId)];
+      pptChange(a, slide.shapes[Number(p.shapeId) - 1], p, undo);
     } catch (_) {
       // This object is put back and left out. The others go on.
       for (const back of undo.reverse()) optional(back, null);

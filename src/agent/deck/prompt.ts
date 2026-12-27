@@ -44,7 +44,7 @@ Reply with one JSON object and nothing else:
 {"say":"…","changes":[…],"read":[…],"more":"…"}
 - say: what the person reads, in the language of their message. For a question, the answer. For changes, two or three plain sentences: what you did and why, what you assumed, what to check. Markdown is fine. Don't list every change: the person sees them.
 - changes: the operations, or []. Never announce changes you don't include.
-- read: optional. Numbers of slides that are given "in short" and that you need in full before you can go on. Leave changes empty then.
+- read: optional. Numbers of slides that are given "in short" or "without fonts and colors" and that you need in full before you can go on. Leave changes empty then.
 - more: only when work is left after these changes. Say in a few words what you will do next. The changes are applied, and you are shown the deck again. Use it for a whole deck: up to about 8 slides or 40 operations at a time.
 
 OPERATIONS

@@ -489,7 +489,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
   });
   it('takes slides out, and puts them back where they were under new IDs', async () => {
     const host = office();
-    const restore = await host.access.remove!(['a', 'b']);
+    const restore = await host.access.remove!(['a', 'b'], await host.access.read('all'));
     expect(host.writes).toEqual(['delete a', 'delete b']);
     expect(host.slides.map((s) => s.id)).toEqual(['c']);
     expect(await restore()).toEqual({ a: 'inserted0', b: 'inserted1' });
@@ -499,7 +499,7 @@ describe('native PowerPoint bridge transaction boundaries', () => {
   it('takes nothing out that it couldn’t put back', async () => {
     const host = office();
     host.unexportable('b');
-    await expect(host.access.remove!(['a', 'b'])).rejects.toThrow();
+    await expect(host.access.remove!(['a', 'b'], await host.access.read('all'))).rejects.toThrow();
     expect(host.slides.map((s) => s.id)).toEqual(['a', 'b', 'c']);
   });
   it('reorders the whole deck and verifies IDs independently of the old indexes', async () => {

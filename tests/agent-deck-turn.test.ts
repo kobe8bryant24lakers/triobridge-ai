@@ -447,3 +447,146 @@ describe('changes that can’t be made', () => {
     expect(state.omitted.map((note) => note())).toEqual(['有 1 项改动做不到，已略过。']);
   });
 });
+
+// In the window on a Mac each question to PowerPoint takes long. The deck is read quickly, and
+// only what is worked on is read in full.
+describe('a deck that is slow to read', () => {
+  const many = (n = 8) =>
+    Array.from({ length: n }, (_, i) => [
+      title(`Slide ${i + 1}`),
+      shape('3', { text: `Point ${i + 1}` }),
+    ]);
+  const slow = (selected = ['s2']) => {
+    const deck = fakeDeck(deckOf(many()), selected, { slow: true });
+    const read = vi.spyOn(deck, 'read');
+    return { deck, read };
+  };
+
+  it('is told from its selected slides, and the texts of the others', async () => {
+    const { deck, read } = slow();
+    const { said } = await run('What is it about?', [{ say: 'Points.', changes: [] }], { deck });
+    expect(deck.log).toEqual(['overview']);
+    expect(read).not.toHaveBeenCalled();
+    expect(said(0)).toContain('Slide 2 (selected)');
+    expect(said(0)).toContain('#3 text 40,100 400×60 18pt #333333');
+    expect(said(0)).toContain('Slide 7 (without fonts and colors)');
+    expect(said(0)).toContain('#3 text 40,100 400×60 \\"Point 7');
+  });
+
+  it('reads the slides that are changed in full first, and only those again afterwards', async () => {
+    const { deck, read } = slow();
+    const { state, turn } = await run('Shorter', [{ say: 'Done.', changes: [set(5, 'Five')] }], {
+      deck,
+    });
+    expect(deck.log).toEqual(['overview', 'complete s5', 'edit 1']);
+    expect(state.rounds[0].before.slides[4].shapes[1].font?.size).toBe(18);
+    await turn.undo();
+    expect(deck.log.slice(3)).toEqual(['overview', 'complete s5', 'edit 1']);
+    expect(deck.now.slides[4].shapes[1].text).toBe('Point 5');
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the slides the words name', 'Make slide 6 clearer', [{ say: 'Fine.', changes: [] }], 's6'],
+    [
+      'the slides the model asks for',
+      'Are the sizes the same?',
+      [
+        { say: '', changes: [], read: [3, 4] },
+        { say: 'Yes.', changes: [] },
+      ],
+      's3 s4',
+    ],
+    [
+      'the slides whose words are replaced',
+      'Say item, not point',
+      [
+        {
+          say: 'Done.',
+          changes: [{ op: 'replace', slides: 'all', find: 'point 7', with: 'item 7' }],
+        },
+      ],
+      's7',
+    ],
+    [
+      'all slides for a style of all',
+      'Titles in blue',
+      [
+        {
+          say: 'Done.',
+          changes: [{ op: 'style', slides: 'all', role: 'title', color: '#2447A8' }],
+        },
+      ],
+      's1 s3 s4 s5 s6 s7 s8',
+    ],
+    [
+      'the neighbours of a new slide, whose look it takes',
+      'Add next steps after 6',
+      [
+        {
+          say: 'Added.',
+          changes: [{ op: 'add', after: 6, as: [{ title: 'Next steps', layout: 'statement' }] }],
+        },
+      ],
+      's5 s6 s7',
+    ],
+  ])('reads %s', async (_, words, answers, ids) => {
+    const { deck, read } = slow();
+    await run(words, answers, { deck });
+    expect(deck.log.filter((line) => line.startsWith('complete')).join('; ')).toBe(
+      `complete ${ids}`,
+    );
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('moves slides without reading any of them', async () => {
+    const { deck, read } = slow();
+    const { turn } = await run(
+      'Put 8 first',
+      [{ say: 'Done.', changes: [{ op: 'move', slides: [8], after: 0 }] }],
+      { deck },
+    );
+    expect(deck.now.slideIds[0]).toBe('s8');
+    await turn.undo();
+    expect(deck.now.slideIds).toEqual(deckOf(many()).slideIds);
+    expect(deck.log.filter((line) => line.startsWith('complete'))).toEqual([]);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('another presentation in front', () => {
+  it('is left alone, and the person hears why', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    let away = false;
+    deck.sameDocument = () => !away;
+    const { turn } = await run('Shorter', [{ say: 'Done.', changes: [set(2, 'Costs down')] }], {
+      deck,
+    });
+    away = true;
+    await expect(turn.undo()).rejects.toThrow('当前演示稿已切换或另存');
+    expect(turn.state.undone).toBeUndefined();
+    away = false;
+    await turn.undo();
+    expect(deck.now.slides[1].shapes[1].text).toBe('Costs fell');
+  });
+
+  it('gets no new slides, and none of its own is taken out', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    let away = false;
+    deck.sameDocument = () => !away;
+    const add = { op: 'add', after: 2, as: [{ title: 'Next steps', layout: 'statement' }] };
+    await expect(
+      run(
+        'Add next steps',
+        [
+          () => {
+            away = true;
+            return { say: 'Added.', changes: [add] };
+          },
+        ],
+        { deck },
+      ),
+    ).rejects.toThrow('当前演示稿已切换或另存');
+    expect(deck.log).toEqual([]);
+  });
+});

@@ -19,9 +19,16 @@ public class TestSlide
     public object[] ThemeShapes;
     public string Notes;
     public TestColorScheme ThemeColorScheme;
+    public TestDesign Design;
+    public TestLayout CustomLayout;
     public object Shapes { get { if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
 }
+public class TestLayout { public int Index; }
+public class TestMaster { public TestLayout[] Layouts; public TestLayouts CustomLayouts { get { return new TestLayouts { Items = Layouts }; } } }
+public class TestLayouts { public TestLayout[] Items; public TestLayout this[int index] { get { return Items[index - 1]; } } }
+public class TestDesign { public int Index; public TestMaster SlideMaster; }
+public class TestDesigns { public TestDesign[] Items; public TestDesign this[int index] { get { return Items[index - 1]; } } }
 public class TestColor
 {
     public bool Locked;
@@ -129,6 +136,22 @@ public class TestSlides : IEnumerable
         Items.Insert(index+1,new TestSlide {SlideID=901,Owner=this});
         return 2;
     }
+    // Copies of the presentation by file, and slides from them: PowerPoint gives one a new ID and
+    // the design of the slide it goes after.
+    public readonly Dictionary<string, TestSlide[]> Files = new Dictionary<string, TestSlide[]>();
+    public int LastId = 500;
+    public int InsertFromFile(string file, int index, int first, int last)
+    {
+        if (!File.Exists(file)) throw new Exception("There is no such file.");
+        for (int n = first; n <= last; n++)
+        {
+            TestSlide from = Files[file][n - 1], beside = Items.Count == 0 ? from : Items[Math.Max(0, index - 1)];
+            Items.Insert(index + n - first, new TestSlide { SlideID = ++LastId, Owner = this, Text = from.Text,
+                                                            Design = beside.Design, CustomLayout = beside.CustomLayout });
+        }
+        return last - first + 1;
+    }
+    public void MoveTo(TestSlide slide, int place) { Items.Remove(slide); Items.Insert(place - 1, slide); }
 }
 public class TestPageSetup
 {
@@ -140,6 +163,15 @@ public class TestPresentation
     public string FullName { get; set; }
     public TestSlides Slides { get; set; }
     public TestPageSetup PageSetup { get; set; }
+    public TestDesigns Designs;
+    public bool NoCopies;
+    public void SaveCopyAs(string file, int format)
+    {
+        if (format != 24) throw new Exception("A copy is a PPTX.");
+        if (NoCopies) return;
+        File.WriteAllText(file, "copy");
+        Slides.Files[file] = Slides.Items.ToArray();
+    }
 }
 public class TestWindow
 {
@@ -993,6 +1025,90 @@ internal class WindowsOfficeTests
               "Insert must keep More tools' wording, not: " + error);
         Console.WriteLine("Windows PowerPoint outline and insert wording: 2 scenarios passed.");
     }
+    // The assistant takes slides out only with a copy of the presentation at hand, and Undo brings
+    // them back from it, to their place, their design and their layout.
+    static void RemovalScenarios()
+    {
+        Func<TestApplication> deck = () => {
+            var made = App();
+            var layouts = new[] { new TestLayout { Index = 1 }, new TestLayout { Index = 2 } };
+            var designs = new[] { 1, 2 }.Select(index => new TestDesign {
+                Index = index, SlideMaster = new TestMaster { Layouts = layouts } }).ToArray();
+            made.ActivePresentation.Designs = new TestDesigns { Items = designs };
+            made.ActivePresentation.Slides.Add(258);
+            made.ActivePresentation.Slides.Add(259);
+            foreach (TestSlide slide in made.ActivePresentation.Slides.Items)
+            {
+                slide.Text = "Slide " + slide.SlideID;
+                slide.Design = designs[slide.SlideID == 257 ? 1 : 0];
+                slide.CustomLayout = layouts[slide.SlideID == 257 ? 1 : 0];
+            }
+            return made;
+        };
+        Func<TestApplication, string> order = a => string.Join(" ", a.ActivePresentation.Slides.Items.Select(s => s.Text.Replace("Slide ", "")));
+        string folder = Path.Combine(Path.GetTempPath(), "triobridge-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var app = deck();
+            var guard = Json.DeserializeObject("{\"name\":\"Synthetic.pptx\",\"window\":\"Synthetic.pptx\"}");
+            Func<TestApplication, string, Dictionary<string, object>, Dictionary<string, object>> call = (a, op, q) => {
+                q["guard"] = guard; q["folder"] = folder;
+                return (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(a, op, q)));
+            };
+            Func<object[], Dictionary<string, object>> ids = values => new Dictionary<string, object> { { "ids", values } };
+            var gone = call(app, "remove", ids(new object[] { "258", "257" }));
+            Check(order(app) == "256 259", "The slides must be gone, not: " + order(app));
+            Check(Json.Serialize(gone["order"]) == "[\"256\",\"257\",\"258\",\"259\"]", "The order before must be said.");
+            var kept = ((object[])gone["kept"]).Cast<Dictionary<string, object>>().ToArray();
+            Check(string.Join(" ", kept.Select(k => k["id"])) == "257 258", "What is kept must be named in order.");
+            kept[0]["after"] = new object[] { "256" };
+            kept[1]["after"] = new object[] { "257", "256" };
+            var back = call(app, "restore", new Dictionary<string, object> { { "slides", kept } });
+            Check(order(app) == "256 257 258 259", "The slides must be back in place, not: " + order(app));
+            Check(Json.Serialize(back["ids"]) == "{\"257\":\"501\",\"258\":\"502\"}", "Their new IDs must be said.");
+            var second = app.ActivePresentation.Slides.Items[1];
+            Check(second.CustomLayout.Index == 2, "A slide must have its own layout again.");
+
+            // With nothing before it left, a slide goes back to the front.
+            var front = deck();
+            kept = ((object[])call(front, "remove", ids(new object[] { "256" }))["kept"]).Cast<Dictionary<string, object>>().ToArray();
+            kept[0]["after"] = new object[0];
+            call(front, "restore", new Dictionary<string, object> { { "slides", kept } });
+            Check(order(front) == "256 257 258 259", "The first slide must be first again.");
+
+            foreach (string file in Directory.GetFiles(folder)) File.Delete(file);
+            var stubborn = deck();
+            stubborn.ActivePresentation.NoCopies = true;
+            string error = null;
+            try { call(stubborn, "remove", ids(new object[] { "256" })); }
+            catch (InvalidOperationException e) { error = e.Message; }
+            Check(error == "PowerPoint 没有交出可以留底的页面，没有删除。" && order(stubborn) == "256 257 258 259",
+                  "Without a copy nothing may go: " + error);
+            error = null;
+            try { call(app, "remove", ids(new object[] { "999" })); }
+            catch (InvalidOperationException e) { error = e.Message; }
+            Check(error == "目标页面已经删除，请重新读取。", "A slide that is gone must be said: " + error);
+            app.ActivePresentation.FullName = "Other.pptx";
+            error = null;
+            try { call(app, "remove", ids(new object[] { "256" })); }
+            catch (InvalidOperationException e) { error = e.Message; }
+            Check(error != null && app.ActivePresentation.Slides.Count == 4, "Another presentation must be left alone.");
+        }
+        finally { Directory.Delete(folder, true); }
+        Console.WriteLine("Windows PowerPoint removal: 6 scenarios passed.");
+    }
+    static void FrontScenario()
+    {
+        var app = App();
+        var prepared = Prepare(app);
+        Call(app, "append", new Dictionary<string, object> {
+            { "guard", prepared["guard"] }, { "target", prepared["target"] },
+            { "file", "generated.pptx" }, { "count", 2 }, { "afterSlideId", null } });
+        Check(app.ActivePresentation.Slides.Items.Select(s => s.SlideID).SequenceEqual(new[] { 900, 901, 256, 257 }),
+              "Slides for the front must go there.");
+        Console.WriteLine("Windows PowerPoint insertion at the front passed.");
+    }
     public static void Main()
     {
         var app = App();
@@ -1031,6 +1147,8 @@ internal class WindowsOfficeTests
         ColorScenarios();
         DetailScenarios();
         OutlineScenarios();
+        RemovalScenarios();
+        FrontScenario();
         WordScenarios();
         PaneDispatchScenarios();
     }

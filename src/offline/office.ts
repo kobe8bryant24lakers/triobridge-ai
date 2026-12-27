@@ -11,6 +11,7 @@ import type {
   PresentationInsertTarget,
   PresentationSnapshot,
   SlideDetails,
+  SlideState,
 } from '../presentation/types';
 import type { NativeWorkbench } from './transport';
 
@@ -58,6 +59,8 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const word = host === 'word',
     excel = host === 'excel',
     ppt = host === 'powerpoint';
+  // PowerPoint for Mac takes about a tenth of a second to say how one text looks.
+  const slow = ppt && !navigator.platform.startsWith('Win');
   const slideTokens = new WeakMap<PresentationSnapshot, BoundSlides>();
   const insertTokens = new WeakMap<PresentationInsertTarget, BoundPlace>();
   async function call<T>(action: string, data?: unknown): Promise<T> {
@@ -140,7 +143,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
           capabilities: {
             read: true,
             selected: true,
-            reorder: navigator.platform.startsWith('Win'),
+            reorder: true,
             insert: true,
             create: true,
             thumbnail: false,
@@ -153,6 +156,29 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             slideTokens.set(result.snapshot, result);
             return result.snapshot;
           },
+          ...(slow && {
+            async overview() {
+              const { selected, ...bound } = await call<BoundSlides & { selected: string[] }>(
+                'presentationOverview',
+              );
+              slideTokens.set(bound.snapshot, bound);
+              return { snapshot: bound.snapshot, selected };
+            },
+            async complete(snapshot: PresentationSnapshot, ids: string[]) {
+              const bound = slideTokens.get(snapshot);
+              const { slides } = await call<{ slides: SlideState[] }>('presentationSlides', {
+                token: bound?.token,
+                ids,
+              });
+              const full = new Map(slides.map((slide) => [slide.id, slide]));
+              const next = {
+                ...snapshot,
+                slides: snapshot.slides.map((slide) => full.get(slide.id) ?? slide),
+              };
+              if (bound) slideTokens.set(next, { ...bound, snapshot: next });
+              return next;
+            },
+          }),
           details(snapshot, ids) {
             return call<SlideDetails>('presentationDetails', {
               token: slideTokens.get(snapshot)?.token,
@@ -205,8 +231,16 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
               token: insertTokens.get(target)?.token,
               base64,
               count,
-              ...(afterSlideId ? { afterSlideId } : {}),
+              ...(afterSlideId !== undefined && { afterSlideId }),
             });
+          },
+          async remove(ids, read) {
+            const { token } = await call<{ token: string }>('remove', {
+              documentId: slideTokens.get(read)?.documentId,
+              ids,
+            });
+            return async () =>
+              (await call<{ ids: Record<string, string> }>('restore', { token })).ids;
           },
           async create(base64) {
             await call('create', { base64 });

@@ -89,6 +89,8 @@ export function boxPresentation(access: PresentationAccess): PresentationAccess 
   type SameDocument = NonNullable<PresentationAccess['sameDocument']>;
   type Details = NonNullable<PresentationAccess['details']>;
   type Focus = NonNullable<PresentationAccess['focus']>;
+  type Remove = NonNullable<PresentationAccess['remove']>;
+  type Complete = NonNullable<PresentationAccess['complete']>;
   return {
     capabilities: access.capabilities,
     read: (...args) => worded('send', () => access.read(...args)),
@@ -106,6 +108,12 @@ export function boxPresentation(access: PresentationAccess): PresentationAccess 
       details: (...args: Parameters<Details>) => access.details!(...args),
     }),
     ...(access.focus && { focus: (...args: Parameters<Focus>) => access.focus!(...args) }),
-    ...(access.remove && { remove: (ids: string[]) => access.remove!(ids) }),
+    ...(access.remove && {
+      remove: (...args: Parameters<Remove>) => access.remove!(...args),
+    }),
+    ...(access.overview && { overview: () => worded('send', () => access.overview!()) }),
+    ...(access.complete && {
+      complete: (...args: Parameters<Complete>) => worded('send', () => access.complete!(...args)),
+    }),
   };
 }

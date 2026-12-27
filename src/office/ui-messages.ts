@@ -284,4 +284,33 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'In System Settings > Privacy & Security > Automation, allow the workbench to control the target Office app.',
   'Office 未完成操作。请检查当前文档、选区及编辑权限。':
     'Office did not finish the operation. Check the document, selection and editing permissions.',
+  'PowerPoint 没有交出可以留底的页面，没有删除。':
+    'PowerPoint gave no copy of the slides to keep, so none were deleted.',
+  '没有删除全部页面。请在 PowerPoint 中撤销后再试。':
+    'Not all slides were deleted. Undo in PowerPoint and try again.',
+  '无法读取留底的页面。可以用 PowerPoint 的撤销。':
+    'The kept copy of the slides could not be read. Use Undo in PowerPoint.',
+  '可能只放回了部分页面，请检查后再试。':
+    'Some slides may not be back. Check the presentation before trying again.',
+  '这些页面已经放回，或留底已经清除。可以用 PowerPoint 的撤销。':
+    'These slides are back already, or their copy is gone. Use Undo in PowerPoint.',
+  '要删除的页面无效。': 'Choose slides of the open presentation to delete.',
+  '要读取的页面无效。': 'Choose slides of the open presentation to read.',
+  '使用 PPTX 工作副本处理此页面操作。': 'Use a PPTX working copy for this slide action.',
+  '在 PPTX 工作副本中使用此操作。': 'Use a PPTX working copy for this action.',
+  '请在 PPTX 工作副本中使用此背景。': 'Use this background in a PPTX working copy.',
+  '请在 PPTX 工作副本中应用此背景。': 'Apply this background in a PPTX working copy.',
+  '请在 PPTX 工作副本中处理模板或图片背景。':
+    'Use a PPTX working copy for template or picture backgrounds.',
+  '请通过 PPTX 工作副本处理图片或模板背景。':
+    'Use a PPTX working copy for picture or template backgrounds.',
+  '参考页不在选区内。': 'The slide to copy from is not among the selected ones.',
+  '目标页不在选区内。': 'The slide to change is not among the selected ones.',
+  '插入位置与预览不一致。': 'The insertion point is not the one in the preview.',
+  '当前稿过大，请通过文件选择器打开 PPTX 工作副本。':
+    'This presentation is too large. Open the PPTX as a working copy from the file picker.',
+  '无法读取当前文件，请通过文件选择器打开 PPTX。':
+    'The open file could not be read. Open the PPTX from the file picker.',
+  '请先在 PowerPoint 中将当前演示稿保存为本地 PPTX，再读取工作副本。':
+    'Save this presentation in PowerPoint as a PPTX on this computer first, then read the working copy.',
 };
