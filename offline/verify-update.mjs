@@ -218,7 +218,7 @@ async function onMac() {
       'the new window to take over',
       120,
     );
-    assert.match(next.text, /--updated/);
+    assert.match(next.text, /--office=(?:word|excel) --office=(?:word|excel)$/);
     assert.equal(await versionOf(windowApp), version);
     const look = await buildWindowCheck(join(work, 'window-check'));
     const count = async () => Number((await execute(look, ['--windows', next.pid])).stdout);
@@ -245,7 +245,10 @@ async function onMac() {
     const log = await execute('/usr/bin/log', told, { maxBuffer: 1e8 }).catch(() => ({
       stdout: '',
     }));
-    const lines = log.stdout.split('\n').slice(-90);
+    const lines = log.stdout
+      .split('\n')
+      .filter((line) => !/runningboard/.test(line))
+      .slice(-90);
     console.error(lines.map((line) => line.slice(0, 400)).join('\n'));
     for (const file of [join(updates, 'update.log'), join(local, 'logs/service-error.log')])
       console.error(await readFile(file, 'utf8').catch(() => `No ${file}.`));

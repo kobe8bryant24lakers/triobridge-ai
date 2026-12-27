@@ -2,7 +2,7 @@ import AppKit
 
 Workbench.prepare()
 let hosts = Workbench.hosts(in: CommandLine.arguments)
-guard Handover.isFirst(waiting: CommandLine.arguments.contains(Handover.update) ? 20 : 0) else {
+guard Handover.isFirst() else {
     if hosts.isEmpty { Handover.passOn(nil) }
     hosts.forEach { Handover.passOn($0) }
     exit(0)

@@ -6,24 +6,16 @@ enum Handover {
     private static let identifier = Bundle.main.bundleIdentifier ?? "ai.triobridge.workbench"
     private static let asked = Notification.Name(identifier + ".open")
     private static let answered = Notification.Name(identifier + ".opened")
-    /// The argument of a start that takes over from a version that was just replaced.
-    static let update = "--updated"
 
-    /// Whether this start is the first. It then holds the lock for as long as it runs. After an
-    /// update the version before is still closing, and this waits for it.
-    static func isFirst(waiting seconds: TimeInterval) -> Bool {
+    /// Whether this start is the first. It then holds the lock for as long as it runs.
+    static func isFirst() -> Bool {
         let folder = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/TrioBridge AI")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let lock = Darwin.open(
             folder.appendingPathComponent(identifier + ".lock").path, O_CREAT | O_RDWR | O_CLOEXEC,
             0o600)
-        let end = Date().addingTimeInterval(seconds)
-        while lock >= 0, flock(lock, LOCK_EX | LOCK_NB) != 0 {
-            guard Date() < end else { return false }
-            usleep(100_000)
-        }
-        return true
+        return lock < 0 || flock(lock, LOCK_EX | LOCK_NB) == 0
     }
 
     /// Asks until the first start answers: it may be starting itself.
@@ -120,15 +112,26 @@ final class Workbench: NSObject, NSApplicationDelegate {
         page.open()
     }
 
-    /// After an update: opens the version that is on the disk now, with the same windows, and ends.
+    /// After an update: ends, and has the version that is on the disk now opened with the same
+    /// windows. What waits for the end gets a process group of its own from `set -m`, or it would
+    /// end with this program.
     private func restart() {
-        let settings = NSWorkspace.OpenConfiguration()
-        settings.createsNewApplicationInstance = true
-        settings.arguments = [Handover.update] + windows.keys.map { "--office=" + $0 }
-        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: settings) { _, error in
-            if let error { NSLog("The new version could not be opened: %@", "\(error)") }
-            DispatchQueue.main.async { NSApplication.shared.terminate(nil) }
-        }
+        let again = """
+            set -m
+            {
+              while /bin/kill -0 "$1"; do /bin/sleep 0.1; done
+              shift
+              for i in 1 2 3 4 5; do /usr/bin/open -n "$0" --args "$@" && break; /bin/sleep 1; done
+            } </dev/null >/dev/null 2>&1 &
+            """
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments =
+            ["-c", again, Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+            + windows.keys.map { "--office=" + $0 }
+        try? shell.run()
+        shell.waitUntilExit()
+        NSApplication.shared.terminate(nil)
     }
 
     /// Started by itself, as from Finder, it asks which Office app it is for.
