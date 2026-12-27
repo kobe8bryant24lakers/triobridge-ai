@@ -1,0 +1,84 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import type { DeckChange, NewSlides } from '../src/agent/deck/changes';
+import { changeLines, phaseLabel, valuesOf } from '../src/agent/deck/wording';
+import { setUiLanguage } from '../src/i18n';
+import { deckOf, shape, title } from './helpers/deck';
+
+afterEach(() => setUiLanguage('zh-CN'));
+const before = deckOf([
+  [title('One'), shape('3', { text: 'Revenue rose' })],
+  [title('Two'), shape('3', { text: 'Costs fell' })],
+  [title('Three')],
+]);
+const made = {
+  slides: [{ title: 'Risks', layout: 'process', notes: '', sources: [] }],
+} as unknown as NewSlides;
+const edit = (id: string, slideId: string, shapeId: string, more: object): DeckChange => ({
+  id,
+  kind: 'edit',
+  patch: { slideId, shapeId, ...more },
+});
+const lines = (changes: DeckChange[]) => changeLines(changes, before).map(({ text }) => text);
+
+describe('changes in words', () => {
+  it('has one line for each slide that is changed, and one for each slide made or moved', () => {
+    const changes: DeckChange[] = [
+      edit('1', 's1', '3', { text: 'Up' }),
+      edit('2', 's1', '2', { text: 'First', fontSize: 30 }),
+      edit('3', 's2', '3', { fontColor: '#2447A8' }),
+      { id: '4', kind: 'background', slideId: 's2', fill: { kind: 'solid', color: '#FFFFFF' } },
+      { id: '5', kind: 'rebuild', slideIds: ['s3'], keep: false, made },
+      { id: '6', kind: 'add', afterId: 's2', made },
+      { id: '7', kind: 'add', made },
+      { id: '8', kind: 'delete', slideIds: ['s1', 's2'] },
+      { id: '9', kind: 'move', slideIds: ['s3'], afterId: 's1' },
+    ];
+    expect(lines(changes)).toEqual([
+      '第 1 页：2 个对象的文字、字号',
+      '第 2 页：1 个对象的文字颜色，页面背景',
+      '第 3 页：换成新版式',
+      '第 2 页后新增 1 页',
+      '最前面新增 1 页',
+      '删除第 1、2 页',
+      '第 3 页移到第 1 页后',
+    ]);
+    expect(changeLines(changes, before)[0].ids).toEqual(['1', '2']);
+    setUiLanguage('en');
+    expect(lines(changes)).toEqual([
+      'Slide 1: text and font size of 2 objects',
+      'Slide 2: text color of 1 object, and the background',
+      'Slide 3: a new layout',
+      '1 new slide after slide 2',
+      '1 new slide at the front',
+      'Slides 1 and 2 deleted',
+      'Slide 3 moved after slide 1',
+    ]);
+  });
+
+  it('shows what each value was and becomes', () => {
+    const [line] = changeLines([edit('1', 's1', '3', { text: 'Up', fontSize: 24 })], before);
+    expect(valuesOf(line, before)).toEqual([
+      {
+        id: '1',
+        object: 'Revenue rose',
+        values: [
+          { key: 'text', from: 'Revenue rose', to: 'Up' },
+          { key: 'fontSize', from: 18, to: 24 },
+        ],
+      },
+    ]);
+  });
+
+  it('says what is happening meanwhile', () => {
+    const at = (phase: string, change?: DeckChange) =>
+      phaseLabel({ phase, change } as never, before);
+    expect(at('reading')).toBe('正在读取演示稿');
+    expect(at('thinking')).toBe('正在思考怎么做');
+    expect(at('changing')).toBe('正在修改');
+    expect(at('changing', { id: '5', kind: 'rebuild', slideIds: ['s3'], keep: false, made })).toBe(
+      '正在重做第 3 页',
+    );
+    setUiLanguage('en');
+    expect(at('checking')).toBe('Checking the result');
+  });
+});

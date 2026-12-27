@@ -1,0 +1,180 @@
+import { t } from '../../i18n';
+import { askedOf, shapeOf } from '../../presentation/apply-check';
+import { originalValue, PATCH_LABELS } from '../../presentation/editing';
+import type { PresentationSnapshot } from '../../presentation/types';
+import type { DeckChange, NewSlides } from './changes';
+import type { TurnState } from './turn';
+
+/** 1、2 和 3, or 1, 2 and 3. */
+function listed(words: (string | number)[]): string {
+  const all = words.map(String);
+  const last = all.pop() ?? '';
+  return all.length ? all.join(t('、', ', ')) + t('、', ' and ') + last : last;
+}
+const pages = (numbers: number[]) =>
+  t(`第 ${listed(numbers)} 页`, `Slide${numbers.length > 1 ? 's' : ''} ${listed(numbers)}`);
+const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** One line of what a turn does: a slide's edits together, or a slide made, moved or deleted. */
+export interface ChangeLine {
+  /** The changes it stands for. */
+  ids: string[];
+  text: string;
+  /** The slide to go to: one that is there before the change. */
+  slideId?: string;
+  /** New slides, to be shown as pictures. */
+  made?: NewSlides;
+  edits: Extract<DeckChange, { kind: 'edit' }>[];
+}
+
+export function changeLines(changes: DeckChange[], before: PresentationSnapshot): ChangeLine[] {
+  const at = (id: string) => before.slides.findIndex((slide) => slide.id === id) + 1;
+  const lines: ChangeLine[] = [];
+  const edited = [
+    ...new Set(
+      changes.flatMap((one) =>
+        one.kind === 'edit' ? [one.patch.slideId] : one.kind === 'background' ? [one.slideId] : [],
+      ),
+    ),
+  ].sort((a, b) => at(a) - at(b));
+  for (const slideId of edited) {
+    const edits = changes.filter(
+      (one): one is ChangeLine['edits'][number] =>
+        one.kind === 'edit' && one.patch.slideId === slideId,
+    );
+    const fill = changes.find((one) => one.kind === 'background' && one.slideId === slideId);
+    const keys = new Set(edits.flatMap(({ patch }) => askedOf(patch).map(([key]) => key)));
+    const labels = Object.keys(PATCH_LABELS).filter((key) => keys.has(key));
+    // Four places at once read as one.
+    const places = ['left', 'top', 'width', 'height'].filter((key) => keys.has(key));
+    const named = [
+      ...labels.filter((key) => !places.includes(key)).map((key) => PATCH_LABELS[key]),
+      ...(places.length ? [t('位置和大小', 'Position and size')] : []),
+    ];
+    const objects = edits.length;
+    const what = [
+      objects
+        ? t(
+            `${objects} 个对象的${listed(named)}`,
+            `${listed(named.map(lower))} of ${objects} object${objects > 1 ? 's' : ''}`,
+          )
+        : '',
+      fill ? (objects ? t('页面背景', 'and the background') : t('页面背景', 'the background')) : '',
+    ]
+      .filter(Boolean)
+      .join(t('，', ', '));
+    lines.push({
+      ids: [...edits.map(({ id }) => id), ...(fill ? [fill.id] : [])],
+      text: `${pages([at(slideId)])}${t('：', ': ')}${what}`,
+      slideId,
+      edits,
+    });
+  }
+  for (const change of changes) {
+    const line = { ids: [change.id], edits: [] };
+    if (change.kind === 'rebuild') {
+      const { slides } = change.made;
+      const numbers = change.slideIds.map(at);
+      const more = slides.length > numbers.length;
+      lines.push({
+        ...line,
+        text: change.keep
+          ? `${pages(numbers)}${t(`：新版式放在后面，原页保留`, `: a new layout after it; the original stays`)}`
+          : `${pages(numbers)}${t('：', ': ')}${
+              more || slides.length < numbers.length
+                ? t(`换成 ${slides.length} 页新版式`, `${slides.length} slides with new layouts`)
+                : t('换成新版式', slides.length > 1 ? 'new layouts' : 'a new layout')
+            }`,
+        slideId: change.slideIds[0],
+        made: change.made,
+      });
+    }
+    if (change.kind === 'add') {
+      const n = change.made.slides.length;
+      lines.push({
+        ...line,
+        text: change.afterId
+          ? t(
+              `第 ${at(change.afterId)} 页后新增 ${n} 页`,
+              `${n} new slide${n > 1 ? 's' : ''} after slide ${at(change.afterId)}`,
+            )
+          : before.slides.length
+            ? t(`最前面新增 ${n} 页`, `${n} new slide${n > 1 ? 's' : ''} at the front`)
+            : t(`新增 ${n} 页`, `${n} new slide${n > 1 ? 's' : ''}`),
+        slideId: change.afterId,
+        made: change.made,
+      });
+    }
+    if (change.kind === 'delete')
+      lines.push({
+        ...line,
+        text: t(
+          `删除${pages(change.slideIds.map(at))}`.replace(/ ?页$/, ' 页'),
+          `${pages(change.slideIds.map(at))} deleted`,
+        ),
+      });
+    if (change.kind === 'move')
+      lines.push({
+        ...line,
+        text: `${pages(change.slideIds.map(at))}${
+          change.afterId
+            ? t(`移到第 ${at(change.afterId)} 页后`, ` moved after slide ${at(change.afterId)}`)
+            : t('移到最前面', ' moved to the front')
+        }`,
+        slideId: change.slideIds[0],
+      });
+  }
+  return lines;
+}
+
+/** What each object of a line had, and gets. */
+export function valuesOf(line: ChangeLine, before: PresentationSnapshot) {
+  return line.edits.map(({ id, patch }) => {
+    const shape = shapeOf(before, patch);
+    const words = shape?.text?.replace(/\s+/g, ' ').trim();
+    return {
+      id,
+      object: words ? (words.length > 32 ? `${words.slice(0, 32)}…` : words) : (shape?.name ?? ''),
+      values: askedOf(patch).map(([key, to]) => ({
+        key,
+        from: shape && originalValue(shape, key),
+        to,
+      })),
+    };
+  });
+}
+
+/** What a turn is doing right now. */
+export function phaseLabel(
+  { phase, change }: Pick<TurnState, 'phase' | 'change'>,
+  before?: PresentationSnapshot,
+): string {
+  const at = (ids: string[]) =>
+    ids.map((id) => (before?.slides.findIndex((slide) => slide.id === id) ?? -1) + 1);
+  switch (phase) {
+    case 'reading':
+      return t('正在读取演示稿', 'Reading the deck');
+    case 'planning':
+      return t('正在规划页面', 'Planning the slides');
+    case 'building':
+      return t('正在写每一页', 'Writing the slides');
+    case 'checking':
+      return t('正在检查结果', 'Checking the result');
+    case 'changing':
+      if (change?.kind === 'rebuild')
+        return t(
+          `正在重做${pages(at(change.slideIds))}`.replace(/ ?页$/, ' 页'),
+          `Rebuilding ${lower(pages(at(change.slideIds)))}`,
+        );
+      if (change?.kind === 'add')
+        return t(
+          `正在插入 ${change.made.slides.length} 页`,
+          `Adding ${change.made.slides.length} slide${change.made.slides.length > 1 ? 's' : ''}`,
+        );
+      if (change?.kind === 'delete') return t('正在删除页面', 'Deleting slides');
+      if (change?.kind === 'move') return t('正在移动页面', 'Moving slides');
+      return t('正在修改', 'Making the changes');
+    default:
+      return t('正在思考怎么做', 'Working out what to do');
+  }
+}
