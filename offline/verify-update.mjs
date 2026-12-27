@@ -82,6 +82,9 @@ const versionOf = async (app) =>
 
 async function onMac() {
   const { getOrCreateLocalCapability } = await import('../scripts/local-capability.mjs');
+  const { initializeInstallation, installedRoot } =
+    await import('../scripts/local-install-files.mjs');
+  const { platformDriver } = await import('../scripts/local-install-platform.mjs');
   const { sharedModelsDirectory } = await import('../scripts/shared-model-store.mjs');
   const { buildWindowCheck } = await import('./mac/window-driver.mjs');
   const folder = join(work, 'update-check');
@@ -91,16 +94,23 @@ async function onMac() {
     const { stdout } = await execute('/bin/bash', [join(folder, 'bundle', file)], { cwd: '/' });
     return stdout;
   };
-  // Trusting the pane's certificate asks the person. Nobody is here to answer.
-  const right = 'com.apple.trust-settings.user';
-  await execute('/usr/bin/sudo', ['security', 'authorizationdb', 'write', right, 'allow']);
+  // macOS asks the person before it trusts the pane's certificate, and nobody is here to answer.
+  // The installer uses a certificate that is there and trusted already, so this makes one.
+  const local = installedRoot();
+  const { id } = await initializeInstallation(local);
+  await platformDriver(local).generateCertificate(join(local, 'certificates'), id);
+  const sudo = (...words) => execute('/usr/bin/sudo', ['/usr/bin/security', ...words]);
+  await sudo('authorizationdb', 'write', 'com.apple.trust-settings.admin', 'allow');
+  const trust = ['-d', '-r', 'trustRoot', '-p', 'ssl', '-s', 'localhost'];
+  const keychain = ['-k', '/Library/Keychains/System.keychain'];
+  await sudo('add-trusted-cert', ...trust, ...keychain, join(local, 'certificates/server.crt'));
   const support = join(homedir(), 'Library/Application Support/TrioBridge AI');
   const updates = join(support, 'updates');
   const bundle = join(homedir(), 'Applications/TrioBridge AI.app');
   const windowApp = join(bundle, 'Contents/Resources/app');
   const active = async () =>
-    JSON.parse(await readFile(join(support, 'local-app/installation.json'), 'utf8')).active;
-  const paneApp = async () => join(support, 'local-app/versions', await active(), 'app');
+    JSON.parse(await readFile(join(local, 'installation.json'), 'utf8')).active;
+  const paneApp = async () => join(local, 'versions', await active(), 'app');
   const ageWindow = async () => {
     await age(windowApp, 'shared');
     await execute('/usr/bin/codesign', ['--force', '--sign', '-', bundle]);
@@ -115,7 +125,7 @@ async function onMac() {
     await ageWindow();
     const service = `gui/${process.getuid()}/ai.triobridge.local-service`;
     await execute('/bin/launchctl', ['kickstart', '-k', service]);
-    const ca = await readFile(join(support, 'local-app/certificates/server.crt'));
+    const ca = await readFile(join(local, 'certificates/server.crt'));
     const token = await getOrCreateLocalCapability(sharedModelsDirectory());
     const ask = (action) =>
       new Promise((done, fail) => {
@@ -212,7 +222,7 @@ async function onMac() {
     console.error(
       await readFile(join(updates, 'update.log'), 'utf8').catch(() => 'No update.log.'),
     );
-    const log = join(support, 'local-app/logs/service-error.log');
+    const log = join(local, 'logs/service-error.log');
     console.error(await readFile(log, 'utf8').catch(() => ''));
     throw error;
   } finally {
@@ -220,8 +230,7 @@ async function onMac() {
     await command('Disable-Embedded-Taskpane.command').catch(console.error);
     await command('Uninstall.command').catch(console.error);
   }
-  for (const path of [bundle, updates, join(support, 'local-app')])
-    assert.ok(await gone(path), path);
+  for (const path of [bundle, updates, local]) assert.ok(await gone(path), path);
 }
 
 async function onWindows() {
