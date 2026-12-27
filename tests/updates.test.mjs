@@ -1,7 +1,17 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, utimes, writeFile } from 'node:fs/promises';
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rename,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -166,6 +176,46 @@ test('stays quiet without a connection, and says why when asked', async () => {
   files['update.json'] = signed(release()).text.replace('0.21.0', '9.9.9');
   await assert.rejects(app.check(), { code: 'untrusted' });
   assert.equal((await app.state()).available, false);
+});
+
+// A window looks when it opens, and someone may ask at that moment, or in a second window. Windows
+// doesn't let two of them put the note in place at once.
+test('looks once for all who ask at the same time', async () => {
+  const app = updates();
+  const [state, first, second] = await Promise.all([app.state(), app.check(), app.check()]);
+  for (const one of [state, first, second]) assert.equal(one.available, true);
+  assert.deepEqual(asked.sort(), ['update.json', 'update.json.sig']);
+});
+
+test('finds the newer version even when what it found can’t be noted at once, or at all', async () => {
+  const refused = (code) => Object.assign(new Error(code), { code });
+  let tries = 0;
+  const app = updates({
+    replace: async (from, to) => {
+      if (++tries < 4) throw refused(['EPERM', 'EACCES', 'EBUSY'][tries - 1]);
+      await rename(from, to);
+    },
+  });
+  assert.equal((await app.check()).available, true);
+  assert.equal(tries, 4);
+  assert.equal((await updates({ now: () => Date.now() + 1000 }).state()).available, true);
+  assert.equal(asked.length, 2, 'It was noted, so nobody has to look again.');
+  const never = updates({ replace: async () => Promise.reject(refused('EROFS')) });
+  assert.equal((await never.check()).available, true);
+  assert.deepEqual(await readdir(directory), ['updates.json'], 'No half-written note stays.');
+});
+
+test('keeps being told not to look, while it is looking', async () => {
+  let answer;
+  const text = files['update.json'];
+  files['update.json'] = (res) => (answer = () => res.end(text));
+  const app = updates();
+  const looking = app.check();
+  while (!answer) await new Promise((resolve) => setTimeout(resolve, 5));
+  await app.setDaily(false);
+  answer();
+  assert.equal((await looking).daily, false);
+  assert.equal((await app.state()).daily, false);
 });
 
 test('downloads the package, checks it and hands it to its own installer', async () => {

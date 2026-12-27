@@ -90,9 +90,12 @@ export function createUpdates({
   base = RELEASES,
   fetcher = fetch,
   now = Date.now,
+  replace = rename,
 }) {
   const file = `TrioBridge-AI-${target}.zip`;
   let installing;
+  /** The look at the releases that is under way, for all who ask meanwhile. */
+  let looking;
   /** Why the last install didn't work. */
   let failure;
 
@@ -141,7 +144,15 @@ export function createUpdates({
     const temporary = join(directory, `.${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, JSON.stringify(note), { mode: 0o600, flag: 'wx' });
-      await rename(temporary, join(directory, NOTE));
+      // Windows refuses while another window reads the note or puts its own in place.
+      for (let tries = 1; ; tries++)
+        try {
+          await replace(temporary, join(directory, NOTE));
+          break;
+        } catch (error) {
+          if (tries > 20 || !['EPERM', 'EACCES', 'EBUSY'].includes(error.code)) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 50));
+        }
     } finally {
       await rm(temporary, { force: true });
     }
@@ -162,7 +173,11 @@ export function createUpdates({
     };
   }
 
-  async function look(note) {
+  function look(note) {
+    looking ??= findRelease(note).finally(() => (looking = undefined));
+    return looking;
+  }
+  async function findRelease(note) {
     const signal = AbortSignal.timeout(15_000);
     try {
       const [text, signature] = await Promise.all(
@@ -173,9 +188,12 @@ export function createUpdates({
         ),
       );
       const release = readRelease(text, signature, key);
-      const found = { daily: note.daily, checkedAt: now(), text, signature, release };
-      await keep(found);
-      await tidy();
+      // Whether to look daily may have been changed meanwhile.
+      const { daily } = await noted();
+      const found = { daily, checkedAt: now(), text, signature, release };
+      // Without a note it is found all the same, and looked for again the next time.
+      await keep(found).catch(() => {});
+      await tidy().catch(() => {});
       return found;
     } catch (error) {
       await keep({ ...note, triedAt: now() }).catch(() => {});
