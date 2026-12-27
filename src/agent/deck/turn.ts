@@ -1,0 +1,405 @@
+import { t } from '../../i18n';
+import { ModelError } from '../../core/model-client';
+import type { ChatMessage } from '../../core/types';
+import { askedOf } from '../../presentation/apply-check';
+import type {
+  MaterialContext,
+  PresentationAccess,
+  PresentationSnapshot,
+} from '../../presentation/types';
+import type { Applied, DeckEditor } from './apply';
+import { resolveChanges, type DeckAbilities, type DeckChange, type Resolved } from './changes';
+import { readDeck, type DeckRead } from './map';
+import {
+  correction,
+  deckMessages,
+  misread,
+  TOO_LONG,
+  type PastTurn,
+  type Progress,
+} from './prompt';
+import { afterChanges, lostFigures, reviewDeck, tellIssue } from './review';
+
+/** How often the model is asked for one request at most. */
+const MOST_ROUNDS = 12;
+/** How often an answer goes back to be corrected before what can be made of it is made. */
+const MOST_CORRECTIONS = 2;
+/** How often the result is put right after a look at it. */
+const MOST_REPAIRS = 2;
+
+/** Changes the person decides on, in Ask first. */
+export interface Proposal {
+  changes: DeckChange[];
+  before: PresentationSnapshot;
+}
+/** Changes that were made in one go. */
+export interface Round {
+  changes: DeckChange[];
+  before: PresentationSnapshot;
+  applied: Applied;
+}
+export interface TurnState {
+  phase: 'reading' | 'thinking' | 'changing' | 'checking' | 'waiting' | 'done';
+  /** While changing: the slide being made, moved or taken out. */
+  change?: DeckChange;
+  /** What was read: how many slides, and the numbers of the selected ones. */
+  deck?: { slides: number; selected: number[]; objects: number };
+  /** The model's words: the latest, and those of the parts before it. */
+  say: string;
+  earlier: string[];
+  rounds: Round[];
+  proposal?: Proposal;
+  /** A deck of its own, to be planned by the deck builder. */
+  builder?: { pages: number; brief: string };
+  /** What still doesn't look right after the changes. */
+  issues: { person: () => string }[];
+  /** The person turned the changes down. */
+  discarded?: boolean;
+  /** The turn's changes were taken back, but for some values changed since. */
+  undone?: { left: number };
+}
+export interface TurnOptions {
+  words: string;
+  /** Changes are made without asking. */
+  automatic: boolean;
+  turns: PastTurn[];
+  access: PresentationAccess;
+  editor: DeckEditor;
+  context: MaterialContext;
+  request: (messages: ChatMessage[], signal: AbortSignal) => Promise<string>;
+  onChange: (state: TurnState) => void;
+}
+interface Answer {
+  raw: string;
+  say: string;
+  changes: unknown;
+  read: number[];
+  more?: string;
+}
+
+/** Reads the model's answer. Plain words are an answer too; anything else unreadable is none. */
+function readAnswer(raw: string): Answer | undefined {
+  const [from, to] = [raw.indexOf('{'), raw.lastIndexOf('}')];
+  if (from < 0) return raw.trim() ? { raw, say: raw.trim(), changes: [], read: [] } : undefined;
+  try {
+    const value = JSON.parse(raw.slice(from, to + 1)) as Record<string, unknown>;
+    if (typeof value.say !== 'string' && !Array.isArray(value.changes)) return undefined;
+    const { say, changes, read, more } = value;
+    return {
+      raw,
+      say: typeof say === 'string' ? say.trim() : '',
+      changes,
+      read: Array.isArray(read) ? read.map(Number).filter(Number.isInteger) : [],
+      ...(typeof more === 'string' && more.trim()
+        ? { more: more.trim() }
+        : more === true && { more: 'the rest' }),
+    };
+  } catch {
+    return undefined;
+  }
+}
+
+/** A change in a few words for the model, which reads them in later requests. */
+function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
+  const at = (id: string) => slides.findIndex((slide) => slide.id === id) + 1;
+  const list = (ids: string[]) => `slide ${ids.map(at).join(', ')}`;
+  const made = (titles: { title: string }[]) => titles.map(({ title }) => `“${title}”`).join(', ');
+  switch (change.kind) {
+    case 'edit': {
+      const { slideId, shapeId } = change.patch;
+      return `slide ${at(slideId)} #${shapeId}: ${askedOf(change.patch)
+        .map(([key]) => key)
+        .join(', ')}`;
+    }
+    case 'background':
+      return `slide ${at(change.slideId)}: background`;
+    case 'rebuild':
+      return `${list(change.slideIds)} made again as ${made(change.made.slides)}`;
+    case 'add':
+      return `added ${made(change.made.slides)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'at the front'}`;
+    case 'delete':
+      return `deleted ${list(change.slideIds)}`;
+    case 'move':
+      return `moved ${list(change.slideIds)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}`;
+  }
+}
+
+/**
+ * One request of the conversation, from reading the deck to a look at the result. It asks the
+ * model as often as the task needs, and shows what it does through `onChange`.
+ */
+export class DeckTurn {
+  state: TurnState = { phase: 'reading', say: '', earlier: [], rounds: [], issues: [] };
+  private readonly options: TurnOptions;
+  private readonly can: DeckAbilities;
+  /** The deck when the request was sent, and as it is now. */
+  private first?: DeckRead;
+  private read?: DeckRead;
+  private asked = 0;
+  private corrections = 0;
+  private repairs = 0;
+  private figuresAsked = false;
+  /** An answer that went back, and why. It is over once something is applied. */
+  private extra: ChatMessage[] = [];
+  private progress?: Progress;
+  private wanted: number[] = [];
+  /** What the person left out of a proposal. */
+  private leftOut: string[] = [];
+  private more?: string;
+
+  constructor(options: TurnOptions) {
+    this.options = options;
+    const { capabilities, remove } = options.access;
+    this.can = {
+      insert: capabilities.insert,
+      remove: Boolean(remove),
+      reorder: capabilities.reorder,
+      backgrounds: Boolean(capabilities.backgrounds),
+    };
+  }
+
+  private set(next: Partial<TurnState>) {
+    this.state = { ...this.state, ...next };
+    this.options.onChange(this.state);
+  }
+
+  /** Reads the deck and does what is asked, or proposes it. It rejects when it is stopped. */
+  async run(signal: AbortSignal): Promise<void> {
+    this.set({ phase: 'reading' });
+    const read = await readDeck(this.options.access);
+    check(signal);
+    this.first = this.read = read;
+    const { slides } = read.snapshot;
+    this.set({
+      deck: {
+        slides: slides.length,
+        selected: read.selectedSlides.map((id) => slides.findIndex((one) => one.id === id) + 1),
+        objects: read.selectedObjects.length,
+      },
+    });
+    await this.goOn(signal);
+  }
+
+  private async goOn(signal: AbortSignal): Promise<void> {
+    while (this.asked < MOST_ROUNDS) {
+      const answer = await this.ask(signal);
+      const { context } = this.options;
+      const resolved = resolveChanges(answer.changes, this.read!, { context, can: this.can });
+      if (resolved.deck) {
+        this.speak(answer.say);
+        this.set({ builder: resolved.deck });
+        break;
+      }
+      const problems = this.foreseen(resolved);
+      if (problems.length && this.corrections < MOST_CORRECTIONS) {
+        this.corrections++;
+        this.extra = [...this.extra, ...correction(answer.raw, problems)];
+        continue;
+      }
+      this.speak(answer.say);
+      this.extra = [];
+      this.corrections = 0;
+      this.more = answer.more;
+      this.wanted = answer.read;
+      const { changes } = resolved;
+      if (changes.length && !this.options.automatic) {
+        this.set({ phase: 'waiting', proposal: { changes, before: this.read!.snapshot } });
+        return;
+      }
+      if (changes.length) await this.carryOut(changes, signal);
+      if (!this.hasMore(Boolean(changes.length))) break;
+    }
+    this.set({ phase: 'done', change: undefined });
+  }
+
+  /** Whether to ask again, and with what. */
+  private hasMore(changed: boolean): boolean {
+    const { snapshot } = this.read!;
+    const problems = changed ? this.seen().map((issue) => tellIssue(issue, snapshot).model) : [];
+    const repair = problems.length > 0 && this.repairs < MOST_REPAIRS;
+    if (repair && !this.more) this.repairs++;
+    const done = this.state.rounds.flatMap(({ changes, before }) =>
+      changes.map((change) => noted(change, before)),
+    );
+    this.progress = {
+      done: [...done, ...this.leftOut.map((one) => `left out by the person: ${one}`)],
+      next: this.more,
+      problems,
+    };
+    return Boolean(this.more) || repair || this.wanted.length > 0;
+  }
+
+  private speak(say: string) {
+    const { say: before, earlier, rounds } = this.state;
+    if (!say) return;
+    this.set({
+      say,
+      ...(before && before !== say && rounds.length && { earlier: [...earlier, before] }),
+    });
+  }
+
+  private async ask(signal: AbortSignal): Promise<Answer> {
+    const { words, context, automatic, turns, request } = this.options;
+    for (let misses = 0; ; misses++) {
+      check(signal);
+      this.set({ phase: 'thinking', change: undefined });
+      this.asked++;
+      const messages = deckMessages({
+        words,
+        read: this.read!,
+        context,
+        can: this.can,
+        automatic,
+        turns,
+        progress: this.progress,
+        wanted: this.wanted,
+      });
+      let raw: string;
+      try {
+        raw = await request([...messages, ...this.extra], signal);
+      } catch (error) {
+        if (!(error instanceof ModelError) || error.cut === undefined || misses >= 2) throw error;
+        this.extra = [
+          ...this.extra,
+          { role: 'assistant', content: '…' },
+          { role: 'user', content: TOO_LONG },
+        ];
+        continue;
+      }
+      check(signal);
+      const answer = readAnswer(raw);
+      if (answer) return answer;
+      if (misses >= 2)
+        throw new Error(
+          t(
+            '模型的回答无法使用。请重试，或换一个模型。',
+            'The model’s answer can’t be used. Try again, or choose another model.',
+          ),
+        );
+      this.extra = [...this.extra, ...misread(raw)];
+    }
+  }
+
+  /** What is wrong with changes before any of them is made. */
+  private foreseen({ changes, refused }: Resolved): string[] {
+    const { snapshot } = this.read!;
+    const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
+    const replaced = new Set(
+      changes.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])),
+    );
+    const next = afterChanges(snapshot, changes);
+    const problems = [
+      ...refused,
+      ...reviewDeck(snapshot, next, edited(changes)).map((issue) => tellIssue(issue, next).model),
+    ];
+    // A slide that is asked to go takes its figures with it.
+    const without = (deck: PresentationSnapshot, ids: Set<string>) => ({
+      ...deck,
+      slides: deck.slides.filter(({ id }) => !ids.has(id)),
+    });
+    const written = changes.flatMap((one) =>
+      one.kind === 'add' || one.kind === 'rebuild'
+        ? [
+            JSON.stringify(one.made.slides),
+            JSON.stringify(
+              one.made.context.materials.map(({ id, tables }) => id === 'given' && tables),
+            ),
+          ]
+        : [],
+    );
+    const lost = this.figuresAsked
+      ? []
+      : lostFigures(
+          without(snapshot, gone),
+          without(without(next, gone), replaced),
+          written.join('\n'),
+        );
+    if (lost.length) {
+      this.figuresAsked = true;
+      problems.push(
+        `These figures would be gone from the deck: ${lost.join(', ')}. Put them back, unless the person asked for that.`,
+      );
+    }
+    return problems;
+  }
+
+  /** What is wrong on the slides changed so far, that wasn't when the request was sent. */
+  private seen() {
+    const changed = this.state.rounds.flatMap(({ changes }) => edited(changes));
+    return reviewDeck(this.first!.snapshot, this.read!.snapshot, changed);
+  }
+
+  private async carryOut(changes: DeckChange[], signal: AbortSignal) {
+    const before = this.read!;
+    this.set({ phase: 'changing', change: undefined });
+    const applied = await this.options.editor.apply(before, changes, {
+      signal,
+      progress: (_kind, change) => this.set({ phase: 'changing', change }),
+    });
+    this.read = applied.read;
+    this.set({
+      phase: 'checking',
+      change: undefined,
+      rounds: [...this.state.rounds, { changes, before: before.snapshot, applied }],
+    });
+    const { snapshot } = this.read;
+    this.set({ issues: this.seen().map((issue) => tellIssue(issue, snapshot)) });
+    if (applied.failed !== undefined) throw applied.failed;
+    if (applied.stopped) check(signal);
+  }
+
+  /** Applies what the person chose of a proposal, and goes on with what is left. */
+  async apply(ids: string[], signal: AbortSignal): Promise<void> {
+    const { proposal } = this.state;
+    if (!proposal) return;
+    const chosen = proposal.changes.filter(({ id }) => ids.includes(id));
+    if (!chosen.length) return this.discard();
+    this.leftOut.push(
+      ...proposal.changes
+        .filter((one) => !chosen.includes(one))
+        .map((one) => noted(one, proposal.before)),
+    );
+    // A connection that fails leaves the proposal there to be applied again.
+    await this.carryOut(chosen, signal);
+    this.set({ proposal: undefined });
+    if (this.hasMore(true)) await this.goOn(signal);
+    else this.set({ phase: 'done' });
+  }
+
+  /** Lets a proposal go. */
+  discard() {
+    this.set({ phase: 'done', proposal: undefined, discarded: true });
+  }
+
+  /** Takes back all that this request changed. */
+  async undo(): Promise<void> {
+    const steps = [...this.state.rounds].reverse().flatMap(({ applied }) => applied.undo);
+    this.set({ undone: await this.options.editor.undo(steps) });
+  }
+
+  /** This request as later ones know it. */
+  past(): PastTurn {
+    const { say, rounds, undone, builder } = this.state;
+    return {
+      words: this.options.words,
+      say,
+      done: [
+        ...rounds.flatMap(({ changes, before }) => changes.map((change) => noted(change, before))),
+        ...(builder ? [`a deck of ${builder.pages} slides went to the deck builder`] : []),
+      ],
+      ...(undone && { undone: true }),
+    };
+  }
+}
+
+/** The slides whose objects are changed, not made anew. */
+const edited = (changes: DeckChange[]): string[] => [
+  ...new Set(
+    changes.flatMap((one) =>
+      one.kind === 'edit' ? [one.patch.slideId] : one.kind === 'background' ? [one.slideId] : [],
+    ),
+  ),
+];
+function check(signal: AbortSignal) {
+  if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
+}

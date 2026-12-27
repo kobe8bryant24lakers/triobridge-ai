@@ -27,14 +27,14 @@ export interface Applied {
   undo: Undo[];
   /** It was stopped before all of it was done. */
   stopped?: boolean;
+  /** What kept the rest from being done. What was done before it can still be undone. */
+  failed?: unknown;
 }
 export interface ApplyOptions {
   signal?: AbortSignal;
   /** Says what is being done: changing slides, or a change that is one step of its own. */
   progress?: (kind: DeckChange['kind'], change?: DeckChange) => void;
 }
-
-const isEdit = (one: DeckChange) => one.kind === 'edit' || one.kind === 'background';
 
 /**
  * Makes changes and takes them back. One editor serves a whole conversation: slides that come
@@ -196,12 +196,19 @@ export function createDeckEditor(access: PresentationAccess) {
             undo.unshift(oldOrder(current.slideIds));
           });
       let stopped = false;
-      for (const step of steps) {
+      let failed: unknown;
+      for (const [i, step] of steps.entries()) {
         if (signal?.aborted) {
           stopped = true;
           break;
         }
-        await step();
+        try {
+          await step();
+        } catch (error) {
+          if (!i) throw error;
+          failed = error;
+          break;
+        }
       }
       return {
         read: await readDeck(access),
@@ -210,6 +217,7 @@ export function createDeckEditor(access: PresentationAccess) {
         made,
         undo,
         ...(stopped && { stopped }),
+        ...(failed !== undefined && { failed }),
       };
     },
     /** Takes back what a turn did. `left` counts what it had to leave as it is. */
@@ -221,4 +229,3 @@ export function createDeckEditor(access: PresentationAccess) {
   };
 }
 export type DeckEditor = ReturnType<typeof createDeckEditor>;
-export { isEdit };

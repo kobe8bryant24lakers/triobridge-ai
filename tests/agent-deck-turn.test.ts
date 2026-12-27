@@ -1,0 +1,270 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { ChatMessage } from '../src/core/types';
+import { ModelError } from '../src/core/model-client';
+import { createDeckEditor } from '../src/agent/deck/apply';
+import { DeckTurn, type TurnState } from '../src/agent/deck/turn';
+import type { PastTurn } from '../src/agent/deck/prompt';
+import { deckOf, shape, title } from './helpers/deck';
+import { fakeDeck, type FakeDeck } from './helpers/deck-access';
+
+vi.mock('../src/presentation/render', async (original) => ({
+  ...(await original<typeof import('../src/presentation/render')>()),
+  renderDeck: async () => 'base64',
+}));
+
+const slides = () => [
+  [title('One'), shape('3', { text: 'Revenue rose 12%' })],
+  [title('Two'), shape('3', { text: 'Costs fell' })],
+  [title('Three'), shape('3', { text: 'Open a store' })],
+];
+type Answer = object | string | Error | ((messages: ChatMessage[]) => object | string);
+
+/** Runs a turn against answers given one after the other. */
+async function run(
+  words: string,
+  answers: Answer[],
+  {
+    automatic = true,
+    deck = fakeDeck(deckOf(slides()), ['s2']),
+    turns = [] as PastTurn[],
+  }: { automatic?: boolean; deck?: FakeDeck; turns?: PastTurn[] } = {},
+) {
+  const asked: ChatMessage[][] = [];
+  const states: TurnState[] = [];
+  const queue = [...answers];
+  const turn = new DeckTurn({
+    words,
+    automatic,
+    turns,
+    access: deck,
+    editor: createDeckEditor(deck),
+    context: { materials: [], includeImages: false },
+    request: async (messages) => {
+      asked.push(structuredClone(messages));
+      const next = queue.shift();
+      if (!next) throw new Error('The model was asked once too often.');
+      if (next instanceof Error) throw next;
+      const answer = typeof next === 'function' ? next(messages) : next;
+      return typeof answer === 'string' ? answer : JSON.stringify(answer);
+    },
+    onChange: (state) => states.push(state),
+  });
+  await turn.run(new AbortController().signal);
+  const said = (i: number) => JSON.stringify(asked[i].slice(-1)[0].content);
+  return { turn, deck, asked, said, states, state: turn.state, left: queue.length };
+}
+const set = (slide: number, text: string) => ({ op: 'set', slide, object: '3', text });
+
+describe('a turn', () => {
+  it('answers a question from the deck and changes nothing', async () => {
+    const { state, asked, said, deck } = await run('What is this deck about?', [
+      { say: 'It is about **growth**: revenue rose 12% (slide 1).', changes: [] },
+    ]);
+    expect(state).toMatchObject({
+      phase: 'done',
+      say: 'It is about **growth**: revenue rose 12% (slide 1).',
+    });
+    expect(state.rounds).toEqual([]);
+    expect(asked[0][0]).toMatchObject({ role: 'system' });
+    expect(said(0)).toContain('What is this deck about?');
+    expect(said(0)).toContain('Revenue rose 12%');
+    expect(said(0)).toContain('slide 2');
+    expect(deck.log).toEqual([]);
+  });
+
+  it('in Auto-edit makes the changes at once, and they can be undone', async () => {
+    const { turn, state, deck } = await run('Shorter, please', [
+      { say: 'I shortened slide 2.', changes: [set(2, 'Costs down')] },
+    ]);
+    expect(deck.now.slides[1].shapes[1].text).toBe('Costs down');
+    expect(state).toMatchObject({ phase: 'done', say: 'I shortened slide 2.' });
+    expect(state.rounds).toHaveLength(1);
+    expect(state.proposal).toBeUndefined();
+    await turn.undo();
+    expect(deck.now.slides[1].shapes[1].text).toBe('Costs fell');
+    expect(turn.state.undone).toEqual({ left: 0 });
+  });
+
+  it('in Ask first waits, applies what is chosen, and only then goes on', async () => {
+    const { turn, deck, asked, left } = await run(
+      'Shorter, please',
+      [
+        {
+          say: 'I would shorten two slides.',
+          changes: [set(1, 'Up 12%'), set(2, 'Costs down')],
+          more: 'slide 3',
+        },
+        { say: 'Slide 3 as well.', changes: [set(3, 'New store')] },
+      ],
+      { automatic: false },
+    );
+    expect(turn.state.phase).toBe('waiting');
+    expect(turn.state.proposal?.changes).toHaveLength(2);
+    expect([deck.log, asked.length, left]).toEqual([[], 1, 1]);
+    await turn.apply([turn.state.proposal!.changes[1].id], new AbortController().signal);
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
+      'Revenue rose 12%',
+      'Costs down',
+      'Open a store',
+    ]);
+    // The next part waits again.
+    expect(turn.state).toMatchObject({ phase: 'waiting', say: 'Slide 3 as well.' });
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('left out by the person');
+    turn.discard();
+    expect(turn.state.phase).toBe('done');
+    expect(deck.log).toEqual(['edit 1']);
+  });
+
+  it('goes on by itself with a task that takes several answers', async () => {
+    const { state, said, deck } = await run('Shorten everything', [
+      {
+        say: 'First slides 1 and 2.',
+        changes: [set(1, 'Up 12%'), set(2, 'Costs down')],
+        more: 'slide 3',
+      },
+      { say: 'All three are shorter now.', changes: [set(3, 'New store')], more: false },
+    ]);
+    expect(said(1)).toContain('DONE SO FAR');
+    expect(said(1)).toContain('WHAT YOU SAID IS LEFT\\nslide 3');
+    expect(said(1)).toContain('Costs down');
+    expect(state.rounds).toHaveLength(2);
+    expect(state.say).toBe('All three are shorter now.');
+    expect(state.earlier).toEqual(['First slides 1 and 2.']);
+    expect(deck.now.slides[2].shapes[1].text).toBe('New store');
+  });
+
+  it('sends back what can’t be made, before anything is applied', async () => {
+    const { state, asked, deck } = await run('Bigger', [
+      {
+        say: 'Done.',
+        changes: [{ op: 'set', slide: 7, object: '3', size: 30 }, set(2, 'Costs down')],
+      },
+      { say: 'Done.', changes: [{ op: 'set', slide: 2, object: '3', size: 30 }] },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('there is no slide 7');
+    expect(deck.log).toEqual(['edit 1']);
+    expect(deck.now.slides[1].shapes[1]).toMatchObject({ text: 'Costs fell', font: { size: 30 } });
+    expect(state.phase).toBe('done');
+  });
+
+  it('asks once about figures that would go, and then does as told', async () => {
+    const change = { say: 'Without the number.', changes: [set(1, 'Revenue rose')] };
+    const { asked, deck } = await run('Drop the percentages', [change, change]);
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('12%');
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose');
+  });
+
+  it('looks at the result and puts it right', async () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    // PowerPoint grows the box, which then lies over the one below.
+    deck.now.slides[1].shapes.push(shape('4', { text: 'Next steps', top: 180 }));
+    deck.adjust = (patch) =>
+      patch.shapeId === '3' && patch.text ? { ...patch, height: 120 } : patch;
+    const { state, said } = await run(
+      'More detail',
+      [
+        { say: 'I added detail.', changes: [set(2, 'Costs fell in every store')] },
+        {
+          say: 'I also moved the box below.',
+          changes: [{ op: 'set', slide: 2, object: '4', y: 240 }],
+        },
+      ],
+      { deck },
+    );
+    expect(said(1)).toContain('SEEN AFTER YOUR CHANGES');
+    expect(said(1)).toContain('#3 lies over #4');
+    expect(state.issues).toEqual([]);
+    expect(deck.now.slides[1].shapes[2].top).toBe(240);
+  });
+
+  it('names what is still wrong when it can’t be put right', async () => {
+    const long = 'Costs fell in every store we have. '.repeat(20);
+    const { state } = await run('Much longer', [
+      { say: 'Longer.', changes: [set(2, long)] },
+      { say: 'Longer.', changes: [set(2, long)] },
+      { say: 'Longer.', changes: [set(2, long)] },
+      { say: 'That is as much as it takes.', changes: [] },
+    ]);
+    expect(state.issues.map(({ person }) => person())).toEqual([
+      expect.stringMatching(/^第 2 页“Costs fell in every stor…”的文字可能放不下$/),
+    ]);
+  });
+
+  it('understands an answer that isn’t quite what was asked for', async () => {
+    const fenced = await run('Hi', ['Here you go:\n```json\n{"say":"Hello!","changes":[]}\n```']);
+    expect(fenced.state.say).toBe('Hello!');
+    // Plain words are an answer, not an error.
+    const plain = await run('Hi', ['Hello there.']);
+    expect(plain.state).toMatchObject({ phase: 'done', say: 'Hello there.' });
+    const broken = await run('Hi', ['{"say": "I will', { say: 'Sorry. Hello!' }]);
+    expect(broken.asked).toHaveLength(2);
+    expect(broken.state.say).toBe('Sorry. Hello!');
+  });
+
+  it('asks for less at once after an answer that was cut off', async () => {
+    const cut = new ModelError('too long', 'response', undefined, false, '{"say":"');
+    const { state, said } = await run('Everything', [cut, { say: 'In parts.', changes: [] }]);
+    expect(said(1)).toContain('cut off');
+    expect(state.say).toBe('In parts.');
+  });
+
+  it('knows the conversation so far', async () => {
+    const turns = [
+      { words: 'Shorten slide 2', say: 'I shortened it.', done: ['slide 2: text of #3'] },
+      {
+        words: 'And the title in blue',
+        say: 'It is blue.',
+        done: ['slide 2: color of #2'],
+        undone: true,
+      },
+    ];
+    const { asked } = await run('And now slide 3 too', [{ say: 'OK', changes: [] }], { turns });
+    expect(asked[0].slice(1, 5).map(({ role }) => role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+    expect(asked[0][2].content).toContain('[Changes made: slide 2: text of #3]');
+    expect(asked[0][4].content).toContain('then undone by the person');
+  });
+
+  it('hands a whole deck over, and stops where it is told to', async () => {
+    const { state } = await run('A deck about our cafés, 12 slides', [
+      { say: 'I will plan 12 slides.', changes: [{ op: 'deck', pages: 12, brief: 'Our cafés' }] },
+    ]);
+    expect(state).toMatchObject({ phase: 'done', builder: { pages: 12, brief: 'Our cafés' } });
+  });
+
+  it('keeps what is done when it is stopped, and says what it did for the next turn', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const stop = new AbortController();
+    const answers = [{ say: 'First.', changes: [set(1, 'Up 12%')], more: 'the rest' }];
+    const turn = new DeckTurn({
+      words: 'Shorten everything',
+      automatic: true,
+      turns: [],
+      access: deck,
+      editor: createDeckEditor(deck),
+      context: { materials: [], includeImages: false },
+      request: async () => {
+        const next = answers.shift();
+        if (next) return JSON.stringify(next);
+        stop.abort();
+        throw new DOMException('Stopped', 'AbortError');
+      },
+      onChange: () => {},
+    });
+    await expect(turn.run(stop.signal)).rejects.toThrow();
+    expect(turn.state.rounds).toHaveLength(1);
+    expect(turn.past()).toEqual({
+      words: 'Shorten everything',
+      say: 'First.',
+      done: ['slide 1 #3: text'],
+    });
+    await turn.undo();
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
+    expect(turn.past().undone).toBe(true);
+  });
+});
