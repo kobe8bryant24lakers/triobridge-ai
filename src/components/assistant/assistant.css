@@ -653,6 +653,9 @@ textarea.assistant-paste {
   margin: 0 0 8px;
   font-size: 14px;
 }
+.deck-answer .deck-answer__proposal > .field-help {
+  margin-bottom: 10px;
+}
 .deck-answer__lines {
   display: grid;
   gap: 8px;

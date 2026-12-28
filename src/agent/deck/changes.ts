@@ -50,7 +50,8 @@ export type DeckChange = { id: string } & (
   | { kind: 'undo'; requests: number }
 );
 /** All that new slides say, in their notes, charts and tables too. */
-export function wordsOf({ slides, context, theme }: NewSlides): string {
+export function wordsOf(made: NewSlides): string {
+  const { slides } = made;
   const texts = slides.flatMap((slide) => [
     slide.title,
     slide.subtitle,
@@ -60,8 +61,15 @@ export function wordsOf({ slides, context, theme }: NewSlides): string {
     ...(slide.steps ?? []).flatMap(({ title, detail }) => [title, detail]),
     slide.notes,
   ]);
-  return [...texts, dataOf({ slides, context, theme })].filter(Boolean).join('\n');
+  const names = tablesOf(made).flatMap(({ headers, rows }) => [
+    ...headers,
+    ...rows.map(([one]) => one),
+  ]);
+  return [...texts, ...names, dataOf(made)].filter(Boolean).join('\n');
 }
+/** The charts' and tables' data that came with new slides. */
+const tablesOf = ({ context }: NewSlides) =>
+  context.materials.filter(({ id }) => id === 'given').flatMap(({ tables }) => tables);
 /** What a new slide states, besides its title, its headings and its data. */
 export const statementsOf = ({ subtitle, bullets, columns, metrics, steps }: DeckSlide): string[] =>
   [
@@ -71,11 +79,10 @@ export const statementsOf = ({ subtitle, bullets, columns, metrics, steps }: Dec
     ...(metrics ?? []).map(({ detail }) => detail),
     ...(steps ?? []).map(({ detail }) => detail),
   ].filter((one): one is string => Boolean(one));
-/** The data of their charts and tables that came with them. */
-export const dataOf = ({ context }: NewSlides): string =>
-  context.materials
-    .filter(({ id }) => id === 'given')
-    .flatMap(({ tables }) => tables.flatMap(({ headers, rows }) => [headers, ...rows].flat()))
+/** The values in their charts and tables: “Session 4” names a row, and isn't one of them. */
+export const dataOf = (made: NewSlides): string =>
+  tablesOf(made)
+    .flatMap(({ rows }) => rows.flatMap((row) => row.slice(1)))
     .filter((one) => one !== null)
     .join('\n');
 /** As much as the notes of a slide hold. */

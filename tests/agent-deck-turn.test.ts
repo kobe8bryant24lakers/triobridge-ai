@@ -1625,6 +1625,40 @@ describe('figures that come from nowhere', () => {
     ]);
   });
 
+  it('are values, not the names of rows and columns', async () => {
+    const chart = (names: string[]) => ({
+      say: 'Slide 1 has a chart now.',
+      changes: [
+        {
+          op: 'rebuild',
+          slides: [1],
+          as: [
+            {
+              title: 'Revenue rose 12%',
+              layout: 'chart',
+              chart: {
+                type: 'column',
+                categories: names,
+                series: [{ name: 'Growth in %', values: [12, 12] }],
+              },
+            },
+          ],
+        },
+      ],
+    });
+    const rounds = await run('Slide 1 as a chart', [chart(['Session 4', 'Session 5'])]);
+    expect(rounds.asked).toHaveLength(1);
+    expect(rounds.state.phase).toBe('done');
+    // A year that nobody has spoken of is asked about, but it isn't data that has to wait.
+    const years = chart(['2031', '2032']);
+    const { asked, state } = await run('Slide 1 as a chart', [years, years]);
+    expect(asked).toHaveLength(2);
+    expect([state.phase, state.unsure]).toEqual(['done', undefined]);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '请核对：2031、2032 在演示稿、资料和对话里都找不到。',
+    ]);
+  });
+
   it('wait for the person when they are in a chart, in Auto-edit too', async () => {
     const chart = (values: number[]) => ({
       say: 'Slide 1 has a chart now.',
