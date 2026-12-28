@@ -1,0 +1,113 @@
+# One chat for Excel that works on the whole workbook
+
+Step 3 of [the assistant for the whole file](2026-12-27-whole-file-assistant-design.md), after [PowerPoint](2026-12-27-powerpoint-chat-design.md). Chosen as the next step on 2026-12-28 ("Go").
+
+**Status: approved with the plan.** Merging and releasing wait for a word.
+
+## Acceptance
+
+1. In Excel there is nothing to choose before sending. The assistant sees every sheet and what is selected, and decides: answer, change cells, add columns, clean up, sort, summarize, format, make charts, tables and new sheets.
+2. The nine Excel requests of the comparison do what they say, or say in one sentence why they can't. They are a test in CI:
+   - Why am I getting an error in cell B145?
+   - Clean up this sheet: fix labels, remove duplicates and standardize the formatting.
+   - Compare trends across the three tabs.
+   - Build a formatted monthly budget with categories, totals, and charts.
+   - Update the table for a 5% price increase.
+   - 把这张表的日期格式统一，删除重复行
+   - 加一列毛利率，并画一张柱形图
+   - 把负数标成红色
+   - 按部门汇总，放到新工作表
+3. Later messages know the earlier ones and what was changed: "as a line chart", "only for 2026", "undo that".
+4. **Ask first** and **Auto-edit** work as in PowerPoint, with the same switch and the same stored choice.
+5. The thought process shows as it goes on.
+6. **Undo** takes back a whole request: values, formulas, looks, inserted and deleted rows and columns, a sort, tables, charts, rules and new sheets. Cells the person has changed since stay, and the answer says how many. What can't be brought back, such as a deleted sheet, waits for a click in Auto-edit too.
+7. After a change it looks at the result: new formula errors, references to nothing, texts where numbers should be. It puts right what it can and names the rest.
+8. **Figures in answers are worked out here, from all rows.** A model that adds up a hundred numbers in its head gets them wrong.
+9. Cells that an answer names can be clicked.
+10. Files can be attached in Excel too.
+11. It works in the pane and in the separate window, on Mac and Windows, with any chat model, without tool calling.
+12. It has run in real Excel for Mac before it is released.
+
+## A turn
+
+As in PowerPoint: read, ask the model, check its changes here, apply them at once or after a click, look at the result, and go on while there is something left, at most twelve times.
+
+### What is read
+
+- **Overview:** the sheets with their used ranges, tables, charts, frozen rows and filters, which ones are hidden or protected, the active sheet and the selection.
+- **Cells:** values, formulas and number formats of all sheets, up to 200,000 cells a request: first the active sheet and those the request names. Of a sheet that is too large the first 5,000 rows are read, and every row of a column that a change or a sum is about.
+
+### What the model sees
+
+Up to 60,000 characters:
+
+- Each sheet is cut into the blocks that stand on it, with the title, header, body and total rows told apart (`profile.ts`).
+- A block that is small enough is shown whole, with row numbers. Of a larger one: the header, the first and last rows, and for each column what all rows say of it: kind, range, sum, how many different values and the most common ones, the formula it is filled with.
+- **What looks wrong**, found here in all rows: errors with the cells they refer to, numbers and dates that are texts, labels that differ only in case, spaces or full-width forms, duplicate rows, empty rows, a number among formulas, several formats in one column. So "clean up this sheet" needs no reading of a thousand rows, and small models see what there is to do.
+- The cells that the request names, with the cells their formulas refer to.
+
+It can ask for more in `read`: ranges, or a calculation (`{"from":"Sales!A1:F900","by":["Region"],"show":["sum Revenue"],"where":…}`), which is worked out here (`query.ts`).
+
+## The changes
+
+Cells are named as in Excel: `Sales!B2:B40`.
+
+| `op` | What it does |
+| --- | --- |
+| `set` | Values, or one formula that is filled over the range as Excel fills it |
+| `column` | A new column in a block: name, formula or values, format. It gets the looks of its neighbor; the total row stays as it is |
+| `clean` | Texts, numbers and dates in place: spaces, case, "1,200" to 1200, "2026/3/5" to a date, one label for several spellings. The model says what, every row is done here |
+| `replace` | Words within cells |
+| `compute` | Numbers in place: times, plus, rounded. Formulas stay |
+| `sort`, `dedupe` | Rows of a block. The total row stays at the end |
+| `delete`, `insert` | Rows (by number or by a condition), columns; `delete` a sheet as well |
+| `format` | Number format, font, size, color, bold, fill, alignment, wrapping, borders, column width, or the looks of another range |
+| `highlight` | A rule that colors cells: below zero, above, containing, duplicate, empty, largest, a formula |
+| `summarize` | A block grouped by one or two columns, on a new sheet or beside it, with formulas that go on working |
+| `chart` | A native chart of a block or of some columns, placed where nothing is |
+| `sheet` | A new sheet with a table: headers, rows with formulas, formats, totals, dropdowns |
+| `table`, `options`, `view`, `rename` | A native table, a dropdown, frozen rows and filters, a sheet's name |
+| `undo` | What the last requests changed, exactly as Undo does |
+
+**Checked before anything is written:** the sheets and ranges are there; formulas are well-formed, call nothing outside the workbook, and don't refer to themselves; nothing is written over cells the model didn't mean, over formulas, into a protected sheet or a pivot table; a filter that hides rows is named. Formulas are worked out here where that is possible (`calc.ts`), so a proposal shows what they will give and an error goes back to the model before it is in the workbook.
+
+**What waits for a click, in Auto-edit too:** deleting what nobody asked to delete, formulas that would become numbers, a deleted sheet, changes to a question, figures from nowhere in a sheet of the person's.
+
+A new plan or budget may have example amounts when only the person knows the real ones. They are named as such under the answer.
+
+## Doing and undoing
+
+A connection to Excel carries out a list of small steps in one go (`WorkbookAccess.run`): read cells, read looks, write, style, insert, delete, sort, and add or remove a sheet, table, chart, rule, dropdown or filter. What to do, and how to take it back, is worked out in one place for all of them (`apply.ts`):
+
+- Before cells change, their formulas and the looks that will change are read, and afterwards what Excel made of them. Undo writes the old ones where the new ones still are.
+- Texts that Excel would take for numbers or dates, such as 00123, go back as texts.
+- Deleted rows and columns come back with their contents and looks. Formulas elsewhere that pointed there have lost their reference by then, so all formulas are compared with those from before and put right.
+- A sort is taken back row by row, with what was edited since in its row.
+- A new sheet goes again only while nobody has written on it.
+
+| | Pane on a Mac (Office.js) | Window on a Mac | Window and pane on Windows |
+| --- | --- | --- | --- |
+| Needs | ExcelApi 1.9; older ones keep today's actions | Excel's scripting | Excel's object model |
+| Cells | `values`, `formulas`, `numberFormat` | `value2`, `formula` | `Value2`, `Formula` |
+| Looks | `getCellProperties` | asked block by block | asked block by block |
+| Excel's own Undo | keeps working | is cleared by a script | is cleared by a program |
+
+Every list of steps checks first that the workbook in front is still the one that was read.
+
+## The screen
+
+- The box, the switch, the answers with their changes, **Undo**, **Show changes** and the thought process are those of PowerPoint. The parts are shared, not copied.
+- A change shows its place, what it does in words, and the old and new values of the first cells. **Go to cells** selects them.
+- "+" has **Reference files…**, **Paste text**, **Selected cells only…**, which sends nothing else, and today's **Formula…** and **Create a table…** with their own cards.
+
+**What is sent:** each request sends the contents of the workbook to the person's model, as far as they fit. The guides and the homepage say so. **Selected cells only…** sends just those.
+
+## Where the code is
+
+- `src/workbook/`: what a workbook is (`types.ts`), addresses and formulas (`refs.ts`, `calc.ts`), what is on a sheet (`profile.ts`), cleaning and grouping (`clean.ts`, `query.ts`), and a workbook in memory for the browser demo and the tests (`memory.ts`).
+- `src/agent/book/`: the map, the rules, the changes, doing and undoing, the look at the result, and the turn. What it shares with PowerPoint is in `src/agent/shared/`.
+- `src/office/workbook.ts`, `offline/mac/office-mac.js` and `offline/windows/Office.cs`: the connections.
+
+## Left out for now
+
+Pivot tables, macros, queries and links to other files, protecting sheets, comments, pictures, printing. The model gets no picture of a chart. Named ranges are shown and can be used in formulas, but not made.
