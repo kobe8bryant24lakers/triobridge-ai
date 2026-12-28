@@ -59,6 +59,52 @@ describe('text in its box', () => {
     expect(fit({ text: text.repeat(4) }, box(), [below(164)]).patch).not.toHaveProperty('fontSize');
   });
 
+  describe('that was put on the slide here', () => {
+    /** The number at the bottom right. */
+    const number = (more: Partial<ShapeState> = {}) =>
+      box({
+        ...{ name: 'TrioBridge ab12cd34', text: '2', alignment: 'Right' },
+        ...{ left: 880, top: 506, width: 40, height: 22 },
+        font: { name: 'Arial', size: 12, color: '#333333', bold: false },
+        ...more,
+      });
+
+    it('grows away from the edge it is at', () => {
+      const larger = fit({ fontSize: 24 }, number());
+      expect(larger).toEqual({
+        patch: { slideId: 's1', shapeId: '3', fontSize: 24, height: 36, top: 492 },
+        held: false,
+      });
+      const { patch } = fit({ text: '第 2 页，共 12 页' }, number());
+      expect(patch).not.toHaveProperty('fontSize');
+      expect(patch.width).toBeGreaterThan(90);
+      expect(patch.left! + patch.width!).toBe(920);
+      expect(patch).not.toHaveProperty('top');
+      const draft = number({ text: 'Draft', left: 300, top: 8, width: 50, alignment: 'Left' });
+      const first = fit({ fontSize: 24 }, draft).patch;
+      expect(first).toMatchObject({ fontSize: 24, height: 36 });
+      expect(first.width).toBeGreaterThan(60);
+      expect(first).not.toHaveProperty('left');
+      expect(first).not.toHaveProperty('top');
+    });
+
+    it('stays off other objects and on the slide', () => {
+      const above = shape('4', { text: 'Source', left: 860, width: 60, top: 484, height: 20 });
+      const { patch, held } = fit({ fontSize: 24 }, number(), [above]);
+      expect(patch).not.toHaveProperty('top');
+      expect(patch.fontSize ?? 12).toBeLessThan(24);
+      expect(held).toBe(true);
+      // Where the model says how large it is, that stands.
+      expect(fit({ fontSize: 24, height: 40, top: 480 }, number()).patch).toMatchObject({
+        height: 40,
+        top: 480,
+      });
+      expect(
+        fit({ text: 'Internal, not for clients. '.repeat(9) }, number()).patch,
+      ).not.toHaveProperty('width');
+    });
+  });
+
   it('leaves a text whose size isn’t known', () => {
     const mixed = box({ font: { name: 'Arial', size: null, color: null, bold: null } });
     expect(fit({ text: 'Long '.repeat(80) }, mixed).patch).not.toHaveProperty('fontSize');

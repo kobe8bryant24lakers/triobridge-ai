@@ -17,11 +17,13 @@ import type {
 } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
 import { readDeck, type DeckRead, type KnownSlide } from './map';
+import { afterChanges } from './review';
 import {
   filledIn,
   isPlaced,
   likeTemplate,
   newName,
+  onMost,
   repeatedTexts,
   type Repeated,
 } from './repeated';
@@ -275,10 +277,14 @@ export function createDeckEditor(access: PresentationAccess) {
   }
   /**
    * The texts that most slides have, as they have to be with the slides there are now: the numbers
-   * put right, and on new slides what the others have. What the person changed stays.
+   * put right, and on new slides what the others have. What the person changed stays. `was` is the
+   * deck that was read, with what this request sets on it and takes off, and `instead` tells which
+   * of its slides a new one stands in for: without the text there, it is on neither.
    */
   async function putRight(
     repeated: (Repeated & { look?: NewText })[],
+    was: PresentationSnapshot,
+    instead: Map<string, string[]>,
     before: PresentationSnapshot,
     done: (step: Undo) => void,
   ) {
@@ -287,18 +293,23 @@ export function createDeckEditor(access: PresentationAccess) {
     const isNew = (id: string) => !before.slideIds.some((old) => now(old) === id);
     const patches: ShapePatch[] = [];
     const boxes: { slideId: string; box: NewText }[] = [];
-    for (const { template, on, look: given } of repeated) {
+    for (const { template, on, most, look: given } of repeated) {
       // With any number: a copy still has the one of its slide.
       const like = likeTemplate(template);
       const text = (index: number) => filledIn(template, index + 1, slides.length);
+      const its = (slide?: SlideState) =>
+        slide?.shapes.find((shape) => isPlaced(shape) && like.test(shape.text ?? ''));
+      const had = (id: string) =>
+        on.some(({ slideId }) => slideId === id) || its(was.slides.find((one) => one.id === id));
       const without: SlideState[] = [];
       for (const slide of slides) {
-        const own = slide.shapes.find((shape) => isPlaced(shape) && like.test(shape.text ?? ''));
-        if (!own && isNew(slide.id)) without.push(slide);
+        const own = its(slide);
+        if (!own && isNew(slide.id) && (instead.get(slide.id)?.some(had) ?? most))
+          without.push(slide);
         if (own && own.text !== text(slide.index))
           patches.push({ slideId: slide.id, shapeId: own.id, text: text(slide.index) });
       }
-      const look = without.length ? (given ?? (await lookOf(on, before))) : undefined;
+      const look = without.length ? (given ?? (await lookOf(on, was))) : undefined;
       for (const { id, index } of look ? without : [])
         boxes.push({ slideId: id, box: { ...look!, name: newName(), text: text(index) } });
     }
@@ -405,6 +416,8 @@ export function createDeckEditor(access: PresentationAccess) {
       // follows it. And the slides that took the place of one that was made again.
       const behind = new Map<string, string>();
       const again = new Map<string, string[]>();
+      // The slides that were read, by each new one that stands in for them or is a copy.
+      const instead = new Map<string, string[]>();
       const put = (after: string | undefined, ids: string[]) =>
         behind.set(after ?? '', ids[ids.length - 1]);
       /**
@@ -429,6 +442,7 @@ export function createDeckEditor(access: PresentationAccess) {
             progress('copy', one);
             const ids = await copyOf(one.slideId, (there) => place(one.afterId, there), snapshot);
             made[one.id] = ids;
+            for (const id of ids) instead.set(id, [one.slideId]);
             undo.unshift(...withoutNew(ids, snapshot));
             put(one.afterId, ids);
             if (!one.patches || !ids.length) return;
@@ -486,6 +500,7 @@ export function createDeckEditor(access: PresentationAccess) {
             progress('erase', one);
             const id = await eraseOn(one.slideId, one.shapeIds, snapshot);
             made[one.id] = [id];
+            instead.set(id, [one.slideId]);
             undo.unshift(...withoutNew([id], snapshot));
             if (!behind.has(one.slideId)) put(one.slideId, [id]);
             again.set(one.slideId, [id]);
@@ -511,6 +526,7 @@ export function createDeckEditor(access: PresentationAccess) {
             made[one.id] = ids;
             undo.unshift(...withoutNew(ids, snapshot));
             if (one.kind === 'add') return void put(one.afterId, ids);
+            for (const id of ids) instead.set(id, one.slideIds);
             for (const id of one.slideIds) if (!behind.has(id)) put(id, ids);
             if (one.keep) return;
             const changed = await changedSince(snapshot, one.slideIds);
@@ -562,15 +578,23 @@ export function createDeckEditor(access: PresentationAccess) {
             put(one.afterId, moved);
           });
       // Numbers of slides, and what else is on all of them, once slides have come, gone or moved.
-      const written = changes.flatMap((one) =>
-        one.kind === 'text' && one.boxes.length > 1
-          ? [{ template: one.text, on: [], look: one.boxes[0].box }]
-          : [],
-      );
-      const repeated = access.write ? [...repeatedTexts(snapshot), ...written] : [];
+      // What is taken off the slides here doesn't come back on new ones.
+      const own = changes.filter(({ kind }) => kind === 'edit' || kind === 'erase');
+      const was = own.length ? afterChanges(snapshot, own) : snapshot;
+      const repeated: (Repeated & { look?: NewText })[] = access.write ? repeatedTexts(was) : [];
+      for (const one of changes) {
+        if (one.kind !== 'text' || one.boxes.length < 2) continue;
+        let same = repeated.find(({ template }) => template === one.text);
+        if (!same) repeated.push((same = { template: one.text, on: [], most: false }));
+        same.on.push(...one.boxes.map(({ slideId, box }) => ({ slideId, shapeId: box.name })));
+        same.most = onMost(same.on, snapshot.slides.length);
+        same.look = one.boxes[0].box;
+      }
       const moves = ['copy', 'add', 'rebuild', 'erase', 'delete', 'move'];
       if (repeated.length && changes.some(({ kind }) => moves.includes(kind)))
-        step([], () => putRight(repeated, snapshot, (back) => void undo.unshift(back)));
+        step([], () =>
+          putRight(repeated, was, instead, snapshot, (back) => void undo.unshift(back)),
+        );
       let stopped = false;
       let failed: unknown;
       const skipped = new Set(steps.flatMap(({ ids }) => ids));

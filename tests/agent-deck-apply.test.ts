@@ -127,6 +127,90 @@ describe('objects that come and go', () => {
       expect(ppt.now.slides[1].shapes.filter(({ text }) => text === 'Internal')).toHaveLength(1);
     });
 
+    /** The number's object on each slide, by the slide's number. */
+    const boxes = (ppt: ReturnType<typeof fakeDeck>) =>
+      ppt.now.slides.map(({ shapes }, i) => ({
+        slide: i + 1,
+        object: shapes.find(({ text }) => /\d \/ \d/.test(text ?? ''))!.id,
+      }));
+
+    it('stays away once it is taken off, also from slides that come with that', async () => {
+      const ppt = await numbered();
+      const off = boxes(ppt).map((one) => ({ op: 'remove', ...one }));
+      const { editor, applied } = await make(ppt, [...off, { op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['', '', '', '']);
+      // What the others still have is on the new one.
+      expect(texts(ppt)[1]).toContain('Internal');
+      await editor.undo(applied.undo);
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+    });
+
+    it('doesn’t come back where its box goes and the others are emptied', async () => {
+      const ppt = await numbered();
+      const [first, second, third] = boxes(ppt);
+      // Emptied before: there are no words to take out, so the box itself goes.
+      ppt.now.slides[2].shapes.find(({ id }) => id === third.object)!.text = '';
+      await make(
+        ppt,
+        [first, second, third].map((one) => ({ op: 'remove', ...one })),
+      );
+      expect(ppt.log.filter((one) => one.startsWith('erase'))).toHaveLength(1);
+      expect(numbers(ppt)).toEqual(['', '', '']);
+    });
+
+    it('isn’t on what stands in for a slide that had none', async () => {
+      const cover = [
+        title('Cover'),
+        shape('3', { text: 'Board update' }),
+        shape('4', { type: 'Image', name: 'Logo' }),
+      ];
+      const ppt = fakeDeck(
+        deckOf([
+          cover,
+          [title('One'), shape('3', { text: 'First' })],
+          [title('Two'), shape('3', { text: 'Second' })],
+        ]),
+      );
+      const text = '{page} / {pages}';
+      await make(ppt, [{ op: 'text', slides: [2, 3], text, place: 'bottom right' }]);
+      expect(numbers(ppt)).toEqual(['', '2 / 3', '3 / 3']);
+      await make(ppt, [{ op: 'remove', slide: 1, object: '4' }]);
+      expect(ppt.log.filter((one) => one.startsWith('erase'))).toHaveLength(1);
+      expect(numbers(ppt)).toEqual(['', '2 / 3', '3 / 3']);
+      await make(ppt, [{ op: 'duplicate', slide: 1, after: 3 }]);
+      expect(numbers(ppt)).toEqual(['', '2 / 4', '3 / 4', '']);
+      await make(ppt, [{ op: 'delete', slides: [4] }]);
+      await make(ppt, [{ op: 'rebuild', slides: [1], as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['', '2 / 3', '3 / 3']);
+      await make(ppt, [{ op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['', '2 / 4', '3 / 4', '4 / 4']);
+    });
+
+    it('is put right on a few slides too, but then new ones get none', async () => {
+      const ppt = fakeDeck(deckOf([...'abcdefghi'].map((name) => [title(name)])));
+      const text = '{page} / {pages}';
+      await make(ppt, [{ op: 'text', slides: [3, 4], text, place: 'bottom right' }]);
+      await make(ppt, [{ op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt).filter(Boolean)).toEqual(['4 / 10', '5 / 10']);
+      // Also when more of them come with the slide.
+      await make(ppt, [
+        { op: 'text', slides: [1, 10], text, place: 'bottom left' },
+        { op: 'add', after: 0, as: [risks] },
+      ]);
+      expect(numbers(ppt).filter(Boolean)).toEqual(['2 / 11', '5 / 11', '6 / 11', '11 / 11']);
+    });
+
+    it('has the look on new slides that it gets on the others', async () => {
+      const ppt = await numbered();
+      const larger = boxes(ppt).map((one) => ({ op: 'set', ...one, size: 18 }));
+      await make(ppt, [...larger, { op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['1 / 4', '2 / 4', '3 / 4', '4 / 4']);
+      const sizes = ppt.now.slides.map(
+        ({ shapes }) => shapes.find(({ text }) => /\d \/ \d/.test(text ?? ''))!.font!.size,
+      );
+      expect(sizes).toEqual([18, 18, 18, 18]);
+    });
+
     it('is left alone where nothing moves, and where the person changed it', async () => {
       const ppt = await numbered();
       ppt.now.slides[1].shapes.find(({ text }) => text === '2 / 3')!.text = 'two';

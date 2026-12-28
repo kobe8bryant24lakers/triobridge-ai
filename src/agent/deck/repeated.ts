@@ -16,6 +16,8 @@ export interface Repeated {
   template: string;
   /** Where it is. */
   on: { slideId: string; shapeId: string }[];
+  /** On more than half of the slides: new ones get it too. */
+  most: boolean;
 }
 
 /** The first place where a number stands by itself becomes a name. */
@@ -37,9 +39,14 @@ function templateOf(text: string, page: number, pages: number): string {
 export const filledIn = (template: string, page: number, pages: number): string =>
   template.replace(/\{page\}/g, String(page)).replace(/\{pages\}/g, String(pages));
 
-/** The texts that were put on more than half of the slides, at the same place on each. */
+/** Whether a text with these places is on more than half of the slides. */
+export const onMost = (on: Repeated['on'], slides: number) => on.length > slides / 2;
+/**
+ * The texts that were put on more than half of the slides, at the same place on each, and the
+ * numbers of slides also where only some have one.
+ */
 export function repeatedTexts({ slides }: PresentationSnapshot): Repeated[] {
-  const found = new Map<string, Repeated & { at: ShapeState }>();
+  const found = new Map<string, Omit<Repeated, 'most'> & { at: ShapeState }>();
   for (const { id: slideId, index, shapes } of slides)
     for (const shape of shapes) {
       if (!isPlaced(shape) || !shape.text?.trim()) continue;
@@ -56,8 +63,8 @@ export function repeatedTexts({ slides }: PresentationSnapshot): Repeated[] {
         });
     }
   return [...found.values()]
-    .filter(({ on }) => on.length > 1 && on.length > slides.length / 2)
-    .map(({ template, on }) => ({ template, on }));
+    .map(({ template, on }) => ({ template, on, most: onMost(on, slides.length) }))
+    .filter(({ template, on, most }) => on.length > 1 && (most || template.includes('{page}')));
 }
 /** Texts that are a template on some slide, whatever numbers they hold. */
 export function likeTemplate(template: string): RegExp {

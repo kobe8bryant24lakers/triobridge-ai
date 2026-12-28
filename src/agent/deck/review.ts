@@ -34,6 +34,9 @@ export function textHeight({ text, font, width }: ShapeState): number {
     .reduce((n, line) => n + Math.max(1, Math.ceil((textUnits(line) * size) / room)), 0);
   return lines * size * 1.2 + 7.2;
 }
+/** How wide a text is, in points, when each of its lines is on one line. */
+export const textWidth = ({ text, font }: ShapeState): number =>
+  Math.max(...(text ?? '').split(/\r\n?|[\n\v]/).map(textUnits)) * (font?.size ?? 0) + 14.4;
 /** By how much a text is higher than its box: 0 when it fits. */
 export const overflow = (shape: ShapeState) => {
   const over = textHeight(shape) / Math.max(1, shape.height);
@@ -43,16 +46,17 @@ export const overflow = (shape: ShapeState) => {
 /** Objects that hide what is under them, or can't be read when something lies over them. */
 export const solid = ({ text, type }: ShapeState) =>
   Boolean(text?.trim()) || /image|picture|table|chart|smart|media|graphic/i.test(type);
+/** How much of the free space beside a text is before it: all of it, half of it, or none. */
+export const beforeText = ({ alignment }: ShapeState) =>
+  /right/i.test(alignment ?? '') ? 1 : /cent/i.test(alignment ?? '') ? 0.5 : 0;
 /** Where the words of a text are, in a box that isn't seen. A title's box is as wide as the slide. */
 function seen(shape: ShapeState): ShapeState {
-  const { text, font, fill, line, left, width, alignment } = shape;
+  const { text, font, fill, line, left, width } = shape;
   const bare = [fill, line].every((one) => one === undefined || one === 'none');
   if (!bare || !text?.trim() || !font?.size) return shape;
-  const longest = Math.max(...text.split(/\r\n?|[\n\v]/).map(textUnits)) * font.size + 14.4;
+  const longest = textWidth(shape);
   if (longest >= width) return shape;
-  const free = width - longest;
-  const before = /right/i.test(alignment ?? '') ? 1 : /cent/i.test(alignment ?? '') ? 0.5 : 0;
-  return { ...shape, left: left + free * before, width: longest };
+  return { ...shape, left: left + (width - longest) * beforeText(shape), width: longest };
 }
 /** How much of the smaller of two objects lies under or over the other. */
 export function overlap(one: ShapeState, other: ShapeState): number {
