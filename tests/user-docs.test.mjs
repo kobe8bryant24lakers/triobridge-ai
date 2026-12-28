@@ -661,3 +661,25 @@ test('pages 22 and 23 of both guides show the conversation, page 26 a change of 
         assert.ok(!(slide.text + slide.notes).includes(term), `${lang} ${i + 1} names ${term}`);
   }
 });
+
+test("the changelog's 0.21.0 notes cover the conversation, Auto-edit, Undo, what is sent and updates in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.21.0 — 2026-12-28').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/one conversation for the whole deck/, /一个对话处理整份演示稿/],
+    [/Auto-edit makes changes without a click on Apply/, /“自动编辑”直接修改，不用点应用/],
+    [/\*\*Ask first\*\*/, /\*\*先问我\*\*/],
+    [/the thought process/, /思考过程/],
+    [/Undo takes back a whole request/, /撤销可以还原整次要求/],
+    [/whole deck with each request/, /每次发送整份演示稿的文字/],
+    [/speaker notes you wrote aren't sent/, /你写的演讲者备注不发送/],
+    [/Change selected slides\*\* still sends only those/, /修改选中的页\*\*仍然只发送选中的页/],
+    [/checked against our signature/, /核对我们的签名/],
+    [/last one to install by hand/, /最后一个需要手动安装的版本/],
+    [/a dark deck arrived on a white page/, /深色的演示稿插入后变成白底/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});

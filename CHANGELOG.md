@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.21.0 — 2026-12-28
+
+- **PowerPoint: one conversation for the whole deck.** There is nothing to choose first. Say what the deck needs, such as “slide 3 is too full”, “turn all titles into conclusions”, “add next steps after slide 5” or “where is the story weak?”. The assistant reads the deck and what is selected, and decides by itself how to go about it: it answers, changes texts, colors and places, makes slides again with cards, charts or steps in the deck's own look, adds, copies, moves or deletes slides, or makes a whole deck. Go on from there with “a bit bigger”, “as a line chart” or “undo that”.
+- **PowerPoint: Auto-edit makes changes without a click on Apply.** Choose it beside **+**, and it stays on. A long request is done step by step. It still asks when slides would go that you didn't ask to delete, when what would come out isn't what you asked for, and when a chart or a table would show figures that nothing accounts for. **Ask first**, which a new installation starts with, lists the changes to pick and apply.
+- **PowerPoint: the thought process.** Above each answer you see what was read, how the assistant decided and why, what it reconsidered, and what it found when it looked at the result.
+- **PowerPoint: Undo takes back a whole request.** Slides that were deleted or made again come back with their notes and animations, and what you have changed since stays. “Undo that” does the same.
+- PowerPoint: put new texts on slides, such as page numbers or a phone number, take texts, pictures and charts off them, line objects up, and copy a slide with a change. Page numbers stay right when slides come, go or move here.
+- PowerPoint: new figures and statements are looked up in the deck, your files and the conversation. What nothing accounts for goes back to the model once and is then named under the answer, so you can check it.
+- **PowerPoint sends more to your model than before:** the text and layout of the whole deck with each request, and not only the selected slides. Pictures and the speaker notes you wrote aren't sent. **+ → Change selected slides** still sends only those.
+- **Updates inside the app.** TrioBridge AI looks for a new version once a day and says so above the box; **Update** installs it. Every update is checked against our signature first. **Settings › About** shows the version, looks at once, or turns the daily look off. This version is the last one to install by hand.
+- Fixed: slides that the separate window puts into a deck kept their texts but lost the color, gradient or picture behind them, so a dark deck arrived on a white page.
+- Fixed: the speaker notes of new slides ran together into one line.
+
+### 简体中文
+
+- **PowerPoint：一个对话处理整份演示稿。** 不用先选操作，直接说要做什么，例如“第 3 页太挤了”“把所有标题改成结论句”“在第 5 页后面加一页下一步计划”“哪几页没有讲清楚？”。助手会看整份演示稿和选中的内容，自己决定怎么做：回答问题，修改文字、颜色和位置，用卡片、图表或流程按原稿的样式重做页面，增加、复制、移动或删除页面，或者做一份完整的演示稿。可以接着说“再大一点”“换成折线图”“改回去”。
+- **PowerPoint：“自动编辑”直接修改，不用点应用。** 在“+”旁边选择，选好以后一直有效；内容多时会一步步做完。只有这几种情况仍会先问你：会删掉你没有要求删的页，改动和要求对不上，图表或表格里有找不到出处的数字。初次使用时是**先问我**：列出改动，由你勾选后应用。
+- **PowerPoint：显示思考过程。** 每个回答上方可以看到读了哪几页、怎么判断、为什么这样做、哪些地方重新考虑过，以及改完检查的结果。
+- **PowerPoint：撤销可以还原整次要求。** 删除和重做的页会连同备注和动画一起回来，你在这之后改过的内容保持原样。直接说“改回去”也一样。
+- PowerPoint：可以在页面上加文字，例如页码或电话；可以去掉页面上的文字、图片和图表；可以把几个对象排整齐；可以复制一页并说明哪里不同。在这里加页、删页或移动页面以后，页码会自动更正。
+- PowerPoint：新写的数字和说法会和演示稿、参考文件、对话逐一核对。找不到出处的先退回让模型改正，仍然保留的会列在回答下面，请你核对。
+- **PowerPoint 发送给模型的内容比以前多：** 每次发送整份演示稿的文字和版面信息，不再只是选中的页。图片和你写的演讲者备注不发送。**“+” → 修改选中的页**仍然只发送选中的页。
+- **应用内更新。** 三桥 AI 每天检查一次新版本，有新版本时显示在输入框上方，点**更新**即可安装；安装前会核对我们的签名。在**设置 › 关于**中可以查看版本、立即检查，或关闭每天的检查。这是最后一个需要手动安装的版本。
+- 修复：独立窗口插入的页面保留了文字，但丢失了背后的颜色、渐变或图片，深色的演示稿插入后变成白底。
+- 修复：新页的演讲者备注会连成一行。
+
 ## 0.20.0 — 2026-12-24
 
 - **PowerPoint: change only the objects you select.** Select a few shapes or text boxes on a slide, then say what to change, such as “make these three blue with white text”. Only those change, and the rest of the slide is context. Your message shows what it is about (**3 selected objects · slide 4**), and **Change the whole slide** sends the same words for all of it. This used to be up to the model.
