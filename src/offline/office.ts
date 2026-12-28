@@ -185,6 +185,22 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
               ids,
             });
           },
+          async notes(snapshot, ids) {
+            const found: Record<string, string> = {};
+            for (let i = 0; i < ids.length; i += 5) {
+              const { notes = {} } = await call<{ notes?: Record<string, string> }>(
+                'presentationDetails',
+                {
+                  token: slideTokens.get(snapshot)?.token,
+                  ids: ids.slice(i, i + 5),
+                  notes: true,
+                },
+              );
+              for (const [id, text] of Object.entries(notes))
+                found[id] = text.replace(/\r\n?|\v/g, '\n').trim();
+            }
+            return found;
+          },
           sameDocument(read, other) {
             const id = slideTokens.get(read)?.documentId;
             const bound = 'slides' in other ? slideTokens.get(other) : insertTokens.get(other);

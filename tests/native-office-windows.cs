@@ -18,6 +18,8 @@ public class TestSlide
     public TestSlides Owner { get; set; }
     public object[] ThemeShapes;
     public string Notes;
+    public int HasNotesPage;
+    public TestNotesPage NotesPage;
     public TestColorScheme ThemeColorScheme;
     public TestDesign Design;
     public TestLayout CustomLayout;
@@ -25,6 +27,16 @@ public class TestSlide
     public void Delete() { Owner.Items.Remove(this); }
     public TestSlide Duplicate() { return Owner.Copy(this); }
     public void MoveTo(int place) { Owner.MoveTo(this, place); }
+}
+public class TestNotesPage { public TestNotesShapes Shapes; }
+public class TestNotesShapes { public object[] Placeholders; }
+public class TestNotesBox
+{
+    public int Type;
+    public string Text;
+    public TestNotesBox PlaceholderFormat { get { return this; } }
+    public TestNotesBox TextFrame { get { if (Text == null) throw new Exception("No text frame."); return this; } }
+    public TestNotesBox TextRange { get { return this; } }
 }
 public class TestLayout { public int Index; }
 public class TestMaster { public TestLayout[] Layouts; public TestLayouts CustomLayouts { get { return new TestLayouts { Items = Layouts }; } } }
@@ -994,6 +1006,15 @@ internal class WindowsOfficeTests
               (string)colors["light"] == "#FFFFFF" && (string)colors["dark"] == "#000000", "Theme colours in order");
         slides[2].ThemeColorScheme = null;
         Check(!details("257").ContainsKey("colors"), "Colours PowerPoint won't give are left out.");
+        slides[2].HasNotesPage = -1;
+        slides[2].NotesPage = new TestNotesPage { Shapes = new TestNotesShapes { Placeholders = new object[] {
+            new TestNotesBox { Type = 16 }, new TestNotesBox { Type = 2, Text = "Pause here.\rThen go on." } } } };
+        var guardNow = Json.DeserializeObject(Json.Serialize(new { name = app.ActivePresentation.FullName, window = app.ActiveWindow.Caption }));
+        var spoken = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(
+            Call(app, "presentationDetails", new Dictionary<string, object> {
+                { "guard", guardNow }, { "ids", new object[] { "256", "257" } }, { "notes", true } })));
+        Check(Json.Serialize(spoken) == "{\"notes\":{\"257\":\"Pause here.\\rThen go on.\"}}",
+              "Notes are the text of their box, and a slide without a notes page has none.");
         bool rejected = false;
         try { details("300"); } catch (InvalidOperationException) { rejected = true; }
         Check(rejected && slides.ImportCalls == 0 && slides.Count == 2, "A deleted slide must be refused.");
@@ -1003,7 +1024,7 @@ internal class WindowsOfficeTests
         try { Call(app, "presentationDetails", new Dictionary<string, object> { { "guard", guard }, { "ids", new object[] { "257" } } }); }
         catch (InvalidOperationException) { rejected = true; }
         Check(rejected, "Another presentation in front must be refused.");
-        Console.WriteLine("Windows PowerPoint tables and theme colours: 5 scenarios passed.");
+        Console.WriteLine("Windows PowerPoint tables, theme colours and notes: 6 scenarios passed.");
     }
     // Only the request box adds outline slides, so a deck that changed since the box read it asks
     // for Send again. Insert is shared with More tools, which reads first, and keeps its wording.

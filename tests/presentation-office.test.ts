@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPresentationAccess } from '../src/office/presentation';
+import { box, run, slideFile } from './helpers/slide-file';
 
 function office() {
   const writes: string[] = [];
@@ -635,6 +636,28 @@ describe('what the task pane adds for slides made again', () => {
     expect(await access.details!(read, ['b'])).toEqual({
       tables: [{ slideId: 'b', shapeId: 't2', rows }],
     });
+  });
+
+  it('finds speaker notes in the files of the slides', async () => {
+    const files: Record<string, string> = {
+      a: slideFile(box('body', `<a:p>${run('停一下。')}</a:p>`)),
+      b: slideFile(),
+    };
+    stub();
+    vi.stubGlobal('PowerPoint', {
+      run: async (work: (ctx: unknown) => unknown) =>
+        work({
+          presentation: {
+            slides: {
+              getItem: (id: string) => ({ exportAsBase64: () => ({ value: files[id] }) }),
+            },
+          },
+          sync: async () => {},
+        }),
+      InsertSlideFormatting: {},
+    });
+    const { notes } = createPresentationAccess();
+    expect(await notes!(read, ['a', 'b'])).toEqual({ a: '停一下。' });
   });
 
   it('is not offered by a PowerPoint that can’t read tables', () => {

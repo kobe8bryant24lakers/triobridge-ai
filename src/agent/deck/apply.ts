@@ -55,6 +55,23 @@ function whatIsOn({ layout, chart, notes }: DeckSlide, { materials }: MaterialCo
 }
 
 /**
+ * New slides with what was said to the ones they replace, which comes first and stays as it is.
+ * Slide by slide where the number is the same, otherwise all to the first.
+ */
+function withNotes(made: NewSlides, old: string[]): NewSlides {
+  const each = old.length === made.slides.length;
+  const all = old.filter(Boolean).join('\n\n');
+  if (!all) return made;
+  const slides = made.slides.map((slide, i) => {
+    const before = each ? old[i] : i ? '' : all;
+    if (!before) return slide;
+    const added = slide.notes.split('\n').filter((line) => !before.includes(line.trim() || '\n'));
+    return { ...slide, notes: [before, added.join('\n').trim()].filter(Boolean).join('\n\n') };
+  });
+  return { ...made, slides };
+}
+
+/**
  * Makes changes and takes them back. One editor serves a whole conversation: slides that come
  * back have new IDs, and it knows them under their old ones.
  */
@@ -87,11 +104,14 @@ export function createDeckEditor(access: PresentationAccess) {
   }
 
   async function insert(
-    { slides, context, theme }: NewSlides,
+    made: NewSlides,
     /** The slide they go after, of those there are now. */
     after: (slideIds: string[]) => string | null | undefined,
     read: PresentationSnapshot,
+    /** What was said to the slides they replace. It is the person's, and not for the model. */
+    spoken: string[] = [],
   ) {
+    const { slides, context, theme } = withNotes(made, spoken);
     const target = await access.prepareInsert();
     sameAs(read, target);
     const deck = { title: slides[0].title, slides };
@@ -99,7 +119,7 @@ export function createDeckEditor(access: PresentationAccess) {
     await access.insert(base64, slides.length, target, after(target.slideIds));
     const { slideIds } = await access.prepareInsert();
     const ids = slideIds.filter((id) => !target.slideIds.includes(id));
-    ids.forEach((id, i) => slides[i] && known.set(id, whatIsOn(slides[i], context)));
+    ids.forEach((id, i) => slides[i] && known.set(id, whatIsOn(made.slides[i], context)));
     return ids;
   }
   /**
@@ -253,6 +273,13 @@ export function createDeckEditor(access: PresentationAccess) {
           : [],
       );
       const { snapshot } = read;
+      // Speaker notes go on with a slide that is made again. They are read before anything changes.
+      const replaced = changes.flatMap((one) =>
+        one.kind === 'rebuild' && !one.keep ? one.slideIds : [],
+      );
+      const spoken = replaced.length
+        ? await access.notes?.(snapshot, replaced.map(now)).catch(() => undefined)
+        : undefined;
       // What was put after a slide so far, or at the front under '': what goes to the same place
       // follows it. And the slides that took the place of one that was made again.
       const behind = new Map<string, string>();
@@ -336,6 +363,7 @@ export function createDeckEditor(access: PresentationAccess) {
         if (one.kind === 'add' || one.kind === 'rebuild')
           step([one.id], async () => {
             progress(one.kind, one);
+            const old = one.kind === 'rebuild' ? one.slideIds : [];
             const ids = await insert(
               one.made,
               (there) => {
@@ -346,6 +374,7 @@ export function createDeckEditor(access: PresentationAccess) {
                   : now(one.slideIds.slice(-1)[0]);
               },
               snapshot,
+              old.map((id) => spoken?.[now(id)] ?? ''),
             );
             made[one.id] = ids;
             undo.unshift(...withoutNew(ids, snapshot));
@@ -354,9 +383,9 @@ export function createDeckEditor(access: PresentationAccess) {
             if (one.keep) return;
             const changed = await changedSince(snapshot, one.slideIds);
             kept.push(...changed);
-            const old = one.slideIds.filter((id) => !changed.includes(id));
-            for (const id of old) again.set(id, ids);
-            if (old.length) undo.unshift(await takeOut(old, snapshot));
+            const gone = one.slideIds.filter((id) => !changed.includes(id));
+            for (const id of gone) again.set(id, ids);
+            if (gone.length) undo.unshift(await takeOut(gone, snapshot));
           });
       for (const one of changes)
         if (one.kind === 'delete')

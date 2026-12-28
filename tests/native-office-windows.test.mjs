@@ -44,7 +44,10 @@ test(
       assert.match(output, /Windows PowerPoint thirty changes: 5 scenarios passed/);
       assert.match(output, /Windows PowerPoint large decks: 9 scenarios passed/);
       assert.match(output, /Windows PowerPoint colors and selection: 11 scenarios passed/);
-      assert.match(output, /Windows PowerPoint tables and theme colours: 5 scenarios passed/);
+      assert.match(
+        output,
+        /Windows PowerPoint tables, theme colours and notes: 6 scenarios passed/,
+      );
       assert.match(
         output,
         /Windows PowerPoint backgrounds and anchored insertion: 4 scenarios passed/,

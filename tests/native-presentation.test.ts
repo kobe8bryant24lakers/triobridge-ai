@@ -74,6 +74,34 @@ describe('native PowerPoint insertion targets', () => {
     });
   });
 
+  it('asks for speaker notes by the read, five slides at a time', async () => {
+    const ids = ['s1', 's2', 's3', 's4', 's5', 's6'];
+    const snapshot = { scope: 'all', slides: [], slideIds: ids } as unknown as PresentationSnapshot;
+    const native: NativeWorkbench = {
+      host: 'powerpoint',
+      model: vi.fn(),
+      cancel: vi.fn(),
+      app: vi.fn(),
+      office: vi.fn(async (action, data) => ({
+        ok: true,
+        value:
+          action === 'presentation'
+            ? { token: 'read-1', documentId: 'deck', snapshot }
+            : { notes: { [(data as { ids: string[] }).ids[0]]: 'First.\rSecond.\vThird.' } },
+      })),
+    };
+    const access = createNativeBridge(native).presentation!;
+    const read = await access.read('all');
+    expect(await access.notes!(read, ids)).toEqual({
+      s1: 'First.\nSecond.\nThird.',
+      s6: 'First.\nSecond.\nThird.',
+    });
+    expect(vi.mocked(native.office).mock.calls.slice(1)).toEqual([
+      ['presentationDetails', { token: 'read-1', ids: ids.slice(0, 5), notes: true }],
+      ['presentationDetails', { token: 'read-1', ids: ['s6'], notes: true }],
+    ]);
+  });
+
   it('tells whether a place to insert is in the presentation a read was of', async () => {
     const places = ['deck-a', 'deck-b', undefined];
     const native: NativeWorkbench = {

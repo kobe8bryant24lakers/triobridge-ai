@@ -12,6 +12,8 @@ import { shape } from './deck';
 export interface FakeDeck extends PresentationAccess {
   now: PresentationSnapshot;
   log: string[];
+  /** The speaker notes of slides, by ID. */
+  spoken: Record<string, string>;
   /** Patches PowerPoint takes differently, such as text it shrinks to fit. */
   adjust?: (patch: ShapePatch) => ShapePatch;
 }
@@ -44,6 +46,12 @@ export function fakeDeck(
   const deck: FakeDeck = {
     now: structuredClone(snapshot),
     log,
+    spoken: {},
+    async notes(_read, ids) {
+      return Object.fromEntries(
+        ids.flatMap((id) => (deck.spoken[id] ? [[id, deck.spoken[id]]] : [])),
+      );
+    },
     capabilities: {
       read: true,
       selected: true,

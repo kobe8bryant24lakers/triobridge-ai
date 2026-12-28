@@ -646,13 +646,15 @@ test('what a read left out is asked for the slides of that read, and leaves it a
     guard: ['deck.pptx'],
     ids: ['2'],
   });
+  await ask({ ids: ['2'], notes: true, other: 1 });
+  assert.deepEqual(calls[2], { ...calls[1], notes: true });
   // Only slides of that read, and no more than one request may make again.
   for (const ids of [undefined, '2', [], ['1'], ['2', 'x'], ['2', '3', '2', '3', '2', '3']])
     assert.equal((await ask({ ids })).ok, false);
   const { value: target } = await session.invoke('presentationTarget');
   assert.equal((await ask({ token: target.token, ids: ['2'] })).ok, false);
   assert.equal((await ask({ token: 'gone', ids: ['2'] })).ok, false);
-  assert.equal(calls.filter(({ op }) => op === 'presentationDetails').length, 1);
+  assert.equal(calls.filter(({ op }) => op === 'presentationDetails').length, 2);
   // The read is still good for a change.
   const proposal = { summary: '', changes: [] };
   assert.equal((await session.invoke('edit', { token: read.token, proposal })).ok, true);

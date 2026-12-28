@@ -571,12 +571,33 @@ internal class Office
         }
         return cells;
     }
-    static object Details(dynamic doc, List<string> ids)
+    // What is said with a slide, for one that is made again: it goes on with the new slide.
+    static string Notes(dynamic slide)
+    {
+        if (I(slide.HasNotesPage) != -1)
+            return "";
+        foreach (dynamic box in slide.NotesPage.Shapes.Placeholders)
+            if (I(box.PlaceholderFormat.Type) == 2)
+                return S(box.TextFrame.TextRange.Text);
+        return "";
+    }
+    static object Details(dynamic doc, List<string> ids, bool notes)
     {
         var slides = new List<string>();
         foreach (dynamic slide in doc.Slides)
             slides.Add(S(slide.SlideID));
         Check(ids.All(id => slides.Contains(id)), SlideDeleted);
+        if (notes)
+        {
+            var spoken = new Dictionary<string, object>();
+            foreach (string id in ids)
+            {
+                string text = Notes(doc.Slides.FindBySlideID(I(id)));
+                if (text.Length > 0)
+                    spoken[id] = text;
+            }
+            return new { notes = spoken };
+        }
         var tables = new List<object>();
         foreach (string id in ids)
         {
@@ -680,7 +701,7 @@ internal class Office
         }
         Same(q["guard"], guard);
         if (op == "presentationDetails")
-            return Details(doc, A(q["ids"]).Select(S).ToList());
+            return Details(doc, A(q["ids"]).Select(S).ToList(), q.ContainsKey("notes"));
         if (op == "duplicate")
         {
             CopySlide(app, doc, S(q["id"]), q["after"] == null ? null : S(q["after"]));

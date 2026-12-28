@@ -901,6 +901,27 @@ test('Mac details leave out what PowerPoint will not say', () => {
   assert.deepEqual(rest, {});
 });
 
+test('Mac notes are the text of their box on the notes page, and nothing else is read', () => {
+  const app = richDeck({ broken: ['first', 'second'], theme: false });
+  const place = (type, text) => ({
+    placeholderType: () => `placeholder type ${type} placeholder`,
+    textFrame: { textRange: { content: () => text } },
+  });
+  const { slides } = app.activePresentation;
+  slides[0].notesPage = {
+    placeHolders: [place('slide image'), place('body', '停一下。\r再继续。')],
+  };
+  slides[1].notesPage = {
+    get placeHolders() {
+      throw Error('no notes page');
+    },
+  };
+  const ask = { op: 'presentationDetails', guard: DECK, ids: ['256', '257'], notes: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(powerpoint(app, ask))), {
+    notes: { 256: '停一下。\r再继续。' },
+  });
+});
+
 test('Mac details are refused for another presentation or a slide that is gone', () => {
   assert.throws(
     () => detailsOf(richDeck(), ['257'], ['other.pptx', '/qa/other.pptx']),

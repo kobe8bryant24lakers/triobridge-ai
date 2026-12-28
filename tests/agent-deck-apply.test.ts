@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDeckEditor } from '../src/agent/deck/apply';
 import { resolveChanges } from '../src/agent/deck/changes';
 import { readDeck } from '../src/agent/deck/map';
+import { renderDeck } from '../src/presentation/render';
 import { deckOf, shape, title } from './helpers/deck';
 import { fakeDeck } from './helpers/deck-access';
 
 vi.mock('../src/presentation/render', async (original) => ({
   ...(await original<typeof import('../src/presentation/render')>()),
-  renderDeck: async () => 'base64',
+  renderDeck: vi.fn(async () => 'base64'),
 }));
 
 const NONE = { materials: [], includeImages: false };
@@ -30,6 +31,59 @@ async function make(deck: ReturnType<typeof fakeDeck>, ops: unknown[]) {
 const texts = (deck: ReturnType<typeof fakeDeck>) =>
   deck.now.slides.map(({ shapes }) => shapes.map(({ text }) => text).join(' | '));
 const risks = { title: 'Risks', layout: 'process', steps: [{ title: 'Rent', detail: 'May rise' }] };
+
+describe('speaker notes', () => {
+  const drawn = () => vi.mocked(renderDeck).mock.calls.slice(-1)[0][0].slides;
+  const statement = (title: string, notes?: string) => ({
+    title,
+    layout: 'statement',
+    ...(notes && { notes }),
+  });
+
+  it('go on with the slide that is made again, before what is added to them', async () => {
+    const deck = start();
+    deck.spoken = { s2: 'Pause here.\nThen ask for questions.' };
+    const { editor } = await make(deck, [
+      {
+        op: 'rebuild',
+        slides: [2],
+        as: [statement('Costs fell', 'Then ask for questions.\nNew')],
+      },
+    ]);
+    expect(drawn()[0].notes).toBe('Pause here.\nThen ask for questions.\n\nNew');
+    // They are the person's: the model doesn't get to see them.
+    expect(editor.known.get('new-1')?.notes).toBe('Then ask for questions.\nNew');
+  });
+
+  it('go slide by slide, or all to the first when the slides aren’t the same number', async () => {
+    const deck = start();
+    deck.spoken = { s2: 'Two.', s3: 'Three.' };
+    await make(deck, [
+      { op: 'rebuild', slides: [2, 3], as: [statement('Costs fell'), statement('Open a store')] },
+    ]);
+    expect(drawn().map(({ notes }) => notes)).toEqual(['Two.', 'Three.']);
+    const merged = start();
+    merged.spoken = { s2: 'Two.', s3: 'Three.' };
+    await make(merged, [
+      { op: 'rebuild', slides: [2, 3], as: [statement('Costs fell. Open a store')] },
+    ]);
+    expect(drawn().map(({ notes }) => notes)).toEqual(['Two.\n\nThree.']);
+  });
+
+  it('are left where the old slide stays, and are no reason to stop', async () => {
+    const deck = start();
+    deck.spoken = { s2: 'Two.' };
+    await make(deck, [{ op: 'rebuild', slides: [2], keep: true, as: [statement('Costs fell')] }]);
+    expect(drawn()[0].notes).toBe('');
+    deck.notes = async () => {
+      throw new Error('PowerPoint doesn’t say.');
+    };
+    const { applied } = await make(deck, [
+      { op: 'rebuild', slides: [3], as: [statement('Three. Costs fell')] },
+    ]);
+    expect(applied.failed).toBeUndefined();
+  });
+});
 
 describe('doing and undoing', () => {
   it('makes edits in one go, and brings the old values back', async () => {

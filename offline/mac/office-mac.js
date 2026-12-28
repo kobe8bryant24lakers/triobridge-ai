@@ -1016,12 +1016,30 @@ function pptThemeColors(slide) {
     accents = [4, 5, 6, 7, 8, 9].map(at);
   return { accents, light: at(1), dark: at(0) };
 }
+// What is said with a slide, for one that is made again: it goes on with the new slide.
+function pptNotes(slide) {
+  const places = slide.notesPage.placeHolders;
+  for (let k = 0; k < places.length; k++)
+    if (
+      optional(() => String(places[k].placeholderType()), '') === 'placeholder type body placeholder'
+    )
+      return String(places[k].textFrame.textRange.content());
+  return '';
+}
 function pptDetails(a, q) {
   const doc = a.activePresentation,
     tables = [];
   same(q.guard, documentKey(doc));
   const slideIds = pptSlideIds(doc);
   if (q.ids.some((id) => !slideIds.includes(id))) fail(SLIDE_DELETED);
+  if (q.notes) {
+    const notes = {};
+    for (const id of q.ids) {
+      const text = optional(() => pptNotes(doc.slides[slideIds.indexOf(id)]), '');
+      if (text) notes[id] = text;
+    }
+    return { notes };
+  }
   for (const id of q.ids) {
     const shapes = doc.slides[slideIds.indexOf(id)].shapes;
     for (let k = 0; k < shapes.length; k++) {

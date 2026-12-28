@@ -272,6 +272,8 @@ export interface PresentationAccess {
   complete?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<PresentationSnapshot>;
   /** What the read of these slides left out, where this PowerPoint can say. */
   details?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<SlideDetails>;
+  /** The speaker notes of slides that have some, by ID. They stay on this computer. */
+  notes?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<Record<string, string>>;
   /** For a desktop workbench that can switch between open presentations: whether a read is of the
       same one as another read, or as a place to insert. */
   sameDocument?: (

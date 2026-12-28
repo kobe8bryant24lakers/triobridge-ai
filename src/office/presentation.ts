@@ -20,6 +20,7 @@ import type {
   SlideDetails,
 } from '../presentation/types';
 import { reorderedIds, UnsupportedEditError, validateEdit } from '../presentation/editing';
+import { notesIn } from '../presentation/speaker-notes';
 
 const supports = (version: string) =>
   Office.context.requirements.isSetSupported('PowerPointApi', version);
@@ -617,6 +618,15 @@ const copySlide = (id: string, afterSlideId: string | null) =>
     await ctx.sync();
   });
 
+/** The speaker notes of slides. Office.js has no name for them, but the file of a slide has them. */
+const readNotes = (ids: string[]) =>
+  PowerPoint.run(async (ctx) => {
+    const files = ids.map((id) => ctx.presentation.slides.getItem(id).exportAsBase64());
+    await ctx.sync();
+    const found = ids.map((id, i): [string, string] => [id, notesIn(files[i].value)]);
+    return Object.fromEntries(found.filter(([, text]) => text));
+  });
+
 /** Takes slides out after keeping a file of each, from which they can be put back. */
 async function removeSlides(ids: string[]) {
   const order = await PowerPoint.run(async (ctx) => {
@@ -714,6 +724,7 @@ export function createPresentationAccess(): PresentationAccess {
     read: (scope) => readPresentation(scope),
     ...(supports('1.8') && {
       details: (_read: PresentationSnapshot, ids: string[]) => readDetails(ids),
+      notes: (_read: PresentationSnapshot, ids: string[]) => readNotes(ids),
     }),
     focus: async (id, shape) => {
       if (supports('1.5'))

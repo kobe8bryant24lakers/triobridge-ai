@@ -385,11 +385,15 @@ export function createOfficeSession(
         entry.kind === 'presentation'
       ) {
         // What the read left out, for its own slides. It changes nothing, so the token stays good.
-        const { ids } = data;
+        const { ids, notes } = data;
         const read = new Set(entry.snapshot.slides.map((slide) => slide.id));
         if (!Array.isArray(ids) || !ids.length || ids.length > 5 || ids.some((id) => !read.has(id)))
           throw Error('要读取的页面无效。');
-        return await office('presentationDetails', { guard: entry.guard, ids });
+        return await office('presentationDetails', {
+          guard: entry.guard,
+          ids,
+          ...(notes === true && { notes }),
+        });
       }
       if (
         host === 'powerpoint' &&
