@@ -409,7 +409,7 @@ describe('what can go wrong', () => {
     expect(button('撤销')).toBeEnabled();
     await user.click(button('重试')!);
     await waitFor(async () => expect(await textOf(2)).toBe('挑战'));
-    expect(JSON.stringify(asked(2))).toContain('WHAT YOU SAID IS LEFT');
+    expect(JSON.stringify(asked(2))).toContain('STILL TO DO');
   });
 
   it('says what a refused key needs, and tries again', async () => {

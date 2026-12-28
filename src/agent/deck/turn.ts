@@ -1,5 +1,11 @@
 import { t } from '../../i18n';
-import { asksForDeck, asksForWholeSlide, asksOnly, slideScope } from '../../core/intent';
+import {
+  asksForDeck,
+  asksForWholeSlide,
+  asksOnly,
+  slideScope,
+  translationInto,
+} from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { askedOf, shapeOf } from '../../presentation/apply-check';
@@ -35,6 +41,7 @@ import {
 } from './prompt';
 import {
   afterChanges,
+  isForeign,
   lostFigures,
   partsOf,
   patchesOf,
@@ -267,11 +274,15 @@ export class DeckTurn {
   private repairing = false;
   /** What this request has done, by slide: changed, made, copied and moved. */
   private readonly edited = new Set<string>();
+  /** The objects it has changed. */
+  private readonly touched = new Set<string>();
   private readonly made = new Set<string>();
   private readonly copied = new Set<string>();
   private readonly copies = new Set<string>();
   private readonly moved = new Set<string>();
   private promises = 0;
+  /** How often it was told of texts that a translation left out. */
+  private reminded = 0;
   private wanted: number[] = [];
   /** The selected objects, until the request turns out to mean more. */
   private selection?: Only;
@@ -443,6 +454,14 @@ export class DeckTurn {
           'That is as far as this goes at once, and not everything is done. Say “go on” to continue.',
         ),
       );
+    const left = this.state.rounds.length ? this.untranslated().length : 0;
+    if (left)
+      this.note(() =>
+        t(
+          `还有 ${left} 处没有翻译。`,
+          `${left} text${left > 1 ? 's aren’t' : ' isn’t'} translated.`,
+        ),
+      );
     this.set({ phase: 'done', change: undefined });
   }
 
@@ -506,12 +525,12 @@ export class DeckTurn {
    */
   private fresh(changes: DeckChange[]): DeckChange[] {
     if (!this.state.rounds.length) return changes;
-    const { edited, made, copied, moved, open } = this;
+    const { edited, touched, made, copied, moved, open } = this;
     const titles = new Set(this.read!.snapshot.slides.map(({ title }) => title.trim()));
     const again = (one: DeckChange): boolean => {
       switch (one.kind) {
         case 'edit':
-          return edited.has(one.patch.slideId) && !open.has(one.patch.slideId);
+          return touched.has(objectOf(one.patch)) && !open.has(one.patch.slideId);
         case 'background':
           return edited.has(one.slideId) && !open.has(one.slideId);
         case 'rebuild':
@@ -550,7 +569,38 @@ export class DeckTurn {
     const repair = this.problems.length > 0 && this.repairs < MOST_REPAIRS;
     this.repairing = repair && !this.more;
     if (this.repairing) this.repairs++;
+    if (!this.more && !this.wanted.length && !repair) {
+      const left = this.untranslated();
+      if (left.length && this.reminded++ < MOST_PROMISES)
+        this.more = `not translated yet: ${left.slice(0, 60).join(', ')}`;
+    }
     return Boolean(this.more) || repair || this.wanted.length > 0;
+  }
+  /** Texts that a request for a translation is about and that aren't translated. */
+  private untranslated(): string[] {
+    const { words } = this.options;
+    const [first, now] = [this.first!, this.read!.snapshot];
+    const { slides } = first.snapshot;
+    const into = translationInto(words, slides.map(slideText).join('\n'));
+    if (!into) return [];
+    const named = slidesNamed(words, slides.length).map((n) => slides[n - 1].id);
+    const { selection: only } = this;
+    const all = slideScope(words) === 'all' || !first.selectedSlides.length;
+    const about = named.length
+      ? named
+      : only
+        ? [only.slideId]
+        : all
+          ? now.slideIds
+          : first.selectedSlides;
+    return now.slides.flatMap(({ id, index, shapes }) =>
+      about.includes(id)
+        ? shapes
+            .filter(({ id: own, text }) => (!only || only.shapeIds.includes(own)) && text)
+            .filter(({ text }) => isForeign(text!, into))
+            .map(({ id: own }) => `slide ${index + 1} #${own}`)
+        : [],
+    );
   }
   /** What has become of the request so far, once there is something to say. */
   private get progress(): Progress | undefined {
@@ -1048,6 +1098,7 @@ export class DeckTurn {
       return made.forEach((id) => this.copies.add(id));
     }
     if (EDITS.includes(change.kind)) slidesOf(change).forEach((id) => this.edited.add(id));
+    if (change.kind === 'edit') this.touched.add(objectOf(change.patch));
     if (change.kind === 'move') change.slideIds.forEach((id) => this.moved.add(id));
     made.forEach((id) => this.made.add(id));
   }
@@ -1155,6 +1206,7 @@ const secondsSince = (started: number) => Math.max(1, Math.round((Date.now() - s
 /** Whether an answer meant to change something. */
 const asksForChanges = ({ changes, broken }: Answer) =>
   broken.length > 0 || (Array.isArray(changes) && changes.length > 0);
+const objectOf = ({ slideId, shapeId }: ShapePatch) => `${slideId}/${shapeId}`;
 const undoes = (changes: DeckChange[]) => changes.some(({ kind }) => kind === 'undo');
 /** Changes to what is on a slide. */
 const EDITS: DeckChange['kind'][] = ['edit', 'background'];

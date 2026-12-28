@@ -135,6 +135,10 @@ const MAKE_TABLE =
 const ANALYZE = /分析|趋势|异常|洞察|analy|trend|insight|anomal/i;
 const CALCULATE = /计算|求和|合计|平均|占比|calculate|\bsum\b|total|average|percent/i;
 
+/** The language a request wants something translated into; none when it isn't about that. */
+export const translationInto = (text: string, source: string): string | undefined =>
+  TRANSLATE.test(text) ? targetLanguage(text, source) : undefined;
+
 /** The task a request runs. Rules apply in order; the first match wins. */
 export function chooseTask(host: 'word' | 'excel', text: string, context: ReadContext): TaskChoice {
   const request = text.trim();

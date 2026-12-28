@@ -315,3 +315,18 @@ export function unheardOf(texts: string[], sources: string[]): string[] {
     });
 }
 const CJK_ONE = /[\u3400-\u9fff]/;
+
+const [KANA, HANGUL] = [/[\u3040-\u30ff]/, /[\uac00-\ud7af]/];
+const count = (text: string, script: RegExp) => text.match(new RegExp(script, 'g'))?.length ?? 0;
+/** Whether a text still has to be translated into a language, as far as its script tells. */
+export function isForeign(text: string, into: string): boolean {
+  const own = into === '日语' ? KANA : into === '韩语' ? HANGUL : undefined;
+  if (own?.test(text)) return false;
+  const ideographs = count(text, CJK);
+  const words = text.match(/[a-zà-öø-ÿ]{2,}/gi)?.length ?? 0;
+  if (/中文/.test(into)) return !ideographs && words >= 3;
+  // Names in Japanese can do without kana, but hardly a sentence.
+  if (own) return ideographs >= (own === KANA ? 8 : 2) || (!ideographs && words >= 3);
+  const others = ideographs + count(text, KANA) + count(text, HANGUL);
+  return others >= 2 && others > words;
+}

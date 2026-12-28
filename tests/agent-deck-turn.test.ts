@@ -125,7 +125,7 @@ describe('a turn', () => {
       { say: 'All three are shorter now.', changes: [set(3, 'New store')], more: false },
     ]);
     expect(said(1)).toContain('DONE SO FAR');
-    expect(said(1)).toContain('WHAT YOU SAID IS LEFT\\nslide 3');
+    expect(said(1)).toContain('STILL TO DO\\nslide 3');
     expect(said(1)).toContain('Costs down');
     expect(state.rounds).toHaveLength(2);
     expect(state.say).toBe('All three are shorter now.');
@@ -606,7 +606,7 @@ describe('a turn', () => {
     const { signal } = new AbortController();
     await expect(turn.run(signal)).rejects.toThrow('The connection broke.');
     await turn.run(signal);
-    expect(asked[2]).toContain('WHAT YOU SAID IS LEFT');
+    expect(asked[2]).toContain('STILL TO DO');
     expect(deck.log).toEqual(['edit 1', 'edit 1']);
     await turn.undo();
     expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
@@ -982,6 +982,92 @@ describe('when something goes wrong halfway', () => {
     expect(turn.state.omitted.map((note) => note())).toEqual([
       '第 2 页在读取后改过，所以原页保留，新页在它后面。',
     ]);
+  });
+});
+
+describe('a translation', () => {
+  const zh = (selected: string[] = []) =>
+    fakeDeck(
+      deckOf([
+        [title('季度汇报'), shape('3', { text: '收入增长 12%' })],
+        [title('成本'), shape('3', { text: '成本下降了' }), shape('4', { text: 'ACME 2026' })],
+      ]),
+      selected,
+    );
+  const put = (slide: number, object: string, text: string) => ({
+    op: 'set',
+    slide,
+    object,
+    text,
+  });
+
+  it('goes on until every text is translated, whatever the model says', async () => {
+    const { deck, asked, said, state } = await run(
+      '把整份翻译成英文',
+      [
+        { say: 'All of it is in English now.', changes: [put(1, '2', 'Quarterly report')] },
+        {
+          say: 'The rest, too.',
+          changes: [
+            put(1, '3', 'Revenue grew 12%'),
+            put(2, '2', 'Costs'),
+            put(2, '3', 'Costs fell'),
+          ],
+        },
+      ],
+      { deck: zh() },
+    );
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('not translated yet: slide 1 #3, slide 2 #2, slide 2 #3');
+    expect(deck.now.slides.flatMap(({ shapes }) => shapes.map(({ text }) => text))).toEqual([
+      'Quarterly report',
+      'Revenue grew 12%',
+      'Costs',
+      'Costs fell',
+      'ACME 2026',
+    ]);
+    expect(state.omitted).toEqual([]);
+  });
+
+  it('is about the slides it names, and says what stays as it was', async () => {
+    const one = { say: 'Slide 2 is in English.', changes: [put(2, '2', 'Costs')] };
+    const none = { say: 'There is nothing left.', changes: [] };
+    const { asked, state } = await run('把第 2 页翻译成英文', [one, none, none], { deck: zh() });
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).not.toContain('yet: slide 1');
+    expect(asked).toHaveLength(3);
+    expect(state.omitted.map((note) => note())).toEqual(['还有 1 处没有翻译。']);
+    // With a slide selected and none named, it is that one.
+    const here = await run(
+      '翻译成英文',
+      [{ ...one, changes: [...one.changes, put(2, '3', 'Down')] }],
+      {
+        deck: zh(['s2']),
+      },
+    );
+    expect(here.asked).toHaveLength(1);
+  });
+
+  it('into Chinese works the same way', async () => {
+    const { asked, said } = await run('Translate slide 1 into Chinese', [
+      { say: '好了。', changes: [set(1, '收入增长 12%')] },
+      { say: '标题也译好了。', changes: [put(1, '2', '一')] },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(said(0)).toContain('Translate slide 1');
+    const deck = fakeDeck(
+      deckOf([
+        [title('Our quarterly report'), shape('3', { text: 'Revenue rose in every store' })],
+      ]),
+    );
+    const both = await run(
+      '全部翻译成中文',
+      [
+        { say: '好了。', changes: [put(1, '2', '季度汇报')] },
+        { say: '都好了。', changes: [put(1, '3', '每家门店的收入都增长了')] },
+      ],
+      { deck },
+    );
+    expect(both.asked).toHaveLength(2);
   });
 });
 

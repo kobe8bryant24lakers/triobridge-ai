@@ -204,7 +204,7 @@ export function deckMessages(question: Question): ChatMessage[] {
         : 'Ask first: the person sees your changes as a list and applies them. Speak of them as proposed.'
     }`,
     ...(progress?.done.length ? [`DONE SO FAR FOR THIS REQUEST\n${progress.done.join('\n')}`] : []),
-    ...(progress?.next ? [`WHAT YOU SAID IS LEFT\n${progress.next}`] : []),
+    ...(progress?.next ? [`STILL TO DO\n${progress.next}`] : []),
     ...(progress?.problems.length
       ? [
           `SEEN AFTER YOUR CHANGES\n${progress.problems.join('\n')}\nPut right what you can. If there is nothing left to do, answer with no changes.`,
