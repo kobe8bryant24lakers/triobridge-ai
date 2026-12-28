@@ -122,7 +122,7 @@ for (const width of [320, 1280])
     );
     await page.setViewportSize({ width, height: 760 });
     await page.goto('/?demo-host=powerpoint');
-    await send(page, '补上营收和开店计划');
+    await send(page, '补上营收（前三季度 10、12、15 万元）和开店计划');
     await expect(answer(page).getByText('第 1 页后新增 3 页')).toBeVisible();
     const pictures = answer(page).locator('.slide-canvas');
     await expect(pictures).toHaveCount(3);

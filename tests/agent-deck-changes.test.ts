@@ -147,6 +147,13 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('says which objects a slide has when another one is named', () => {
+    const { refused } = resolve([{ op: 'set', slide: 2, object: '6', text: 'x' }]);
+    expect(refused).toEqual([
+      '1. set: slide 2 has no object 6, only #2 “Plan”, #3 “Open a store”, #4 (Image). A text with several paragraphs is one object',
+    ]);
+  });
+
   it('keeps what can be made when something else can’t, and says why for each', () => {
     const { changes, refused } = resolve([
       { op: 'set', slide: 9, object: '3', size: 20 },

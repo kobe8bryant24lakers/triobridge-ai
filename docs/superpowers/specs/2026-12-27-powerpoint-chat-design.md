@@ -44,25 +44,30 @@ Slides are named by number and objects by the short id in the map.
 | `add` | New slides after a number, in the deck's look |
 | `delete`, `move` | Slides |
 | `duplicate` | An exact copy of a slide, with its pictures, animations and notes, made before the other changes of the same answer. What is to be different on the copy is in its `set`, by the ids of the slide it is from |
-| `background` | Of some slides or all |
+| `background` | Of some slides or all, or none, which shows the master's again |
+| `undo` | Takes back what the last request changed, or the last few, exactly as Undo does. It comes alone; the rest of the request follows with the deck as it is then |
 | `deck` | A whole new deck: handed to the deck builder, with its plan and design in Ask first |
 
 New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts are native and texts have limits.
 
 ## What a small model taught
 
-The first version was tested with scripted answers. Then ten conversations, 22 requests, went through it with an open 9B model on a Mac, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-one with 44, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
 
-- **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text.
-- **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes.
+- **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text. Slides that end up among the operations go back to the one before them; nine rebuilt slides had become one.
+- **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
 - **Sizes that fit** (`fit.ts`). "Bigger" ran out of the boxes, and the model shortened words nobody had asked about. The room below a box is used first, then the largest size that fits.
 - **Nothing twice.** `more` was taken for ideas, and finished slides were made again. An answer that only goes over what this request has done ends it.
 - **The best answer counts.** A correction can make things worse; then the one before it is used.
-- **Questions** are told from orders here, and their changes only proposed.
-- **Figures from nowhere.** New figures are looked up in the slides, the files and the conversation, or worked out from two of one slide; a chart's have to be there as they are. The others go back once and are then named to the person.
+- **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
+- **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.
+- **Copies are changed as they are made.** The model gave the copy's number before there was one, and the title went to another slide.
+- **Undo in words** needs an operation of its own. Asked to put two merged slides apart again, the model tried to write them from memory.
+- **Figures from nowhere.** New figures are looked up in the slides, the files and the conversation, or worked out from two of one slide; a chart's have to be there as they are. The others go back once and are then named to the person. Statements that are new altogether are named as well: "below the industry average" was on a slide that had never said so.
 - **The truth.** When nothing was changed, the answer says so, whatever the model says, and the next request knows it. "Delete the slide you just added" took one of the person's own before.
 - **A deck of its own** gets the open one as a source. With only a brief, its figures were made up.
-- **A slide made again keeps its words**: those the new one leaves out are in its notes.
+- **A slide made again keeps its words**: those the new one leaves out are in its notes, which the model sees from then on. The speaker notes of the old slide go on with the new one, on this computer only.
+- **An example is not a source.** The two years in the example of a chart turned up in answers about decks that had none. It now says last year and this year.
 
 ## Undo
 

@@ -113,6 +113,13 @@ describe('looking at changed slides', () => {
     expect(lostFigures(before, after('New colleagues, three stores, forty cups'))).toEqual(['14']);
   });
 
+  it('knows a figure in another unit', () => {
+    const before = deckOf([[box('3', { text: '收入 15 万元，成本 9 万元，增长 25%' })]]);
+    const after = (text: string) => deckOf([[box('3', { text })]]);
+    expect(lostFigures(before, after('Revenue 150,000, costs 90,000, up 25%'))).toEqual([]);
+    expect(lostFigures(before, after('Revenue 150,000, up 25%'))).toEqual(['9']);
+  });
+
   it('names figures that come from nowhere, but not those worked out from others', () => {
     // Slide by slide: figures of two slides have nothing to do with each other.
     const known = [

@@ -204,7 +204,12 @@ export function afterChanges(
 export const slideText = ({ shapes }: SlideState): string =>
   shapes.map(({ text = '' }) => text).join('\n');
 
-/** Figures that the deck had and has no more, wherever they were. */
+/** 15 万 is 150,000, and 12% is 0.12. */
+const UNITS = [10, 100, 1e3, 1e4, 1e6, 1e8, 1e-2, 1e-3, 1e-4, 1e-6];
+const inUnits = (value: number, given: number[]) =>
+  given.some((a) => UNITS.some((by) => Math.abs(value - a * by) <= 1e-9 * value));
+
+/** Figures that the deck had and has no more, wherever they were, and in no other unit. */
 export function lostFigures(
   before: PresentationSnapshot,
   after: PresentationSnapshot,
@@ -213,9 +218,12 @@ export function lostFigures(
   const words = ({ slides }: PresentationSnapshot) =>
     slides.flatMap(({ shapes }) => shapes.map(({ text }) => text ?? '')).join('\n');
   const now = `${words(after)}\n${more}`;
-  const there = new Set([...extractFigures(now).map(({ key }) => key), ...figuresInWords(now)]);
+  const figures = extractFigures(now).map(({ key }) => key);
+  const there = new Set([...figures, ...figuresInWords(now)]);
+  // Not for small ones: 9 isn't there because 90 is.
+  const large = figures.map(Number).filter((value) => value >= 1000);
   return extractFigures(words(before))
-    .filter(({ key }) => !there.has(key))
+    .filter(({ key }) => !there.has(key) && !inUnits(Number(key), large))
     .map(({ shown }) => shown);
 }
 
@@ -237,8 +245,6 @@ export const partsOf = (materials: Material[]): string[] =>
  * some two make any share.
  */
 const NEAR = 2;
-/** 15 万 is 150,000, and 12% is 0.12. */
-const UNITS = [10, 100, 1e3, 1e4, 1e6, 1e8, 1e-2, 1e-3, 1e-4, 1e-6];
 /**
  * Figures in new words that are in none of the `sources`, and can't be worked out from two in one
  * of them either: as a share or a rate, a sum or a difference. A source is a slide, a message or a
@@ -271,8 +277,7 @@ export function unknownFigures(
     .filter(({ key, shown }) => {
       const value = Number(key);
       if (given.includes(value)) return false;
-      if (given.some((a) => UNITS.some((by) => Math.abs(value - a * by) <= 1e-9 * value)))
-        return false;
+      if (inUnits(value, given)) return false;
       const share = /[%％]$/.test(shown);
       if (!data && !share && Number.isInteger(value) && value <= 10) return false;
       const step = 0.51 / 10 ** (key.split('.')[1]?.length ?? 0);

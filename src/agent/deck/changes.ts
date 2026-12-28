@@ -303,7 +303,15 @@ export function resolveChanges(
   function patchFor(slide: SlideState, op: Op): ShapePatch {
     const wanted = String(op.object ?? '').replace(/^#/, '');
     const shape = slide.shapes.find((one) => one.id === wanted);
-    if (!shape) throw new Error(`slide ${slide.index + 1} has no object ${wanted}`);
+    if (!shape) {
+      const there = slide.shapes.slice(0, 12).map(({ id: own, text: words, type }) => {
+        const said = words?.replace(/\s+/g, ' ').trim();
+        return `#${own} ${said ? `“${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : `(${type})`}`;
+      });
+      throw new Error(
+        `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object`,
+      );
+    }
     const patch = {
       slideId: slide.id,
       shapeId: shape.id,

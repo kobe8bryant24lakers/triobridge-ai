@@ -176,6 +176,22 @@ describe('a turn', () => {
     expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose');
   });
 
+  it('asks about them however often it had to ask before, and names what is gone', async () => {
+    const wrong = (object: string) => ({ op: 'set', slide: 1, object, text: 'We grew' });
+    const { asked, said, state, deck } = await run('Say it better on slide 1', [
+      { say: 'Better.', changes: [wrong('6')] },
+      { say: 'Better.', changes: [wrong('5')] },
+      { say: 'Better.', changes: [wrong('3')] },
+      { say: 'Better now.', changes: [wrong('3')] },
+    ]);
+    expect(asked).toHaveLength(4);
+    expect(said(3)).toContain('These figures would be gone from the deck: 12%');
+    expect(deck.now.slides[0].shapes[1].text).toBe('We grew');
+    expect(state.omitted.map((note) => note())).toContain(
+      '这些数字从演示稿里不见了，请核对：12%。',
+    );
+  });
+
   it('looks at the result and puts it right', async () => {
     const deck = fakeDeck(deckOf(slides()), ['s2']);
     // PowerPoint grows the box, which then lies over the one below.
@@ -1358,7 +1374,9 @@ describe('corrections that make it worse', () => {
       'Costs are down',
       'Open a store',
     ]);
-    expect(state.omitted).toEqual([]);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '这些数字从演示稿里不见了，请核对：12%。',
+    ]);
   });
 });
 
@@ -1438,9 +1456,20 @@ describe('slides that would go without being asked to', () => {
     expect(said(1)).toContain('Nobody asked to delete slide 1');
     expect(deck.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two', 'Three', 'One']);
     expect(state.steps).toContainEqual({ kind: 'returned', why: ['fewer'] });
-    // When the answer stays so, the request may well mean it.
-    const meant = await run('Merge what slide 1 says into slide 2', [gone]);
-    expect(meant.asked).toHaveLength(1);
+    // One slide that is spoken of, or is to be added, is no amount for the deck.
+    for (const words of [
+      '复制这一页放到最后',
+      '在最后加一页，和第 1 页一样',
+      'Add one slide like slide 1',
+    ])
+      expect((await run(words, [gone, copied])).asked).toHaveLength(2);
+    // These are.
+    for (const words of [
+      'Merge what slide 1 says into slide 2',
+      '总结成一页',
+      'Put it all on one slide',
+    ])
+      expect((await run(words, [gone])).asked).toHaveLength(1);
   });
 
   it('aren’t asked about when the request or the talk before it is about that', async () => {
