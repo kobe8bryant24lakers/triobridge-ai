@@ -687,6 +687,17 @@ export function resolveChanges(
         on.delete(key);
         continue;
       }
+      if (
+        shape === numbers.get(slide.id) &&
+        patch.left !== undefined &&
+        patch.alignment === undefined
+      ) {
+        // At the other side of the slide it is flush with that one.
+        const { width: across } = snapshot.size ?? WIDE;
+        const middle = (patch.left + (patch.width ?? shape.width) / 2) / across;
+        const side = middle < 0.35 ? 'Left' : middle > 0.65 ? 'Right' : 'Center';
+        if (side !== shape.alignment) patch.alignment = side;
+      }
       const fitted = fitText(patch, slide, snapshot.size);
       if (fitted.held) held++;
       if (Object.keys(fitted.patch).length > 2) on.set(key, fitted.patch);
@@ -1131,6 +1142,7 @@ export function resolveChanges(
       if (spaced(next).trim() === spaced(find).trim()) {
         const { with: was } = given;
         if (was !== op.with || Object.keys(asked(op, LOOKS)).length) throw new Error(FEW_WORDS);
+        return;
       }
       const some = slidesOf(op.slides);
       let found = false;

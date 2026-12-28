@@ -2015,21 +2015,15 @@ describe('a request about page numbers', () => {
   });
 
   it('may ask for more than that', async () => {
-    const deck = numbered();
-    await run(
-      '页码字号改成 16，标题统一 30 磅',
-      [
-        {
-          say: '好了。',
-          changes: [
-            { op: 'style', role: 'number', size: 16 },
-            { op: 'style', role: 'title', size: 30 },
-          ],
-        },
-      ],
-      { deck },
-    );
-    expect(deck.now.slides[0].shapes.map(({ font }) => font!.size)).toEqual([30, 18, 16]);
+    const both = [
+      { op: 'style', role: 'number', size: 16 },
+      { op: 'style', role: 'title', size: 30 },
+    ];
+    for (const about of ['页码字号改成 16，标题统一 30 磅', '标题和页码都放大一点']) {
+      const deck = numbered();
+      await run(about, [{ say: '好了。', changes: both }], { deck });
+      expect(deck.now.slides[0].shapes.map(({ font }) => font!.size)).toEqual([30, 18, 16]);
+    }
   });
 
   it('knows those that the person put there', async () => {

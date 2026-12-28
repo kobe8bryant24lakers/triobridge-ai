@@ -175,6 +175,9 @@ describe('changes to what is there', () => {
       expect(changes).toEqual([]);
       expect(refused[0]).toContain('a few words of a text can’t get looks of their own here');
     }
+    // The same for the same is nothing to do, and nothing to come back to.
+    const same = { op: 'replace', slides: [1], find: 'client', with: 'client' };
+    expect(resolve([same])).toMatchObject({ changes: [], refused: [] });
   });
 
   it('takes a text away, with the box around it', () => {

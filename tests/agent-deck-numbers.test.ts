@@ -216,6 +216,19 @@ describe('page numbers that were put on slides', () => {
     }
   });
 
+  it('are flush with the side they are moved to', () => {
+    const { changes } = resolve([
+      { op: 'set', slide: 2, object: '4', x: 24, y: 506 },
+      { op: 'set', slide: 3, object: '5', x: 460 },
+      { op: 'set', slide: 4, object: '4', x: 890 },
+    ]);
+    expect(edits(changes)).toEqual([
+      ['s2/4', { left: 24, alignment: 'Left' }],
+      ['s3/5', { left: 460, alignment: 'Center' }],
+      ['s4/4', { left: 890 }],
+    ]);
+  });
+
   it('are left alone once they are empty: nobody sees them', () => {
     const from = deck();
     from.snapshot.slides[1].shapes[2].text = '';

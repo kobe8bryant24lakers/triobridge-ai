@@ -1293,7 +1293,10 @@ export class DeckTurn {
   /** What the request is about and nothing else: page numbers, new slides, or those to go. */
   private get alone(): Alone | undefined {
     const { words } = this.options;
-    if (speaksOfNumbers(words)) return SEVERAL.test(words) ? undefined : 'numbers';
+    if (speaksOfNumbers(words))
+      return SEVERAL.test(words) || /[和与及、&]|还有|\bplus\b/i.test(words)
+        ? undefined
+        : 'numbers';
     return slidesAlone(words);
   }
   /** Tells whether a change is about that. */
