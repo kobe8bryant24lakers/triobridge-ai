@@ -401,6 +401,7 @@ export class DeckTurn {
         only,
         titles: asksForTitle(said),
         looks: asksForLooks(said),
+        named: slidesNamed(said, this.read!.snapshot.slides.length),
       });
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;

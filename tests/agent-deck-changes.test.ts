@@ -635,6 +635,33 @@ describe('slides', () => {
     expect(refused).toEqual([expect.stringContaining('slide 1 is made again already')]);
   });
 
+  it('takes a change of the slide where a copy will be for one of the copy', () => {
+    // Slide 2 is “Plan”, and what the model calls slide 2 is the copy of slide 1.
+    const ops = [
+      { op: 'duplicate', slide: 1, after: 1 },
+      { op: 'set', slide: 2, object: '2', text: 'Quarter four' },
+    ];
+    const told = (named: number[], more: object[] = []) =>
+      resolveChanges([...ops, ...more], read(), { context: NONE, can: ALL, named }).changes;
+    expect(told([1])).toEqual([
+      {
+        id: expect.any(String),
+        kind: 'copy',
+        slideId: 's1',
+        afterId: 's1',
+        patches: [{ slideId: 's1', shapeId: '2', text: 'Quarter four' }],
+      },
+    ]);
+    // Not when the request names slide 2, or when others change as well.
+    for (const changes of [
+      told([1, 2]),
+      told([1], [{ op: 'set', slide: 3, object: '2', text: 'Thank you' }]),
+    ]) {
+      expect(only('copy', changes)[0].patches).toBeUndefined();
+      expect(only('edit', changes)[0].patch.slideId).toBe('s2');
+    }
+  });
+
   it('copies slides as they are, each after itself unless told otherwise', () => {
     const { changes } = resolve([
       { op: 'duplicate', slide: 2 },

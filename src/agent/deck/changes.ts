@@ -282,6 +282,7 @@ export function resolveChanges(
     only,
     titles = false,
     looks: onlyLooks = false,
+    named,
   }: {
     context: MaterialContext;
     can: DeckAbilities;
@@ -290,6 +291,8 @@ export function resolveChanges(
     titles?: boolean;
     /** It is about looks only: words stay as they are. */
     looks?: boolean;
+    /** The slides it names, by number. */
+    named?: number[];
   },
 ): Resolved {
   const { snapshot } = read;
@@ -404,6 +407,29 @@ export function resolveChanges(
       type,
     };
     return { title: slide.title, layout, metrics, bullets, notes, chart };
+  }
+  /**
+   * Changes of the slide that is where a copy will be are meant for the copy, when nothing else
+   * changes and the request doesn't name that slide: a model counts as if the copy were there.
+   */
+  function meantForCopy() {
+    const [copy, ...others] = copies;
+    if (!copy || others.length || copy.on.size || !patches.size || fills.size) return;
+    const { afterId } = copy.change;
+    const at = slides[afterId ? slides.findIndex((slide) => slide.id === afterId) + 1 : 0];
+    const all = [...patches.values()];
+    if (!at || named?.includes(at.index + 1) || all.some(({ slideId }) => slideId !== at.id))
+      return;
+    const own = all.map((patch) => {
+      const { role } = at.shapes.find((shape) => shape.id === patch.shapeId)!;
+      const same = copy.from.shapes.find((shape) =>
+        role === 'title' ? shape.role === role : shape.id === patch.shapeId && shape.role === role,
+      );
+      return same && { ...patch, slideId: copy.from.id, shapeId: same.id };
+    });
+    if (own.includes(undefined)) return;
+    patches.clear();
+    for (const patch of own) edit(patch!, copy.on);
   }
   /** Makes texts fit that would run out of their boxes. */
   function fit(on: Patches) {
@@ -758,6 +784,7 @@ export function resolveChanges(
     }
   }
 
+  if (named) meantForCopy();
   fit(patches);
   readable(patches);
   for (const { change, on } of copies) {

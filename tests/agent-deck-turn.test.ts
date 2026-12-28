@@ -348,33 +348,33 @@ describe('a turn', () => {
     expect(state.steps).toContainEqual({ kind: 'returned', why: ['apart'] });
   });
 
-  it('asks which slide is meant when a change may be for a copy', async () => {
-    const mixed = {
-      say: 'Copied, with a new title.',
-      changes: [
-        { op: 'duplicate', slide: 1, after: 1 },
-        { op: 'set', slide: 2, object: '2', text: 'One, for Berlin' },
-      ],
-    };
-    const right = {
-      say: 'Copied, with a new title.',
-      changes: [
-        { op: 'duplicate', slide: 1, after: 1, set: [{ object: '2', text: 'One, for Berlin' }] },
-      ],
-    };
-    const { asked, said, deck, state } = await run('Copy slide 1 for Berlin', [mixed, right]);
-    expect(asked).toHaveLength(2);
-    expect(said(1)).toContain('slide 2 is “Two”, not the copy of slide 1');
-    expect(deck.now.slides.map(({ shapes }) => shapes[0].text)).toEqual([
-      'One',
-      'One, for Berlin',
-      'Two',
-      'Three',
+  it('gives a copy what is meant for it, and asks where it can’t tell', async () => {
+    const copy = { op: 'duplicate', slide: 1, after: 1 };
+    const berlin = { op: 'set', slide: 2, object: '2', text: 'One, for Berlin' };
+    const titles = (deck: FakeDeck) => deck.now.slides.map(({ shapes }) => shapes[0].text);
+    const { asked, deck } = await run('Copy slide 1 for Berlin', [
+      { say: 'Copied, with a new title.', changes: [copy, berlin] },
     ]);
-    expect(state.steps).toContainEqual({ kind: 'returned', why: ['other'] });
+    expect(asked).toHaveLength(1);
+    expect(titles(deck)).toEqual(['One', 'One, for Berlin', 'Two', 'Three']);
+    // With changes of other slides beside it, slide 2 may be meant.
+    const several = await run('Copy slide 1 for Berlin, and thank everybody', [
+      { say: 'Done.', changes: [copy, berlin, set(3, 'Thank you all')] },
+      {
+        say: 'Done.',
+        changes: [{ ...copy, set: [{ ...berlin, slide: undefined }] }, set(3, 'Thank you all')],
+      },
+    ]);
+    expect(several.asked).toHaveLength(2);
+    expect(several.said(1)).toContain('slide 2 is “Two”, not the copy of slide 1');
+    expect(titles(several.deck)).toEqual(['One', 'One, for Berlin', 'Two', 'Three']);
+    expect(several.state.steps).toContainEqual({ kind: 'returned', why: ['other'] });
     // Where the request names the slide, it is that one.
-    const named = await run('Copy slide 1 after it, and call slide 2 “One, for Berlin”', [mixed]);
+    const named = await run('Copy slide 1 after it, and call slide 2 “One, for Berlin”', [
+      { say: 'Done.', changes: [copy, berlin] },
+    ]);
     expect(named.asked).toHaveLength(1);
+    expect(titles(named.deck)).toEqual(['One', 'One', 'One, for Berlin', 'Three']);
   });
 
   it('gives a deck of its own what the open one says, and what was asked', async () => {
