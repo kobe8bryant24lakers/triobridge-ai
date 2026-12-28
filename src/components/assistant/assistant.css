@@ -582,6 +582,54 @@ textarea.assistant-paste {
   min-width: 0;
   outline: none;
 }
+/* How it came about: open while it goes on, then one quiet line above the answer. */
+.deck-thoughts__head {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 24px;
+  margin-inline-start: -4px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.deck-thoughts__head:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.deck-thoughts__head svg {
+  flex: none;
+  transition: transform 0.15s;
+}
+.deck-thoughts__head[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.deck-thoughts__steps {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 0 0 0 18px;
+  list-style: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.deck-thoughts__steps p {
+  margin: 2px 0 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-thoughts__head svg {
+    transition: none;
+  }
+}
 .deck-answer__say,
 .deck-answer__earlier {
   margin: 0;

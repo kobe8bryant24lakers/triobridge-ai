@@ -71,6 +71,23 @@ for (const language of ['zh-CN', 'en'] as const)
       const apply = say(language, '应用 1 项改动', 'Apply 1 change');
       await expect(answer(page).getByRole('button', { name: apply })).toBeEnabled();
       await expect.poll(() => inView(page, apply)).toBe(true);
+      // How it came about is one line above the answer, and opens.
+      const thoughts = answer(page).getByRole('button', {
+        name: say(language, '思考过程', 'Thought process'),
+      });
+      await expect(thoughts).toHaveAttribute('aria-expanded', 'false');
+      await thoughts.click();
+      const steps = answer(page).getByRole('list', {
+        name: say(language, '思考过程', 'Thought process'),
+      });
+      await expect(steps).toContainText(say(language, '读了 3 页', 'Read 3 slides'));
+      await expect(steps).toContainText(
+        say(language, '第 1 页的标题只说了主题', 'The title of slide 1 names its topic'),
+      );
+      await noOverflow(page);
+      expect(await lowContrast(page)).toEqual([]);
+      await thoughts.click();
+      await expect.poll(() => inView(page, apply)).toBe(true);
       await noOverflow(page);
       expect(await cutWords(page)).toEqual([]);
       expect(await lowContrast(page)).toEqual([]);

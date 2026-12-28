@@ -4,7 +4,9 @@ Step 2 of [the assistant for the whole file](2026-12-27-whole-file-assistant-des
 
 > Required features: multi-turn dialogue; a single chat interface where the plugin and model autonomously determine the optimal approach and strategy for refining the PowerPoint presentation based on the user's requests; and an automatic editing mode that eliminates the need for manual user intervention to apply changes.
 
-**Status: approved with the plan ("Go"), these three points first.**
+The same evening they added a fourth: "Presenting the thought process".
+
+**Status: approved with the plan ("Go"), these points first.**
 
 ## Acceptance
 
@@ -16,6 +18,8 @@ Step 2 of [the assistant for the whole file](2026-12-27-whole-file-assistant-des
 6. After a change the assistant looks at the result: values PowerPoint didn't take, text that doesn't fit, objects that overlap or leave the slide, lost figures. It fixes what it can and names the rest.
 7. The 13 PowerPoint requests of the comparison do what they say, or say in one sentence why they can't. They are a test in CI.
 8. It works in the pane and in the separate window, on Mac and Windows, with any chat model, without tool calling.
+9. The thought process shows as it goes on: what was read, how the model decided and why, what went back to it, what a look at the result found. Afterwards it is one line that opens.
+10. A question changes nothing, in Auto-edit either.
 
 ## A turn
 
@@ -45,6 +49,21 @@ Slides are named by number and objects by the short id in the map.
 
 New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts are native and texts have limits.
 
+## What a small model taught
+
+The first version was tested with scripted answers. Then ten conversations, 22 requests, went through it with an open 9B model on a Mac, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+
+- **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text.
+- **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes.
+- **Sizes that fit** (`fit.ts`). "Bigger" ran out of the boxes, and the model shortened words nobody had asked about. The room below a box is used first, then the largest size that fits.
+- **Nothing twice.** `more` was taken for ideas, and finished slides were made again. An answer that only goes over what this request has done ends it.
+- **The best answer counts.** A correction can make things worse; then the one before it is used.
+- **Questions** are told from orders here, and their changes only proposed.
+- **Figures from nowhere.** New figures are looked up in the slides, the files and the conversation, or worked out from two of one slide; a chart's have to be there as they are. The others go back once and are then named to the person.
+- **The truth.** When nothing was changed, the answer says so, whatever the model says, and the next request knows it. "Delete the slide you just added" took one of the person's own before.
+- **A deck of its own** gets the open one as a source. With only a brief, its figures were made up.
+- **A slide made again keeps its words**: those the new one leaves out are in its notes.
+
 ## Undo
 
 Each step notes how to go back: the old values of what was set, the new slides to remove, the exported old slides to put back, the old order. Undo runs the notes backwards. It leaves alone what the person has changed since, and says so.
@@ -67,16 +86,17 @@ Where a connection can't do something, the rules for the model leave it out.
 ## The screen
 
 - The box has "+", then **Ask first** or **Auto-edit** where the action button was, then Send. The tools for one purpose (a deck with its plan, a change of selected slides only, a redesign beside the original, a chart) are in "+". A chip says when Send goes to one of them, or to the card above, instead of the assistant.
+- **Thought process** first, open while it works and folded afterwards. The model writes its part in a field of its own, `think`, before anything else, in the language of the request; no reasoning model is needed for it.
 - An answer is text, then what was done, one line a slide, with pictures of new slides; at its end **Undo** and **Show changes**. In Ask first: the list with tick boxes, **Apply 6 changes** and **Discard**.
 - While it works, one line says what is happening: reading, thinking, changing slide 5, checking.
 - Earlier turns stay open in the conversation.
 
 ## Where the code is
 
-- `src/agent/deck/`: `map.ts` (the deck as the model sees it), `changes.ts` (reading and checking the model's changes), `prompt.ts`, `apply.ts` (doing and undoing), `review.ts` (looking at the result), `turn.ts` (the loop).
+- `src/agent/deck/`: `map.ts` (the deck as the model sees it), `answer.ts` (reading what the model answers), `changes.ts` with `settle.ts` and `fit.ts` (checking its changes and making them fit), `prompt.ts`, `apply.ts` (doing and undoing), `review.ts` (looking at the result), `turn.ts` (the loop).
 - `src/components/assistant/powerpoint/`: the turn's view and the mode.
 - `PresentationAccess` gets `remove`, which returns the way back, and `overview` and `complete` for a deck that is slow to read.
 
 ## Left out for now
 
-Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.
+The thinking word by word while the model writes it, which needs streaming in the four places that talk to a model. Deleting single objects. Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.

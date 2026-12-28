@@ -119,7 +119,70 @@ describe('a change in Ask first', () => {
   });
 });
 
+describe('the thought process', () => {
+  const thoughts = () => within(latest()).getByRole('button', { name: /^思考过程/ });
+  const steps = () =>
+    within(within(latest()).getByRole('list', { name: '思考过程' }))
+      .getAllByRole('listitem')
+      .map((step) => step.textContent);
+
+  it('is there while it works, and folds into one line afterwards', async () => {
+    let go = (_value: string) => {};
+    reply.mockImplementationOnce(() => new Promise((resolve) => (go = resolve)));
+    const { user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(() => expect(thoughts()).toHaveAttribute('aria-expanded', 'true'));
+    expect(steps()).toEqual(['读了 3 页，选中的是第 1 页']);
+    go(
+      JSON.stringify({
+        think: '第 1 页的标题只是个名称，换成结论更清楚。',
+        say: '标题改成了结论。',
+        changes: [title(1, '响应更快')],
+      }),
+    );
+    await screen.findByText('标题改成了结论。');
+    await idle();
+    expect(thoughts()).toHaveAttribute('aria-expanded', 'false');
+    expect(thoughts()).toHaveTextContent('思考过程 · 1 秒');
+    expect(screen.queryByText(/换成结论更清楚/)).toBeNull();
+    await user.click(thoughts());
+    expect(steps()).toEqual([
+      '读了 3 页，选中的是第 1 页',
+      '思考了 1 秒第 1 页的标题只是个名称，换成结论更清楚。',
+      '做了 1 项改动，检查结果没有发现问题',
+    ]);
+  });
+
+  it('stays open or closed as the person left it', async () => {
+    let go = (_value: string) => {};
+    reply.mockImplementationOnce(() => new Promise((resolve) => (go = resolve)));
+    const { user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(() => expect(thoughts()).toHaveAttribute('aria-expanded', 'true'));
+    await user.click(thoughts());
+    expect(thoughts()).toHaveAttribute('aria-expanded', 'false');
+    await user.click(thoughts());
+    go(JSON.stringify({ think: '好。', say: '看过了。', changes: [] }));
+    await screen.findByText('看过了。');
+    await idle();
+    expect(thoughts()).toHaveAttribute('aria-expanded', 'true');
+  });
+});
+
 describe('Auto-edit', () => {
+  it('only proposes changes when it was asked a question', async () => {
+    answer({ say: '第 1 页的标题太笼统。', changes: [title(1, '响应更快')] });
+    const { apply, textOf, user } = renderPpt({ auto: true });
+    say('哪一页的标题不清楚？');
+    const proposal = await screen.findByRole('group', { name: '要这样改吗？' });
+    expect(within(proposal).getByText(/你问的是问题，所以没有直接改/)).toBeInTheDocument();
+    expect(apply).not.toHaveBeenCalled();
+    // It is on already.
+    expect(button('应用，以后不再问')).toBeNull();
+    await user.click(button('应用 1 项改动')!);
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+  });
+
   it('makes the changes without a click, and takes them back with one', async () => {
     answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
     const { textOf, user } = renderPpt({ auto: true });
@@ -254,7 +317,11 @@ describe('the conversation', () => {
     const { apply } = renderPpt({ auto: true });
     say('这份演示稿讲什么？');
     expect(await screen.findByText('3 件事')).toBeInTheDocument();
-    expect(within(latest()).queryAllByRole('button')).toEqual([]);
+    expect(
+      within(latest())
+        .queryAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['思考过程 · 1 秒']);
     expect(apply).not.toHaveBeenCalled();
     expect(box()).toHaveAttribute('placeholder', '继续说要改什么，或提问');
   });
@@ -350,8 +417,10 @@ describe('a deck of its own in Ask first', () => {
     const card = await screen.findByRole('region', { name: '页面规划' });
     await within(card).findByRole('button', { name: '按规划生成 4 页' });
     expect(screen.getByText('先看一下规划。')).toBeInTheDocument();
-    // The builder starts from what the assistant took from the conversation.
-    expect(JSON.stringify(asked(1))).toContain('季度汇报，面向管理层');
+    // The builder starts from the request, what the assistant took from the conversation, and
+    // what the open presentation says: it would make up the rest.
+    for (const words of ['做一份季度汇报', '季度汇报，面向管理层', '季度业务回顾'])
+      expect(JSON.stringify(asked(1))).toContain(words);
     expect(await screen.findByText('修改上面的结果')).toBeInTheDocument();
     say('加一页风险');
     await within(card).findByRole('button', { name: '按规划生成 5 页' });

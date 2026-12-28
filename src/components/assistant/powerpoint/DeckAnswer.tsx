@@ -13,6 +13,7 @@ import { SlideCanvas } from '../../SlideCanvas';
 import { WordTextPreview } from '../../WordTextPreview';
 import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
 import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
+import { DeckThoughts } from './DeckThoughts';
 
 /** New slides as they will look, small, and one of them large when it is pressed. */
 function NewSlidePictures({ made, size }: { made: NewSlides; size: PresentationSnapshot['size'] }) {
@@ -124,6 +125,7 @@ function ProposalList({
   onAlways: () => void;
 }) {
   const id = useId();
+  const { question } = state;
   const { changes, before } = state.proposal!;
   const lines = changeLines(changes, before);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
@@ -136,7 +138,17 @@ function ProposalList({
     });
   return (
     <div role="group" aria-labelledby={`${id}-title`} className="deck-answer__proposal">
-      <h3 id={`${id}-title`}>{t('准备这样改', 'Proposed changes')}</h3>
+      <h3 id={`${id}-title`}>
+        {question ? t('要这样改吗？', 'Change it like this?') : t('准备这样改', 'Proposed changes')}
+      </h3>
+      {question && (
+        <p className="field-help">
+          {t(
+            '你问的是问题，所以没有直接改。要改就点“应用”。',
+            'You asked a question, so nothing was changed. Apply this if you want it.',
+          )}
+        </p>
+      )}
       <ul className="deck-answer__lines">
         {lines.map((line) => (
           <Line
@@ -168,15 +180,17 @@ function ProposalList({
             chosen.length === 1 ? 'Apply 1 change' : `Apply ${chosen.length} changes`,
           )}
         </Button>
-        <Button
-          disabled={busy || !chosen.length}
-          onClick={() => {
-            onAlways();
-            onApply(chosen.flatMap(({ ids }) => ids));
-          }}
-        >
-          {t('应用，以后不再问', 'Apply, and don’t ask again')}
-        </Button>
+        {!question && (
+          <Button
+            disabled={busy || !chosen.length}
+            onClick={() => {
+              onAlways();
+              onApply(chosen.flatMap(({ ids }) => ids));
+            }}
+          >
+            {t('应用，以后不再问', 'Apply, and don’t ask again')}
+          </Button>
+        )}
         <Button variant="subtle" disabled={busy} onClick={onDiscard}>
           {t('放弃', 'Discard')}
         </Button>
@@ -225,6 +239,7 @@ export function DeckAnswer({
       aria-label={t('回答', 'Answer')}
       aria-busy={Boolean(waiting)}
     >
+      <DeckThoughts steps={state.steps} running={Boolean(waiting)} />
       {earlier.map((text, i) => (
         <WordTextPreview key={i} text={text} className="deck-answer__earlier" />
       ))}
