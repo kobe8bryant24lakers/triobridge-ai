@@ -2214,6 +2214,25 @@ describe('an answer that isn’t what was asked for after all', () => {
   });
 });
 
+describe('an answer that asks the person', () => {
+  it('ends the request, without a word on what it claimed before', async () => {
+    const { asked, state } = await run('Add what our CEO said to slide 2', [
+      { say: 'I have added a place for it.', changes: [], read: [2] },
+      {
+        say: 'Please provide the exact words, so I can add them.',
+        changes: [],
+        more: 'the exact words',
+      },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(state).toMatchObject({
+      phase: 'done',
+      say: 'Please provide the exact words, so I can add them.',
+      omitted: [],
+    });
+  });
+});
+
 describe('words that ask for nothing', () => {
   it('are answered here, and change nothing', async () => {
     // To “Thanks, that is all” a small model emptied four slides.

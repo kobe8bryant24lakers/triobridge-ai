@@ -248,6 +248,9 @@ const FROM_HERE =
 /** Words that say something was done. */
 const DONE =
   /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
+/** Words that ask the person for something. */
+const ASKS =
+  /[?？]\s*$|请(?:先)?(?:提供|告诉|说明|给出|补充|确认)|\bplease (?:provide|tell|share|give|send|let me know|confirm)\b/i;
 /** Thoughts about an answer that went back, not about the deck. */
 const ABOUT_FORM =
   /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|style|replace|rebuild|add|duplicate|delete|move|background|deck|undo|op)['"’”`]|\b(?:set|style|replace|rebuild|duplicate) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|style|replace|rebuild|duplicate|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
@@ -684,12 +687,15 @@ export class DeckTurn {
     this.best = undefined;
     // Nothing is done, whatever the answer says.
     const nothing = !changes.length && !this.state.rounds.length;
-    const failed = nothing && (refused.length > 0 || beyond.length > 0 || DONE.test(answer.say));
+    // What the person has to say first is no work that is left.
+    this.more = nothing && ASKS.test(answer.say) ? undefined : answer.more;
+    this.wanted = answer.read;
+    const over = !this.more && !this.wanted.length;
+    const failed =
+      nothing && over && (refused.length > 0 || beyond.length > 0 || DONE.test(answer.say));
     // What is put right afterwards is seen in the thought process. The answer stays the answer.
     if (!this.repairing)
       this.speak(failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : say);
-    this.more = answer.more;
-    this.wanted = answer.read;
     const { automatic } = this.options;
     const shrunk = this.shrinks(changes);
     const gone = this.unasked(changes);
@@ -697,7 +703,7 @@ export class DeckTurn {
     const { data } = this.fromNowhere(changes);
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
-      nothing: nothing && (failed || asksForChanges(answer)),
+      nothing: nothing && over && (failed || asksForChanges(answer)),
       claimed: claims(answer),
       asked: unsure,
     });
