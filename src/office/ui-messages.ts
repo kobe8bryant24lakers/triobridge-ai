@@ -187,6 +187,20 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '新建工作表，保留已有数据': 'Create a worksheet and keep the existing data',
   'Excel · 新建数据表': 'Excel · create a data table',
   '工作簿为只读。': 'The workbook is read-only.',
+  // The whole workbook, from the separate window and on Windows.
+  '请先在 Excel 中打开一个工作簿。': 'Open a workbook in Excel first.',
+  '当前是另一个工作簿，没有改动。请回到原来的工作簿再试。':
+    'Another workbook is in front, so nothing was changed. Go back to the first one and try again.',
+  '有单元格正在编辑，请先按回车或 Esc，再试一次。':
+    'A cell is being edited. Press Enter or Esc first, then try again.',
+  'Excel 没有接受这项改动。': 'Excel didn’t accept this change.',
+  'Excel 没有完成这项操作。': 'Excel didn’t carry this out.',
+  '这些单元格已有其他的数据验证，没有改动。':
+    'These cells have another kind of data validation, so they weren’t changed.',
+  '未知 Excel 操作。': 'This isn’t something Excel can be asked to do.',
+  '要对工作簿做的改动无效。': 'These changes to the workbook aren’t valid.',
+  '要改动的工作簿无效。': 'The workbook to change isn’t known. Send the request again.',
+  '单元格里的内容过长，读不出来。': 'There is too much text in these cells to read it.',
   '数据表尺寸无效。': 'Invalid table dimensions.',
   '数据表的列数不一致。': 'The rows have different numbers of columns.',
   '请选择不超过 2,000 个单元格的一块连续区域。':

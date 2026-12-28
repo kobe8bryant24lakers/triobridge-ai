@@ -42,8 +42,11 @@ interface Contents {
 type LookBlock = { range: string; look: Look };
 /** One thing that was done, as it is taken back. All places are those right after it. */
 export type Back =
-  /** Cells get back what was in them, where what was written is still there. */
-  | { kind: 'cells'; before: Contents; after: Contents }
+  /**
+   * Cells get back what was in them, where what was written is still there. Of a write that was
+   * refused halfway nobody knows what is there now.
+   */
+  | { kind: 'cells'; before: Contents; after?: Contents }
   | { kind: 'steps'; steps: Step[] }
   /** Lines that were put in go again, unless something else is in them by now. */
   | { kind: 'added'; step: Deletion; after: Contents }
@@ -61,8 +64,8 @@ export type Back =
 export interface Applied {
   /** Those that were made, in their order. */
   done: BookChange[];
-  /** The one that Excel refused, and why. */
-  refused?: { change: BookChange; why: string };
+  /** The one that Excel refused, and why. A part of it may be there that couldn’t be taken back. */
+  refused?: { change: BookChange; why: string; halfway?: true };
   /** Those that it didn’t come to any more. */
   left: BookChange[];
   /** The person stopped it. */
@@ -103,6 +106,17 @@ function codesOf({ at, formats }: Contents): (row: number, column: number) => st
         row >= area.top && row <= area.bottom && column >= area.left && column <= area.right,
     )?.code ?? 'General';
 }
+/** Writes cells as they were, whatever is in them now. */
+function wholly(contents: Contents): Step {
+  const codeOf = codesOf(contents);
+  const { at, entries } = contents;
+  return {
+    ...{ do: 'write', ...stepOn(at) },
+    cells: entries.map((row, r) =>
+      row.map((entry, c) => back(entry, codeOf(at.top + r, at.left + c), isFormula(entry))),
+    ),
+  };
+}
 const formatsBack = ({ at, formats }: Contents): Step[] =>
   formats.map(({ range, code }) => ({
     ...{ do: 'style', sheet: at.sheet, range, look: { number: code } },
@@ -114,9 +128,11 @@ const looksBack = (sheet: string, looks: LookBlock[]): Step[] =>
     if (!lines) return { do: 'style', sheet, range, look };
     const { top = 'none', bottom = 'none', left = 'none', right = 'none' } = lines;
     const between = (one: string, other: string) => (one === 'none' ? other : one);
-    const all = { rows: between(bottom, top), columns: between(right, left) };
+    const all = { rows: between(bottom, top), columns: between(right, left), ...lines };
     return {
-      ...{ do: 'style', sheet, range },
+      do: 'style',
+      sheet,
+      range,
       look: { ...look, lines: { top, bottom, left, right, ...all } },
     };
   });
@@ -141,7 +157,7 @@ interface Part {
   back?: (replies: Reply[]) => Back | undefined;
   /** What takes it back when the change goes no further than this. */
   atOnce?: Step[];
-  /** It can be done in part, and taken back all the same. */
+  /** It can be done in part, and taken back once anything has been answered. */
   partly?: boolean;
   final?: boolean;
 }
@@ -178,10 +194,10 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
             ? { steps: [step] }
             : {
                 steps: [cells(area!), step, cells(area!)],
+                partly: true,
                 back: ([before, , after]) => ({
-                  kind: 'cells',
-                  before: contentsOf(area!, before),
-                  after: contentsOf(area!, after),
+                  ...{ kind: 'cells', before: contentsOf(area!, before) },
+                  ...(after && { after: contentsOf(area!, after) }),
                 }),
               },
         );
@@ -194,6 +210,7 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
             ? { steps: [step] }
             : {
                 steps: [{ do: 'looks', ...stepOn(area!), keys }, step],
+                partly: true,
                 back: ([{ blocks = [] }]) => undoneBy(looksBack(area!.sheet, blocks)),
               },
         );
@@ -234,12 +251,17 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
         const looks: Step = { do: 'looks', ...stepOn(area!), keys: ALL_LOOKS };
         parts.push({
           steps: [cells(area!), looks, step, cells(area!)],
-          back: ([before, { blocks = [] }, , after]) => ({
-            kind: 'sorted',
-            before: contentsOf(area!, before),
-            after: contentsOf(area!, after),
-            looks: blocks,
-          }),
+          partly: true,
+          back: ([reply, own, , after]) => {
+            const before = contentsOf(area!, reply);
+            if (after)
+              return {
+                ...{ kind: 'sorted', before, looks: own.blocks ?? [] },
+                after: contentsOf(area!, after),
+              };
+            // By some of its columns, the rows may have another order already.
+            return own && undoneBy([...looksBack(step.sheet, own.blocks ?? []), wholly(before)]);
+          },
         });
         break;
       }
@@ -425,6 +447,7 @@ export async function applyChanges(
   { signal, progress }: ApplyOptions = {},
 ): Promise<Applied> {
   const applied: Applied = { done: [], left: [], shifts: [], undo: [] };
+  const { id } = read.info;
   const draft = new Draft(read);
   const plans = changes.map((change) => ({ change, parts: partsOf(change, draft) }));
   const stepsOf = ({ parts }: (typeof plans)[number]) => parts.flatMap(({ steps }) => steps);
@@ -437,7 +460,10 @@ export async function applyChanges(
       if (weight([...some, one].flatMap(stepsOf)) > MOST_AT_ONCE) break;
       some.push(one);
     }
-    const { replies, failed } = await access.run(some.flatMap(stepsOf), read.info.id);
+    // Excel may be gone, or show another workbook, once some of it is done.
+    const { replies, failed } = await access
+      .run(some.flatMap(stepsOf), id)
+      .catch((error: Error) => ({ replies: [], failed: error.message }));
     let from = 0;
     for (const { change, parts } of some) {
       const undo: Back[] = [];
@@ -451,7 +477,7 @@ export async function applyChanges(
         const own =
           !whole && atOnce && full
             ? undoneBy(atOnce)
-            : full || partly
+            : full || (partly && answers.length)
               ? back?.(answers)
               : undefined;
         // Lines and sheets go last: all else has its place by them.
@@ -459,9 +485,14 @@ export async function applyChanges(
         else if (own) undo.unshift(own);
       }
       if (!whole) {
-        await takeBack(access, read.info.id, undo);
         const refused = { change, why: failed ?? '' };
-        return { ...applied, refused, left: changes.slice(changes.indexOf(change) + 1) };
+        const left = changes.slice(changes.indexOf(change) + 1);
+        await takeBack(access, id, undo).catch(() => undefined);
+        if (!undo.length) return { ...applied, refused, left };
+        return {
+          ...{ ...applied, refused: { ...refused, halfway: true }, left },
+          ...{ undo: [...undo, ...applied.undo], shifts: [...applied.shifts, ...shifts] },
+        };
       }
       applied.done.push(change);
       applied.shifts.push(...shifts);
@@ -560,13 +591,15 @@ export async function takeBack(
       // Several that don’t touch each other are looked at together.
       const some = [one];
       for (const next of undo.slice(1)) {
-        if (next.kind !== 'cells' || some.some(({ after }) => overlaps(after.at, next.after.at)))
+        if (next.kind !== 'cells' || some.some((own) => overlaps(cellsOf(own), cellsOf(next))))
           break;
         some.push(next);
       }
       count = some.length;
-      const found = await now(some.map(({ after }) => after.at));
-      const all = some.map(({ before, after }, i) => writeBack(before, after, found[i]));
+      const found = await now(some.map(cellsOf));
+      const all = some.map(({ before, after }, i) =>
+        writeBack(before, after ?? found[i], found[i]),
+      );
       await run(all.flatMap(({ steps }) => steps));
       result.left += all.reduce((sum, { left }) => sum + left, 0);
     } else if (one.kind === 'added') {
@@ -644,10 +677,13 @@ export function followed(undo: Back[], shifts: Shift[]): { undo: Back[]; left: n
   }
   return { undo: all, left };
 }
+/** Where cells are that get back what was in them. */
+const cellsOf = ({ before, after = before }: Extract<Back, { kind: 'cells' }>): Area => after.at;
 /** The cells that something is about that is to be taken back. */
 const placesOf = (one: Back): Area[] => {
   switch (one.kind) {
     case 'cells':
+      return [cellsOf(one)];
     case 'sorted':
     case 'added':
       return [one.after.at];
@@ -704,7 +740,9 @@ function moved(one: Back, stay: Shift): Back[] {
     case 'steps':
       return [{ ...one, steps: one.steps.map(stepOf) }];
     case 'cells':
-      return parts(one.before, one.after).map(([before, after]) => ({ ...one, before, after }));
+      return one.after
+        ? parts(one.before, one.after).map(([before, after]) => ({ ...one, before, after }))
+        : parts(one.before).map(([before]) => ({ ...one, before }));
     case 'added':
       return parts(one.after)
         .slice(0, 1)

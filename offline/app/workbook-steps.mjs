@@ -287,10 +287,7 @@ function joined(blocks, wordOf) {
 }
 /** What the pieces of a step answered, as if it had been one. */
 function together(step, replies) {
-  if (replies.length === 1) {
-    const [{ partly, ...reply }] = replies;
-    return partly ? { ...reply, partly } : reply;
-  }
+  if (replies.length === 1) return replies[0];
   if (step.do === 'cells') {
     const values = [];
     const formulas = [];
@@ -299,20 +296,27 @@ function together(step, replies) {
       const { length } = values;
       for (const [row, column, formula] of reply.formulas ?? [])
         formulas.push([row + length, column, formula]);
-      for (const row of reply.values) values.push(row);
+      for (const row of reply.values ?? []) values.push(row);
       formats.push(...(reply.formats ?? []));
+      // Those there was no time for came as looks.
+      for (const { range, look } of reply.blocks ?? []) formats.push({ range, code: look.number });
     }
     return { values, formulas, formats: joined(formats, ({ code }) => code) };
   }
   if (step.do === 'looks') {
     const blocks = replies.flatMap((reply) => reply.blocks);
-    return {
-      blocks: joined(blocks, ({ look }) => JSON.stringify(look)),
-      ...(replies.some(({ partly }) => partly) && { partly: true }),
-    };
+    // An outline is that of its block alone.
+    const wordOf = ({ range, look }) =>
+      JSON.stringify(look) + (look.lines?.rows || look.lines?.columns ? range : '');
+    return { blocks: joined(blocks, wordOf) };
   }
   return replies[0];
 }
+/** What a helper had no time for of a piece: for cells, these are only their number formats. */
+const restOf = (piece, range) =>
+  piece.do === 'cells'
+    ? { do: 'looks', sheet: piece.sheet, range, keys: ['number'] }
+    : { ...piece, range };
 
 /**
  * Carries out checked steps in the workbook with this guard, as many helpers as it takes. When one
@@ -329,10 +333,10 @@ export async function carryOut(office, guard, steps) {
       cells += weight(queue[end].piece);
       if (cells > CELLS && end > next) break;
     }
+    const some = queue.slice(next, end);
     let got;
     try {
-      const some = queue.slice(next, end).map(({ piece }) => piece);
-      got = await office('workbookRun', { guard, steps: some });
+      got = await office('workbookRun', { guard, steps: some.map(({ piece }) => piece) });
     } catch (error) {
       // What earlier ones did is there.
       if (!next) throw error;
@@ -341,26 +345,29 @@ export async function carryOut(office, guard, steps) {
     }
     failed = got.failed ?? undefined;
     if (!got.replies.length) failed ??= 'Excel 没有完成这项操作。';
-    // One that doesn't come to all of them had no more time.
-    for (const reply of got.replies) {
-      const { at, piece } = queue[next];
-      if (reply.long) {
+    // One that doesn't come to all of them had no more time, and neither had one with a rest.
+    const again = [];
+    for (const [i, { rest, long, ...reply }] of got.replies.entries()) {
+      const { at, piece } = some[i];
+      if (long) {
         // Its texts are too much for one answer.
         const rows = rowsOf(areaOf(piece.range));
         const half = Math.ceil(rows / 2);
-        if (rows > 1)
-          queue.splice(
-            next,
-            1,
+        if (rows === 1) failed = '单元格里的内容过长，读不出来。';
+        else {
+          queue.splice(next, 1);
+          again.push(
             { at, piece: rowsOfStep(piece, 0, half) },
             { at, piece: rowsOfStep(piece, half, rows - half) },
           );
-        else failed = '单元格里的内容过长，读不出来。';
+        }
         break;
       }
       replies[at].push(reply);
       next++;
+      again.push(...(rest ?? []).map((range) => ({ at, piece: restOf(piece, range) })));
     }
+    queue.splice(next, 0, ...again);
   }
   const done = next < queue.length ? queue[next].at : steps.length;
   return {

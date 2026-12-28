@@ -504,6 +504,70 @@ describe('when something goes wrong', () => {
     ]);
   });
 
+  it('says why in the language of the pane', async () => {
+    const book = bookWith(shops());
+    book.refuse = (step) => (step.do === 'addRule' ? 'Excel 没有接受这项改动。' : undefined);
+    const { notes } = await run(
+      'Color it, and add the margin',
+      [{ say: 'Done.', changes: [margin, { op: 'highlight', range: 'B2:B4', when: '> 1000' }] }],
+      { book },
+    );
+    expect(notes()).toEqual([
+      'Not done: Shops!B2:B4: cells above 1000 get a color. Excel didn’t accept this change.',
+    ]);
+  });
+
+  it('can still take back what was done before another workbook came to the front', async () => {
+    const book = bookWith(shops());
+    const before = stateOf(book);
+    const { overview } = book;
+    const answers = [JSON.stringify({ say: 'Added.', changes: [margin] })];
+    const turn = new BookTurn({
+      ...{ words: 'Add the margin', automatic: true, turns: [], access: book },
+      context: { materials: [], includeImages: false },
+      request: async () => answers.shift()!,
+      onChange: ({ progress }) => {
+        // In the middle of the changes the person looks at something else.
+        if (progress?.done) book.overview = async () => ({ ...(await overview()), id: 'other' });
+      },
+    });
+    await expect(turn.run(signal())).rejects.toThrow('Another workbook is in front');
+    expect(turn.state.rounds).toMatchObject([{ changes: [{ kind: 'column' }] }]);
+    expect(turn.past().done).toHaveLength(1);
+    await expect(turn.undo()).rejects.toThrow('Another workbook is in front');
+    expect(turn.canUndo).toBe(true);
+    book.overview = overview;
+    await turn.undo();
+    expect(turn.state.undone).toEqual({ left: 0, stays: [] });
+    expect(stateOf(book)).toEqual(before);
+  });
+
+  it('keeps for Undo what a change did that stopped halfway', async () => {
+    const book = bookWith(shops());
+    const before = stateOf(book);
+    const carry = book.run;
+    let calls = 0;
+    book.run = async (steps, id) => {
+      const at = steps.findIndex((step) => step.do === 'write');
+      if (at < 0 && calls !== 1) return carry(steps, id);
+      if (++calls === 2) throw new Error('有单元格正在编辑，请先按回车或 Esc，再试一次。');
+      const { replies } = await carry(steps.slice(0, at + 1), id);
+      return { replies, failed: '有单元格正在编辑，请先按回车或 Esc，再试一次。' };
+    };
+    const { turn, state, notes } = await run(
+      'Rename Mitte',
+      [{ say: 'Renamed.', changes: [{ op: 'set', range: 'A2', value: 'Center' }] }],
+      { book },
+    );
+    expect(state.rounds).toMatchObject([{ changes: [{ kind: 'set' }] }]);
+    expect(notes()).toEqual([
+      'Done only in part: Shops!A2: 1 cell written. A cell is being edited. Press Enter or Esc first, then try again.',
+    ]);
+    book.run = carry;
+    await turn.undo();
+    expect(stateOf(book)).toEqual(before);
+  });
+
   it('stops when it is told to, with what is done', async () => {
     const stop = new AbortController();
     const book = bookWith(shops());

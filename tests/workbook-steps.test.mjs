@@ -212,7 +212,7 @@ test('long ranges are read in parts, and come back as one', async () => {
 test('so are looks, and long texts are written in parts', async () => {
   const { asked, run } = helper((step) =>
     step.do === 'looks'
-      ? { blocks: [{ range: step.range, look: { bold: false } }], partly: null }
+      ? { blocks: [{ range: step.range, look: { bold: false } }], rest: null }
       : {},
   );
   const { replies } = await run([
@@ -241,6 +241,64 @@ test('a helper whose time is up is asked for the rest', async () => {
   assert.deepEqual(
     asked.map((steps) => steps.length),
     [5, 3, 1],
+  );
+});
+
+test('and so for the rest of one step', async () => {
+  const { asked, run } = helper((step) => {
+    if (step.range === 'A1:C2')
+      return step.do === 'cells'
+        ? {
+            values: rows(2, 3),
+            formulas: [],
+            formats: [{ range: 'A1:A2', code: '0' }],
+            rest: ['B1:C1', 'B2:C2'],
+          }
+        : { blocks: [{ range: 'A1', look: { bold: true } }], rest: ['A2', 'B1:C2'] };
+    const look = step.keys[0] === 'number' ? { number: 'General' } : { bold: false };
+    return { blocks: [{ range: step.range, look }], rest: null };
+  });
+  const { replies } = await run([
+    cells('A1:C2'),
+    { do: 'looks', sheet: 'Shops', range: 'A1:C2', keys: ['bold'] },
+  ]);
+  assert.deepEqual(replies, [
+    {
+      ...{ values: rows(2, 3), formulas: [] },
+      formats: [
+        { range: 'A1:A2', code: '0' },
+        { range: 'B1:C2', code: 'General' },
+      ],
+    },
+    {
+      blocks: [
+        { range: 'A1', look: { bold: true } },
+        { range: 'A2', look: { bold: false } },
+        { range: 'B1:C2', look: { bold: false } },
+      ],
+    },
+  ]);
+  assert.deepEqual(asked.flat().slice(2, 4), [
+    { do: 'looks', sheet: 'Shops', range: 'B1:C1', keys: ['number'] },
+    { do: 'looks', sheet: 'Shops', range: 'B2:C2', keys: ['number'] },
+  ]);
+});
+
+test('an outline stays with its block', async () => {
+  const thin = 'thin #000000';
+  const lines = { top: thin, bottom: thin, left: thin, right: thin };
+  const { run } = helper(({ range }) => ({
+    blocks: [
+      { range, look: { lines: { ...lines, rows: 'none' } } },
+      { range: range.replace(/A/g, 'B'), look: { lines } },
+    ],
+  }));
+  const { replies } = await run([
+    { do: 'looks', sheet: 'Shops', range: 'A1:A40000', keys: ['lines'] },
+  ]);
+  assert.deepEqual(
+    replies[0].blocks.map(({ range }) => range),
+    ['A1:A20000', 'B1:B40000', 'A20001:A40000'],
   );
 });
 

@@ -29,7 +29,8 @@ internal partial class Office
 
     // A helper outside Excel has 95 seconds and may say six million characters, and nothing in the
     // window can be pressed while the pane is at work. So it stops in time, and is asked for the rest.
-    const int SecondsOutside = 40, SecondsInside = 2, MostSaid = 1500000, MostOfOne = 4000000;
+    const int MostSaid = 1500000, MostOfOne = 4000000;
+    internal static int SecondsOutside = 40, SecondsInside = 2;
 
     static object Workbook(dynamic app, Dictionary<string, object> q, string op, bool inside)
     {
@@ -68,7 +69,7 @@ internal partial class Office
                 if (replies.Count > 0 && (clock.Elapsed.TotalSeconds > seconds || said > MostSaid)) break;
                 try
                 {
-                    object reply = Carry(app, book, step);
+                    object reply = Carry(app, book, step, (Func<bool>)(() => clock.Elapsed.TotalSeconds < seconds));
                     int length = Reads.Contains(S(step["do"])) ? Encoding.UTF8.GetByteCount(Json.Serialize(reply)) : 0;
                     if (length > MostOfOne)
                     {
@@ -211,7 +212,7 @@ internal partial class Office
         }
     }
 
-    static object Carry(dynamic app, dynamic book, Dictionary<string, object> step)
+    static object Carry(dynamic app, dynamic book, Dictionary<string, object> step, Func<bool> goOn)
     {
         string what = S(step["do"]);
         if (what == "addSheet") return AddSheet(app, book, step);
@@ -239,9 +240,9 @@ internal partial class Office
         switch (what)
         {
             case "cells":
-                return ReadCells(range);
+                return ReadCells(range, goOn);
             case "looks":
-                return ReadLooks(range, A(step["keys"]).Select(S).ToList());
+                return ReadLooks(range, A(step["keys"]).Select(S).ToList(), goOn);
             case "write":
                 WriteCells(range, A(step["cells"]).Select(A).ToList());
                 return new { };
@@ -351,7 +352,7 @@ internal partial class Office
         one[1, 1] = value;
         return one;
     }
-    static object ReadCells(dynamic range)
+    static object ReadCells(dynamic range, Func<bool> goOn)
     {
         object[,] values = Matrix(range.Value2), written = Matrix(range.Formula);
         int rows = values.GetLength(0), columns = values.GetLength(1);
@@ -371,22 +372,23 @@ internal partial class Office
             all.Add(row);
         }
         var formats = new List<object>();
-        Split(range, 5000, (Func<dynamic, bool>)(part => {
+        List<string> rest = Split(range, goOn, (Func<dynamic, bool>)(part => {
             object code = part.NumberFormat;
             if (!(code is string)) return false;
             formats.Add(new { range = Plain(part.Address), code });
             return true;
         }));
-        return new { values = all, formulas, formats };
+        return new { values = all, formulas, formats, rest };
     }
     // Cuts a range until `take` can say one thing of each part, columns first: they mostly look alike.
-    static bool Split(dynamic range, int most, Func<dynamic, bool> take)
+    // What there was no more time for is given back.
+    static List<string> Split(dynamic range, Func<bool> goOn, Func<dynamic, bool> take)
     {
         var open = new Stack<object>();
         open.Push(range);
-        for (int count = 0; open.Count > 0; count++)
+        while (open.Count > 0)
         {
-            if (count > most) return false;
+            if (!goOn()) return open.Select(left => Plain(((dynamic)left).Address)).Cast<string>().ToList();
             dynamic part = open.Pop();
             if (take(part)) continue;
             int rows = I(part.Rows.Count), columns = I(part.Columns.Count);
@@ -399,19 +401,19 @@ internal partial class Office
             open.Push(rest);
             open.Push(first);
         }
-        return true;
+        return null;
     }
 
-    static object ReadLooks(dynamic range, List<string> keys)
+    static object ReadLooks(dynamic range, List<string> keys, Func<bool> goOn)
     {
         var blocks = new List<object>();
-        bool whole = Split(range, 6000, (Func<dynamic, bool>)(part => {
+        List<string> rest = Split(range, goOn, (Func<dynamic, bool>)(part => {
             Dictionary<string, object> look = LookOf(part, keys);
             if (look == null) return false;
             blocks.Add(new { range = Plain(part.Address), look });
             return true;
         }));
-        return new { blocks, partly = whole ? (object)null : true };
+        return new { blocks, rest };
     }
     static bool Mixed(object value)
     {
@@ -479,16 +481,21 @@ internal partial class Office
         string kind = I(style) == -4119 ? "double" : I(weight) == 4 ? "thick" : I(weight) == -4138 ? "medium" : "thin";
         return kind + " " + Hex(I(color));
     }
-    // The four lines of each cell: of several cells only when they are all the same.
+    // The lines around cells and between them, or of each cell when they are all the same.
     static object LinesOf(dynamic part)
     {
-        if (I(part.Rows.Count) > 1 || I(part.Columns.Count) > 1)
+        int rows = I(part.Rows.Count), columns = I(part.Columns.Count);
+        string all = rows * columns > 1 ? LineOf(part.Borders) : null;
+        var lines = new Dictionary<string, object>();
+        foreach (var edge in Edges)
         {
-            string all = LineOf(part.Borders);
-            return all == null ? null : new { top = all, bottom = all, left = all, right = all };
+            if (edge.Key == "rows" && (rows < 2 || all != null) || edge.Key == "columns" && (columns < 2 || all != null))
+                continue;
+            string line = all ?? LineOf(part.Borders[edge.Value]);
+            if (line == null) return null;
+            lines[edge.Key] = line;
         }
-        return new { top = LineOf(part.Borders[8]) ?? "none", bottom = LineOf(part.Borders[9]) ?? "none",
-                     left = LineOf(part.Borders[7]) ?? "none", right = LineOf(part.Borders[10]) ?? "none" };
+        return lines;
     }
 
     static void WriteCells(dynamic range, List<object[]> cells)
@@ -546,7 +553,7 @@ internal partial class Office
                     break;
                 case "wrap": range.WrapText = (bool)value; break;
                 case "lines":
-                    foreach (var line in Sides(value))
+                    foreach (var line in D(value))
                     {
                         // There is nothing between the rows of a single one.
                         if (line.Key == "rows" && I(range.Rows.Count) < 2 || line.Key == "columns" && I(range.Columns.Count) < 2)
@@ -562,11 +569,6 @@ internal partial class Office
             }
         }
     }
-    static Dictionary<string, object> Sides(object value)
-    {
-        // Those that were read here are no dictionary yet.
-        return value as Dictionary<string, object> ?? D(Json.DeserializeObject(Json.Serialize(value)));
-    }
     static readonly List<string> AllLooks = new List<string> {
         "number", "bold", "italic", "underline", "color", "fill", "size", "font", "align", "wrap", "lines"
     };
@@ -574,13 +576,12 @@ internal partial class Office
     static void Likewise(dynamic range, dynamic from)
     {
         int down = I(range.Row) - I(from.Row), right = I(range.Column) - I(from.Column);
-        Split(from, 6000, (Func<dynamic, bool>)(part => {
+        Split(from, (Func<bool>)(() => true), (Func<dynamic, bool>)(part => {
             Dictionary<string, object> look = LookOf(part, AllLooks);
             if (look == null) return false;
-            var lines = Sides(look["lines"]);
-            lines["rows"] = lines["bottom"];
-            lines["columns"] = lines["right"];
-            look["lines"] = lines;
+            var lines = D(look["lines"]);
+            if (!lines.ContainsKey("rows")) lines["rows"] = lines["bottom"];
+            if (!lines.ContainsKey("columns")) lines["columns"] = lines["right"];
             Paint(part.Offset[down, right], look);
             return true;
         }));

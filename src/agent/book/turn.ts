@@ -1,4 +1,5 @@
 import { t } from '../../i18n';
+import { uiMessage } from '../../i18n-errors';
 import { asksNothing, asksOnly, undoAsked, undoesMore } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
@@ -16,7 +17,7 @@ import {
 import { partsOf } from '../shared/figures';
 import { check, secondsSince } from '../shared/time';
 import { ASKS, DONE, YES } from '../shared/words';
-import { applyChanges, followed, takeBack, type Back } from './apply';
+import { applyChanges, followed, takeBack, type Applied, type Back } from './apply';
 import {
   fieldsOf,
   resolveChanges,
@@ -270,6 +271,8 @@ export class BookTurn {
   /** The workbook when the request was sent, and as it is now. */
   private first?: BookRead;
   private read?: BookRead;
+  /** Something was changed since it was read: there was no look at the result. */
+  private behind = false;
   /** What has come and gone since the request was sent. */
   private shifts: Shift[] = [];
   /** Sheets that have to be read whole. */
@@ -340,7 +343,9 @@ export class BookTurn {
   /** The workbook as it is now, with the sheets that are needed whole. */
   private async look(): Promise<BookRead> {
     const { access, words } = this.options;
-    return completeSheets(access, await readBook(access, { words }), [...this.needed]);
+    const read = await readBook(access, { words });
+    if (this.read && this.read.info.id !== read.info.id) throw new Error(otherBook());
+    return completeSheets(access, read, [...this.needed]);
   }
   /** Reads sheets whole that were only read in part. They are as they were when it was sent. */
   private async complete(names: string[]) {
@@ -371,6 +376,7 @@ export class BookTurn {
     check(signal);
     this.first ??= read;
     this.read = read;
+    this.behind = false;
     this.extra = [];
     this.repairing = false;
     const { info, grids } = read;
@@ -885,7 +891,6 @@ export class BookTurn {
     // The person may have gone on working while the model thought.
     let read = await this.look();
     check(signal);
-    if (read.info.id !== info.id) throw new Error(otherBook());
     const since = drift(this.read!, read);
     if (!since) throw new Error(tooDifferent());
     let shifts = since.shifts;
@@ -898,45 +903,46 @@ export class BookTurn {
     const made: BookChange[] = [];
     const undo: Back[] = [];
     let stopped = false;
-    const missed: { change: BookChange; why?: string }[] = [];
+    const missed: NonNullable<Applied['refused']>[] = [];
+    const { rounds } = this.state;
+    this.behind = true;
     for (;;) {
       const before = made.length;
       const applied = await applyChanges(access, next, read, {
         signal,
         progress: (done) => this.set({ progress: { done: before + done, all: changes.length } }),
       });
-      made.push(...applied.done);
+      const { refused } = applied;
+      made.push(...applied.done, ...(refused?.halfway ? [refused.change] : []));
       undo.unshift(...applied.undo);
       shifts = [...shifts, ...applied.shifts];
       stopped = Boolean(applied.stopped);
-      if (!applied.refused) break;
-      missed.push(applied.refused);
+      // It is known and can be taken back, whatever comes next.
+      const ids = new Set(made.map(({ op }) => op));
+      this.operations.forEach((one, i) => {
+        if (ids.has(i)) this.carried.add(JSON.stringify(one));
+      });
+      if (made.length) this.set({ rounds: [...rounds, { changes: [...made], undo: [...undo] }] });
+      if (!refused) break;
+      missed.push(refused);
       if (!applied.left.length) break;
       // Those after it, where their cells are now.
       read = await this.look();
       const left = new Set(applied.left.map(({ op }) => op));
       next = this.resolve(only(left), read, { shifts }).changes;
     }
-    const ids = new Set(made.map(({ op }) => op));
-    this.operations.forEach((one, i) => {
-      if (ids.has(i)) this.carried.add(JSON.stringify(one));
-    });
-    this.read = await this.look();
-    this.shifts = [...this.shifts, ...shifts];
-    if (made.length)
-      this.set({
-        phase: 'checking',
-        progress: undefined,
-        rounds: [...this.state.rounds, { changes: made, undo }],
-      });
     if (missed.length)
       this.note(
         ...missed.map(
-          ({ change, why }) =>
+          ({ change, why, halfway }) =>
             () =>
-              notMade(changeText(change), why),
+              notMade(changeText(change), why, halfway),
         ),
       );
+    this.read = await this.look();
+    this.behind = false;
+    this.shifts = [...this.shifts, ...shifts];
+    if (made.length) this.set({ phase: 'checking', progress: undefined });
     const kept = made.reduce((sum, one) => sum + ((one.kind === 'set' && one.kept) || 0), 0);
     if (kept)
       this.note(() =>
@@ -1011,7 +1017,8 @@ export class BookTurn {
     if (!this.back) {
       const undo = [...this.state.rounds].reverse().flatMap((round) => round.undo);
       // Rows may have come and gone since.
-      const since = drift(this.read!, await this.look());
+      const now = await this.look();
+      const since = this.behind ? undefined : drift(this.read!, now);
       this.back = { ...followed(undo, since?.shifts ?? []), stays: [] };
     }
     const { back } = this;
@@ -1032,7 +1039,7 @@ export class BookTurn {
       [{ do: 'select', sheet: area.sheet, range: addressOf(area, false) }],
       this.read!.info.id,
     );
-    if (failed) throw new Error(failed);
+    if (failed) throw new Error(uiMessage(failed));
   }
 
   /** This request as later ones know it. */
@@ -1079,10 +1086,14 @@ export function whatStays({ left, stays }: { left: number; stays: string[] }): s
     : '';
   return [cells, lines].filter(Boolean).join(t('', ' '));
 }
-const notMade = (place: string, why = ''): string =>
-  place
-    ? t(`没有改成：${place}。${why}`, `Not done: ${place}. ${why}`).trim()
-    : why || t('Excel 没有接受这些改动。', 'Excel didn’t accept these changes.');
+const notMade = (place: string, reason: string, halfway = false): string => {
+  const why = uiMessage(reason);
+  if (!place) return why || t('Excel 没有接受这些改动。', 'Excel didn’t accept these changes.');
+  const text = halfway
+    ? t(`只改了一部分：${place}。${why}`, `Done only in part: ${place}. ${why}`)
+    : t(`没有改成：${place}。${why}`, `Not done: ${place}. ${why}`);
+  return text.trim();
+};
 const otherBook = () =>
   t(
     '当前是另一个工作簿，没有改动。请回到原来的工作簿再试。',

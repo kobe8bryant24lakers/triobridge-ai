@@ -57,7 +57,10 @@ export interface Look {
   font?: string;
   align?: 'left' | 'center' | 'right' | 'general';
   wrap?: boolean;
-  /** The outer lines of a range, and those between its rows and its columns. */
+  /**
+   * The outer lines of a range, and those between its rows and its columns. Of a block that is
+   * read, without those between them: the lines of each of its cells.
+   */
   lines?: Partial<Record<'top' | 'bottom' | 'left' | 'right' | 'rows' | 'columns', Line>>;
 }
 export type LookKey = keyof Look;
@@ -153,8 +156,6 @@ export interface CellsRead {
 export interface Reply extends Partial<CellsRead> {
   /** Looks, by the ranges that have them. */
   blocks?: { range: string; look: Look }[];
-  /** There were too many different looks to tell them all. */
-  partly?: boolean;
   /** Widths before, one a column. */
   widths?: number[];
   /** What was added: its name, or the id of a rule. */

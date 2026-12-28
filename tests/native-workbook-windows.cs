@@ -449,6 +449,7 @@ public static class WindowsWorkbookTests
         var q = (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(request));
         return (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Office.Dispatch(app, null, "excel", q)));
     }
+    static Dictionary<string, object> D(object value) { return (Dictionary<string, object>)value; }
     static object GuardOf(XlApp app) { return Ask(app, new { host = "excel", op = "workbook" })["guard"]; }
     static object[] Run(XlApp app, params object[] steps)
     {
@@ -486,10 +487,10 @@ public static class WindowsWorkbookTests
         shops = app.ActiveWorkbook.Worksheets.Items[0];
         Is(Run(app, new { @do = "cells", sheet = "Shops", range = "A1:C3" })[0],
            "{'values':[['Shop','Sales','Share'],['Mitte',1200,'#DIV/0!'],['Nord','0123',null]],'formulas':[[1,2,'=B2/B4']]," +
-           "'formats':[{'range':'A1:A3','code':'General'},{'range':'B1','code':'General'},{'range':'B2:B3','code':'#,##0'},{'range':'C1:C3','code':'General'}]}",
+           "'formats':[{'range':'A1:A3','code':'General'},{'range':'B1','code':'General'},{'range':'B2:B3','code':'#,##0'},{'range':'C1:C3','code':'General'}],'rest':null}",
            "Cells come with their formulas, errors and formats.");
         Is(Run(app, new { @do = "cells", sheet = "Shops", range = "B2" })[0],
-           "{'values':[[1200]],'formulas':[],'formats':[{'range':'B2','code':'#,##0'}]}", "One cell is a table of one.");
+           "{'values':[[1200]],'formulas':[],'formats':[{'range':'B2','code':'#,##0'}],'rest':null}", "One cell is a table of one.");
 
         Run(app, new { @do = "write", sheet = "Shops", range = "A2:B4", cells = new object[] {
             new object[] { null, 5 }, new object[] { null, null }, new object[] { "=B2", "x" } } });
@@ -502,12 +503,23 @@ public static class WindowsWorkbookTests
         Is(Run(app, new { @do = "looks", sheet = "Shops", range = "A1:C2", keys = new[] { "bold", "color", "fill", "align" } })[0],
            "{'blocks':[{'range':'A1','look':{'bold':true,'color':'#C00000','fill':'#E9EEF8','align':'center'}},{'range':'A2','look':{'bold':false,'color':'#000000','fill':'none','align':'general'}}," +
            "{'range':'B1','look':{'bold':true,'color':'#C00000','fill':'#E9EEF8','align':'center'}},{'range':'B2','look':{'bold':false,'color':'#000000','fill':'none','align':'general'}}," +
-           "{'range':'C1','look':{'bold':true,'color':'#C00000','fill':'#E9EEF8','align':'center'}},{'range':'C2','look':{'bold':false,'color':'#000000','fill':'none','align':'general'}}],'partly':null}",
+           "{'range':'C1','look':{'bold':true,'color':'#C00000','fill':'#E9EEF8','align':'center'}},{'range':'C2','look':{'bold':false,'color':'#000000','fill':'none','align':'general'}}],'rest':null}",
            "Looks are told block by block.");
         Is(Run(app, new { @do = "looks", sheet = "Shops", range = "A1:A1", keys = new[] { "lines" } })[0],
-           "{'blocks':[{'range':'A1','look':{'lines':{'top':'none','bottom':'medium #2447A8','left':'none','right':'none'}}}],'partly':null}", "Each cell has its lines.");
+           "{'blocks':[{'range':'A1','look':{'lines':{'top':'none','bottom':'medium #2447A8','left':'none','right':'none'}}}],'rest':null}", "Each cell has its lines.");
+        Run(app, new { @do = "style", sheet = "Shops", range = "E2:F4", look = new {
+            lines = new { top = "medium #000000", bottom = "medium #000000", left = "medium #000000", right = "medium #000000", rows = "thin #BFBFBF" } } });
+        Is(Run(app, new { @do = "looks", sheet = "Shops", range = "E2:F4", keys = new[] { "lines" } })[0],
+           "{'blocks':[{'range':'E2:F4','look':{'lines':{'top':'medium #000000','bottom':'medium #000000','left':'medium #000000','right':'medium #000000','rows':'thin #BFBFBF','columns':'none'}}}],'rest':null}",
+           "An outline is told as one.");
+        Run(app, new { @do = "likewise", sheet = "Shops", range = "H6:I8", from = "E2:F4" });
+        Is(new[] { shops.Grid[6, 8], shops.Grid[7, 9] }.Select(cell => cell.Lines), "[['-4138 0','2 12566463','-4138 0','none'],['2 12566463','2 12566463','none','-4138 0']]", "And taken over as one.");
+        Office.SecondsOutside = 0;
+        Is(Run(app, new { @do = "looks", sheet = "Shops", range = "A1:C2", keys = new[] { "bold" } })[0], "{'blocks':[],'rest':['A1:C2']}", "What there is no time for is given back.");
+        Is(D(Run(app, new { @do = "cells", sheet = "Shops", range = "A1:C2" })[0])["rest"], "['A1:C2']", "And so are the formats of cells.");
+        Office.SecondsOutside = 40;
         shops.Grid[5, 1].Fill = 100; shops.Grid[5, 2].Fill = 101;
-        Is(((object[])((Dictionary<string, object>)Run(app, new { @do = "looks", sheet = "Shops", range = "A5:B5", keys = new[] { "fill" } })[0])["blocks"]).Length, "2",
+        Is(((object[])D(Run(app, new { @do = "looks", sheet = "Shops", range = "A5:B5", keys = new[] { "fill" } })[0])["blocks"]).Length, "2",
            "Colors that are alike are two.");
         Run(app, new { @do = "likewise", sheet = "Shops", range = "A9:C9", from = "A1:C1" });
         Check(shops.Grid[9, 3].Bold && shops.Grid[9, 3].Number == "@" && shops.Grid[9, 2].Lines[1] == "-4138 11028260" && shops.Grid[9, 1].Value == null,

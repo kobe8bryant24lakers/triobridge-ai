@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyChanges, takeBack } from '../src/agent/book/apply';
 import { readBook } from '../src/agent/book/read';
 import type { MemoryWorkbook } from '../src/workbook/memory';
-import type { Entry } from '../src/workbook/types';
+import type { Entry, Step } from '../src/workbook/types';
 import { asked, bookWith, shown, stateOf, written, type SheetsGiven } from './helpers/book';
 
 const shop = (): SheetsGiven => ({
@@ -211,6 +211,78 @@ describe('what was done to a workbook', () => {
     expect(shown(book, 'Orders!B2:B5')).toEqual([['West'], ['south '], ['North'], ['North']]);
     await takeBack(book, 'book', other.undo);
     expect(stateOf(book)).toEqual(before);
+  });
+
+  it('goes back when Excel stops in the middle of a step', async () => {
+    const book = bookWith(shop());
+    const before = stateOf(book);
+    // Some rows are written, and some cells look different, by the time it says no.
+    const halfway: Step[] = [
+      { do: 'write', sheet: 'Orders', range: 'C2:C3', cells: [[200], [100]] },
+      { do: 'style', sheet: 'Orders', range: 'A1', look: { bold: true } },
+    ];
+    const { run } = book;
+    book.run = async (steps, id) => {
+      const at = steps.findIndex(({ do: kind }) => kind === 'write' || kind === 'style');
+      if (at < 0) return run(steps, id);
+      const { replies } = await run(steps.slice(0, at), id);
+      await run(
+        halfway.filter((step) => step.do === steps[at].do),
+        id,
+      );
+      book.run = run;
+      return { replies, failed: 'Excel can’t do that.' };
+    };
+    const breaking = book.run;
+    for (const operation of [
+      { op: 'compute', range: 'Orders!C2:C6', times: 2 },
+      { op: 'format', range: 'Orders!A1:C1', bold: true },
+    ]) {
+      book.run = breaking;
+      const applied = await apply(book, [operation]);
+      expect(applied).toMatchObject({
+        ...{ done: [], undo: [], refused: { why: 'Excel can’t do that.' } },
+      });
+      expect(applied.refused!.halfway).toBeUndefined();
+      expect(stateOf(book)).toEqual(before);
+    }
+  });
+
+  it('is kept for Undo when Excel can’t be reached any more', async () => {
+    const book = bookWith(shop());
+    const before = stateOf(book);
+    const read = await readBook(book, { words: '' });
+    const set = (range: string) => ({ op: 'set', range, value: 'x' });
+    const { changes } = await asked(book, ['Orders!B2', 'Notes!A9', 'Orders!B3'].map(set));
+    const gone = async () => {
+      throw new Error('Excel isn’t there.');
+    };
+    const { run } = book;
+    book.run = async (steps, id) => {
+      const at = steps.findIndex((step) => step.do === 'write' && step.sheet === 'Notes');
+      const { replies } = await run(steps.slice(0, at + 1), id);
+      book.run = gone;
+      return { replies, failed: 'A cell is being edited.' };
+    };
+    const applied = await applyChanges(book, changes, read);
+    expect(applied).toMatchObject({
+      done: [{ at: { sheet: 'Orders' } }],
+      refused: {
+        change: { at: { sheet: 'Notes' } },
+        why: 'A cell is being edited.',
+        halfway: true,
+      },
+      left: [{ at: { sheet: 'Orders' } }],
+    });
+    expect(shown(book, 'Notes!A9')).toEqual([['x']]);
+    book.run = run;
+    await takeBack(book, 'book', applied.undo);
+    expect(stateOf(book)).toEqual(before);
+    // One that never gets through hasn’t done anything.
+    book.run = gone;
+    const none = await applyChanges(book, changes, read);
+    expect(none).toMatchObject({ done: [], undo: [], refused: { why: 'Excel isn’t there.' } });
+    expect(none.refused!.halfway).toBeUndefined();
   });
 
   it('can’t be taken back when a sheet was deleted, and says so', async () => {
