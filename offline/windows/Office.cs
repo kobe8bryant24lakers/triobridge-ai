@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 
 namespace TrioBridge
 {
-internal class Office
+internal partial class Office
 {
     static readonly JavaScriptSerializer Json =
         new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 80 };
@@ -235,6 +235,8 @@ internal class Office
     }
     static object Excel(dynamic app, Dictionary<string, object> q, string op, string kind)
     {
+        if (op == "workbook" || op == "workbookRun")
+            return Workbook(app, q, op);
         dynamic book = app.ActiveWorkbook, sheet = app.ActiveSheet;
         object key = Guard(book, app);
         if (kind == "table")

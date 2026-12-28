@@ -1360,6 +1360,7 @@ internal class WindowsOfficeTests
         ObjectScenarios();
         WordScenarios();
         PaneDispatchScenarios();
+        WindowsWorkbookTests.Scenarios();
     }
 }
 }

@@ -49,6 +49,7 @@ test(
           ].map((library) => '/reference:' + library),
           ...[
             '../offline/windows/Office.cs',
+            '../offline/windows/Workbook.cs',
             '../offline/windows/WebPage.cs',
             '../offline/windows/TaskPane.cs',
             './native-taskpane-windows.cs',
