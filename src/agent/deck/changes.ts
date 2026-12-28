@@ -1068,6 +1068,10 @@ export function resolveChanges(
     remove(op) {
       const wanted = [op.objects ?? op.object ?? []].flat() as unknown[];
       const some = several(op) ?? [slideAt(op.slide ?? [op.slides].flat()[0])];
+      if (wanted.length === 1 && /^(?:all|everything|\*)$/i.test(String(wanted[0]))) {
+        for (const slide of some) takeOff(slide, slide.shapes);
+        return;
+      }
       const { found, paired } = targets(some, op);
       const own = some.flatMap((slide) => numberOf(slide, numbers) ?? []);
       const ids = wanted.map((one) => String(one).replace(/^#/, ''));
@@ -1301,7 +1305,17 @@ export function resolveChanges(
       const anchor =
         at === undefined || at === null ? undefined : Number(at) === 0 ? null : slideAt(at);
       const copied = slidesOf(op.slides ?? op.slide);
-      const wanted = [op.set ?? []].flat() as unknown[];
+      const wanted = ([op.set ?? []].flat() as unknown[]).filter((one) => {
+        // One that names an object and nothing for it leaves the copy as it is.
+        const {
+          op: _op,
+          object: _object,
+          objects: _objects,
+          slide: _slide,
+          ...rest
+        } = fieldsOf(one);
+        return Object.values(rest).some((value) => value !== undefined && value !== null);
+      });
       if (op.title !== undefined) {
         const [heading] = copied[0].shapes.filter(({ role }) => role === 'title');
         wanted.unshift({ object: heading?.id, text: op.title });
@@ -1341,7 +1355,12 @@ export function resolveChanges(
         });
         return;
       }
-      const moved = slidesOf(op.slides ?? op.slide);
+      // A copy goes to its place as it is made.
+      const named = op.slides ?? op.slide;
+      const some = Array.isArray(named) ? named : [named];
+      const there = some.filter((number) => !copyAt(number));
+      if (!there.length) return;
+      const moved = slidesOf(there.length < some.length ? there : named);
       const at = placeOf(op.after, moved);
       const anchor = Number(at) === 0 ? undefined : slideAt(at);
       if (anchor && moved.includes(anchor)) throw new Error('a slide can’t go after itself');

@@ -761,7 +761,9 @@ export class DeckTurn {
     const { data, all } = this.fromNowhere(changes);
     const doubt =
       this.amiss(changes, answer)?.why ??
-      (this.alters(changes, all) || (this.madeUp(changes) ? 'quote' : undefined));
+      (this.alters(changes, all) || (this.madeUp(changes) ? 'quote' : undefined)) ??
+      // What was to take the place of these words may be the part that can't be made.
+      (refused.length && this.takesAway(changes) ? 'cannot' : undefined);
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
       nothing: nothing && over && (failed || asksForChanges(answer)),
@@ -1506,6 +1508,16 @@ export class DeckTurn {
     const data = unknownFigures(made.map(dataOf).join('\n'), sources, 'data');
     const said = unknownFigures([...edits, ...made.map(wordsOf)].join('\n'), [...sources, ...data]);
     return { data, all: [...data, ...said.filter((one) => !data.includes(one))] };
+  }
+  /** Whether texts are emptied, or slides go, though nobody asked for something to go. */
+  private takesAway(changes: DeckChange[]): boolean {
+    if (GONE.test(this.meant) || this.mayGo) return false;
+    const { snapshot } = this.read!;
+    return changes.some(
+      (one) =>
+        one.kind === 'delete' ||
+        patchesOf(one).some((patch) => patch.text === '' && shapeOf(snapshot, patch)?.text?.trim()),
+    );
   }
   /** Whether a text gets figures from nowhere in place of its own, and nobody asked for others. */
   private alters(changes: DeckChange[], unknown: string[]): 'figures' | false {

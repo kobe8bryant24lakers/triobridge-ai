@@ -1136,6 +1136,45 @@ describe('slides', () => {
     }
   });
 
+  it('splits a slide with a copy, though not all that is said of it changes anything', () => {
+    // The copy was refused for a set without anything in it, and the text of the slide was gone.
+    const from = readOf([
+      [title('Cover')],
+      [title('Next'), shape('3', { text: 'Decide on the budget' })],
+    ]);
+    const { changes, refused } = resolve(
+      [
+        { op: 'duplicate', slide: 2, after: 2, set: [{ object: '2' }, {}] },
+        { op: 'move', slides: [3], after: 2 },
+        { op: 'remove', slide: 2, objects: ['3'] },
+        { op: 'set', slide: 3, object: '3', text: 'Decide on the budget' },
+        { op: 'set', slide: 3, object: '2', text: 'Budget' },
+      ],
+      from,
+    );
+    expect(refused).toEqual([]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['edit', 'copy']);
+    expect(only('edit', changes)[0].patch).toEqual({ slideId: 's2', shapeId: '3', text: '' });
+    expect(only('copy', changes)).toMatchObject([
+      { slideId: 's2', afterId: 's2', patches: [{ shapeId: '2', text: 'Budget' }] },
+    ]);
+  });
+
+  it('takes all of a slide off it by that word, too', () => {
+    for (const op of [
+      { op: 'remove', slide: 2, object: 'all' },
+      { op: 'remove', slides: [2], objects: ['everything'] },
+    ])
+      expect(resolve([op])).toMatchObject({
+        changes: [{ kind: 'delete', slideIds: ['s2'] }],
+        refused: [],
+      });
+    expect(resolve([{ op: 'remove', slides: [1, 3], object: 'all' }]).changes).toMatchObject([
+      { kind: 'delete', slideIds: ['s1'] },
+      { kind: 'delete', slideIds: ['s3'] },
+    ]);
+  });
+
   it('copies slides as they are, each after itself unless told otherwise', () => {
     const { changes } = resolve([
       { op: 'duplicate', slide: 2 },

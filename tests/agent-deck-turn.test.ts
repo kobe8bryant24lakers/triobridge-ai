@@ -2139,6 +2139,32 @@ describe('slides that were put together', () => {
   });
 });
 
+describe('an answer of which only a part can be made', () => {
+  const half = (text: string) => ({
+    say: 'Slide 2 is two slides now.',
+    changes: [
+      { op: 'set', slide: 2, object: '3', text },
+      { op: 'set', slide: 9, object: '3', text: 'Costs fell' },
+    ],
+  });
+
+  it('waits for the person where that part takes words away', async () => {
+    // One slide was to be two: its text was gone from the first, and there was no second.
+    const { state, deck } = await run('Split slide 2 into two', [half(''), half('')]);
+    expect(state).toMatchObject({ phase: 'waiting', doubt: 'cannot' });
+    expect(deck.log).toEqual([]);
+  });
+
+  it('is made where it only changes some, or where something was to go', async () => {
+    const text = half('Costs fell a bit');
+    const some = await run('Tidy up slide 2', [text, text]);
+    expect(some.state.phase).toBe('done');
+    expect(some.deck.log).toEqual(['edit 1']);
+    const gone = await run('Remove the text on slide 2', [half(''), half('')]);
+    expect(gone.deck.log).toEqual(['edit 1']);
+  });
+});
+
 describe('figures that would become others', () => {
   const wrong = { say: 'Tidied up.', changes: [set(1, 'Revenue rose 37%')] };
 
