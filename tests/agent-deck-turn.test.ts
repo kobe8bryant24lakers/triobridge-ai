@@ -1467,6 +1467,90 @@ describe('an answer that only says it did something', () => {
   });
 });
 
+describe('a correction of a part', () => {
+  const plan = {
+    op: 'rebuild',
+    slides: [3],
+    as: [{ title: 'Open a store', layout: 'statement', subtitle: 'In May' }],
+  };
+  const texts = (deck: FakeDeck) => deck.now.slides.map(({ shapes }) => shapes[1]?.text ?? '');
+
+  it('leaves what was right in the answer before it', async () => {
+    const { asked, deck, state } = await run('Improve this deck', [
+      { say: 'All better.', changes: [set(1, 'Up 12%'), set(9, 'x'), plan] },
+      { say: 'All better.', changes: [set(2, 'Costs down')] },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(texts(deck).slice(0, 2)).toEqual(['Up 12%', 'Costs down']);
+    expect(deck.now.slides[2].id).toBe('new-1');
+    expect(state.rounds[0].changes.map(({ kind }) => kind)).toEqual(['edit', 'edit', 'rebuild']);
+    expect(new Set(state.rounds[0].changes.map(({ id }) => id)).size).toBe(3);
+  });
+
+  it('takes the place of what it is about, also where that couldn’t be read', async () => {
+    const over = { op: 'set', slide: 2, object: '3', y: 30 };
+    const { deck } = await run('Improve this deck', [
+      { say: 'Better.', changes: [set(1, 'Up 12%'), over, plan] },
+      {
+        say: 'Better.',
+        changes: [
+          { op: 'set', slide: 2, object: '3', y: 140 },
+          { ...plan, as: [{ ...plan.as[0], subtitle: 'In June' }] },
+        ],
+      },
+    ]);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Up 12%');
+    expect(deck.now.slides[1].shapes[1].top).toBe(140);
+    expect(deck.log.filter((line) => line.startsWith('insert'))).toHaveLength(1);
+  });
+
+  it('keeps nothing of what was to be left out', async () => {
+    const { deck } = await run('Copy slide 1 to the end', [
+      {
+        say: 'Copied.',
+        changes: [
+          { op: 'duplicate', slide: 1, after: 'end' },
+          { op: 'delete', slides: [1] },
+        ],
+      },
+      { say: 'Copied.', changes: [{ op: 'duplicate', slide: 1, after: 'end' }] },
+    ]);
+    expect(deck.log).toEqual(['copy s1 after s3']);
+  });
+});
+
+describe('putting right what is seen afterwards', () => {
+  const crowded = () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    deck.now.slides[1].shapes.push(shape('4', { text: 'Next steps', top: 180 }));
+    deck.adjust = (patch) =>
+      patch.shapeId === '3' && patch.text ? { ...patch, height: 120 } : patch;
+    return deck;
+  };
+
+  it('takes one answer, and leaves the words to the person as they were', async () => {
+    const { asked, state, deck } = await run(
+      'More detail',
+      [
+        { say: 'I added detail to slide 2.', changes: [set(2, 'Costs fell in every store')] },
+        {
+          say: 'I have reworked the whole deck.',
+          changes: [
+            { op: 'set', slide: 2, object: '4', y: 240 },
+            { op: 'replace', find: 'nowhere', with: 'x' },
+            set(1, 'Revenue rose a lot'),
+          ],
+        },
+      ],
+      { deck: crowded() },
+    );
+    expect(asked).toHaveLength(2);
+    expect(deck.now.slides[1].shapes[2].top).toBe(240);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
+    expect(state).toMatchObject({ say: 'I added detail to slide 2.', earlier: [], omitted: [] });
+  });
+});
+
 describe('corrections that make it worse', () => {
   it('lose to the answer that was best', async () => {
     // Word for word what a small model did: right but for a figure, and then wrong altogether.

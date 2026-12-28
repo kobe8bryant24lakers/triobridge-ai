@@ -91,6 +91,8 @@ interface Problem {
   figures?: string[];
   /** It is only asked about once, however often the answer went back before. */
   once?: boolean;
+  /** The object that wouldn't look right, as slide/object. */
+  about?: string;
 }
 /** A step of the thought process: what was read, thought, checked and made. */
 export type Step =
@@ -166,6 +168,44 @@ function worse(one: Attempt, other: Attempt): boolean {
   if (refused(one) !== refused(other)) return refused(one) > refused(other);
   if (!one.resolved.changes.length && other.resolved.changes.length) return true;
   return one.problems.length > other.problems.length;
+}
+/** What is wrong with a part of an answer only: the rest of it is right as it is. */
+const PARTIAL: Why[] = ['cannot', 'looks', 'beyond'];
+/**
+ * An answer with what was right in the one before, which had to be corrected in a part. A model
+ * often gives that part only, though it is asked for all.
+ */
+function completed(next: Resolved, before?: Attempt): Resolved {
+  if (!before || !next.changes.length) return next;
+  const { problems, resolved } = before;
+  if (problems.some(({ why }) => !PARTIAL.includes(why))) return next;
+  const wrong = problems.flatMap(({ about }) => about ?? []);
+  /** Whether the new answer is about the same: the slide, the object, or slides to add or move. */
+  const again = (one: DeckChange) =>
+    next.changes.some((other) => {
+      const same = slidesOf(other).some((id) => slidesOf(one).includes(id));
+      if (one.kind === 'edit')
+        return other.kind === 'edit' ? objectOf(other.patch) === objectOf(one.patch) : same;
+      if (one.kind === 'background') return same && other.kind !== 'edit';
+      if (one.kind === 'rebuild') return same;
+      return other.kind === one.kind;
+    });
+  const kept = resolved.changes.filter(
+    (one) =>
+      !again(one) &&
+      !wrong.some(
+        (about) =>
+          patchesOf(one).some((patch) => about === objectOf(patch)) ||
+          about.startsWith(`${one.id}/`),
+      ),
+  );
+  if (!kept.length) return next;
+  return {
+    ...next,
+    // The numbers of the two answers may be the same.
+    changes: [...next.changes, ...kept.map((one) => ({ ...one, id: `b${one.id}` }))],
+    saved: next.saved + (kept.some(({ kind }) => kind === 'rebuild') ? resolved.saved : 0),
+  };
 }
 /** Words that say something was done. */
 const DONE =
@@ -360,6 +400,11 @@ export class DeckTurn {
         Object.assign(resolved, { changes: [back], refused: [], beyond: [], held: 0, saved: 0 });
         answer.more ??= 'the rest of the request';
       }
+      if (this.repairing) {
+        // Only what is seen to be wrong counts, and a look at the result follows anyway.
+        Object.assign(resolved, { refused: [], beyond: [], deck: undefined });
+        answer.more = undefined;
+      } else Object.assign(resolved, completed(resolved, this.best));
       const { changes } = resolved;
       if (asked && !changes.length) {
         // It goes over what is done: there is nothing left of the request.
@@ -399,7 +444,7 @@ export class DeckTurn {
         await this.carryOut(built, signal);
         break;
       }
-      const problems = this.foreseen(resolved, answer, question);
+      const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
       if (question) {
         // It is answered at once. What the model would change waits for a click.
         let take = { answer, resolved, problems, unknown: this.unfounded(answer.say) };
@@ -498,7 +543,11 @@ export class DeckTurn {
     // Nothing is done, whatever the answer says.
     const nothing = !changes.length && !this.state.rounds.length;
     const failed = nothing && (refused.length > 0 || beyond.length > 0 || DONE.test(answer.say));
-    this.speak(failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : answer.say);
+    // What is put right afterwards is seen in the thought process. The answer stays the answer.
+    if (!this.repairing)
+      this.speak(
+        failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : answer.say,
+      );
     this.more = answer.more;
     this.wanted = answer.read;
     const { automatic } = this.options;
@@ -829,6 +878,7 @@ export class DeckTurn {
         : []),
       ...reviewDeck(start, next, [...edited(changes), ...onCopies]).map((issue): Problem => ({
         why: 'looks',
+        about: `${issue.slideId}/${issue.shapeId}`,
         text: `${onCopies.includes(issue.slideId) ? 'on the copy: ' : ''}${tellIssue(issue, next).model}`,
       })),
     ];

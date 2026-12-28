@@ -1,7 +1,8 @@
 import { t } from '../../i18n';
 import { list, object, text } from '../../presentation/validation';
 import { LAYOUT_FIELDS, parseDeck } from '../../presentation/content';
-import { DEFAULT_THEME } from '../../presentation/design-themes';
+import { contrast, DEFAULT_THEME, readableOn } from '../../presentation/design-themes';
+import { shapeOf } from '../../presentation/apply-check';
 import { validateEdit } from '../../presentation/editing';
 import { parseFill } from '../../presentation/page-edits';
 import { contentsOf } from '../../presentation/redesign';
@@ -21,7 +22,7 @@ import type {
 import { fitText } from './fit';
 import type { DeckRead } from './map';
 import { lostFigures } from './review';
-import { fieldsOf, settleSlide } from './settle';
+import { fieldsOf, saysNothing, settleSlide } from './settle';
 
 // What the model asks to have done to the deck, checked one by one against the slides as they
 // were read. The reasons are for the model, which gets them back to correct itself.
@@ -217,11 +218,10 @@ export function lookAt(read: DeckRead, at: number): PresentationTheme {
 /** What a slide can't do without and has not, by the names that the model knows. */
 function missingFrom(spec: Record<string, unknown>): string | undefined {
   if (!spec.title) return 'it has no "title"';
+  if (!saysNothing(spec)) return undefined;
   const layout = spec.layout as DeckSlide['layout'];
   const [needed] = LAYOUT_FIELDS[layout];
-  if (needed === 'subtitle' || spec[needed] !== undefined) return undefined;
-  const name = needed === 'tableId' ? 'table' : needed;
-  return `its layout ${layout} needs "${name}", and that is missing`;
+  return `its layout ${layout} needs "${needed === 'tableId' ? 'table' : needed}", and that is missing`;
 }
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
@@ -363,6 +363,18 @@ export function resolveChanges(
     }
   }
 
+  /** A text that can't be read on the fill it gets is black or white instead. */
+  function readable(on: Patches) {
+    for (const [key, patch] of on) {
+      const shape = shapeOf(snapshot, patch);
+      const ink = patch.fontColor ?? shape?.font?.color;
+      const { fillColor: fill } = patch;
+      if (!fill || !ink || ![fill, ink].every((one) => /^#[0-9a-f]{6}$/i.test(one))) continue;
+      if (!(patch.text ?? shape?.text)?.trim() || contrast(fill, ink) >= 2.5) continue;
+      on.set(key, { ...patch, fontColor: readableOn(fill, ink) });
+    }
+  }
+
   /** New slides as the model writes them: a chart's or a table's figures are in the slide. */
   function newSlides(written: unknown, theme: PresentationTheme, source?: Material): NewSlides {
     const parts = list(Array.isArray(written) ? written : [written], 20, 'as').map((one) => ({
@@ -443,7 +455,13 @@ export function resolveChanges(
           `slide “${String(spec.title ?? '')}” in "as": ${problem.replace(/第 \d+ 页|Slide \d+/g, t('这一页', 'it'))}`,
         );
       const lacks = missingFrom(spec);
-      if (lacks) throw wrong(lacks);
+      if (lacks && (source || !spec.title)) throw wrong(lacks);
+      // Nothing is known of what it is to say. That is on it, for the person to fill in.
+      if (lacks) {
+        const chinese = /[\u3400-\u9fff]/.test(String(spec.title));
+        delete spec.columns;
+        Object.assign(spec, { layout: 'bullets', bullets: [chinese ? '待补充' : 'To be added'] });
+      }
       let slide: DeckSlide;
       try {
         [slide] = parseDeck(JSON.stringify({ title: '-', slides: [spec] }), own).slides;
@@ -676,8 +694,10 @@ export function resolveChanges(
   }
 
   fit(patches);
+  readable(patches);
   for (const { change, on } of copies) {
     fit(on);
+    readable(on);
     if (on.size) change.patches = [...on.values()];
     if (!change.afterId) delete change.afterId;
   }

@@ -71,6 +71,25 @@ describe('changes to what is there', () => {
     expect(resolve([{ op: 'set', slide: 2, object: '3', color: 'sky' }]).refused).toHaveLength(1);
   });
 
+  it('keeps a text readable on the fill it gets', () => {
+    const colors = (changes: object[]) =>
+      only('edit', resolve(changes).changes).map(({ patch }) => [patch.fillColor, patch.fontColor]);
+    // A model that means the text, or forgets it: dark on dark is meant by nobody.
+    expect(colors([{ op: 'set', slide: 2, object: '3', fill: '#18202F' }])).toEqual([
+      ['#18202F', '#FFFFFF'],
+    ]);
+    expect(
+      colors([{ op: 'set', slide: 2, object: '3', color: '#FFFFFF', fill: '#FFF2CC' }]),
+    ).toEqual([['#FFF2CC', '#111111']]);
+    // What can be read stays as it was asked for.
+    expect(colors([{ op: 'set', slide: 2, object: '3', fill: '#FFF2CC' }])).toEqual([
+      ['#FFF2CC', undefined],
+    ]);
+    expect(
+      colors([{ op: 'set', slide: 2, object: '3', color: '#FFFFFF', fill: '#0078D7' }]),
+    ).toEqual([['#0078D7', '#FFFFFF']]);
+  });
+
   it('several changes of one object become one, and one that changes nothing is dropped', () => {
     const { changes } = resolve([
       { op: 'style', slides: 'all', role: 'title', size: 30 },
@@ -294,19 +313,34 @@ describe('slides', () => {
     expect(named(chart('营收', '成本'))).toBe('营收、成本');
   });
 
+  it('adds a slide that is still to be filled, and says so on it', () => {
+    const { changes, refused } = resolve([
+      { op: 'add', after: 1, as: [{ title: 'Risks', layout: 'bullets', bullets: [] }] },
+      { op: 'add', after: 1, as: [{ title: '潜在风险', layout: 'comparison' }] },
+      // Words under a name that no slide has are what it says.
+      { op: 'add', after: 1, as: [{ title: 'Next', layout: 'bullets', remarks: ['Hire two'] }] },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('add', changes).map(({ made }) => made.slides[0].bullets)).toEqual([
+      ['To be added'],
+      ['待补充'],
+      ['Hire two'],
+    ]);
+  });
+
   it('says what a new slide lacks or has too much of', () => {
     const { refused, changes } = resolve([
-      { op: 'add', after: 1, as: [{ title: 'Empty', layout: 'bullets' }] },
+      { op: 'rebuild', slides: [1], as: [{ title: 'Empty', layout: 'bullets' }] },
       { op: 'add', after: 1, as: [{ ...risks, title: 'x'.repeat(65) }] },
       { op: 'add', after: 1, as: [] },
-      { op: 'add', after: 1, as: [{ title: 'Cards', layout: 'dashboard', cards: ['a'] }] },
+      { op: 'rebuild', slides: [3], as: [{ title: 'Cards', layout: 'dashboard' }] },
       { op: 'add', after: 1, as: [{ layout: 'statement' }] },
     ]);
     expect(changes).toEqual([]);
     expect(refused).toHaveLength(5);
     // In the words of the form, whatever language the pane is in: that is what the model can mend.
     expect(refused[0]).toBe(
-      '1. add: slide “Empty” in "as": its layout bullets needs "bullets", and that is missing',
+      '1. rebuild: slide “Empty” in "as": its layout bullets needs "bullets", and that is missing',
     );
     expect(refused[3]).toContain('its layout dashboard needs "metrics"');
     expect(refused[4]).toContain('it has no "title"');
@@ -431,7 +465,7 @@ describe('slides', () => {
           { title: 'Plan', layout: 'process', steps: [{ title: 'Lease' }] },
         ],
       },
-      { op: 'add', after: 1, as: [{ title: 'Costs', layout: 'dashboard' }] },
+      { op: 'rebuild', slides: [1], as: [{ title: 'Costs', layout: 'dashboard' }] },
     ]);
     expect(only('add', changes)[0].made.slides.map(({ layout }) => layout)).toEqual([
       'metrics',

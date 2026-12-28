@@ -141,6 +141,15 @@ function allTexts(value: unknown): string[] {
     SILENT.test(name) ? [] : allTexts(one),
   );
 }
+/** Whether a slide has nothing of what its layout is there to show. */
+export function saysNothing(slide: Written): boolean {
+  const shown = LAYOUT_FIELDS[slide.layout as SlideLayout].filter((field) => field !== 'subtitle');
+  return (
+    shown.length > 0 &&
+    !slide.table &&
+    shown.every((field) => slide[field] === undefined || listOf(slide[field]).length === 0)
+  );
+}
 const LIST_MARK = /^\s*(?:[-*•·]|\d{1,2}[.)、])\s*/;
 /** The clauses of a text, without what separates them. */
 const clauses = (text: string) =>
@@ -274,5 +283,15 @@ export function settleSlide(given: Written): { slide: Written; left: string[] } 
   // Nothing goes without a trace, whatever it was called.
   const there = [...allTexts(slide), ...left].join('\n');
   left.push(...allTexts(given).filter((text) => clauses(text).some((one) => !there.includes(one))));
+  if (saysNothing(slide) && left.length) {
+    // It has something to say, only not under a name that its layout knows.
+    const said = left.splice(0, fieldLimits('bullets').bullets);
+    const { notes, background } = slide;
+    const list = { title, layout: 'bullets', bullets: said };
+    return {
+      slide: { ...list, ...(notes ? { notes } : {}), ...(background ? { background } : {}) },
+      left,
+    };
+  }
   return { slide, left };
 }

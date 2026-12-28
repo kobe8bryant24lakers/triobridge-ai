@@ -56,7 +56,7 @@ Reply with one JSON object and nothing else:
 
 OPERATIONS
 Slides are named by their number, objects by the id after #. Positions and sizes are in points from the top left corner.
-{"op":"set","slide":3,"object":"4","text":"…"}: one object. Besides text or instead of it: "font", "size":20, "color":"#RRGGBB", "bold":true, "align":"left|center|right", "fill":"#RRGGBB|none", "line":"#RRGGBB|none", and "x", "y", "w", "h". Give only what the request changes, and nothing for the rest. A text is given whole, with \\n between paragraphs. Objects listed without text can only be moved and sized; a chart you made gets another form when its slide is made again with rebuild.
+{"op":"set","slide":3,"object":"4","text":"…"}: one object. Besides text or instead of it: "font", "size":20, "color":"#RRGGBB" of the text, "bold":true, "align":"left|center|right", "fill":"#RRGGBB|none" of the box behind the text, "line":"#RRGGBB|none" around it, and "x", "y", "w", "h". Give only what the request changes, and nothing for the rest. A text is given whole, with \\n between paragraphs. Objects listed without text can only be moved and sized; a chart you made gets another form when its slide is made again with rebuild.
 {"op":"style","slides":"all"|[2,3],"role":"title|text|all","size":24}: the same looks for many objects at once, any of those from font to line. Again only what the request names.
 {"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: a word or a name, wherever it occurs, keeping its formatting. A title or a whole text gets new words with set.${line(
     can.insert,
