@@ -121,7 +121,7 @@ import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
 import { cardTask, pastedSource, pptActions } from './powerpoint/actions';
 import { DeckAnswer } from './powerpoint/DeckAnswer';
-import { editModes, useEditMode, type EditMode } from './powerpoint/edit-mode';
+import { editModes, useEditMode, type EditMode } from './chat/edit-mode';
 import { useDeckChat } from './powerpoint/useDeckChat';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
 import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
