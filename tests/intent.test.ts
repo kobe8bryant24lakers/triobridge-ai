@@ -13,6 +13,7 @@ import {
   slideCount,
   slideScope,
   slidesNamed,
+  slidesTitled,
   slidesToRedesign,
   slidesWanted,
   targetLanguage,
@@ -187,6 +188,33 @@ describe('targetLanguage', () => {
     expect(targetLanguage('翻译一下', '本季度团队')).toBe('英语');
     expect(targetLanguage('translate', 'This quarter')).toBe('简体中文');
   });
+});
+
+describe('slidesTitled', () => {
+  const zh = ['第三季度经营汇报', '季度数据', '存在的问题', '下一步计划', '谢谢'];
+  const en = [
+    'Coffee House',
+    'Revenue grew from 10 to 15 million',
+    'Costs',
+    'Stores and Team',
+    'Next',
+  ];
+  it.each([
+    ['季度数据那页做成表格', zh, [2]],
+    ['把存在的问题这一页拆成两页', zh, [3]],
+    ['“下一步计划”那页太空', zh, [4]],
+    ['标题为“谢谢”的页删掉', zh, [5]],
+    ['Make the revenue slide more visual', en, [2]],
+    ['Move the team slide to the end', en, [4]],
+    ['Put the slide about costs first', en, [3]],
+    ['The "Stores and Team" slide is too full', en, [4]],
+    // Not a slide of the deck, or more than one could be meant.
+    ['问题那页', ['问题一', '问题二'], []],
+    ['Show the next steps', en, []],
+    ['The last slide is empty', en, []],
+    ['加一页存在的问题', zh, []],
+    ['这一页太挤了', zh, []],
+  ])('%s', (text, titles, expected) => expect(slidesTitled(text, titles)).toEqual(expected));
 });
 
 describe('slidesNamed', () => {

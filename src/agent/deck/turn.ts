@@ -12,6 +12,7 @@ import {
   namesLanguage,
   slideScope,
   slidesNamed,
+  slidesTitled,
   slidesWanted,
   translationInto,
   undoAsked,
@@ -260,6 +261,11 @@ const FEWER =
 /** Words that name slides to say something of the others. */
 const OTHERS =
   /只|其[余他它]|除|以外|剩|[之以][前后]|[前后]面|到最后|\b(?:only|just|all but|except|others?|rest|everything|after|before|behind|following|keep)\b/i;
+/** Words that name a slide the others are to be like, or say where something is from. */
+const ALIKE =
+  /像|照|参考|根据|依据|一样|同样|一致|相同|其他|\b(?:like|same|match\w*|based on|from|according to|others?|consistent)\b/i;
+/** Words that say more than one thing. */
+const SEVERAL = /[，,;；。]\s*\S|\band\b|并且|并把|再|然后|同时/i;
 /** Words that want slides to become one. */
 const TOGETHER =
   /(?:合并|合成|合到|并到|并成|并入|放[在到进])[^，。]{0,6}(?:一页|一张)|合并[^，。]{0,4}[第这][^，。]{0,16}页|\b(?:merge|combine|join)\b[^.]{0,30}\bslides?\b|\b(?:put|bring|fit)\b[^.]{0,40}\b(?:on|onto|into|in) (?:one|a single|the same) slide\b/i;
@@ -286,12 +292,22 @@ const NAMED =
 const YES =
   /^\s*(?:是的?|对|好的?|行|可以|没问题|同意|按你说的|就这样|照做|yes|yep|sure|ok(?:ay)?|please do|go ahead|do (?:it|that)|sounds good)(?![\w])/i;
 
+/** The slides that words name, by number or by title. */
+const namedIn = (words: string, { slides }: PresentationSnapshot): number[] => [
+  ...new Set([
+    ...slidesNamed(words, slides.length),
+    ...slidesTitled(
+      words,
+      slides.map(({ title }) => title),
+    ),
+  ]),
+];
 /** What a request may change when objects are selected, unless its words name more. */
 function selectionFor(read: DeckRead, words: string): Only | undefined {
   const { selectedSlides, selectedObjects, snapshot } = read;
   if (!selectedObjects.length || asksForWholeSlide(words) || slideScope(words) === 'all')
     return undefined;
-  if (slidesNamed(words, snapshot.slides.length).length) return undefined;
+  if (namedIn(words, snapshot).length) return undefined;
   return { slideId: selectedSlides[0], shapeIds: selectedObjects };
 }
 
@@ -477,7 +493,7 @@ export class DeckTurn {
       const { selection: only } = this;
       const can = this.abilities;
       const { words: said } = this.options;
-      const named = slidesNamed(said, this.read!.snapshot.slides.length);
+      const { named } = this;
       const resolved = resolveChanges(answer.changes, this.read!, {
         context,
         can,
@@ -786,7 +802,7 @@ export class DeckTurn {
     const { slides } = first.snapshot;
     const into = translationInto(words, slides.map(slideText).join('\n'));
     if (!into) return [];
-    const named = slidesNamed(words, slides.length).map((n) => slides[n - 1].id);
+    const named = namedIn(words, first.snapshot).map((n) => slides[n - 1].id);
     const { selection: only } = this;
     const all = slideScope(words) === 'all' || !first.selectedSlides.length;
     const about = named.length
@@ -852,8 +868,7 @@ export class DeckTurn {
 
   private async ask(signal: AbortSignal, question: boolean): Promise<Answer> {
     const { words, context, automatic, turns, request } = this.options;
-    const { length } = this.read!.snapshot.slides;
-    await this.complete([...this.wanted, ...slidesNamed(words, length)]);
+    await this.complete([...this.wanted, ...this.named]);
     for (let misses = 0; ; misses++) {
       check(signal);
       this.set({ phase: 'thinking', change: undefined });
@@ -867,6 +882,7 @@ export class DeckTurn {
         turns,
         progress: this.progress,
         wanted: this.wanted,
+        named: this.named,
         only: Boolean(this.selection),
         question,
       });
@@ -1099,7 +1115,7 @@ export class DeckTurn {
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ once: true, why: 'unknown', text: noSource(unknown), figures: unknown });
-    const named = slidesNamed(this.options.words, snapshot.slides.length);
+    const { named } = this;
     // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
     for (const one of changes) {
       if (one.kind !== 'copy' || one.patches) continue;
@@ -1120,7 +1136,7 @@ export class DeckTurn {
     if (!changes.length) return undefined;
     const { words } = this.options;
     const { slides } = this.read!.snapshot;
-    const named = slidesNamed(words, slides.length);
+    const { named } = this;
     const { length } = this.after(changes);
     const first = !this.state.rounds.length;
     if (first && TOGETHER.test(words) && length >= slides.length)
@@ -1142,7 +1158,29 @@ export class DeckTurn {
         why: 'beside',
         text: `The request is about slide ${named.join(', ')} itself, and this only puts others beside it. Change what is there with set, or make it again with all that is on it: {"op":"rebuild","slides":[${named.join(',')}],"as":[SLIDE]}, and to split it “as” may hold two slides.`,
       };
+    // Where the slide that is named is all that it is about, something has to be done to it.
+    const all = [OTHERS, ALIKE, SEVERAL].some((other) => other.test(words));
+    const about = new Set(
+      changes.flatMap((one) => {
+        const at = (id?: string) => slides.findIndex((slide) => slide.id === id) + 1;
+        // Or beside it: after it, or before it.
+        const beside = one.kind === 'add' || one.kind === 'move' || one.kind === 'copy';
+        const after = beside ? at(one.afterId) : undefined;
+        return [...slidesOf(one).map(at), ...(after === undefined ? [] : [after, after + 1])];
+      }),
+    );
+    if (first && named.length && !all && !named.some((number) => about.has(number))) {
+      const which = named.map((n) => `slide ${n} “${slides[n - 1].title.trim()}”`).join(', ');
+      return {
+        why: 'other',
+        text: `The request is about ${which}, and nothing of this is: these change slide ${[...about].join(', ') || 'none'}. Change the one that is meant.`,
+      };
+    }
     return undefined;
+  }
+  /** The slides that the request names. */
+  private get named(): number[] {
+    return namedIn(this.options.words, this.read!.snapshot);
   }
 
   /** The request, and with a yes what it agrees to. */
@@ -1167,7 +1205,7 @@ export class DeckTurn {
   /** Those of them that aren't among the slides that the request names. */
   private strays(changes: DeckChange[]): number[] {
     const { words } = this.options;
-    const named = slidesNamed(words, this.read!.snapshot.slides.length);
+    const { named } = this;
     if (!named.length || OTHERS.test(words)) return [];
     return this.deleted(changes).filter((number) => !named.includes(number));
   }

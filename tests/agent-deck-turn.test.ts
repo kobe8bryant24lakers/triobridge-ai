@@ -1878,6 +1878,46 @@ describe('slides that would go without being asked to', () => {
   });
 });
 
+describe('a slide that is named by its title', () => {
+  // “The quarterly figures as a table” had made a table of the problems, two slides further.
+  const table = (slide: number, name: string) => ({
+    say: 'It is a table now.',
+    changes: [
+      {
+        op: 'rebuild',
+        slides: [slide],
+        as: [{ title: name, layout: 'table', table: { headers: ['A', 'B'], rows: [['x', 12]] } }],
+      },
+    ],
+  });
+
+  it('is pointed out to the model, and no other one is changed for it', async () => {
+    const { asked, said, deck } = await run('Make the “One” slide a table', [
+      table(3, 'Three'),
+      table(1, 'One'),
+    ]);
+    expect(said(0)).toContain('NAMED\\nslide 1 “One”');
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('The request is about slide 1 “One”, and nothing of this is');
+    expect(deck.log).toEqual(['insert 1 after s1', 'remove s1']);
+  });
+
+  it('waits for the person when it is another one all the same', async () => {
+    const { deck, state } = await run('Make the “One” slide a table', [
+      table(3, 'Three'),
+      { ...table(3, 'Three'), say: 'Now it is a table.' },
+    ]);
+    expect(state).toMatchObject({ phase: 'waiting', doubt: 'other' });
+    expect(deck.log).toEqual([]);
+  });
+
+  it('may be the place for another one', async () => {
+    const next = { op: 'add', after: 1, as: [{ title: 'New', layout: 'statement' }] };
+    for (const words of ['Add a slide after the “One” slide', '第 2 页前面加一页'])
+      expect((await run(words, [{ say: 'Added.', changes: [next] }])).asked).toHaveLength(1);
+  });
+});
+
 describe('a slide that gets something more', () => {
   const beside = {
     say: 'The phone number is on the last slide.',

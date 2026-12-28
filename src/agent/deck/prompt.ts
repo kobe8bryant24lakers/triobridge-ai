@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { asksForDeck, asksForPicture, slidesNamed } from '../../core/intent';
+import { asksForDeck, asksForPicture } from '../../core/intent';
 import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { MaterialContext } from '../../presentation/types';
@@ -157,6 +157,8 @@ export interface Question {
   progress?: Progress;
   /** Slides to show in full, besides the selected ones and those the words name. */
   wanted?: number[];
+  /** The slides that the words name, by number or title. */
+  named?: number[];
   /** Only the selected objects may change. */
   only?: boolean;
   /** The request asks something, and nothing to be done. */
@@ -175,7 +177,8 @@ function languageOf(words: string): string {
 }
 /** The conversation so far and the request with the deck as it is now. */
 export function deckMessages(question: Question): ChatMessage[] {
-  const { words, read, context, can, automatic, turns, progress, wanted = [], only } = question;
+  const { words, read, context, can, automatic, turns, progress, only } = question;
+  const { wanted = [], named = [] } = question;
   const last = turns[turns.length - 1]?.slides ?? [];
   const { slides } = read.snapshot;
   const numbers = read.selectedSlides
@@ -202,7 +205,7 @@ export function deckMessages(question: Question): ChatMessage[] {
     );
   const { text } = deckListing(read, {
     most: DECK_ROOM,
-    wanted: [...wanted, ...slidesNamed(words, slides.length)],
+    wanted: [...wanted, ...named],
   });
   const changed = slides.filter(({ id }) => last.includes(id)).map(({ index }) => index + 1);
   const hint = question.question
@@ -214,6 +217,10 @@ export function deckMessages(question: Question): ChatMessage[] {
         : '';
   const parts = [
     `REQUEST\n${words}${hint}\n(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
+    // Which ones these are is easily miscounted.
+    ...(named.length && named.length < 6
+      ? [`NAMED\n${named.map((n) => `slide ${n} “${slides[n - 1].title.trim()}”`).join(', ')}`]
+      : []),
     `SELECTED\n${selected}`,
     ...(changed.length
       ? [`LAST CHANGED\nslide${changed.length > 1 ? 's' : ''} ${changed.join(', ')}`]

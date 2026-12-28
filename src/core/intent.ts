@@ -429,6 +429,48 @@ export function slidesNamed(text: string, count: number): number[] {
   ]);
   return [...found].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
 }
+// “季度数据”那页, 季度数据那一页, the revenue slide, the slide about costs.
+const TITLED = [
+  /[“"「《]([^”"」》]{2,40})[”"」》]\s*[那这的]?\s*一?\s*(?:[页张]|slide|page)/gi,
+  /([\u3400-\u9fff\w]{2,16}?)[那这]一?[页张]/g,
+  /\bthe ([\w’'& -]{3,40}?) (?:slide|page)\b/gi,
+  /\b(?:slide|page) (?:about|on|called|titled|named) (?:the )?([\w’'& -]{3,40}?)(?=$|[,.;]| (?:first|last|to|at|after|before|into|more|is|needs|should|and)\b)/gi,
+];
+/** Words before “slide” that say which one in another way. */
+const NO_TITLE =
+  /^(?:last|first|second|third|fourth|fifth|new|old|next|previous|whole|entire|same|other|current|selected|title|cover|final|empty|blank|full|only|one|two|three)$/i;
+/** The slides that a text names by their title, or a part of it that only one of them has. */
+export function slidesTitled(text: string, titles: string[]): number[] {
+  const plain = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[\s“”"「」《》]+/g, ' ')
+      .trim();
+  const wordsOf = (value: string) =>
+    (plain(value).match(/[a-z0-9à-öø-ÿ’']+/g) ?? []).map((word) => word.replace(/s$/, ''));
+  const found = new Set<number>();
+  TITLED.forEach((pattern, i) => {
+    for (const [, given] of text.matchAll(pattern)) {
+      const name = plain(given);
+      if (i && NO_TITLE.test(name)) continue;
+      const words = wordsOf(name);
+      const chinese = /[\u3400-\u9fff]/.test(name);
+      const same = titles.flatMap((title, at) => {
+        const own = plain(title);
+        if (own.length < 2) return [];
+        // 把季度数据那页: what comes before the title belongs to the sentence.
+        const fits = chinese
+          ? own.includes(name) || (/[\u3400-\u9fff]/.test(own) && name.endsWith(own))
+          : words.length > 0 && words.every((word) => wordsOf(title).includes(word));
+        return fits ? [at + 1] : [];
+      });
+      const exact = same.filter((at) => plain(titles[at - 1]) === name);
+      if (exact.length === 1) found.add(exact[0]);
+      else if (same.length === 1) found.add(same[0]);
+    }
+  });
+  return [...found].sort((a, b) => a - b);
+}
 const CUT_DOWN = new RegExp(
   `(?:减少?[到至成]|[压缩浓](?:缩|减|短)?[到至成为]|精简[到至成为]|删[到至]|只保?留|(控制[在到]|不超过|不多于|最多))\\s*(${NUMBER_ZH})\\s*[页张](以内|之内|以下)?` +
     `|(?:\\b(?:cut|reduce|shorten|trim|condense|shrink|bring|get)\\b[^.]{0,40}?\\bto|\\b(no more than|at most|up to))\\s+(?:just\\s+|only\\s+)?(\\d{1,2}|${ENGLISH_NUMBERS.join('|')})\\s+(?:slides?|pages?)\\b`,
