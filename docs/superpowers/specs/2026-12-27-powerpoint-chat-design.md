@@ -52,7 +52,7 @@ New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts a
 
 ## What a small model taught
 
-The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-one with 44, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-four with 47, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
 
 - **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text. Slides that end up among the operations go back to the one before them; nine rebuilt slides had become one.
 - **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
