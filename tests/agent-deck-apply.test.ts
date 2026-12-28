@@ -95,6 +95,18 @@ describe('objects that come and go', () => {
       expect(numbers(ppt)).toEqual(['1 / 2', '2 / 2']);
     });
 
+    it('is right where a deck is read quickly first, and looks like the others', async () => {
+      const { now } = await numbered();
+      const ppt = fakeDeck(now, [], { slow: true });
+      const { applied, editor } = await make(ppt, [{ op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['1 / 4', '2 / 4', '3 / 4', '4 / 4']);
+      const own = ppt.now.slides[1].shapes.find(({ text }) => text === '2 / 4')!;
+      const other = ppt.now.slides[2].shapes.find(({ text }) => text === '3 / 4')!;
+      expect(own).toMatchObject({ font: other.font, top: other.top, alignment: 'Right' });
+      await editor.undo(applied.undo);
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+    });
+
     it('is right when slides come with it in one go', async () => {
       const ppt = start();
       const { editor, applied } = await make(ppt, [

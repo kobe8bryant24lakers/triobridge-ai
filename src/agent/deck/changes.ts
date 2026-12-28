@@ -734,7 +734,14 @@ export function resolveChanges(
       const margins = on.map(marginOf).sort((a, b) => a - b);
       const margin = all ? margins[Math.floor(margins.length / 2)] : undefined;
       const boxes = on.flatMap((slide) => {
-        const at = (anywhere: boolean, beside = slide) =>
+        // Its number is no text to go below, but like a footer.
+        const told = {
+          ...slide,
+          shapes: slide.shapes.map((shape) =>
+            repeated.has(`${slide.id}/${shape.id}`) ? { ...shape, role: 'footer' as const } : shape,
+          ),
+        };
+        const at = (anywhere: boolean, beside = told) =>
           placeText(beside, words, spot, { size, slides: slides.length, all: anywhere, margin });
         const number = numbers?.get(slide.id);
         if (number) {

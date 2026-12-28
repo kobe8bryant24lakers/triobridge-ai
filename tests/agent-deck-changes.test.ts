@@ -208,6 +208,22 @@ describe('changes to what is there', () => {
     expect(only('text', other)).toEqual([]);
   });
 
+  it('puts a text below what a slide says, not below its number', () => {
+    const can = { ...ALL, write: true };
+    const from = read();
+    const number = { op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom right' };
+    const [{ boxes }] = only('text', resolve([number], from, can).changes);
+    from.snapshot.slides.forEach((slide, i) => {
+      const { box } = boxes[i];
+      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, id: `9${i}` });
+    });
+    // There is no room right below the title: it goes below the last text of the slide.
+    const phone = { op: 'text', slide: 2, text: 'Call 555', under: '2' };
+    const { changes, refused } = resolve([phone], from, can);
+    expect(refused).toEqual([]);
+    expect(only('text', changes)[0].boxes[0].box.top).toBe(168);
+  });
+
   it('puts a text on the slide that takes the place of one, and none on one that goes', () => {
     const can = { ...ALL, write: true };
     const risks = { title: 'Risks', layout: 'statement', subtitle: 'Rents may rise' };
