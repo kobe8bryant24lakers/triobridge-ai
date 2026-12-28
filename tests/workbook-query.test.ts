@@ -1,0 +1,91 @@
+import { describe, expect, it } from 'vitest';
+import { Grid } from '../src/workbook/grid';
+import { memoryWorkbook } from '../src/workbook/memory';
+import { blocksOn } from '../src/workbook/profile';
+import { columnNamed, grouped, readCondition, readShow, rowsWhere } from '../src/workbook/query';
+import { parseArea } from '../src/workbook/refs';
+import type { CellsRead } from '../src/workbook/types';
+
+async function sales() {
+  const book = memoryWorkbook([
+    {
+      name: 'S',
+      cells: [
+        ['Date', 'Region', 'Status', 'Revenue'],
+        [46023, 'North', 'Paid', 100],
+        [46030, 'South', 'Open', 50],
+        [46060, 'north', 'Paid', 30],
+        [46061, 'South', 'Cancelled', 20],
+        [46062, null, 'Paid', 5],
+        ['Total', null, null, '=SUM(D2:D6)'],
+      ],
+      formats: { 'A2:A6': 'yyyy-mm-dd' },
+    },
+  ]);
+  const { id, sheets } = await book.overview();
+  const { replies } = await book.run([{ do: 'cells', sheet: 'S', range: sheets[0].used! }], id);
+  const grid = new Grid(parseArea(sheets[0].used!, 'S')!, replies[0] as CellsRead);
+  return { grid, block: blocksOn(grid, sheets[0])[0] };
+}
+
+describe('sums over all rows', () => {
+  it('group by what Excel takes for the same, the total row left out', async () => {
+    const { grid, block } = await sales();
+    const { headers, rows } = grouped(grid, block, {
+      by: ['Region'],
+      show: ['sum Revenue', 'count'],
+    });
+    expect(headers).toEqual(['Region', 'sum Revenue', 'count']);
+    expect(rows).toEqual([
+      ['North', 130, 2],
+      ['South', 70, 2],
+      [null, 5, 1],
+    ]);
+  });
+
+  it('group dates by month, and take only some rows', async () => {
+    const { grid, block } = await sales();
+    expect(
+      grouped(grid, block, {
+        ...{ by: ['Date by month'], show: ['sum Revenue', 'average of Revenue', 'max Revenue'] },
+        where: { column: 'Status', not: 'Cancelled' },
+      }).rows,
+    ).toEqual([
+      ['2026-01', 150, 75, 100],
+      ['2026-02', 35, 17.5, 30],
+    ]);
+    // Without groups there is one row.
+    expect(
+      grouped(grid, block, { show: ['sum Revenue'], where: [{ column: 'Status', is: 'paid' }] })
+        .rows,
+    ).toEqual([[135]]);
+  });
+
+  it('find rows by what is in them', async () => {
+    const { grid, block } = await sales();
+    const rows = (where: unknown) => rowsWhere(grid, block, readCondition(where, block)!);
+    expect(rows({ column: 'Status', is: 'cancelled' })).toEqual([5]);
+    expect(rows({ column: 'Revenue', above: 20, below: 100 })).toEqual([3, 4]);
+    expect(rows({ column: 'Region', blank: true })).toEqual([6]);
+    expect(rows({ column: 'Region', contains: 'OUT' })).toEqual([3, 5]);
+    expect(rows({ column: 'Date', from: '2026-02-01' })).toEqual([4, 5, 6]);
+    expect(
+      rows([
+        { column: 'Status', is: ['Paid', 'Open'] },
+        { column: 'B', is: 'South' },
+      ]),
+    ).toEqual([3]);
+  });
+
+  it('say what they can’t find', async () => {
+    const { grid, block } = await sales();
+    expect(columnNamed(block, ' revenue ')).toBe(4);
+    expect(columnNamed(block, 'D')).toBe(4);
+    expect(columnNamed(block, 'Profit')).toBeUndefined();
+    expect(readShow('sum Profit', block)).toBeUndefined();
+    expect(() => grouped(grid, block, { by: ['Profit'], show: ['count'] })).toThrow(
+      /no column “Profit”.*Date, Region/,
+    );
+    expect(() => readCondition({ column: 'Status' }, block)).toThrow(/is, not, contains/);
+  });
+});

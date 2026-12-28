@@ -1,0 +1,254 @@
+// Sums, counts and averages over all rows of a block, in groups or not, and rows by a condition.
+import type { Grid } from './grid';
+import { dateIn, isDateFormat, isoOf, partsOf } from './numbers';
+import type { BlockInfo } from './profile';
+import { columnName, columnNumber } from './refs';
+import { isError, type Cell } from './types';
+
+export const SUMS = [...(['sum', 'average', 'count', 'min', 'max', 'distinct'] as const)];
+export type Sum = (typeof SUMS)[number];
+export const UNITS = [...(['year', 'quarter', 'month', 'day'] as const)];
+export type Unit = (typeof UNITS)[number];
+
+export interface Show {
+  as: Sum;
+  /** None for a count of rows. */
+  column?: number;
+}
+export interface By {
+  column: number;
+  /** For dates. */
+  unit?: Unit;
+}
+export interface Condition {
+  column: number;
+  meets: (value: Cell) => boolean;
+}
+
+const plainly = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+/** The column of a block that a name or a letter means. */
+export function columnNamed(block: BlockInfo, name: unknown): number | undefined {
+  if (typeof name !== 'string' && typeof name !== 'number') return undefined;
+  const wanted = plainly(String(name));
+  const own = block.columns.find((one) => one.name && plainly(one.name) === wanted);
+  if (own) return own.column;
+  const letter = /^(?:column\s+)?([a-z]{1,3})(?:\d+)?(?::\1(?:\d+)?)?$/i.exec(String(name).trim());
+  const column = letter && columnNumber(letter[1]);
+  return column && block.columns.some((one) => one.column === column) ? column : undefined;
+}
+const columnsOf = ({ columns }: BlockInfo) =>
+  columns.map(({ name, column }) => name || columnName(column)).join(', ');
+function needed(block: BlockInfo, name: unknown): number {
+  const column = columnNamed(block, name);
+  if (column === undefined)
+    throw new Error(`there is no column “${String(name)}”. The columns are ${columnsOf(block)}`);
+  return column;
+}
+
+/** Reads “sum Revenue”, “average of Price” or “count”. */
+export function readShow(words: unknown, block: BlockInfo): Show | undefined {
+  const { column: own, as } = (typeof words === 'object' && words ? words : {}) as Record<
+    string,
+    unknown
+  >;
+  const text = own === undefined ? String(words ?? '') : `${String(as ?? 'sum')} ${String(own)}`;
+  const found =
+    /^\s*(sum|total|average|avg|mean|count|number|minimum|min|maximum|max|distinct|unique)\s*(?:of\s+)?(.*)$/i.exec(
+      text,
+    );
+  if (!found) return undefined;
+  const NAMES: Record<string, Sum> = {
+    ...{ total: 'sum', avg: 'average', mean: 'average', number: 'count', minimum: 'min' },
+    ...{ maximum: 'max', unique: 'distinct' },
+  };
+  const word = found[1].toLowerCase();
+  const how = NAMES[word] ?? (word as Sum);
+  const name = found[2].replace(/^[([]|[)\]]$/g, '').trim();
+  if (!name || /^rows?$/i.test(name)) return how === 'count' ? { as: how } : undefined;
+  const column = columnNamed(block, name);
+  return column === undefined ? undefined : { as: how, column };
+}
+/** Reads “Region”, “Date by month” or {"column":"Date","unit":"month"}. */
+export function readBy(words: unknown, block: BlockInfo): By {
+  const { column: own, unit } = (typeof words === 'object' && words ? words : {}) as Record<
+    string,
+    unknown
+  >;
+  const text = own === undefined ? String(words ?? '') : String(own);
+  const whole = columnNamed(block, text);
+  if (whole !== undefined && !UNITS.includes(unit as Unit)) return { column: whole };
+  const found = /^(.*?)\s*(?:by|per|\(|,)?\s*(year|quarter|month|day)s?\)?\s*$/i.exec(text);
+  const column = whole ?? (found ? columnNamed(block, found[1]) : undefined);
+  if (column === undefined) return { column: needed(block, text) };
+  return { column, unit: (found && whole === undefined ? found[2].toLowerCase() : unit) as Unit };
+}
+
+/** The same as Excel sees it: without a difference of case. */
+const keyOf = (value: Cell) =>
+  typeof value === 'string' ? `"${value.toLowerCase()}` : String(value);
+/** A number that a condition is held against: a date is one, too. */
+function amount(value: unknown): number | undefined {
+  if (typeof value === 'number') return value;
+  if (typeof value !== 'string') return undefined;
+  const date = dateIn(value);
+  if (date && 'value' in date) return date.value;
+  const plain = Number(value.replace(/,/g, ''));
+  return value.trim() && !Number.isNaN(plain) ? plain : undefined;
+}
+
+/** Reads which rows are meant: one condition, or several that all have to be met. */
+export function readCondition(where: unknown, block: BlockInfo): Condition[] | undefined {
+  if (where === undefined || where === null) return undefined;
+  return [where].flat().map((one): Condition => {
+    const given = (typeof one === 'object' && one ? one : {}) as Record<string, unknown>;
+    const column = needed(block, given.column);
+    const tests: ((value: Cell) => boolean)[] = [];
+    const same = (wanted: unknown) => {
+      const all = [wanted].flat();
+      return (value: Cell) =>
+        all.some((other) => {
+          if (typeof value === 'number') return amount(other) === value;
+          return value !== null && plainly(String(value)) === plainly(String(other));
+        });
+    };
+    if (given.is !== undefined) tests.push(same(given.is));
+    if (given.not !== undefined) {
+      const is = same(given.not);
+      tests.push((value) => !is(value));
+    }
+    if (typeof given.contains === 'string') {
+      const part = plainly(given.contains);
+      tests.push((value) => value !== null && plainly(String(value)).includes(part));
+    }
+    if (typeof given.blank === 'boolean')
+      tests.push((value) => (value === null || String(value).trim() === '') === given.blank);
+    if (typeof given.error === 'boolean') tests.push((value) => isError(value) === given.error);
+    const LIMITS: [string, (value: number, limit: number) => boolean][] = [
+      ['above', (value, limit) => value > limit],
+      ['below', (value, limit) => value < limit],
+      ['from', (value, limit) => value >= limit],
+      ['to', (value, limit) => value <= limit],
+    ];
+    for (const [name, holds] of LIMITS) {
+      const limit = amount(given[name]);
+      if (limit !== undefined)
+        tests.push((value) => typeof value === 'number' && holds(value, limit));
+    }
+    if (!tests.length)
+      throw new Error(
+        'where needs one of is, not, contains, blank, error, above, below, from and to beside its column',
+      );
+    return { column, meets: (value) => tests.every((test) => test(value)) };
+  });
+}
+/** The rows of a block's body that meet all conditions. */
+export function rowsWhere(
+  grid: Grid,
+  { body, emptyRows }: BlockInfo,
+  conditions: Condition[] = [],
+): number[] {
+  const rows: number[] = [];
+  for (let row = body.top; row <= body.bottom; row++)
+    if (
+      !emptyRows.includes(row) &&
+      conditions.every(({ column, meets }) => meets(grid.value(row, column)))
+    )
+      rows.push(row);
+  return rows;
+}
+
+/** A date as the period it is in: 2026, 2026-Q1, 2026-03 or 2026-03-05. */
+export function periodOf(value: number, unit: Unit): string {
+  const { year, month } = partsOf(value);
+  if (unit === 'year') return String(year);
+  if (unit === 'quarter') return `${year}-Q${Math.ceil(month / 3)}`;
+  return isoOf(Math.floor(value)).slice(0, unit === 'month' ? 7 : 10);
+}
+function summed(values: Cell[], as: Sum): Cell {
+  const error = values.find(isError);
+  if (error && as !== 'count' && as !== 'distinct') return error;
+  const numbers = values.filter((value): value is number => typeof value === 'number');
+  const tidy = (value: number) => Number(value.toPrecision(12));
+  switch (as) {
+    case 'count':
+      return values.filter((value) => value !== null).length;
+    case 'distinct':
+      return new Set(values.filter((value) => value !== null).map(keyOf)).size;
+    case 'sum':
+      return tidy(numbers.reduce((sum, one) => sum + one, 0));
+    case 'average':
+      return numbers.length
+        ? tidy(numbers.reduce((sum, one) => sum + one, 0) / numbers.length)
+        : null;
+    case 'min':
+      return numbers.length ? numbers.reduce((a, b) => Math.min(a, b)) : null;
+    case 'max':
+      return numbers.length ? numbers.reduce((a, b) => Math.max(a, b)) : null;
+  }
+}
+
+export interface Query {
+  by?: unknown;
+  show?: unknown;
+  where?: unknown;
+}
+/** Rows of a block put together: a row for each group, in the order of the groups. */
+export function grouped(
+  grid: Grid,
+  block: BlockInfo,
+  query: Query,
+): { headers: string[]; rows: Cell[][] } {
+  const by = [query.by ?? []].flat().map((one) => readBy(one, block));
+  const show = [query.show ?? 'count'].flat().map((one) => {
+    const read = readShow(one, block);
+    if (!read)
+      throw new Error(
+        `“${typeof one === 'string' ? one : JSON.stringify(one)}” isn’t one of sum, average, count, min, max or distinct of a column. The columns are ${columnsOf(block)}`,
+      );
+    return read;
+  });
+  const nameOf = (column: number) =>
+    block.columns.find((one) => one.column === column)?.name || columnName(column);
+  const groups = new Map<string, { key: Cell[]; rows: number[] }>();
+  for (const row of rowsWhere(grid, block, readCondition(query.where, block))) {
+    const key = by.map(({ column, unit }) => {
+      const value = grid.value(row, column);
+      return unit && typeof value === 'number' ? periodOf(value, unit) : value;
+    });
+    const id = JSON.stringify(key.map(keyOf));
+    const group = groups.get(id);
+    if (group) group.rows.push(row);
+    else groups.set(id, { key, rows: [row] });
+  }
+  if (!by.length && !groups.size) groups.set('', { key: [], rows: [] });
+  const dated = by.map(
+    ({ column }) => block.columns.find((one) => one.column === column)?.kind === 'date',
+  );
+  const rows = [...groups.values()].map(({ key, rows: own }) => [
+    ...key.map((value, i) =>
+      dated[i] && typeof value === 'number' && isDateFormat(grid.format(own[0], by[i].column))
+        ? isoOf(value)
+        : value,
+    ),
+    ...show.map(({ as, column }) =>
+      column === undefined
+        ? own.length
+        : summed(
+            own.map((row) => grid.value(row, column)),
+            as,
+          ),
+    ),
+  ]);
+  // Periods in their order; other groups as they come, those without a name last.
+  if (by.some(({ unit }) => unit)) rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  rows.sort(
+    (a, b) => Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null),
+  );
+  return {
+    headers: [
+      ...by.map(({ column, unit }) => (unit ? `${nameOf(column)} by ${unit}` : nameOf(column))),
+      ...show.map(({ as, column }) => (column === undefined ? 'count' : `${as} ${nameOf(column)}`)),
+    ],
+    rows,
+  };
+}

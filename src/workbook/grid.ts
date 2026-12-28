@@ -1,0 +1,69 @@
+import { columnsOf, parseArea, rowsOf, type Area } from './refs';
+import type { Cell, CellsRead } from './types';
+
+/** The cells of a sheet as they were read, by the rows and columns they have there. */
+export class Grid {
+  private readonly own: (string | undefined)[][];
+  private readonly codes = new Map<number, { top: number; bottom: number; code: string }[]>();
+  readonly formulas: number;
+
+  constructor(
+    /** What was read of the sheet. */
+    readonly area: Area,
+    private readonly read: CellsRead,
+  ) {
+    this.own = read.values.map(() => []);
+    for (const [row, column, formula] of read.formulas) this.own[row][column] = formula;
+    this.formulas = read.formulas.length;
+    for (const { range, code } of read.formats) {
+      const area = parseArea(range, this.area.sheet)!;
+      for (let column = area.left; column <= area.right; column++) {
+        const all = this.codes.get(column) ?? [];
+        all.push({ top: area.top, bottom: area.bottom, code });
+        this.codes.set(column, all);
+      }
+    }
+  }
+  /** A sheet with nothing on it. */
+  static empty(sheet: string): Grid {
+    const area = { sheet, top: 1, left: 1, bottom: 1, right: 1 };
+    return new Grid(area, { values: [[null]], formulas: [], formats: [] });
+  }
+
+  value(row: number, column: number): Cell {
+    const { top, left } = this.area;
+    const value = this.read.values[row - top]?.[column - left] ?? null;
+    return value === '' ? null : value;
+  }
+  formula(row: number, column: number): string | undefined {
+    return this.own[row - this.area.top]?.[column - this.area.left];
+  }
+  /** The code of a cell's number format. */
+  format(row: number, column: number): string {
+    return (
+      this.codes.get(column)?.find(({ top, bottom }) => row >= top && row <= bottom)?.code ??
+      'General'
+    );
+  }
+  isEmpty(row: number, column: number): boolean {
+    return this.value(row, column) === null && !this.formula(row, column);
+  }
+  /** Whether nothing stands in these cells, as far as was read. */
+  isFree({ top, left, bottom, right }: Area): boolean {
+    const { area } = this;
+    for (let row = Math.max(top, area.top); row <= Math.min(bottom, area.bottom); row++)
+      for (let column = Math.max(left, area.left); column <= Math.min(right, area.right); column++)
+        if (!this.isEmpty(row, column)) return false;
+    return true;
+  }
+  /** What is in some cells: the formula where there is one, and the value otherwise. */
+  entries(area: Area): Cell[][] {
+    return Array.from({ length: rowsOf(area) }, (_, r) =>
+      Array.from(
+        { length: columnsOf(area) },
+        (_one, c) =>
+          this.formula(area.top + r, area.left + c) ?? this.value(area.top + r, area.left + c),
+      ),
+    );
+  }
+}
