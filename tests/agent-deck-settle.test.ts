@@ -123,6 +123,21 @@ describe('a slide a model wrote', () => {
     ]);
   });
 
+  it('finds a list under other names, with all it says', () => {
+    const risks = [
+      { text: '出餐慢会流失客人', detail: '平均等候 9 分钟' },
+      { title: 'Rents', text: 'may rise' },
+      'Weather',
+    ];
+    const bullets = ['出餐慢会流失客人：平均等候 9 分钟', 'Rents: may rise', 'Weather'];
+    for (const name of ['bullets', 'points', 'items', 'content', 'body'])
+      expect(settled({ layout: 'bullets', [name]: risks }).slide.bullets).toEqual(bullets);
+    // A text in lines is a list as well.
+    expect(
+      settled({ layout: 'bullets', content: '- One\n• Two\n\n3. Three' }).slide.bullets,
+    ).toEqual(['One', 'Two', 'Three']);
+  });
+
   it('drops what no slide has, and keeps words that found no place', () => {
     const { slide, left } = settled({
       layout: 'bullets',

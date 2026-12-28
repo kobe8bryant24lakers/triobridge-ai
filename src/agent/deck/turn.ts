@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { asksForWholeSlide, asksOnly, slideScope } from '../../core/intent';
+import { asksForDeck, asksForWholeSlide, asksOnly, slideScope } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { askedOf } from '../../presentation/apply-check';
@@ -8,10 +8,11 @@ import type {
   MaterialContext,
   PresentationAccess,
   PresentationSnapshot,
+  ShapePatch,
 } from '../../presentation/types';
 import { readAnswer, type Answer } from './answer';
 import type { Applied, DeckEditor } from './apply';
-import { asMaterial, buildDeck, taskOf } from './builder';
+import { asMaterial, buildDeck, isBlank, taskOf } from './builder';
 import {
   dataOf,
   resolveChanges,
@@ -22,7 +23,7 @@ import {
   type Only,
   type Resolved,
 } from './changes';
-import { completeSlides, readDeck, slidesNamed, type DeckRead } from './map';
+import { completeSlides, deckListing, readDeck, slidesNamed, type DeckRead } from './map';
 import {
   correction,
   deckMessages,
@@ -35,6 +36,7 @@ import {
   afterChanges,
   lostFigures,
   partsOf,
+  patchesOf,
   reviewDeck,
   slideText,
   tableParts,
@@ -64,10 +66,12 @@ export interface Round {
 }
 /**
  * Why an answer goes back: something can't be done, it goes beyond the selected objects, something
- * wouldn't fit, figures would get lost, others have no source, there are no changes, or hardly a
- * slide would be left.
+ * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
+ * go that nobody asked to delete, it makes another deck instead of changing this one, or it may
+ * change another slide than the one that is meant.
  */
-export type Why = 'cannot' | 'beyond' | 'looks' | 'lost' | 'unknown' | 'empty' | 'fewer';
+export type Why =
+  'cannot' | 'beyond' | 'looks' | 'lost' | 'unknown' | 'empty' | 'fewer' | 'apart' | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
   why: Why;
@@ -103,6 +107,8 @@ export interface TurnState {
   proposal?: Proposal;
   /** The request is a question: what the model would change is only proposed, in Auto-edit too. */
   question?: boolean;
+  /** So are changes that leave less than half of the slides, though nobody asked for fewer. */
+  fewer?: { from: number; to: number };
   /** In Ask first: a deck of its own, whose plan the person sees in the deck builder. */
   builder?: { pages: number; brief: string };
   /** What still doesn't look right after the changes. */
@@ -146,9 +152,18 @@ function worse(one: Attempt, other: Attempt): boolean {
 const DONE =
   /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
 const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.say);
-/** Words that ask for fewer slides. */
+/** Words that ask for slides to go, or to be fewer. */
+const GONE =
+  /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)|\btake\b.{0,20}\b(?:out|away)\b/i;
 const FEWER =
-  /精简|压缩|合并|浓缩|缩短|缩减|只留|简短|[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|cut (?:it )?down|summar|\b(?:one|two|three|four|five|[1-5])[- ]slides?\b/i;
+  /精简|压缩|合并|浓缩|缩短|缩减|只留|只保留|简短|[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|cut (?:it )?down|summar|\b(?:one|two|three|four|five|[1-5])[- ]slides?\b/i;
+
+/** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
+const NAMED =
+  /第\s*[\d一二两三四五六七八九十]+(?:\s*页?\s*[、，,和与及到至–—~～-]\s*第?\s*[\d一二两三四五六七八九十]+)*\s*页/g;
+/** A request that agrees to what was said before it. */
+const YES =
+  /^\s*(?:是的?|对|好的?|行|可以|没问题|同意|按你说的|就这样|照做|yes|yep|sure|ok(?:ay)?|please do|go ahead|do (?:it|that)|sounds good)(?![\w])/i;
 
 /** What a request may change when objects are selected, unless its words name more. */
 function selectionFor(read: DeckRead, words: string): Only | undefined {
@@ -164,12 +179,14 @@ function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
   const at = (id: string) => slides.findIndex((slide) => slide.id === id) + 1;
   const list = (ids: string[]) => `slide ${ids.map(at).join(', ')}`;
   const made = (titles: { title: string }[]) => titles.map(({ title }) => `“${title}”`).join(', ');
+  const keysOf = (patch: ShapePatch) =>
+    askedOf(patch)
+      .map(([key]) => key)
+      .join(', ');
   switch (change.kind) {
     case 'edit': {
       const { slideId, shapeId } = change.patch;
-      return `slide ${at(slideId)} #${shapeId}: ${askedOf(change.patch)
-        .map(([key]) => key)
-        .join(', ')}`;
+      return `slide ${at(slideId)} #${shapeId}: ${keysOf(change.patch)}`;
     }
     case 'background':
       return `slide ${at(change.slideId)}: background`;
@@ -177,8 +194,10 @@ function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
       return `${list(change.slideIds)} made again as ${made(change.made.slides)}`;
     case 'add':
       return `added ${made(change.made.slides)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'at the front'}`;
-    case 'copy':
-      return `copied slide ${at(change.slideId)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}`;
+    case 'copy': {
+      const set = patchesOf(change).map((patch) => `#${patch.shapeId}: ${keysOf(patch)}`);
+      return `copied slide ${at(change.slideId)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}${set.length ? `, and changed on the copy ${set.join(', ')}` : ''}`;
+    }
     case 'delete':
       return `deleted ${list(change.slideIds)}`;
     case 'move':
@@ -208,10 +227,8 @@ export class DeckTurn {
   private asked = 0;
   private corrections = 0;
   private repairs = 0;
-  private figuresAsked = false;
-  private unknownAsked = false;
-  private shrinkAsked = false;
-  private claimAsked = false;
+  /** What it was asked about already: the second answer counts. */
+  private readonly askedAbout = new Set<Why | 'gone'>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
   /** An answer that went back, and why. It is over once something is applied. */
@@ -226,6 +243,7 @@ export class DeckTurn {
   private readonly edited = new Set<string>();
   private readonly made = new Set<string>();
   private readonly copied = new Set<string>();
+  private readonly copies = new Set<string>();
   private readonly moved = new Set<string>();
   private promises = 0;
   private wanted: number[] = [];
@@ -301,6 +319,16 @@ export class DeckTurn {
         this.more = undefined;
         break;
       }
+      if (resolved.deck && !only && !question && !this.wantsDeck) {
+        // The slides that are there are to be improved, not to get others beside them.
+        if (changes.length) resolved.deck = undefined;
+        else if (this.firstTime('apart')) {
+          const text =
+            'They want the presentation that is open to be improved, not another one beside it. Change its slides with rebuild, set, style and the others. The op deck is only for a presentation of its own; keep it if the request means that.';
+          this.sendBack(answer, [{ why: 'apart', text }]);
+          continue;
+        }
+      }
       if (resolved.deck && !only && !question) {
         this.speak(answer.say);
         this.extra = [];
@@ -318,11 +346,19 @@ export class DeckTurn {
           canRemove: this.can.remove,
         });
         this.step({ kind: 'deck', slides: resolved.deck.pages, seconds: secondsSince(started) });
-        this.tell({ ...resolved, changes: built }, false);
+        this.tell({ ...resolved, changes: built, held: 0, saved: 0 }, false);
         await this.carryOut(built, signal);
         break;
       }
-      const problems = this.foreseen(resolved, answer);
+      if (question) {
+        const unknown = this.unfounded(answer.say);
+        if (unknown.length && this.firstTime('unknown')) {
+          this.sendBack(answer, [{ why: 'unknown', text: noSource(unknown), figures: unknown }]);
+          continue;
+        }
+        if (unknown.length) this.note(() => pleaseCheck(unknown));
+      }
+      const problems = this.foreseen(resolved, answer, question);
       if (question) {
         // It is answered at once. What the model would change waits for a click.
         this.speak(answer.say);
@@ -340,16 +376,7 @@ export class DeckTurn {
       else if (problems.length && this.corrections < MOST_CORRECTIONS) {
         this.best = take;
         this.corrections++;
-        const why = [...new Set(problems.map((one) => one.why))];
-        const figures = problems.flatMap((one) => one.figures ?? []);
-        this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
-        this.extra = [
-          ...this.extra,
-          ...correction(
-            answer.raw,
-            problems.map(({ text }) => text),
-          ),
-        ];
+        this.sendBack(answer, problems);
         continue;
       }
       if (await this.settle(take, signal)) return;
@@ -370,6 +397,25 @@ export class DeckTurn {
     this.set({ phase: 'done', change: undefined });
   }
 
+  /** An answer goes back to the model with what is wrong with it. */
+  private sendBack(answer: Answer, problems: Problem[]) {
+    const why = [...new Set(problems.map((one) => one.why))];
+    const figures = problems.flatMap((one) => one.figures ?? []);
+    this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
+    this.extra = [
+      ...this.extra,
+      ...correction(
+        answer.raw,
+        problems.map(({ text }) => text),
+      ),
+    ];
+  }
+  /** Whether the model hasn't been asked about something yet. */
+  private firstTime(about: Why | 'gone'): boolean {
+    const { size } = this.askedAbout;
+    return this.askedAbout.add(about).size > size;
+  }
+
   /** Does what an answer says and tells the person, or proposes it, and then waits. */
   private async settle({ answer, resolved }: Attempt, signal: AbortSignal): Promise<boolean> {
     const { changes, refused, beyond } = resolved;
@@ -384,11 +430,13 @@ export class DeckTurn {
     this.wanted = answer.read;
     this.tell(resolved, nothing && (failed || asksForChanges(answer)), claims(answer));
     if (!changes.length) return false;
-    if (this.options.automatic) {
+    const shrunk = this.shrinks(changes);
+    if (this.options.automatic && !shrunk) {
       await this.carryOut(changes, signal);
       return false;
     }
-    this.set({ phase: 'waiting', proposal: { changes, before: this.read!.snapshot } });
+    const fewer = shrunk && { from: shrunk.from, to: shrunk.to };
+    this.set({ phase: 'waiting', fewer, proposal: { changes, before: this.read!.snapshot } });
     return true;
   }
 
@@ -590,19 +638,16 @@ export class DeckTurn {
         ),
       );
     const unknown = this.fromNowhere(changes);
-    const some = unknown.slice(0, 5).join(t('、', ', '));
-    if (unknown.length)
-      notes.push(() =>
-        t(
-          `请核对：${some}${unknown.length > 5 ? ` 等 ${unknown.length} 个数字` : ''} 在演示稿、资料和对话里都找不到。`,
-          `Please check: ${some}${unknown.length > 5 ? ` and ${unknown.length - 5} more` : ''} ${unknown.length > 1 ? 'are' : 'is'} in none of the slides, files and messages.`,
-        ),
-      );
+    if (unknown.length) notes.push(() => pleaseCheck(unknown));
     if (notes.length) this.note(...notes);
   }
 
   /** What is wrong with changes before any of them is made. */
-  private foreseen({ changes, refused, beyond, deck }: Resolved, answer: Answer): Problem[] {
+  private foreseen(
+    { changes, refused, beyond, deck }: Resolved,
+    answer: Answer,
+    question: boolean,
+  ): Problem[] {
     const only = this.selection;
     const { snapshot } = this.read!;
     const number = (id: string) => snapshot.slides.findIndex((slide) => slide.id === id) + 1;
@@ -611,6 +656,13 @@ export class DeckTurn {
       changes.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])),
     );
     const next = afterChanges(snapshot, changes);
+    // A copy is held against the slide it is from.
+    const copies = changes.filter((one) => one.kind === 'copy' && one.patches);
+    const start = afterChanges(
+      snapshot,
+      copies.map((one) => ({ ...one, patches: undefined })),
+    );
+    const onCopies = copies.map(({ id }) => id);
     const wider = [...beyond.map((one) => noted(one, snapshot)), ...(deck ? ['a deck'] : [])];
     const problems: Problem[] = [
       ...refused.map((text): Problem => ({ why: 'cannot', text })),
@@ -622,9 +674,9 @@ export class DeckTurn {
             },
           ]
         : []),
-      ...reviewDeck(snapshot, next, edited(changes)).map((issue): Problem => ({
+      ...reviewDeck(start, next, [...edited(changes), ...onCopies]).map((issue): Problem => ({
         why: 'looks',
-        text: tellIssue(issue, next).model,
+        text: `${onCopies.includes(issue.slideId) ? 'on the copy: ' : ''}${tellIssue(issue, next).model}`,
       })),
     ];
     // A slide that is asked to go takes its figures with it.
@@ -635,76 +687,108 @@ export class DeckTurn {
     const written = changes.flatMap((one) =>
       one.kind === 'add' || one.kind === 'rebuild' ? [wordsOf(one.made)] : [],
     );
-    const lost = this.figuresAsked
-      ? []
-      : lostFigures(
-          without(snapshot, gone),
-          without(without(next, gone), replaced),
-          written.join('\n'),
-        );
-    if (lost.length) {
-      this.figuresAsked = true;
+    const lost = lostFigures(
+      without(snapshot, gone),
+      without(without(next, gone), replaced),
+      written.join('\n'),
+    );
+    if (lost.length && this.firstTime('lost'))
       problems.push({
         why: 'lost',
         text: `These figures would be gone from the deck: ${lost.join(', ')}. Put them back, unless the person asked for that.`,
       });
-    }
-    if (!this.claimAsked && !this.state.rounds.length && !answer.read.length && claims(answer)) {
-      this.claimAsked = true;
+    const { rounds } = this.state;
+    if (!rounds.length && !answer.read.length && claims(answer) && this.firstTime('empty'))
       problems.push({
         why: 'empty',
         text: 'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
       });
-    }
-    const shrunk = this.shrinkAsked ? undefined : this.shrinks(changes);
-    if (shrunk) {
-      this.shrinkAsked = true;
-      problems.push({ why: 'fewer', text: shrunk });
-    }
-    const unknown = this.unknownAsked ? [] : this.fromNowhere(changes);
-    if (unknown.length) {
-      this.unknownAsked = true;
+    // What a question brings up is only proposed.
+    const shrunk = question ? undefined : this.shrinks(changes);
+    if (shrunk && this.firstTime('fewer'))
       problems.push({
-        why: 'unknown',
-        text: `These figures are in none of the slides, files and messages: ${unknown.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`,
-        figures: unknown,
+        why: 'fewer',
+        text: `The ${shrunk.from} slides would become ${shrunk.to}, though nobody asked for fewer. Keep a slide for each message: ${shrunk.titles.slice(0, 20).join(', ')}.`,
       });
+    if (!question && !shrunk && gone.size && !this.mayGo.some && this.firstTime('gone'))
+      problems.push({
+        why: 'fewer',
+        text: `Nobody asked to delete slide ${[...gone].map(number).join(', ')}. Leave ${gone.size > 1 ? 'them' : 'it'} in the deck, unless the request means it.`,
+      });
+    const unknown = this.fromNowhere(changes);
+    if (unknown.length && this.firstTime('unknown'))
+      problems.push({ why: 'unknown', text: noSource(unknown), figures: unknown });
+    // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
+    const named = slidesNamed(this.options.words, snapshot.slides.length);
+    for (const one of changes) {
+      if (one.kind !== 'copy' || one.patches) continue;
+      const at = snapshot.slides[one.afterId ? number(one.afterId) : 0];
+      if (!at || named.includes(at.index + 1) || !edited(changes).includes(at.id)) continue;
+      if (this.firstTime('other'))
+        problems.push({
+          why: 'other',
+          text: `slide ${at.index + 1} is “${at.title}”, not the copy of slide ${number(one.slideId)}. What is to be different on the copy goes in the set of its duplicate. Keep the change only if “${at.title}” itself is meant.`,
+        });
     }
     return problems;
   }
 
-  /** Says so when slides made again would leave less than half of the deck, and nobody asked. */
-  private shrinks(changes: DeckChange[]): string | undefined {
-    const { slides } = this.read!.snapshot;
-    const merged = new Set<string>();
-    let after = slides.length;
-    for (const one of changes) {
-      if (one.kind === 'add') after += one.made.slides.length;
-      if (one.kind === 'copy') after++;
-      if (one.kind === 'delete') after -= one.slideIds.length;
-      if (one.kind !== 'rebuild' || one.keep) continue;
-      after += one.made.slides.length - one.slideIds.length;
-      if (one.made.slides.length < one.slideIds.length)
-        one.slideIds.forEach((id) => merged.add(id));
-    }
-    if (!merged.size || slides.length - after < 4 || after >= slides.length / 2) return undefined;
-    if (FEWER.test(this.options.words)) return undefined;
-    const titles = slides.filter(({ id }) => merged.has(id)).map(({ title }) => `“${title}”`);
-    return `The ${slides.length} slides would become ${after}, though nobody asked for fewer. Keep a slide for each message: ${titles.slice(0, 20).join(', ')}.`;
+  /** The request, and with a yes what it agrees to. */
+  private get meant(): string {
+    const { words, turns } = this.options;
+    const before = YES.test(words) ? turns[turns.length - 1]?.say : undefined;
+    return before ? `${words}\n${before}` : words;
+  }
+  /** It is about a presentation of its own, or there is none yet. */
+  private get wantsDeck(): boolean {
+    const read = this.read!;
+    return !read.snapshot.slides.length || isBlank(read) || asksForDeck(this.meant);
+  }
+  /** Whether slides may go, or even most of them. */
+  private get mayGo(): { some: boolean; most: boolean } {
+    const said = this.meant.replace(NAMED, '…');
+    const [fewer, gone] = [FEWER.test(said), GONE.test(said)];
+    return {
+      some: fewer || gone,
+      most: fewer || (gone && /…|页|幻灯片|\b(?:slides?|pages?)\b/i.test(said)),
+    };
   }
 
-  /** Figures in new words and slides that nothing the model was shown accounts for. */
-  private fromNowhere(changes: DeckChange[]): string[] {
-    const made = changes.flatMap((one) =>
-      one.kind === 'add' || one.kind === 'rebuild' ? [one.made] : [],
-    );
-    const edits = changes.flatMap((one) => (one.kind === 'edit' ? [one.patch.text ?? ''] : []));
+  /** What would become of the deck when less than half of it stayed, and nobody asked for that. */
+  private shrinks(
+    changes: DeckChange[],
+  ): { from: number; to: number; titles: string[] } | undefined {
+    const { slides } = this.read!.snapshot;
+    const gone = new Set<string>();
+    const { length: from } = slides;
+    let to = from;
+    for (const one of changes) {
+      if (one.kind === 'add') to += one.made.slides.length;
+      if (one.kind === 'copy') to++;
+      const made =
+        one.kind === 'delete'
+          ? 0
+          : one.kind === 'rebuild' && !one.keep
+            ? one.made.slides.length
+            : undefined;
+      if (made === undefined) continue;
+      const { slideIds } = one as { slideIds: string[] };
+      to += made - slideIds.length;
+      if (made < slideIds.length) slideIds.forEach((id) => gone.add(id));
+    }
+    if (!gone.size || from - to < 4 || to >= from / 2 || this.mayGo.most) return undefined;
+    const titles = slides.filter(({ id }) => gone.has(id)).map(({ title }) => `“${title}”`);
+    return { from, to, titles };
+  }
+
+  /** All that a figure can be from: the messages, the slides, the files and charts made here. */
+  private get sources(): string[] | undefined {
     const { words, turns, context } = this.options;
     // What the model reads in a picture can't be looked up here.
-    if (context.includeImages && context.materials.some(({ image }) => image)) return [];
+    if (context.includeImages && context.materials.some(({ image }) => image)) return undefined;
     const { snapshot, details, known } = this.read!;
     const shown = [...this.first!.snapshot.slides, ...snapshot.slides].map(slideText);
-    const sources = [
+    return [
       words,
       ...turns.flatMap((turn) => [turn.words, turn.say]),
       ...shown,
@@ -712,7 +796,24 @@ export class DeckTurn {
       ...[...(known?.values() ?? [])].flatMap(({ chart }) => tableParts(chart?.rows ?? [])),
       ...partsOf(context.materials),
     ];
-    const data = unknownFigures(made.map(dataOf).join('\n'), sources, true);
+  }
+  /** Figures in an answer to a question that nothing the model was shown accounts for. */
+  private unfounded(say: string): string[] {
+    const { sources } = this;
+    if (!sources) return [];
+    // It was shown sizes and places as well, and may speak of them.
+    const looks = deckListing(this.read!).text.match(/\d+(?:\.\d+)?/g) ?? [];
+    return unknownFigures(say, [...sources, ...looks], 'talk');
+  }
+  /** The same in new words and slides. */
+  private fromNowhere(changes: DeckChange[]): string[] {
+    const made = changes.flatMap((one) =>
+      one.kind === 'add' || one.kind === 'rebuild' ? [one.made] : [],
+    );
+    const edits = changes.flatMap((one) => patchesOf(one).map(({ text }) => text ?? ''));
+    const { sources } = this;
+    if (!sources) return [];
+    const data = unknownFigures(made.map(dataOf).join('\n'), sources, 'data');
     const said = unknownFigures([...edits, ...made.map(wordsOf)].join('\n'), [...sources, ...data]);
     return [...data, ...said.filter((one) => !data.includes(one))];
   }
@@ -768,7 +869,10 @@ export class DeckTurn {
 
   /** Notes which slides a change was about, and which it made. */
   private remember(change: DeckChange, made: string[]) {
-    if (change.kind === 'copy') return void this.copied.add(change.slideId);
+    if (change.kind === 'copy') {
+      this.copied.add(change.slideId);
+      return made.forEach((id) => this.copies.add(id));
+    }
     if (EDITS.includes(change.kind)) slidesOf(change).forEach((id) => this.edited.add(id));
     if (change.kind === 'move') change.slideIds.forEach((id) => this.moved.add(id));
     made.forEach((id) => this.made.add(id));
@@ -790,7 +894,7 @@ export class DeckTurn {
       await this.carryOut(chosen, signal);
     } finally {
       // When nothing could be done, the proposal stays there to be applied again.
-      if (this.state.rounds.length > length) this.set({ proposal: undefined });
+      if (this.state.rounds.length > length) this.set({ proposal: undefined, fewer: undefined });
     }
     if (this.hasMore(true)) await this.goOn(signal);
     else this.set({ phase: 'done' });
@@ -825,7 +929,7 @@ export class DeckTurn {
 
   /** Lets a proposal go. */
   discard() {
-    this.set({ phase: 'done', proposal: undefined, discarded: true });
+    this.set({ phase: 'done', proposal: undefined, fewer: undefined, discarded: true });
   }
 
   /** Takes back all that this request changed. */
@@ -841,7 +945,12 @@ export class DeckTurn {
       back.steps.shift();
     }
     // What was still proposed was about the deck with those changes.
-    this.set({ phase: 'done', proposal: undefined, undone: { left: back.left } });
+    this.set({
+      phase: 'done',
+      proposal: undefined,
+      fewer: undefined,
+      undone: { left: back.left },
+    });
   }
 
   /** This request as later ones know it. */
@@ -854,13 +963,23 @@ export class DeckTurn {
         ...rounds.flatMap(({ changes, before }) => changes.map((change) => noted(change, before))),
         ...(builder ? [`a deck of ${builder.pages} slides went to the deck builder`] : []),
       ],
-      ...(!undone && { slides: [...this.edited, ...this.made] }),
+      ...(!undone && { slides: [...this.edited, ...this.made, ...this.copies] }),
       ...(this.more && !undone && { left: this.more }),
       ...(undone && { undone: true }),
     };
   }
 }
 
+/** Figures without a source, for the model and for the person. */
+const noSource = (figures: string[]) =>
+  `These figures are in none of the slides, files and messages: ${figures.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`;
+function pleaseCheck(figures: string[]): string {
+  const [some, more] = [figures.slice(0, 5).join(t('、', ', ')), figures.length - 5];
+  return t(
+    `请核对：${some}${more > 0 ? ` 等 ${figures.length} 个数字` : ''} 在演示稿、资料和对话里都找不到。`,
+    `Please check: ${some}${more > 0 ? ` and ${more} more` : ''} ${figures.length > 1 ? 'are' : 'is'} in none of the slides, files and messages.`,
+  );
+}
 const secondsSince = (started: number) => Math.max(1, Math.round((Date.now() - started) / 1000));
 /** Whether an answer meant to change something. */
 const asksForChanges = ({ changes, broken }: Answer) =>

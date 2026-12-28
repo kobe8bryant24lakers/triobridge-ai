@@ -142,6 +142,26 @@ export function readObject(raw: string): Record<string, unknown> | undefined {
   return value as Record<string, unknown>;
 }
 
+/** Stands for an operation that can't be read. */
+const BROKEN = Symbol('broken');
+/**
+ * Slides that stand among the operations, because their list was closed too early, back in the one
+ * before them. Where that one is broken, nobody knows whose they are.
+ */
+function gathered(changes: unknown[]): unknown[] {
+  const kept: unknown[] = [];
+  let last: unknown;
+  for (const one of changes) {
+    const { op, layout } = (one ?? {}) as Record<string, unknown>;
+    const loose = one !== BROKEN && op === undefined && layout !== undefined;
+    const before = (last ?? {}) as Record<string, unknown>;
+    if (loose && before.as !== undefined) before.as = [before.as, one].flat();
+    else if (!loose || last !== BROKEN) kept.push(one);
+    if (!loose) last = one;
+  }
+  return kept.filter((one) => one !== BROKEN);
+}
+
 /** Its parts one by one, for an answer that as a whole isn't JSON. */
 function inParts(raw: string): Record<string, unknown> & { broken: string[] } {
   const part = (name: string): unknown => {
@@ -155,14 +175,19 @@ function inParts(raw: string): Record<string, unknown> & { broken: string[] } {
   };
   const changes: unknown[] = [];
   const broken: string[] = [];
-  const operation = /\{(?=[^{}[\]]*"op"\s*:)/g;
+  // Slides count as well: one can stand outside its operation.
+  const operation = /\{(?=[^{}[\]]*"(?:op|layout)"\s*:)/g;
   for (let found = operation.exec(raw); found; found = operation.exec(raw)) {
     const loose = new Loose(raw, found.index);
     try {
       changes.push(loose.value());
       operation.lastIndex = Math.max(loose.at, operation.lastIndex);
     } catch (error) {
-      const name = /"op"\s*:\s*"(\w+)"/.exec(raw.slice(found.index))?.[1] ?? 'change';
+      const own = raw.slice(found.index, operation.lastIndex + 200);
+      const name = /^\{[^{}[\]]*"op"\s*:\s*"(\w+)"/.exec(own)?.[1];
+      // What is left of an operation that is broken is no other one.
+      if (!name) continue;
+      changes.push(BROKEN);
       broken.push(`${name}: ${(error as Error).message}`);
     }
   }
@@ -172,10 +197,32 @@ function inParts(raw: string): Record<string, unknown> & { broken: string[] } {
     read: part('read'),
     more: part('more'),
     beyond: part('beyond'),
-    ...((changes.length > 0 || broken.length > 0) && { changes }),
+    ...(changes.length > 0 && { changes }),
     broken,
   };
 }
+
+/** A model may speak about the person. Where it begins so, it speaks to them instead. */
+const toThem = (thought: string) =>
+  thought
+    .replace(
+      /^(?:这位|该)?用户(?=希望|想|要|需要|请|让|问|说|选|提|的(?:要求|意思|请求|问题))/,
+      '您',
+    )
+    .replace(/^The (?:user|person)(?:(['’]s)| (\w+))/i, (_all, own?: string, verb = '') =>
+      own ? 'Your' : `You ${VERBS[verb.toLowerCase()] ?? verb}`,
+    );
+const VERBS: Record<string, string> = {
+  wants: 'want',
+  needs: 'need',
+  asks: 'ask',
+  is: 'are',
+  was: 'were',
+  has: 'have',
+  wishes: 'wish',
+  means: 'mean',
+  requests: 'request',
+};
 
 /** Reads the model's answer. Plain words are an answer too; anything else unreadable is none. */
 export function readAnswer(raw: string): Answer | undefined {
@@ -195,9 +242,9 @@ export function readAnswer(raw: string): Answer | undefined {
   if (typeof say !== 'string' && !Array.isArray(changes)) return undefined;
   return {
     raw,
-    think: typeof think === 'string' ? think.trim() : '',
+    think: typeof think === 'string' ? toThem(think.trim()) : '',
     say: typeof say === 'string' ? say.trim() : '',
-    changes,
+    changes: Array.isArray(changes) ? gathered(changes) : changes,
     read: Array.isArray(read) ? read.map(Number).filter(Number.isInteger) : [],
     ...(typeof more === 'string' && more.trim()
       ? { more: more.trim() }

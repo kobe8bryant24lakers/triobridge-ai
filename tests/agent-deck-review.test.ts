@@ -166,10 +166,17 @@ describe('looking at changed slides', () => {
 
   it('takes a figure of a chart or a table only as it is given', () => {
     const known = ['第一季度 10 万元，成本 7 万元', '第二季度 12 万元', '第三季度 15 万元'];
-    expect(unknownFigures('10\n12\n15', known, true)).toEqual([]);
-    expect(unknownFigures('100,000\n0.12', known, true)).toEqual([]);
+    expect(unknownFigures('10\n12\n15', known, 'data')).toEqual([]);
+    expect(unknownFigures('100,000\n0.12', known, 'data')).toEqual([]);
     // The fourth quarter, made up: 8 and 10 make 18, too.
-    expect(unknownFigures('12\n15\n18', [...known, '成本 8 万元'], true)).toEqual(['18']);
-    expect(unknownFigures('3', known, true)).toEqual(['3']);
+    expect(unknownFigures('12\n15\n18', [...known, '成本 8 万元'], 'data')).toEqual(['18']);
+    expect(unknownFigures('3', known, 'data')).toEqual(['3']);
+  });
+
+  it('may be worked out from any two of a slide in what is said about it', () => {
+    const quarters = 'Q1: 10, costs 7\nQ2: 12, costs 9\nQ3: 15, costs 11';
+    const grown = 'It grew by 50% in all, 2024 included';
+    expect(unknownFigures(grown, [quarters])).toEqual(['50%', '2024']);
+    expect(unknownFigures(grown, [quarters], 'talk')).toEqual(['2024']);
   });
 });

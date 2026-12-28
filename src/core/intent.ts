@@ -75,9 +75,37 @@ export function isQuestion(text: string): boolean {
 // “标题能短一点吗？”, “Could slide 2 have a chart?”: a wish, however politely it is put.
 const WISH =
   /(?:能不能|可不可以|能否|可否|要不要|能|可以)[^？?。]{0,30}(?:一点|一些|更|改|换|加|删|调|移|放|缩|拆|合并|精简|翻译|统一|突出|重做|美化|优化)|^(?:can|could)\b[^?]*\b(?:be|get|have|use|become)\b/i;
+// “检查一下有没有错别字”, “Review this deck”: what is found is to be told, and changed on request.
+const CHECK =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:(?:检查|核对|审阅|审核|评估|评价|点评|分析|总结|概括|列出|指出)|(?:看看|看一?下|看一看|找找?|找出)[^。！!]*(?:有没有|有无|是否|是不是|对不对|哪|什么|怎么样|几|吗))|^\s*(?:please\s+)?(?:check|review|assess|evaluate|critique|analy[sz]e|proofread|summari[sz]e|point out|list|look (?:over|through))\b/i;
+const CHANGE =
+  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
+const NOT_YET =
+  /(?:先)?(?:不要|不用|不必|别(?!字))(?:先)?[^，。]{0,3}[改动]|(?:don['’]t|do not|without) chang\w+/gi;
 /** A question about what there is, which changes nothing: not a wish that is put as one. */
 export function asksOnly(text: string): boolean {
-  return isQuestion(text) && !WISH.test(text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'));
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (WISH.test(said)) return false;
+  return isQuestion(text) || (CHECK.test(said) && !CHANGE.test(said.replace(NOT_YET, '')));
+}
+
+// “做一份季度汇报”, “A deck about our cafés”, but not “Make this deck shorter”.
+const OWN_DECK = new RegExp(
+  [
+    '(?:做|写|生成|制作|创建|准备|来|出|弄|整理|改|变|转)(?:出|成)?\\s*(?:一|1)?\\s*(?:份|个|套)(?!稿|PPT|演示|幻灯片)[^，。]{0,20}(?:PPT|演示|幻灯片|版本|版|汇报|报告|讲稿|deck)',
+    '(?:做|写|生成|制作|创建)(?!成|得)[^，。这那]{0,20}(?:PPT|演示稿|演示文稿|幻灯片)',
+    '\\b(?:make|create|write|build|generate|prepare|draft)\\b(?:(?!\\b(?:this|the|that|my|our|your|these|it)\\b).){0,40}\\b(?:deck|presentation|version)\\b',
+    '\\b(?:turn|make|convert|change)\\b.{0,30}\\binto\\s+an?\\b.{0,30}\\b(?:deck|presentation|version)\\b',
+    '^\\s*(?:an?|another|(?:a )?new)\\b.{0,30}\\b(?:deck|presentation)\\b',
+    // A few slides may be meant for this one; “10-slide” and ten slides are a deck.
+    '(?:做|写|生成|制作|创建)(?:一份)?\\s*(?:[7-9]|[1-9]\\d)\\s*页',
+    '\\b(?:make|create|write|build|generate|prepare|draft)\\b.{0,20}\\b(?:\\d{1,2}-slide|(?:[7-9]|[1-9]\\d) slides)\\b',
+  ].join('|'),
+  'i',
+);
+/** Whether a request is for a presentation of its own, not for changes to the one that is open. */
+export function asksForDeck(text: string): boolean {
+  return OWN_DECK.test(text);
 }
 
 export interface TaskChoice {

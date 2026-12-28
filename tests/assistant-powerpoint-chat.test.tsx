@@ -183,6 +183,25 @@ describe('Auto-edit', () => {
     await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
   });
 
+  it('asks first when hardly a slide would stay, though nobody asked for that', async () => {
+    const one = { title: '经营回顾', layout: 'statement', subtitle: '一句话说完' };
+    const all = { say: '合成了一页。', changes: [{ op: 'rebuild', slides: 'all', as: [one] }] };
+    [all, all].forEach(answer);
+    const { access, insert, user } = renderPpt({ auto: true });
+    await access.insert('', 6, await access.prepareInsert());
+    insert.mockClear();
+    say('让这份稿子更有说服力');
+    const proposal = await screen.findByRole('group', { name: '要这样改吗？' });
+    expect(
+      within(proposal).getByText(/^这样改后，9 页会只剩 1 页，所以还没有改/),
+    ).toBeInTheDocument();
+    expect(insert).not.toHaveBeenCalled();
+    expect(button('应用，以后不再问')).toBeNull();
+    await user.click(button('应用 1 项改动')!);
+    await waitFor(async () => expect((await access.read('all')).slides).toHaveLength(1));
+    expect(within(latest()).queryByText(/会只剩/)).toBeNull();
+  });
+
   it('makes the changes without a click, and takes them back with one', async () => {
     answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
     const { textOf, user } = renderPpt({ auto: true });

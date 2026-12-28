@@ -238,7 +238,7 @@ export async function buildDeck(
     ...partsOf([...given.materials, ...(open ? [{ ...open, text: '' }] : [])]),
   ];
   const doubt = (said: string, data = '') => {
-    const unknown = [...unknownFigures(data, known, true), ...unknownFigures(said, known)];
+    const unknown = [...unknownFigures(data, known, 'data'), ...unknownFigures(said, known)];
     return unknown.length
       ? `These figures are in none of the materials: ${[...new Set(unknown)].join(', ')}. Take them out or use the right ones.`
       : undefined;

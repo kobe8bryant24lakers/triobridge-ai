@@ -301,6 +301,66 @@ describe('a turn', () => {
     ]);
   });
 
+  it('improves the deck that is there when an answer brings another one, too', async () => {
+    const again = {
+      op: 'rebuild',
+      slides: [1],
+      as: [{ title: 'Revenue rose 12%', layout: 'statement' }],
+    };
+    const both = {
+      say: 'Rebuilt for the board.',
+      changes: [{ op: 'deck', pages: 3, brief: 'For the board' }, again],
+    };
+    const { asked, deck, state } = await run('Improve this deck for the board', [both]);
+    expect(asked).toHaveLength(1);
+    expect(deck.log).toEqual(['insert 1 after s1', 'remove s1']);
+    expect(state.omitted).toEqual([]);
+  });
+
+  it('is asked once when it makes another deck that the request doesn’t speak of', async () => {
+    const other = {
+      say: 'Rebuilt for the board.',
+      changes: [{ op: 'deck', pages: 3, brief: 'For the board' }],
+    };
+    const { asked, said, deck, state } = await run('Improve this deck for the board', [
+      other,
+      { say: 'Slide 2 is clearer.', changes: [set(2, 'Costs down')] },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('the presentation that is open to be improved');
+    expect(deck.log).toEqual(['edit 1']);
+    expect(state.steps).toContainEqual({ kind: 'returned', why: ['apart'] });
+  });
+
+  it('asks which slide is meant when a change may be for a copy', async () => {
+    const mixed = {
+      say: 'Copied, with a new title.',
+      changes: [
+        { op: 'duplicate', slide: 1, after: 1 },
+        { op: 'set', slide: 2, object: '2', text: 'One, for Berlin' },
+      ],
+    };
+    const right = {
+      say: 'Copied, with a new title.',
+      changes: [
+        { op: 'duplicate', slide: 1, after: 1, set: [{ object: '2', text: 'One, for Berlin' }] },
+      ],
+    };
+    const { asked, said, deck, state } = await run('Copy slide 1 for Berlin', [mixed, right]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('slide 2 is “Two”, not the copy of slide 1');
+    expect(deck.now.slides.map(({ shapes }) => shapes[0].text)).toEqual([
+      'One',
+      'One, for Berlin',
+      'Two',
+      'Three',
+    ]);
+    expect(state.steps).toContainEqual({ kind: 'returned', why: ['other'] });
+    // Where the request names the slide, it is that one.
+    const named = await run('Copy slide 1 after it, and call slide 2 “One, for Berlin”', [mixed]);
+    expect(named.asked).toHaveLength(1);
+  });
+
   it('gives a deck of its own what the open one says, and what was asked', async () => {
     const answers = [
       {
@@ -771,7 +831,7 @@ describe('when something goes wrong halfway', () => {
   function halfway(deck: FakeDeck, answers: object[], automatic = true) {
     const asked: string[] = [];
     const turn = new DeckTurn({
-      words: 'Do it',
+      words: 'Shorten this and delete the last slide',
       automatic,
       turns: [],
       access: deck,
@@ -976,6 +1036,22 @@ describe('a question', () => {
     expect(state.omitted).toEqual([]);
   });
 
+  it('isn’t answered with figures from nowhere, or it says so', async () => {
+    const made = { say: 'Slide 1 has figures of 2024 and 2025, slide 2 has none.' };
+    const right = { say: 'Revenue rose 12% (slide 1). The text is 18 pt.' };
+    const once = await run('Is anything unclear?', [made, right]);
+    expect(once.asked).toHaveLength(2);
+    expect(once.said(1)).toContain('2024, 2025');
+    expect(once.state).toMatchObject({ phase: 'done', say: right.say });
+    expect(once.state.omitted).toEqual([]);
+    const twice = await run('Is anything unclear?', [made, made]);
+    expect(twice.asked).toHaveLength(2);
+    expect(twice.state.say).toBe(made.say);
+    expect(twice.state.omitted.map((note) => note())).toEqual([
+      '请核对：2024、2025 在演示稿、资料和对话里都找不到。',
+    ]);
+  });
+
   it('is answered in its own language', async () => {
     const ask = async (words: string) => (await run(words, [{ say: 'Ja.' }])).said(0);
     expect(await ask('这份稿子主要想说什么？')).toContain('Write think and say in Chinese');
@@ -1132,6 +1208,65 @@ describe('a deck that would shrink to a few slides', () => {
     const wanted = await run('Condense this deck to two slides', [two], { deck: nine() });
     expect(wanted.asked).toHaveLength(1);
     expect(wanted.deck.now.slides).toHaveLength(2);
+  });
+
+  it('waits for the person when the answer stays so, in Auto-edit too', async () => {
+    const { asked, state, deck, turn } = await run('Improve this deck', [two, two], {
+      deck: nine(),
+    });
+    expect(asked).toHaveLength(2);
+    expect(deck.log).toEqual([]);
+    expect(state).toMatchObject({ phase: 'waiting', fewer: { from: 9, to: 2 } });
+    await turn.apply(
+      state.proposal!.changes.map(({ id }) => id),
+      new AbortController().signal,
+    );
+    expect(deck.now.slides).toHaveLength(2);
+    expect(turn.state).toMatchObject({ phase: 'done', fewer: undefined });
+  });
+
+  it('counts slides that are deleted, too', async () => {
+    const drop = { say: 'Tidied up.', changes: [{ op: 'delete', slides: [2, 3, 4, 5, 6, 7] }] };
+    const { state, deck } = await run('Make this deck more convincing', [drop, drop], {
+      deck: nine(),
+    });
+    expect(deck.log).toEqual([]);
+    expect(state).toMatchObject({ phase: 'waiting', fewer: { from: 9, to: 3 } });
+  });
+});
+
+describe('slides that would go without being asked to', () => {
+  const gone = {
+    say: 'I copied slide 1 to the end.',
+    changes: [
+      { op: 'duplicate', slide: 1, after: 'end' },
+      { op: 'delete', slides: [1] },
+    ],
+  };
+  const copied = { say: 'I copied slide 1 to the end.', changes: gone.changes.slice(0, 1) };
+
+  it('are asked about once', async () => {
+    const { asked, said, deck, state } = await run('把第 1 页复制到最后', [gone, copied]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('Nobody asked to delete slide 1');
+    expect(deck.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two', 'Three', 'One']);
+    expect(state.steps).toContainEqual({ kind: 'returned', why: ['fewer'] });
+    // When the answer stays so, the request may well mean it.
+    const meant = await run('Merge what slide 1 says into slide 2', [gone]);
+    expect(meant.asked).toHaveLength(1);
+  });
+
+  it('aren’t asked about when the request or the talk before it is about that', async () => {
+    const drop = { say: 'Slide 3 is gone.', changes: [{ op: 'delete', slides: [3] }] };
+    for (const words of [
+      '删除最后一页',
+      '第 3 页不要了',
+      'Drop the last slide',
+      '精简一下整份 PPT',
+    ])
+      expect((await run(words, [drop])).asked).toHaveLength(1);
+    const turns = [{ words: 'What is weak?', say: 'I would delete slide 3. Shall I?', done: [] }];
+    expect((await run('Yes, please', [drop], { turns })).asked).toHaveLength(1);
   });
 });
 

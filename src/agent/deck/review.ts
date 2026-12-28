@@ -5,6 +5,7 @@ import { textUnits } from '../../presentation/text-width';
 import type {
   Material,
   PresentationSnapshot,
+  ShapePatch,
   ShapeState,
   SlideState,
 } from '../../presentation/types';
@@ -153,7 +154,11 @@ export function tellIssue(
   };
 }
 
-/** The deck as it will be once the copies and the edits among `changes` are made. */
+/** What a change sets on objects, of a slide or of the copy it makes. */
+export const patchesOf = (change: DeckChange): ShapePatch[] =>
+  change.kind === 'edit' ? [change.patch] : change.kind === 'copy' ? (change.patches ?? []) : [];
+
+/** The deck as it will be once the copies, under the IDs of their changes, and the edits are made. */
 export function afterChanges(
   snapshot: PresentationSnapshot,
   changes: DeckChange[],
@@ -165,13 +170,18 @@ export function afterChanges(
       if (slide) next.slides.push({ ...structuredClone(slide), id });
     }
   for (const change of changes) {
-    if (change.kind === 'background') {
-      const slide = next.slides.find(({ id }) => id === change.slideId);
-      if (slide) slide.background = change.fill;
-    }
-    if (change.kind !== 'edit') continue;
+    if (change.kind !== 'background') continue;
+    const slide = next.slides.find(({ id }) => id === change.slideId);
+    if (slide) slide.background = change.fill;
+  }
+  const patches = changes.flatMap((change) =>
+    patchesOf(change).map((patch) =>
+      change.kind === 'copy' ? { ...patch, slideId: change.id } : patch,
+    ),
+  );
+  for (const patch of patches) {
     const { slideId, shapeId, fontName, fontSize, fontColor, bold, fillColor, lineColor, ...own } =
-      change.patch;
+      patch;
     const shape = next.slides
       .find(({ id }) => id === slideId)
       ?.shapes.find(({ id }) => id === shapeId);
@@ -230,12 +240,19 @@ const NEAR = 2;
 /** 15 万 is 150,000, and 12% is 0.12. */
 const UNITS = [10, 100, 1e3, 1e4, 1e6, 1e8, 1e-2, 1e-3, 1e-4, 1e-6];
 /**
- * Figures in new words that are in none of the `sources`, and can't be worked out from two that
- * stand close together in one of them either: as a share or a rate, a sum or a difference. A
- * source is a slide, a message or a part of a file. Small whole numbers count things on the slide.
- * The figures of a chart or a table are `data`: they have to be given as they are.
+ * Figures in new words that are in none of the `sources`, and can't be worked out from two in one
+ * of them either: as a share or a rate, a sum or a difference. A source is a slide, a message or a
+ * part of a file. Small whole numbers count things on the slide. On a `slide` the two have to
+ * stand close together; in a `talk` about it, where it is said what was worked out, they may be
+ * any two. The figures of a chart or a table are `data`: they have to be given as they are.
  */
-export function unknownFigures(words: string, sources: string[], data = false): string[] {
+export function unknownFigures(
+  words: string,
+  sources: string[],
+  where: 'slide' | 'talk' | 'data' = 'slide',
+): string[] {
+  const data = where === 'data';
+  const near = where === 'talk' ? Infinity : NEAR;
   // Below ten, a number in words is mostly a place: the third quarter.
   const numbers = (text: string) => [
     ...extractFigures(text).map(({ key }) => Number(key)),
@@ -247,7 +264,7 @@ export function unknownFigures(words: string, sources: string[], data = false): 
   const pairs = (data ? [] : sources).flatMap((source) => {
     const all = numbers(source);
     return all.flatMap((a, i) =>
-      all.slice(Math.max(0, i - NEAR), i + NEAR + 1).map((b): [number, number] => [a, b]),
+      all.slice(Math.max(0, i - near), i + near + 1).map((b): [number, number] => [a, b]),
     );
   });
   return extractFigures(words)

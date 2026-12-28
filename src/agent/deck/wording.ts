@@ -1,8 +1,9 @@
 import { duration, t } from '../../i18n';
 import { askedOf, shapeOf } from '../../presentation/apply-check';
 import { originalValue, PATCH_LABELS } from '../../presentation/editing';
-import type { PresentationSnapshot } from '../../presentation/types';
+import type { PresentationSnapshot, ShapePatch } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
+import { patchesOf } from './review';
 import type { Step, TurnState, Why } from './turn';
 
 /** 1、2 和 3, or 1, 2 and 3. */
@@ -14,6 +15,18 @@ function listed(words: (string | number)[]): string {
 const pages = (numbers: number[]) =>
   t(`第 ${listed(numbers)} 页`, `Slide${numbers.length > 1 ? 's' : ''} ${listed(numbers)}`);
 const lower = (text: string) => text.charAt(0).toLowerCase() + text.slice(1);
+
+/** What is set on objects: text and font size. */
+function setOn(patches: ShapePatch[]): string[] {
+  const keys = new Set(patches.flatMap((patch) => askedOf(patch).map(([key]) => key)));
+  const labels = Object.keys(PATCH_LABELS).filter((key) => keys.has(key));
+  // Four places at once read as one.
+  const places = ['left', 'top', 'width', 'height'].filter((key) => keys.has(key));
+  return [
+    ...labels.filter((key) => !places.includes(key)).map((key) => PATCH_LABELS[key]),
+    ...(places.length ? [t('位置和大小', 'Position and size')] : []),
+  ];
+}
 
 /** One line of what a turn does: a slide's edits together, or a slide made, moved or deleted. */
 export interface ChangeLine {
@@ -43,14 +56,7 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
         one.kind === 'edit' && one.patch.slideId === slideId,
     );
     const fill = changes.find((one) => one.kind === 'background' && one.slideId === slideId);
-    const keys = new Set(edits.flatMap(({ patch }) => askedOf(patch).map(([key]) => key)));
-    const labels = Object.keys(PATCH_LABELS).filter((key) => keys.has(key));
-    // Four places at once read as one.
-    const places = ['left', 'top', 'width', 'height'].filter((key) => keys.has(key));
-    const named = [
-      ...labels.filter((key) => !places.includes(key)).map((key) => PATCH_LABELS[key]),
-      ...(places.length ? [t('位置和大小', 'Position and size')] : []),
-    ];
+    const named = setOn(edits.map(({ patch }) => patch));
     const objects = edits.length;
     const what = [
       objects
@@ -107,17 +113,27 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
     }
     if (change.kind === 'copy') {
       const [from, after] = [at(change.slideId), change.afterId && at(change.afterId)];
+      const place = !after
+        ? t(`复制第 ${from} 页到最前面`, `A copy of slide ${from} at the front`)
+        : after === from
+          ? t(`复制第 ${from} 页`, `A copy of slide ${from} after it`)
+          : t(
+              `复制第 ${from} 页到第 ${after} 页后`,
+              `A copy of slide ${from} after slide ${after}`,
+            );
+      const patches = patchesOf(change);
+      const n = patches.length;
+      const named = setOn(patches);
       lines.push({
         ...line,
-        text: !after
-          ? t(`复制第 ${from} 页到最前面`, `A copy of slide ${from} at the front`)
-          : after === from
-            ? t(`复制第 ${from} 页`, `A copy of slide ${from} after it`)
-            : t(
-                `复制第 ${from} 页到第 ${after} 页后`,
-                `A copy of slide ${from} after slide ${after}`,
-              ),
+        text: n
+          ? `${place}${t(
+              `，并改 ${n} 个对象的${listed(named)}`,
+              `, with ${listed(named.map(lower))} of ${n} object${n > 1 ? 's' : ''} changed`,
+            )}`
+          : place,
         slideId: change.slideId,
+        edits: patches.map((patch, i) => ({ id: `${change.id}.${i}`, kind: 'edit', patch })),
       });
     }
     if (change.kind === 'delete')
@@ -199,7 +215,12 @@ export function stepText(step: Step): string {
         lost: t('会丢掉原有的数字', 'figures would get lost'),
         unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
         empty: t('没有给出改动', 'it gave no changes'),
-        fewer: t('页数会少一大半', 'most of the slides would go'),
+        fewer: t('会少掉没说要删的页', 'slides would go that nobody asked to delete'),
+        apart: t(
+          '另做了一份，而不是改这一份',
+          'it made another deck instead of improving this one',
+        ),
+        other: t('可能改错了页', 'it may have been the wrong slide'),
       };
       const why = step.why.map((one) => reasons[one]).join(t('；', '; '));
       return t(`重新考虑：${why}`, `Thought again: ${why}`);

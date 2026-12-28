@@ -101,6 +101,40 @@ export function createDeckEditor(access: PresentationAccess) {
     ids.forEach((id, i) => slides[i] && known.set(id, whatIsOn(slides[i], context)));
     return ids;
   }
+  /**
+   * Changes objects of a copy. They stand in the same order as on the slide it is from, but may
+   * have other IDs. What isn't taken is told with the names of that slide.
+   */
+  async function changeCopy(patches: ShapePatch[], id: string, before: PresentationSnapshot) {
+    const from = before.slides.find((slide) => slide.id === patches[0].slideId)!;
+    const deck = await current(before, [id]);
+    const copy = deck.slides.find((slide) => slide.id === id);
+    const alike = copy?.shapes.length === from.shapes.length;
+    const names = new Map<string, string>();
+    const own = patches.flatMap((patch): ShapePatch[] => {
+      const at = from.shapes.findIndex((shape) => shape.id === patch.shapeId);
+      const shape = alike
+        ? copy?.shapes[at]
+        : copy?.shapes.find((shape) => shape.id === patch.shapeId);
+      if (!shape) return [];
+      names.set(shape.id, patch.shapeId);
+      return [{ ...patch, slideId: id, shapeId: shape.id }];
+    });
+    const named = <T extends { shapeId?: string }>(one: T) => ({
+      ...one,
+      slideId: from.id,
+      shapeId: names.get(one.shapeId ?? '') ?? '',
+    });
+    const missing = patches
+      .filter(({ shapeId }) => ![...names.values()].includes(shapeId))
+      .map(({ shapeId }): LeftChange => ({ slideId: from.id, shapeId, why: 'deleted' }));
+    if (!own.length) return { left: missing, differs: [] };
+    const result = await access.apply(deck, { summary: '-', changes: own });
+    return {
+      left: [...missing, ...result.left.map(named)],
+      differs: result.differs.map(named),
+    };
+  }
   /** A copy of a slide as it is now, after the one that `after` finds. Returns its ID. */
   async function copyOf(
     id: string,
@@ -248,6 +282,10 @@ export function createDeckEditor(access: PresentationAccess) {
             made[one.id] = ids;
             undo.unshift(...withoutNew(ids, snapshot));
             put(one.afterId, ids);
+            if (!one.patches || !ids.length) return;
+            const result = await changeCopy(one.patches, ids[0], snapshot);
+            left.push(...result.left);
+            differs.push(...result.differs);
           });
       const copied = steps.length > 0;
       const inPlace = changes.filter(({ kind }) => kind === 'edit' || kind === 'background');
@@ -261,6 +299,7 @@ export function createDeckEditor(access: PresentationAccess) {
             const deck = copied
               ? await current(snapshot, [...patches.map(({ slideId }) => slideId), ...ids])
               : snapshot;
+            let missed: LeftChange[];
             try {
               const result = await access.apply(deck, {
                 summary: '-',
@@ -268,21 +307,24 @@ export function createDeckEditor(access: PresentationAccess) {
                 ...(fills.length && { actions: fills }),
               });
               after = result.snapshot;
-              left.push(...result.left);
+              missed = result.left;
               differs.push(...result.differs);
             } catch (error) {
               // It took none of them. The rest can still be done.
               if (!(error instanceof UnsupportedEditError)) throw error;
-              left.push(
+              missed = [
                 ...patches.map(({ slideId, shapeId }) => ({
                   slideId,
                   shapeId,
                   why: 'refused' as const,
                 })),
                 ...ids.map((slideId) => ({ slideId, why: 'refused' as const })),
-              );
+              ];
             }
-            const out = new Set(left.map(({ slideId, shapeId }) => `${slideId}/${shapeId ?? ''}`));
+            left.push(...missed);
+            const out = new Set(
+              missed.map(({ slideId, shapeId }) => `${slideId}/${shapeId ?? ''}`),
+            );
             const written = patches.filter((one) => !out.has(`${one.slideId}/${one.shapeId}`));
             const filled = ids.filter((id) => !out.has(`${id}/`));
             if (written.length) undo.unshift(oldValues(written, snapshot));

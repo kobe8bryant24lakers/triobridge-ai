@@ -1,5 +1,6 @@
 import { useId, useState, type ReactNode, type Ref } from 'react';
 import type { NewSlides } from '../../../agent/deck/changes';
+import { patchesOf } from '../../../agent/deck/review';
 import type { TurnState } from '../../../agent/deck/turn';
 import { changeLines, valuesOf, type ChangeLine } from '../../../agent/deck/wording';
 import { t } from '../../../i18n';
@@ -125,7 +126,18 @@ function ProposalList({
   onAlways: () => void;
 }) {
   const id = useId();
-  const { question } = state;
+  const { question, fewer } = state;
+  // Why it asks, where it otherwise wouldn't.
+  const why = question
+    ? t(
+        '你问的是问题，所以没有直接改。要改就点“应用”。',
+        'You asked a question, so nothing was changed. Apply this if you want it.',
+      )
+    : fewer &&
+      t(
+        `这样改后，${fewer.from} 页会只剩 ${fewer.to} 页，所以还没有改。确定要改就点“应用”。`,
+        `This would leave ${fewer.to} of ${fewer.from} slides, so nothing was changed yet. Apply it if you want that.`,
+      );
   const { changes, before } = state.proposal!;
   const lines = changeLines(changes, before);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
@@ -139,16 +151,9 @@ function ProposalList({
   return (
     <div role="group" aria-labelledby={`${id}-title`} className="deck-answer__proposal">
       <h3 id={`${id}-title`}>
-        {question ? t('要这样改吗？', 'Change it like this?') : t('准备这样改', 'Proposed changes')}
+        {why ? t('要这样改吗？', 'Change it like this?') : t('准备这样改', 'Proposed changes')}
       </h3>
-      {question && (
-        <p className="field-help">
-          {t(
-            '你问的是问题，所以没有直接改。要改就点“应用”。',
-            'You asked a question, so nothing was changed. Apply this if you want it.',
-          )}
-        </p>
-      )}
+      {why && <p className="field-help">{why}</p>}
       <ul className="deck-answer__lines">
         {lines.map((line) => (
           <Line
@@ -180,7 +185,7 @@ function ProposalList({
             chosen.length === 1 ? 'Apply 1 change' : `Apply ${chosen.length} changes`,
           )}
         </Button>
-        {!question && (
+        {!why && (
           <Button
             disabled={busy || !chosen.length}
             onClick={() => {
@@ -268,7 +273,7 @@ export function DeckAnswer({
                 before,
                 {
                   summary: '',
-                  changes: changes.flatMap((one) => (one.kind === 'edit' ? [one.patch] : [])),
+                  changes: changes.flatMap(patchesOf),
                 },
                 applied,
               )}

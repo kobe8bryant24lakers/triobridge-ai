@@ -65,6 +65,33 @@ describe('changes in words', () => {
     ]);
   });
 
+  it('says what is changed on a copy, and shows it', () => {
+    const patches = [
+      { slideId: 's1', shapeId: '2', text: 'Berlin' },
+      { slideId: 's1', shapeId: '3', fontSize: 24 },
+    ];
+    const changes: DeckChange[] = [
+      { id: '1', kind: 'copy', slideId: 's1', afterId: 's3', patches },
+      { id: '2', kind: 'copy', slideId: 's1', afterId: 's1', patches: patches.slice(0, 1) },
+    ];
+    expect(lines(changes)).toEqual([
+      '复制第 1 页，并改 1 个对象的文字',
+      '复制第 1 页到第 3 页后，并改 2 个对象的文字、字号',
+    ]);
+    const [, line] = changeLines(changes, before);
+    expect(valuesOf(line, before).map(({ object, values }) => [object, values])).toEqual([
+      ['One', [{ key: 'text', from: 'One', to: 'Berlin' }]],
+      ['Revenue rose', [{ key: 'fontSize', from: 18, to: 24 }]],
+    ]);
+    // It is one change to choose, not three.
+    expect(line.ids).toEqual(['1']);
+    setUiLanguage('en');
+    expect(lines(changes)).toEqual([
+      'A copy of slide 1 after it, with text of 1 object changed',
+      'A copy of slide 1 after slide 3, with text and font size of 2 objects changed',
+    ]);
+  });
+
   it('tells each step of the thought process', () => {
     const steps: Parameters<typeof stepText>[0][] = [
       { kind: 'read', slides: 9, selected: [], objects: 0 },
@@ -75,6 +102,7 @@ describe('changes in words', () => {
       { kind: 'returned', why: ['cannot', 'looks'] },
       { kind: 'returned', why: ['unknown'], figures: ['97%', '8,640'] },
       { kind: 'returned', why: ['beyond', 'lost', 'empty', 'fewer'] },
+      { kind: 'returned', why: ['apart', 'other'] },
       { kind: 'misread' },
       { kind: 'made', changes: 1, issues: 0 },
       { kind: 'made', changes: 3, issues: 2 },
@@ -88,7 +116,8 @@ describe('changes in words', () => {
       '思考了 1 分 15 秒',
       '重新考虑：有的改动做不到；有的内容放不下或会重叠',
       '重新考虑：97%、8,640 找不到出处',
-      '重新考虑：改到了选中内容以外；会丢掉原有的数字；没有给出改动；页数会少一大半',
+      '重新考虑：改到了选中内容以外；会丢掉原有的数字；没有给出改动；会少掉没说要删的页',
+      '重新考虑：另做了一份，而不是改这一份；可能改错了页',
       '回答读不出来，请模型重写',
       '做了 1 项改动，检查结果没有发现问题',
       '做了 3 项改动，检查结果发现 2 处要留意',
@@ -103,7 +132,8 @@ describe('changes in words', () => {
       'Thought for 1m 15s',
       'Thought again: something can’t be done; something wouldn’t fit or would overlap',
       'Thought again: no source for 97%, 8,640',
-      'Thought again: it went beyond the selection; figures would get lost; it gave no changes; most of the slides would go',
+      'Thought again: it went beyond the selection; figures would get lost; it gave no changes; slides would go that nobody asked to delete',
+      'Thought again: it made another deck instead of improving this one; it may have been the wrong slide',
       'The answer couldn’t be read, so the model wrote it again',
       'Made 1 change and checked the result: nothing wrong',
       'Made 3 changes and checked the result: 2 things to look at',

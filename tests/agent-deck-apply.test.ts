@@ -135,6 +135,64 @@ describe('doing and undoing', () => {
     expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
   });
 
+  it('changes a copy and not the slide it is from, whatever its objects are called now', async () => {
+    const deck = start();
+    const copy = deck.copy!.bind(deck);
+    deck.copy = async (id, after, before) => {
+      await copy(id, after, before);
+      const made = deck.now.slides.find((slide) => slide.id.startsWith('copy-'))!;
+      made.shapes = made.shapes.map((one) => ({ ...one, id: `new${one.id}` }));
+    };
+    const { editor, applied } = await make(deck, [
+      { op: 'set', slide: 2, object: '2', text: 'Two, so far' },
+      {
+        op: 'duplicate',
+        slide: 2,
+        after: 3,
+        set: [
+          { object: '3', text: 'Costs in Berlin fell' },
+          { object: '2', text: 'Berlin' },
+        ],
+      },
+    ]);
+    expect(texts(deck)).toEqual([
+      'One | Revenue rose',
+      'Two, so far | Costs fell',
+      'Three | Open a store',
+      'Berlin | Costs in Berlin fell',
+    ]);
+    expect([applied.left, applied.differs]).toEqual([[], []]);
+    expect(await editor.undo(applied.undo)).toEqual({ left: 0 });
+    expect(texts(deck)).toEqual(['One | Revenue rose', 'Two | Costs fell', 'Three | Open a store']);
+  });
+
+  it('undoes the change of a slide, also when the same one failed on its copy', async () => {
+    const deck = start();
+    const copy = deck.copy!.bind(deck);
+    deck.copy = async (id, after, before) => {
+      await copy(id, after, before);
+      deck.now.slides.find((slide) => slide.id.startsWith('copy-'))!.shapes.shift();
+    };
+    const { editor, applied } = await make(deck, [
+      { op: 'set', slide: 2, object: '2', text: 'Two, so far' },
+      { op: 'duplicate', slide: 2, set: [{ object: '2', text: 'Berlin' }] },
+    ]);
+    expect(applied.left).toEqual([{ slideId: 's2', shapeId: '2', why: 'deleted' }]);
+    expect(texts(deck)[1]).toBe('Two, so far | Costs fell');
+    expect(await editor.undo(applied.undo)).toEqual({ left: 0 });
+    expect(texts(deck)).toEqual(['One | Revenue rose', 'Two | Costs fell', 'Three | Open a store']);
+  });
+
+  it('says what of a copy PowerPoint didn’t take', async () => {
+    const deck = start();
+    deck.adjust = ({ slideId, ...patch }) => ({ ...patch, slideId, text: 'Berlin…' });
+    const { applied } = await make(deck, [
+      { op: 'duplicate', slide: 2, set: [{ object: '2', text: 'Berlin' }] },
+    ]);
+    // Under the names of the slide it is from, which is the one the list of changes knows.
+    expect(applied.differs).toEqual([{ slideId: 's2', shapeId: '2', key: 'text', now: 'Berlin…' }]);
+  });
+
   it('knows a slide that was made again when others are moved after it, or it is moved', async () => {
     const after = start();
     await make(after, [

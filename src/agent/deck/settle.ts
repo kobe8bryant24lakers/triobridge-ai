@@ -47,7 +47,8 @@ function words(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number') return String(value);
   const { title, heading, text, detail } = fieldsOf(value);
-  return [title ?? heading, text ?? detail].map(plain).filter(Boolean).join(': ');
+  const parts = [title ?? heading, text, detail].map(plain).filter(Boolean);
+  return parts.join(/[\u3400-\u9fff]/.test(parts.join('')) ? '：' : ': ');
 }
 const plain = (value: unknown): string =>
   typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
@@ -130,7 +131,15 @@ export function settleSlide(written: Written): { slide: Written; left: string[] 
   };
   const chart = chartOf(written.chart);
   const table = written.table ?? written.tableId;
-  const bullets = textsOf(written.bullets ?? written.points);
+  const said =
+    written.bullets ?? written.points ?? written.items ?? written.content ?? written.body;
+  const bullets =
+    typeof said === 'string'
+      ? said
+          .split(/\n+/)
+          .map((line) => line.replace(/^\s*(?:[-*•·]|\d{1,2}[.)、])\s*/, '').trim())
+          .filter(Boolean)
+      : textsOf(said);
   let columns = listOf(written.columns ?? written.options).map((one): Column => {
     const { heading, title, bullets: own, points, items } = fieldsOf(one);
     return { heading: plain(heading ?? title), bullets: textsOf(own ?? points ?? items) };

@@ -1,6 +1,6 @@
 import { t } from '../../i18n';
 import { list, object, text } from '../../presentation/validation';
-import { parseDeck } from '../../presentation/content';
+import { LAYOUT_FIELDS, parseDeck } from '../../presentation/content';
 import { DEFAULT_THEME } from '../../presentation/design-themes';
 import { validateEdit } from '../../presentation/editing';
 import { parseFill } from '../../presentation/page-edits';
@@ -21,7 +21,7 @@ import type {
 import { fitText } from './fit';
 import type { DeckRead } from './map';
 import { lostFigures } from './review';
-import { settleSlide } from './settle';
+import { fieldsOf, settleSlide } from './settle';
 
 // What the model asks to have done to the deck, checked one by one against the slides as they
 // were read. The reasons are for the model, which gets them back to correct itself.
@@ -39,8 +39,11 @@ export type DeckChange = { id: string } & (
   | { kind: 'rebuild'; slideIds: string[]; keep: boolean; made: NewSlides }
   /** New slides after one, or at the front. */
   | { kind: 'add'; afterId?: string; made: NewSlides }
-  /** An exact copy of a slide as it was read, after one, or at the front. */
-  | { kind: 'copy'; slideId: string; afterId?: string }
+  /**
+   * An exact copy of a slide as it was read, after one, or at the front. `patches` change the copy
+   * and name its objects as they are called on the slide.
+   */
+  | { kind: 'copy'; slideId: string; afterId?: string; patches?: ShapePatch[] }
   | { kind: 'delete'; slideIds: string[] }
   | { kind: 'move'; slideIds: string[]; afterId?: string }
 );
@@ -94,6 +97,8 @@ export interface Resolved {
   deck?: { pages: number; brief: string };
 }
 type Op = Record<string, unknown>;
+/** What objects get, by slide and object. */
+type Patches = Map<string, ShapePatch>;
 
 const ALIGN = { left: 'Left', center: 'Center', centre: 'Center', right: 'Right' } as const;
 /** The model's names for what a change can set, and ours. */
@@ -153,6 +158,15 @@ export function lookAt(read: DeckRead, at: number): PresentationTheme {
   return joiningLook(from, DEFAULT_THEME, details?.colors, size);
 }
 
+/** What a slide can't do without and has not, by the names that the model knows. */
+function missingFrom(spec: Record<string, unknown>): string | undefined {
+  if (!spec.title) return 'it has no "title"';
+  const layout = spec.layout as DeckSlide['layout'];
+  const [needed] = LAYOUT_FIELDS[layout];
+  if (needed === 'subtitle' || spec[needed] !== undefined) return undefined;
+  const name = needed === 'tableId' ? 'table' : needed;
+  return `its layout ${layout} needs "${name}", and that is missing`;
+}
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
 
 /** The slides, by number, whose looks the model's changes depend on: they have to be in full. */
@@ -160,12 +174,14 @@ export function slidesNeeded(value: unknown, read: DeckRead): number[] {
   const { slides } = read.snapshot;
   const needed = new Set<number>();
   for (const one of Array.isArray(value) ? value : []) {
-    const { op, slide, slides: some, after, find } = (one ?? {}) as Op;
+    const { op, slide, slides: some, after, find, set, title } = (one ?? {}) as Op;
     const named =
       (some === undefined && slide === undefined) || some === 'all'
         ? slides.map(({ index }) => index + 1)
         : [some ?? slide].flat().map(Number);
-    if (op === 'set' || op === 'style' || op === 'rebuild') named.forEach((n) => needed.add(n));
+    const changed = op === 'duplicate' && (set !== undefined || title !== undefined);
+    if (op === 'set' || op === 'style' || op === 'rebuild' || changed)
+      named.forEach((n) => needed.add(n));
     if (op === 'replace')
       for (const n of named)
         if (
@@ -191,10 +207,13 @@ export function resolveChanges(
 ): Resolved {
   const { snapshot } = read;
   const { slides } = snapshot;
-  const patches = new Map<string, ShapePatch>();
+  const patches: Patches = new Map();
   const fills = new Map<string, BackgroundFill>();
   const whole: DeckChange[] = [];
+  /** What can't be made, by its place in the list. */
   const refused: string[] = [];
+  /** Copies, and what is set on each. */
+  const copies: { change: DeckChange & { kind: 'copy' }; from: SlideState; on: Patches }[] = [];
   let deck: Resolved['deck'];
   let [held, saved] = [0, 0];
   let last = 0;
@@ -222,21 +241,65 @@ export function resolveChanges(
     return [...new Set(found)];
   };
   /** Checks a change by the rules for all edits, and adds it to what the object gets already. */
-  function edit(patch: ShapePatch) {
+  function edit(patch: ShapePatch, on = patches) {
     const key = `${patch.slideId}/${patch.shapeId}`;
     const [checked] = validateEdit(
-      { summary: '-', changes: [{ ...patches.get(key), ...patch }] },
+      { summary: '-', changes: [{ ...on.get(key), ...patch }] },
       snapshot,
     ).changes;
-    if (checked) patches.set(key, checked);
-    else patches.delete(key);
+    if (checked) on.set(key, checked);
+    else on.delete(key);
+  }
+  /** What an operation sets on one object of a slide. */
+  function patchFor(slide: SlideState, op: Op): ShapePatch {
+    const wanted = String(op.object ?? '').replace(/^#/, '');
+    const shape = slide.shapes.find((one) => one.id === wanted);
+    if (!shape) throw new Error(`slide ${slide.index + 1} has no object ${wanted}`);
+    const patch = {
+      slideId: slide.id,
+      shapeId: shape.id,
+      ...(op.text !== undefined && op.text !== null && { text: op.text as string }),
+      ...asked(op, LOOKS),
+      ...asked(op, PLACES),
+    };
+    if (Object.keys(patch).length > 2) return patch;
+    throw new Error(
+      op.chart || op.table || op.layout
+        ? `a chart, a table or a layout isn’t set on an object: make slide ${slide.index + 1} again with rebuild, with all that is on it`
+        : 'it says nothing to set',
+    );
+  }
+  /** The copy that has a number only once it is there: the first one at the end of nine is 10. */
+  function copyAt(number: unknown) {
+    if (!(Number(number) > slides.length)) return undefined;
+    const after = (id?: string) => copies.filter(({ change }) => change.afterId === id);
+    const order = [after(), ...slides.map((slide) => [slide, ...after(slide.id)])].flat();
+    const found = order[Number(number) - 1];
+    return copies.find((copy) => copy === found);
+  }
+  /** Makes texts fit that would run out of their boxes. */
+  function fit(on: Patches) {
+    for (const [key, patch] of on) {
+      const slide = slides.find(({ id: slideId }) => slideId === patch.slideId)!;
+      const fitted = fitText(patch, slide, snapshot.size);
+      if (fitted.held) held++;
+      if (Object.keys(fitted.patch).length > 2) on.set(key, fitted.patch);
+      else on.delete(key);
+    }
   }
 
   /** New slides as the model writes them: a chart's or a table's figures are in the slide. */
   function newSlides(written: unknown, theme: PresentationTheme, source?: Material): NewSlides {
-    const drafts = list(Array.isArray(written) ? written : [written], 20, 'as').map((one) =>
-      settleSlide(object(one, 'a slide in "as"')),
-    );
+    const some = list(Array.isArray(written) ? written : [written], 20, 'as');
+    const drafts: ReturnType<typeof settleSlide>[] = [];
+    for (const one of some) {
+      const slide = object(one, 'a slide in "as"');
+      const before = drafts[drafts.length - 1];
+      // Notes that stand alone are those of the slide before.
+      if (before && typeof slide.notes === 'string' && Object.keys(slide).length === 1)
+        before.left.push(slide.notes);
+      else drafts.push(settleSlide(slide));
+    }
     const specs = drafts.map(({ slide }) => slide);
     if (!specs.length) throw new Error('"as" needs at least one slide');
     const tables: MaterialTable[] = [];
@@ -294,6 +357,8 @@ export function resolveChanges(
         new Error(
           `slide “${String(spec.title ?? '')}” in "as": ${problem.replace(/第 \d+ 页|Slide \d+/g, t('这一页', 'it'))}`,
         );
+      const lacks = missingFrom(spec);
+      if (lacks) throw wrong(lacks);
       let slide: DeckSlide;
       try {
         [slide] = parseDeck(JSON.stringify({ title: '-', slides: [spec] }), own).slides;
@@ -310,19 +375,9 @@ export function resolveChanges(
   }
   const ops: { [name: string]: ((op: Op) => void) | undefined } = {
     set(op) {
-      const slide = slideAt(op.slide);
-      const wanted = String(op.object ?? '').replace(/^#/, '');
-      const shape = slide.shapes.find((one) => one.id === wanted);
-      if (!shape) throw new Error(`slide ${String(op.slide)} has no object ${wanted}`);
-      const patch = {
-        slideId: slide.id,
-        shapeId: shape.id,
-        ...(op.text !== undefined && op.text !== null && { text: op.text as string }),
-        ...asked(op, LOOKS),
-        ...asked(op, PLACES),
-      };
-      if (Object.keys(patch).length === 2) throw new Error('it says nothing to set');
-      edit(patch);
+      const copy = copyAt(op.slide);
+      if (copy) edit(patchFor(copy.from, op), copy.on);
+      else edit(patchFor(slideAt(op.slide), op));
     },
     style(op) {
       const looks = asked(op, LOOKS);
@@ -374,7 +429,16 @@ export function resolveChanges(
     },
     background(op) {
       if (!can.backgrounds) throw new Error('this PowerPoint can’t change backgrounds');
-      const fill = parseFill(op.fill);
+      const { kind, color } = fieldsOf(op.fill);
+      // Without a background of its own, a slide shows the one of its master.
+      const none = [op.fill, kind, color].includes('none');
+      const fill = parseFill(
+        none
+          ? { kind: 'master' }
+          : typeof op.fill === 'string'
+            ? { kind: 'solid', color: op.fill }
+            : op.fill,
+      );
       if (fill.kind === 'image') throw new Error('a picture can’t be set as a background here');
       for (const slide of slidesOf(op.slides)) fills.set(slide.id, fill);
     },
@@ -446,13 +510,22 @@ export function resolveChanges(
       const at = placeOf(op.after);
       const anchor =
         at === undefined || at === null ? undefined : Number(at) === 0 ? null : slideAt(at);
-      for (const slide of slidesOf(op.slides ?? op.slide))
-        whole.push({
-          id: id(),
-          kind: 'copy',
-          slideId: slide.id,
-          ...(anchor !== null && { afterId: (anchor ?? slide).id }),
-        });
+      const copied = slidesOf(op.slides ?? op.slide);
+      const wanted = [op.set ?? []].flat() as unknown[];
+      if (op.title !== undefined) {
+        const [heading] = copied[0].shapes.filter(({ role }) => role === 'title');
+        wanted.unshift({ object: heading?.id, text: op.title });
+      }
+      if (wanted.length && copied.length > 1)
+        throw new Error('copy one slide at a time to change the copy');
+      const on: Patches = new Map();
+      for (const one of wanted) edit(patchFor(copied[0], object(one, '"set"')), on);
+      for (const from of copied) {
+        const afterId = anchor === null ? undefined : (anchor ?? from).id;
+        const change = { id: id(), kind: 'copy' as const, slideId: from.id, afterId };
+        copies.push({ change, from, on: copied.length > 1 ? new Map() : on });
+        whole.push(change);
+      }
     },
     delete(op) {
       if (!can.remove) throw new Error('slides can’t be deleted here; say so');
@@ -484,7 +557,16 @@ export function resolveChanges(
   const wanted = value === undefined || value === null ? [] : value;
   if (!Array.isArray(wanted))
     return { changes: [], refused: ['"changes" must be a list'], beyond: [], held, saved };
-  wanted.forEach((one, i) => {
+  const later = (one: unknown) => {
+    const { op, slide } = fieldsOf(one);
+    return op === 'set' && Number(slide) > slides.length;
+  };
+  // What is for a slide that comes about here waits until it is there.
+  const order = wanted.map((one, i) => ({ one: one as unknown, i }));
+  for (const { one, i } of [
+    ...order.filter(({ one }) => !later(one)),
+    ...order.filter(({ one }) => later(one)),
+  ]) {
     let name = 'change';
     try {
       const op = object(one, 'a change');
@@ -493,17 +575,15 @@ export function resolveChanges(
       if (!make) throw new Error('there is no such op');
       make(op);
     } catch (error) {
-      refused.push(`${i + 1}. ${name}: ${(error as Error).message}`);
+      refused[i] = `${i + 1}. ${name}: ${(error as Error).message}`;
     }
-  });
+  }
 
-  // Texts that would run out of their boxes are made to fit.
-  for (const [key, patch] of patches) {
-    const slide = slides.find(({ id: slideId }) => slideId === patch.slideId)!;
-    const fitted = fitText(patch, slide, snapshot.size);
-    if (fitted.held) held++;
-    if (Object.keys(fitted.patch).length > 2) patches.set(key, fitted.patch);
-    else patches.delete(key);
+  fit(patches);
+  for (const { change, on } of copies) {
+    fit(on);
+    if (on.size) change.patches = [...on.values()];
+    if (!change.afterId) delete change.afterId;
   }
 
   // A slide goes once: one that is made again, or was named before, has gone by then.
@@ -535,7 +615,7 @@ export function resolveChanges(
       only.shapeIds.includes(one.patch.shapeId));
   return {
     changes: all.filter(within),
-    refused,
+    refused: refused.filter(Boolean),
     beyond: all.filter((one) => !within(one)),
     held,
     saved,

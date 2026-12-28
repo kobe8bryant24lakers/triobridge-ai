@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseTask,
+  asksForDeck,
   asksOnly,
   isQuestion,
   redesignCount,
@@ -198,7 +199,53 @@ describe('asksOnly', () => {
     ['Do it', false],
     ['把标题改成“为什么现在开店？”', false],
     ['Improve this deck', false],
+    // To check something is to say what is found.
+    ['检查这份演示稿，有没有前后矛盾或没讲清楚的地方', true],
+    ['帮我检查一下成本数字', true],
+    ['看看第 3 页有没有错别字，先不要改', true],
+    ['总结一下这份稿子', true],
+    ['Check the numbers on slide 3', true],
+    ['Please review this deck', true],
+    ['Summarize this deck', true],
+    ['检查错别字并改正', false],
+    ['看看第 3 页，太挤了', false],
+    ['看看第 3 页能不能换成图表', false],
+    ['总结第 2 到 5 页，加一页放在最后', false],
+    ['Review slide 3 and fix the typos', false],
+    ['Summarize this deck on one slide', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('asksForDeck', () => {
+  it.each([
+    ['做一份 10 页的季度汇报', true],
+    ['另做一份 3 页的员工版本', true],
+    ['帮我做个关于咖啡店的 PPT', true],
+    ['生成新员工培训幻灯片', true],
+    ['把它整理成一份 5 页的汇报', true],
+    ['根据附件写一份产品介绍的演示稿', true],
+    ['再来一份英文版', true],
+    ['A deck about our cafés', true],
+    ['Make a presentation about the new stores', true],
+    ['Create a 10-slide deck for Monday', true],
+    ['Turn this into a five-slide version for customers', true],
+    ['Another presentation for investors', true],
+    ['Build a 10-slide board update from these notes and KPIs.', true],
+    ['Write 12 slides on our history', true],
+    ['做 10 页员工培训', true],
+    // Changes to the one that is open.
+    ['优化整份 PPT，给老板看', false],
+    ['让这份演示稿更有说服力', false],
+    ['把这份 PPT 做得更好看', false],
+    ['在第 4 页后面加一页风险', false],
+    ['第 5 页的计划改成流程', false],
+    ['Improve this deck for the board', false],
+    ['Make this deck shorter', false],
+    ['Make the presentation more convincing', false],
+    ['Prepare my deck for the board', false],
+    ['Add a slide about risks', false],
+    ['Write 2 slides on risks after slide 4', false],
+  ])('%s → %s', (text, expected) => expect(asksForDeck(text)).toBe(expected));
 });
 
 describe('isQuestion', () => {

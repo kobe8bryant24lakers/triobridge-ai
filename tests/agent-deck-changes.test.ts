@@ -130,6 +130,19 @@ describe('changes to what is there', () => {
         .refused[0],
     ).toMatch(/can’t change backgrounds/);
   });
+
+  it('takes a background away, however that is put', () => {
+    for (const none of ['none', { kind: 'none' }, { kind: 'solid', color: 'none' }]) {
+      const { changes, refused } = resolve([{ op: 'background', slides: [2], fill: none }]);
+      expect(refused).toEqual([]);
+      expect(only('background', changes)[0].fill).toEqual({ kind: 'master' });
+    }
+    const [plain] = only(
+      'background',
+      resolve([{ op: 'background', slides: [2], fill: '#ADD8E6' }]).changes,
+    );
+    expect(plain.fill).toEqual({ kind: 'solid', color: '#ADD8E6' });
+  });
 });
 
 describe('slides', () => {
@@ -178,6 +191,25 @@ describe('slides', () => {
     expect(only('add', resolve([{ op: 'add', as: [risks] }]).changes)[0].afterId).toBe('s3');
   });
 
+  it('takes notes that stand alone for those of the slide before', () => {
+    const { changes, refused } = resolve([
+      {
+        op: 'add',
+        after: 1,
+        as: [
+          { title: 'Satisfaction', layout: 'bullets', bullets: ['To be added'], notes: 'Ask ten.' },
+          { notes: 'Add the survey here.' },
+          { title: 'Next', layout: 'statement' },
+        ],
+      },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('add', changes)[0].made.slides.map(({ title, notes }) => [title, notes])).toEqual([
+      ['Satisfaction', 'Ask ten.\nAdd the survey here.'],
+      ['Next', ''],
+    ]);
+  });
+
   it('names a chart of several series by what they are, not by the slide’s title', () => {
     const chart = (...names: string[]) => ({
       ...growth,
@@ -196,9 +228,17 @@ describe('slides', () => {
       { op: 'add', after: 1, as: [{ title: 'Empty', layout: 'bullets' }] },
       { op: 'add', after: 1, as: [{ ...risks, title: 'x'.repeat(65) }] },
       { op: 'add', after: 1, as: [] },
+      { op: 'add', after: 1, as: [{ title: 'Cards', layout: 'dashboard', cards: ['a'] }] },
+      { op: 'add', after: 1, as: [{ layout: 'statement' }] },
     ]);
     expect(changes).toEqual([]);
-    expect(refused).toHaveLength(3);
+    expect(refused).toHaveLength(5);
+    // In the words of the form, whatever language the pane is in: that is what the model can mend.
+    expect(refused[0]).toBe(
+      '1. add: slide “Empty” in "as": its layout bullets needs "bullets", and that is missing',
+    );
+    expect(refused[3]).toContain('its layout dashboard needs "metrics"');
+    expect(refused[4]).toContain('it has no "title"');
   });
 
   it('makes a slide again in place of the old one, in its look', () => {
@@ -258,6 +298,14 @@ describe('slides', () => {
     expect(resolve([{ op: 'move', slides: [3], after: 'end' }]).changes).toMatchObject([
       { kind: 'move', slideIds: ['s3'], afterId: 's2' },
     ]);
+  });
+
+  it('says how a chart is changed when that is tried in place', () => {
+    const chart = { ...growth.chart, type: 'line' };
+    const { refused } = resolve([
+      { op: 'set', slide: 2, object: '4', text: null, layout: 'chart', chart },
+    ]);
+    expect(refused[0]).toContain('make slide 2 again with rebuild');
   });
 
   it('replaces a chart it made itself, and no other', () => {
@@ -379,6 +427,56 @@ describe('slides', () => {
     expect(resolve([{ op: 'duplicate' }]).refused[0]).toContain('name the slides');
     const { refused } = resolve([{ op: 'duplicate', slide: 2 }], read(), { ...ALL, copy: false });
     expect(refused[0]).toContain('can’t be copied');
+  });
+
+  it('changes the copy of a slide together with making it', () => {
+    const { changes, refused } = resolve([
+      {
+        op: 'duplicate',
+        slide: 2,
+        after: 'end',
+        set: [
+          { object: '2', text: 'Plan for Berlin' },
+          { object: '#3', size: 24 },
+        ],
+      },
+      { op: 'duplicate', slide: 1, title: 'Quarter four', set: { object: '3', bold: true } },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('copy', changes).map(({ patches }) => patches)).toEqual([
+      [
+        { slideId: 's2', shapeId: '2', text: 'Plan for Berlin' },
+        { slideId: 's2', shapeId: '3', fontSize: 24 },
+      ],
+      [
+        { slideId: 's1', shapeId: '2', text: 'Quarter four' },
+        { slideId: 's1', shapeId: '3', bold: true },
+      ],
+    ]);
+    // The slide itself stays as it is.
+    expect(only('edit', changes)).toEqual([]);
+    // A number that only the copy will have is the copy.
+    const later = resolve([
+      { op: 'set', slide: 5, object: '2', text: 'Second' },
+      { op: 'duplicate', slide: 2, after: 'end' },
+      { op: 'duplicate', slide: 1, after: 3 },
+      { op: 'set', slide: 4, object: '2', text: 'First' },
+      { op: 'set', slide: 6, object: '2', text: 'Third' },
+    ]);
+    expect(only('copy', later.changes).map(({ slideId, patches }) => [slideId, patches])).toEqual([
+      ['s2', [{ slideId: 's2', shapeId: '2', text: 'First' }]],
+      ['s1', [{ slideId: 's1', shapeId: '2', text: 'Second' }]],
+    ]);
+    expect(later.refused).toEqual([expect.stringContaining('there is no slide 6')]);
+    const wrong = resolve([
+      { op: 'duplicate', slide: 2, set: [{ object: '9', text: 'x' }] },
+      { op: 'duplicate', slides: [1, 2], set: [{ object: '2', text: 'x' }] },
+    ]);
+    expect(wrong.changes).toEqual([]);
+    expect(wrong.refused).toEqual([
+      expect.stringContaining('slide 2 has no object 9'),
+      expect.stringContaining('one slide at a time'),
+    ]);
   });
 
   it('hands a whole new deck to the deck builder', () => {
