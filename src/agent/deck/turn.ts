@@ -207,6 +207,9 @@ function completed(next: Resolved, before?: Attempt): Resolved {
     saved: next.saved + (kept.some(({ kind }) => kind === 'rebuild') ? resolved.saved : 0),
   };
 }
+/** Words that ask for something made of what is there. */
+const FROM_HERE =
+  /根据|基于|依据|按照|总结|概括|摘要|[一这]份内容|版本|员工版|客户版|\b(?:based on|from (?:this|the|these)|version|summar\w*|recap)\b/i;
 /** Words that say something was done. */
 const DONE =
   /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
@@ -1039,14 +1042,16 @@ export class DeckTurn {
   }
   /**
    * Statements that slides say now and nothing the model was shown does. In a slide that is new
-   * they are what was asked for, and a title says the point in words of its own.
+   * they are what was asked for, unless it is to say what the deck or a file says; and a title
+   * says the point in words of its own.
    */
   private unheard(changes: DeckChange[]): string[] {
     const { sources } = this;
     if (!sources || namesLanguage(this.options.words)) return [];
     const { snapshot } = this.read!;
     const said = changes.flatMap((one) => {
-      if (one.kind === 'rebuild') return one.made.slides.flatMap(statementsOf);
+      if (one.kind === 'rebuild' || (one.kind === 'add' && FROM_HERE.test(this.options.words)))
+        return one.made.slides.flatMap(statementsOf);
       return patchesOf(one)
         .filter((patch) => shapeOf(snapshot, patch)?.role !== 'title')
         .map(({ text }) => text ?? '');

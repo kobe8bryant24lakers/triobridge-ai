@@ -58,7 +58,9 @@ The first version was tested with scripted answers. Then conversations went thro
 - **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
 - **Sizes that fit** (`fit.ts`). "Bigger" ran out of the boxes, and the model shortened words nobody had asked about. The room below a box is used first, then the largest size that fits.
 - **Nothing twice.** `more` was taken for ideas, and finished slides were made again. An answer that only goes over what this request has done ends it.
-- **The best answer counts.** A correction can make things worse; then the one before it is used.
+- **The best answer counts.** A correction can make things worse; then the one before it is used. It can also bring only the part that was wrong, though all is asked for: what was right before stays. Three rebuilt slides had been lost over the color of a subtitle.
+- **Half done isn't done.** Asked for the whole deck in English, the model translated one title and said it was finished. What is still in the other script is given back to it as left to do.
+- **Readable by itself.** `fill` was taken for the color of a text, three times in a row. A text that can't be read on its new fill turns black or white without asking.
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
 - **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.
 - **Copies are changed as they are made.** The model gave the copy's number before there was one, and the title went to another slide.

@@ -1849,6 +1849,32 @@ describe('statements that come from nowhere', () => {
     ]);
   });
 
+  it('are named in slides that are to say what the deck says', async () => {
+    const add = {
+      say: 'Added.',
+      changes: [
+        {
+          op: 'add',
+          after: 3,
+          as: [
+            {
+              title: 'In short',
+              layout: 'bullets',
+              bullets: ['Revenue rose 12%', 'Below the industry average'],
+            },
+          ],
+        },
+      ],
+    };
+    const notes = async (words: string) =>
+      (await run(words, [add])).state.omitted.map((note) => note());
+    expect(await notes('Add a summary based on this deck')).toEqual([
+      '这些说法原来没有，请核对：“Below the industry average”。',
+    ]);
+    // Where something new is asked for, all of it is.
+    expect(await notes('Add a slide on how we compare')).toEqual([]);
+  });
+
   it('aren’t looked for in a language that was asked for', async () => {
     const german = {
       say: 'Auf Deutsch.',
