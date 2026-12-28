@@ -67,8 +67,10 @@ describe('the workbook as the model sees it', () => {
     expect(text).toContain('D Twice: =C2*2 filled down, 2 to 1800, sum 810900');
     expect(text).toContain('2 | Order 1 | North | 1 | 2 {=C2*2}');
     expect(text).toContain('… rows 7 to 899 aren’t shown');
+    // That nothing is wrong has to be said: a model finds something otherwise.
+    expect(text).toContain('Checked in all rows: no stray spaces, other spellings,');
     expect(text).toContain('901 | Order 900 | East | 900 | 1800');
-    expect(text.length).toBeLessThan(1200);
+    expect(text.length).toBeLessThan(1300);
   });
 
   it('keeps to the room there is, the selected sheet first', async () => {

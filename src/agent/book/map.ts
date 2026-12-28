@@ -10,6 +10,7 @@ import {
   referencesIn,
   relativeTo,
   sheetPrefix,
+  rowsOf,
   sizeOf,
   type Area,
 } from '../../workbook/refs';
@@ -125,6 +126,19 @@ function columnLine(grid: Grid, column: Column, brief: boolean): string | undefi
   return `${letter} ${column.name || '(no name)'}: ${[facts.join(', '), ...wrong].filter(Boolean).join('; ')}`;
 }
 
+/** Whether nothing in a block looks wrong. A model that isn’t told finds something all the same. */
+const isTidy = ({ body, columns, duplicates, emptyRows }: BlockInfo) =>
+  rowsOf(body) > 3 &&
+  !duplicates.length &&
+  !emptyRows.length &&
+  columns.every(
+    ({ kind, formats, ...own }) =>
+      (kind === 'mixed' || formats.length < 2) &&
+      [
+        ...[own.numbersAsText, own.datesAsText, own.variants, own.spaces],
+        ...[own.constants, own.odd, own.errors],
+      ].every((rows) => !rows.length),
+  );
 /** A block with all its rows, or with the first and last ones. */
 function blockListing(grid: Grid, block: BlockInfo, whole: boolean, asked: Area[] = []): string {
   const { area, body, header, total, columns, title, table } = block;
@@ -176,6 +190,11 @@ function blockListing(grid: Grid, block: BlockInfo, whole: boolean, asked: Area[
       : []),
     ...(duplicates.length ? [`REPEATED ROWS: ${few(duplicates, 20, String)}`] : []),
     ...(emptyRows.length ? [`EMPTY ROWS: ${few(emptyRows, 20, String)}`] : []),
+    ...(isTidy(block)
+      ? [
+          'Checked in all rows: no stray spaces, other spellings, texts for numbers or dates, errors, repeated or empty rows',
+        ]
+      : []),
     ...lines,
   ].join('\n');
 }
