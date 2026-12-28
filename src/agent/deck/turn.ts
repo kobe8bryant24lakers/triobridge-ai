@@ -1424,9 +1424,11 @@ export class DeckTurn {
     this.set({ issues: issues.map((issue) => tellIssue(issue, snapshot)) });
     if (done.length) this.step({ kind: 'made', changes: done.length, issues: issues.length });
     // PowerPoint shows another slide where the selected one was replaced.
+    const [selected] = before.selectedSlides;
     const again = done.find(
       (one) =>
-        one.kind === 'rebuild' && !one.keep && one.slideIds.includes(before.selectedSlides[0]),
+        (one.kind === 'rebuild' && !one.keep && one.slideIds.includes(selected)) ||
+        (one.kind === 'erase' && one.slideId === selected),
     );
     const [shown] = (again && applied.made[again.id]) || [];
     if (shown) await this.options.access.focus?.(shown).catch(() => undefined);

@@ -36,6 +36,12 @@ const EDGES = ['top left', 'top', 'top right', 'bottom left', 'bottom', 'bottom 
 const right = ({ left, width }: ShapeState) => left + width;
 const bottom = ({ top, height }: ShapeState) => top + height;
 
+/** How far the first text of a slide is from the side, within reason. */
+export const marginOf = ({ shapes }: SlideState) => {
+  const first = shapes.find((shape) => shape.text?.trim() && shape.role !== 'footer');
+  return Math.min(72, Math.max(24, first?.left ?? 40));
+};
+
 export function placeText(
   slide: SlideState,
   given: string,
@@ -44,11 +50,14 @@ export function placeText(
     size,
     slides,
     all = false,
+    margin: usual,
   }: {
     size: NonNullable<PresentationSnapshot['size']>;
     slides: number;
     /** It has the same place on many slides, whatever is there on some of them. */
     all?: boolean;
+    /** How far it is from the side, where the slide doesn't say. */
+    margin?: number;
   },
 ): Omit<NewText, 'name'> {
   const text = given
@@ -71,7 +80,7 @@ export function placeText(
 
   /** A text at an edge, as small as it has to be, and what is in its way all the same. */
   function edge(where: string, wanted: number): [Omit<NewText, 'name'>, ShapeState | undefined] {
-    const margin = Math.min(72, Math.max(24, ...texts.map(({ left }) => left).slice(0, 1)));
+    const margin = usual ?? marginOf(slide);
     const side = /right/i.test(where) ? 'Right' : /left/i.test(where) ? 'Left' : 'Center';
     let found: [Omit<NewText, 'name'>, ShapeState | undefined] | undefined;
     for (let fontSize = wanted; fontSize >= Math.min(wanted, SMALLEST); fontSize--) {

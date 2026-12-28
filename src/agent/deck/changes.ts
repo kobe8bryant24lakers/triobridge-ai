@@ -22,7 +22,7 @@ import type {
 } from '../../presentation/types';
 import { arrange, type Arrangement } from './arrange';
 import { fitText } from './fit';
-import { placeText, type Spot } from './place';
+import { marginOf, placeText, type Spot } from './place';
 import type { DeckRead } from './map';
 import { newName, pageNumbers, repeatedKeys } from './repeated';
 import { lostFigures, slideText, solid } from './review';
@@ -727,9 +727,12 @@ export function resolveChanges(
       const all = on.length > 1;
       const made = whole.flatMap((one) => (one.kind === 'text' ? one.boxes : []));
       const numbers = words.includes('{page}') ? pageNumbers(snapshot) : undefined;
+      // On several slides it is where most of them have it.
+      const margins = on.map(marginOf).sort((a, b) => a - b);
+      const margin = all ? margins[Math.floor(margins.length / 2)] : undefined;
       const boxes = on.flatMap((slide) => {
         const at = (anywhere: boolean, beside = slide) =>
-          placeText(beside, words, spot, { size, slides: slides.length, all: anywhere });
+          placeText(beside, words, spot, { size, slides: slides.length, all: anywhere, margin });
         const number = numbers?.get(slide.id);
         if (number) {
           // A slide has one number. Another one takes its place, and a wrong one is put right.
@@ -912,7 +915,12 @@ export function resolveChanges(
       // The number of a slide isn't what it says: the new one gets its own.
       const old = slidesOf(op.slides ?? op.slide).map((slide) => ({
         ...slide,
-        shapes: slide.shapes.filter(({ id: own }) => !repeated.has(`${slide.id}/${own}`)),
+        shapes: slide.shapes.filter(
+          ({ id: own }) =>
+            !repeated.has(`${slide.id}/${own}`) &&
+            // Nor is what is to go from it.
+            !erased.get(slide.id)?.shapeIds.includes(own),
+        ),
       }));
       if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
       const twice = old.find((slide) => remade().has(slide.id));
@@ -1099,6 +1107,7 @@ export function resolveChanges(
       .filter(([slideId]) => !gone.has(slideId))
       .map(([slideId, fill]): DeckChange => ({ id: id(), kind: 'background', slideId, fill })),
     ...once.flatMap((one): DeckChange[] => {
+      if (one.kind === 'erase') return gone.has(one.slideId) ? [] : [one];
       if (one.kind !== 'text') return [one];
       const boxes = one.boxes.flatMap(({ slideId, box }) => {
         if (!gone.has(slideId)) return [{ slideId, box }];

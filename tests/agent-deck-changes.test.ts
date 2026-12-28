@@ -284,6 +284,32 @@ describe('changes to what is there', () => {
     expect(resolve([{ op: 'text', slide: 2, text: ' ' }], read(), can).refused).toHaveLength(1);
   });
 
+  it('makes a slide again without the objects that are to go from it', () => {
+    const can = { ...ALL, erase: true };
+    const as = [{ title: 'Plan', layout: 'bullets', bullets: ['Open a store'] }];
+    const both = [
+      { op: 'remove', slide: 2, object: '4' },
+      { op: 'rebuild', slides: [2], as },
+    ];
+    const { changes, refused } = resolve(both, read(), can);
+    expect(refused).toEqual([]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['rebuild']);
+    // Without a word on the picture it would get lost.
+    expect(resolve(both.slice(1), read(), can).refused).toHaveLength(1);
+  });
+
+  it('puts a text at the same place on all slides', () => {
+    const from = readOf([
+      [title('Cover')].map((one) => ({ ...one, left: 90 })),
+      [title('Plan'), shape('3', { text: 'Open a store' })],
+      [title('Thanks')],
+    ]);
+    const number = { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' };
+    const can = { ...ALL, write: true };
+    const [{ boxes }] = only('text', resolve([number], from, can).changes);
+    expect(new Set(boxes.map(({ box }) => box.left + box.width))).toEqual(new Set([920]));
+  });
+
   it('takes a slide out when all that is on it is to go', () => {
     const all = [{ op: 'remove', slide: 2, objects: ['2', '3', '4', '9'] }];
     expect(resolve(all)).toMatchObject({

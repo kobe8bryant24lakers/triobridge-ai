@@ -95,6 +95,19 @@ describe('objects that come and go', () => {
       expect(numbers(ppt)).toEqual(['1 / 2', '2 / 2']);
     });
 
+    it('is right when slides come with it in one go', async () => {
+      const ppt = start();
+      const { editor, applied } = await make(ppt, [
+        { op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom right' },
+        { op: 'add', after: 1, as: [risks] },
+        { op: 'rebuild', slides: [2], as: [risks] },
+      ]);
+      expect(numbers(ppt)).toEqual(['1 / 4', '2 / 4', '3 / 4', '4 / 4']);
+      await editor.undo(applied.undo);
+      expect(numbers(ppt)).toEqual(['', '', '']);
+      expect(ppt.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two', 'Three']);
+    });
+
     it('is on a slide that is made again', async () => {
       const ppt = await numbered();
       await make(ppt, [{ op: 'rebuild', slides: [2], as: [risks] }]);
@@ -137,6 +150,21 @@ describe('objects that come and go', () => {
     await editor.undo(applied.undo);
     expect(ppt.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two']);
     expect(ppt.now.slides[1].shapes.map(({ name }) => name)).toContain('Logo');
+  });
+
+  it('takes nothing off a slide when an object on it has gone by then', async () => {
+    const ppt = deck();
+    const editor = createDeckEditor(ppt);
+    const read = await readDeck(ppt);
+    const { changes } = resolveChanges([{ op: 'remove', slide: 2, object: '4' }], read, {
+      context: NONE,
+      can: CAN,
+    });
+    ppt.now.slides[1].shapes.pop();
+    await expect(editor.apply(read, changes)).rejects.toThrow(
+      '对象已经变化，没有删除。请再试一次。',
+    );
+    expect(ppt.now.slideIds).toEqual(['s1', 's2']);
   });
 
   it('leaves no copy behind when an object can’t be taken away', async () => {

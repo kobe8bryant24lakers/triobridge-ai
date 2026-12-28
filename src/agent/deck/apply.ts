@@ -17,7 +17,14 @@ import type {
 } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
 import { readDeck, type DeckRead, type KnownSlide } from './map';
-import { filledIn, isPlaced, likeTemplate, newName, repeatedTexts } from './repeated';
+import {
+  filledIn,
+  isPlaced,
+  likeTemplate,
+  newName,
+  repeatedTexts,
+  type Repeated,
+} from './repeated';
 
 /** Goes back over one step. Returns how many values it had to leave. */
 type Undo = () => Promise<number>;
@@ -271,15 +278,16 @@ export function createDeckEditor(access: PresentationAccess) {
    * put right, and on new slides what the others have. What the person changed stays.
    */
   async function putRight(
-    repeated: ReturnType<typeof repeatedTexts>,
+    repeated: (Repeated & { look?: NewText })[],
     before: PresentationSnapshot,
-  ): Promise<Undo[]> {
+    done: (step: Undo) => void,
+  ) {
     const deck = await current(before);
     const { slides } = deck;
     const isNew = (id: string) => !before.slideIds.some((old) => now(old) === id);
     const patches: ShapePatch[] = [];
     const boxes: { slideId: string; box: NewText }[] = [];
-    for (const { template, on } of repeated) {
+    for (const { template, on, look: given } of repeated) {
       // With any number: a copy still has the one of its slide.
       const like = likeTemplate(template);
       const text = (index: number) => filledIn(template, index + 1, slides.length);
@@ -290,20 +298,18 @@ export function createDeckEditor(access: PresentationAccess) {
         if (own && own.text !== text(slide.index))
           patches.push({ slideId: slide.id, shapeId: own.id, text: text(slide.index) });
       }
-      const look = without.length ? await lookOf(on, before) : undefined;
+      const look = without.length ? (given ?? (await lookOf(on, before))) : undefined;
       for (const { id, index } of look ? without : [])
         boxes.push({ slideId: id, box: { ...look!, name: newName(), text: text(index) } });
     }
-    const undo: Undo[] = [];
     if (patches.length) {
       await access.apply(deck, { summary: '-', changes: patches });
-      undo.unshift(oldValues(patches, deck));
+      done(oldValues(patches, deck));
     }
     if (boxes.length) {
       await access.write!(boxes, before);
-      undo.unshift(withoutTexts(boxes, before));
+      done(withoutTexts(boxes, before));
     }
-    return undo;
   }
   /** Objects off a copy of their slide, which takes its place. Returns the copy's ID. */
   async function eraseOn(slideId: string, shapeIds: string[], read: PresentationSnapshot) {
@@ -313,7 +319,15 @@ export function createDeckEditor(access: PresentationAccess) {
       const { slides } = await current(read, [from, id]);
       const [own, copy] = [from, id].map((one) => slides.find((slide) => slide.id === one)!);
       // They stand in the same order there, but may have other IDs.
-      const gone = shapeIds.map((one) => copy.shapes[own.shapes.findIndex((s) => s.id === one)]);
+      const at = shapeIds.map((one) => own.shapes.findIndex((shape) => shape.id === one));
+      if (at.includes(-1) || own.shapes.length !== copy.shapes.length)
+        throw new Error(
+          t(
+            '对象已经变化，没有删除。请再试一次。',
+            'The objects have changed, so nothing was deleted. Try again.',
+          ),
+        );
+      const gone = at.map((index) => copy.shapes[index]);
       await access.erase!(
         gone.map((shape) => ({ slideId: id, shapeId: shape.id, name: shape.name })),
         read,
@@ -548,10 +562,15 @@ export function createDeckEditor(access: PresentationAccess) {
             put(one.afterId, moved);
           });
       // Numbers of slides, and what else is on all of them, once slides have come, gone or moved.
-      const repeated = steps.length && access.write ? repeatedTexts(snapshot) : [];
+      const written = changes.flatMap((one) =>
+        one.kind === 'text' && one.boxes.length > 1
+          ? [{ template: one.text, on: [], look: one.boxes[0].box }]
+          : [],
+      );
+      const repeated = access.write ? [...repeatedTexts(snapshot), ...written] : [];
       const moves = ['copy', 'add', 'rebuild', 'erase', 'delete', 'move'];
       if (repeated.length && changes.some(({ kind }) => moves.includes(kind)))
-        step([], async () => void undo.unshift(...(await putRight(repeated, snapshot))));
+        step([], () => putRight(repeated, snapshot, (back) => void undo.unshift(back)));
       let stopped = false;
       let failed: unknown;
       const skipped = new Set(steps.flatMap(({ ids }) => ids));
