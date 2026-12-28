@@ -1,7 +1,7 @@
 // Works out formulas, as far as that is possible without Excel: for a look at what a change will
 // give before it is made, and for the workbook in memory that the tests and the demo use. What it
 // doesn't know it leaves to Excel.
-import { referencesIn, sizeOf, type Area } from './refs';
+import { addressOf, referencesIn, sizeOf, type Area } from './refs';
 import { fromParts, partsOf, shownAs } from './numbers';
 import { isError, type Cell } from './types';
 
@@ -11,6 +11,8 @@ export interface Sheets {
   cell(sheet: string, row: number, column: number): Cell | undefined;
   /** How far a sheet is filled; undefined when there is none of that name. */
   extent(sheet: string): { rows: number; columns: number } | undefined;
+  /** Longer ranges that formulas have read, for the others that need the same. */
+  ranges?: Map<string, Cell[][]>;
 }
 export interface Place {
   sheet: string;
@@ -254,7 +256,11 @@ function cellsOf(area: Area, book: Sheets): Matrix {
   if (!extent) return fail('#REF!');
   const { rows, columns } = extent;
   const [bottom, right] = [Math.min(area.bottom, rows), Math.min(area.right, columns)];
-  if (sizeOf({ ...area, bottom, right }) > MOST_CELLS) throw new Unknown();
+  const size = sizeOf({ ...area, bottom, right });
+  if (size > MOST_CELLS) throw new Unknown();
+  const id = size > 50 && book.ranges ? addressOf(area) : '';
+  const known = id && book.ranges!.get(id);
+  if (known) return known;
   const cells: Matrix = [];
   for (let row = area.top; row <= Math.max(bottom, area.top); row++) {
     const line: Cell[] = [];
@@ -265,6 +271,7 @@ function cellsOf(area: Area, book: Sheets): Matrix {
     }
     cells.push(line);
   }
+  if (id) book.ranges!.set(id, cells);
   return cells;
 }
 /** One value. What Excel makes of a whole range there depends on its version. */
@@ -364,16 +371,25 @@ function work(node: Node, book: Sheets): Result {
   }
 }
 
+/** What a range that many formulas read has in it, and what that adds up to. */
+const numbers = new WeakMap<Matrix, number[]>();
+const sums = new WeakMap<number[], number>();
+function numbersOf(cells: Matrix): number[] {
+  const known = numbers.get(cells);
+  if (known) return known;
+  const found: number[] = [];
+  for (const row of cells)
+    for (const cell of row) {
+      if (typeof cell === 'number') found.push(cell);
+      else if (isError(cell)) return fail(cell);
+    }
+  numbers.set(cells, found);
+  return found;
+}
 /** The numbers among arguments: in cells only what is one, and written out whatever counts as one. */
 function numbersIn(values: Result[]): number[] {
-  return values.flatMap((value) =>
-    isRange(value)
-      ? value.cells.flat().flatMap((cell) => {
-          if (isError(cell)) return fail(cell);
-          return typeof cell === 'number' ? [cell] : [];
-        })
-      : [number(value)],
-  );
+  if (values.length === 1 && isRange(values[0])) return numbersOf(values[0].cells);
+  return values.flatMap((value) => (isRange(value) ? numbersOf(value.cells) : [number(value)]));
 }
 const cellsIn = (value: Result): Matrix => (isRange(value) ? value.cells : [[value]]);
 
@@ -430,7 +446,13 @@ export function meets(condition: Cell): (value: Cell) => boolean {
   };
 }
 
-const sum = (numbers: number[]) => tidy(numbers.reduce((total, one) => total + one, 0));
+function sum(all: number[]): number {
+  const known = sums.get(all);
+  if (known !== undefined) return known;
+  const total = tidy(all.reduce((before, one) => before + one, 0));
+  sums.set(all, total);
+  return total;
+}
 const average = (numbers: number[]) =>
   numbers.length ? tidy(sum(numbers) / numbers.length) : fail('#DIV/0!');
 function rounded(value: number, digits: number, how: (value: number) => number): number {
@@ -473,15 +495,15 @@ const FUNCTIONS: Record<string, (args: Result[]) => Result> = {
     return (area ? sizeOf(area) : cells.flat().length) - filled;
   },
   MEDIAN: (args) => {
-    const all = numbersIn(args).sort((a, b) => a - b);
+    const all = [...numbersIn(args)].sort((a, b) => a - b);
     if (!all.length) return fail('#NUM!');
     const middle = all.length >> 1;
     return all.length % 2 ? all[middle] : tidy((all[middle - 1] + all[middle]) / 2);
   },
   LARGE: ([from, k]) =>
-    numbersIn([from]).sort((a, b) => b - a)[number(single(k)) - 1] ?? fail('#NUM!'),
+    [...numbersIn([from])].sort((a, b) => b - a)[number(single(k)) - 1] ?? fail('#NUM!'),
   SMALL: ([from, k]) =>
-    numbersIn([from]).sort((a, b) => a - b)[number(single(k)) - 1] ?? fail('#NUM!'),
+    [...numbersIn([from])].sort((a, b) => a - b)[number(single(k)) - 1] ?? fail('#NUM!'),
   RANK: ([value, from, order]) => {
     const all = numbersIn([from]);
     const own = number(single(value));

@@ -1,15 +1,6 @@
 // Steps name cells by the places they had when the workbook was read. Once some have come or gone,
 // the steps after that have to follow.
-import {
-  addressOf,
-  adjusted,
-  areaAfter,
-  columnsOf,
-  parseArea,
-  rowsOf,
-  type Area,
-  type Shift,
-} from './refs';
+import { addressOf, adjusted, areaNow, columnsOf, parseArea, rowsOf, type Shift } from './refs';
 import type { Entry, Step } from './types';
 
 /** What a step does to the places of other cells. */
@@ -21,12 +12,6 @@ export function shiftOf(step: Step): Shift | undefined {
     along: step.move === 'down' || step.move === 'up' ? 'rows' : 'columns',
   };
 }
-
-/** Where cells are now, or nothing when they are gone. */
-export const areaNow = (area: Area, shifts: Shift[]): Area | undefined =>
-  shifts.reduce<Area | undefined>((now, shift) => now && areaAfter(now, shift), area);
-export const formulaNow = (formula: string, sheet: string, shifts: Shift[]): string =>
-  shifts.reduce((now, shift) => adjusted(now, sheet, shift), formula);
 
 /** Rows or columns that stand together now: where they begin, and which ones of `all` they are. */
 function together(all: (number | undefined)[]): { at: number; own: number[] }[] {
@@ -86,7 +71,7 @@ export function followed(step: Step, shifts: Shift[]): Step[] {
           some.map((c): Entry => {
             const entry = step.cells[r][c];
             return typeof entry === 'string' && entry.startsWith('=')
-              ? formulaNow(entry, sheet, shifts)
+              ? adjusted(entry, sheet, ...shifts)
               : entry;
           }),
         ),
@@ -103,8 +88,12 @@ export function followed(step: Step, shifts: Shift[]): Step[] {
     return by.length && rowsOf(now) > 1 ? [{ ...step, range, by }] : [];
   }
   if (step.do === 'addRule' && step.rule.when.is === 'formula') {
-    const formula = formulaNow(step.rule.when.formula, sheet, shifts);
+    const formula = adjusted(step.rule.when.formula, sheet, ...shifts);
     return [{ ...step, range, rule: { ...step.rule, when: { is: 'formula', formula } } }];
+  }
+  if (step.do === 'likewise') {
+    const from = areaNow(parseArea(step.from, sheet)!, shifts);
+    return from ? [{ ...step, range, from: addressOf(from, false) }] : [];
   }
   return [{ ...step, range } as Step];
 }

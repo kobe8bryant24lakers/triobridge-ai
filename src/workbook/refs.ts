@@ -129,12 +129,19 @@ const PREFIX = /^(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!/u;
 const REFERENCE =
   /^(?:\$?[A-Z]{1,3}\$?\d{1,7}(?::\$?[A-Z]{1,3}\$?\d{1,7})?|\$?[A-Z]{1,3}:\$?[A-Z]{1,3}|\$?\d{1,7}:\$?\d{1,7})(?![\p{L}\p{N}_.(])/iu;
 
+/** What no reference, name or number begins with. */
+const SIGNS = new Set('=+-*/^&<>%(),;: ');
+
 /** Cuts a formula at its references. Texts, names, functions and columns of tables aren't any. */
 function piecesOf(formula: string): Piece[] {
   const pieces: Piece[] = [];
   let other = '';
   const take = (text: string) => (other += text);
   for (let at = 0; at < formula.length;) {
+    if (SIGNS.has(formula[at])) {
+      take(formula[at++]);
+      continue;
+    }
     const rest = formula.slice(at);
     if (rest[0] === '"') {
       const text = /^"(?:[^"]|"")*"?/.exec(rest)![0];
@@ -193,6 +200,18 @@ function moved(end: End, rows: number, columns: number): string | undefined {
     row === undefined ? '' : `${end.rowStays ? '$' : ''}${row}`,
   ].join('');
 }
+/** A formula with other names for its sheets. What is on a sheet without a name is gone. */
+export const withSheets = (formula: string, nameOf: (name: string) => string | undefined): string =>
+  piecesOf(formula)
+    .map(({ text, prefix, ends }) => {
+      if (!ends || !prefix) return text;
+      const own = unquoted(prefix.slice(0, -1));
+      const name = nameOf(own);
+      if (name === undefined) return '#REF!';
+      return name === own ? text : `${sheetPrefix(name)}${text.slice(prefix.length)}`;
+    })
+    .join('');
+
 /** A formula as Excel fills it into the cell so many rows below and columns to the right. */
 export const shifted = (formula: string, rows: number, columns: number): string =>
   piecesOf(formula)
@@ -232,16 +251,23 @@ export function areaAfter(own: Area, { area, added, along }: Shift): Area | unde
   if (end < start) return undefined;
   return down ? { ...own, top: start, bottom: end } : { ...own, left: start, right: end };
 }
-/**
- * A formula on `sheet` once cells have come or gone. What it refers to is followed, and lost when
- * it was deleted.
- */
-export const adjusted = (formula: string, sheet: string, shift: Shift): string =>
+/** Where cells are once others have come and gone, one change after the other. */
+export const areaNow = (area: Area, shifts: Shift[]): Area | undefined => {
+  let now: Area | undefined = area;
+  for (const shift of shifts) if (now) now = areaAfter(now, shift);
+  return now;
+};
+/** A formula whose references go where `next` says, and are lost where it says nothing. */
+export const mapped = (
+  formula: string,
+  sheet: string,
+  next: (area: Area) => Area | undefined,
+): string =>
   piecesOf(formula)
     .map(({ text, prefix, ends }) => {
       if (!ends) return text;
       const own = areaOf(prefix ? unquoted(prefix.slice(0, -1)) : sheet, ends);
-      const now = areaAfter(own, shift);
+      const now = next(own);
       if (now === own) return text;
       if (!now) return `${prefix}#REF!`;
       const [one, other] = ends.map((end) =>
@@ -258,6 +284,25 @@ export const adjusted = (formula: string, sheet: string, shift: Shift): string =
       return `${prefix}${text.includes(':') ? `${one}:${other}` : one}`;
     })
     .join('');
+/**
+ * A formula on `sheet` once cells have come or gone. What it refers to is followed, and lost when
+ * it was deleted.
+ */
+export const adjusted = (formula: string, sheet: string, ...shifts: Shift[]): string =>
+  shifts.length ? mapped(formula, sheet, (area) => areaNow(area, shifts)) : formula;
+
+/** A formula whose ranges that end with the cells of `area` go on to row `bottom`. */
+export const stretched = (formula: string, sheet: string, area: Area, bottom: number): string =>
+  mapped(formula, sheet, (own) => {
+    const goesOn =
+      own.sheet.toLowerCase() === area.sheet.toLowerCase() &&
+      own.bottom === area.bottom &&
+      own.top < own.bottom &&
+      own.top >= area.top - 1 &&
+      own.left >= area.left &&
+      own.right <= area.right;
+    return goesOn ? { ...own, bottom } : own;
+  });
 
 /**
  * A formula in terms of where it stands. Two cells of a column that do the same with their own

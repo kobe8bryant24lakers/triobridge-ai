@@ -101,6 +101,8 @@ export type Step =
   | { do: 'looks'; sheet: string; range: string; keys: LookKey[] }
   | { do: 'write'; sheet: string; range: string; cells: Entry[][] }
   | { do: 'style'; sheet: string; range: string; look: Look }
+  /** The looks of other cells of the sheet, for a range of the same size. */
+  | { do: 'likewise'; sheet: string; range: string; from: string }
   /** Column widths: as wide as the contents need (never less than before), or as they were. */
   | { do: 'width'; sheet: string; range: string; to: 'fit' | number[] }
   | { do: 'insert'; sheet: string; range: string; move: 'down' | 'right' }
@@ -131,6 +133,8 @@ export interface CellsRead {
   formulas: [row: number, column: number, formula: string][];
   /** Number formats, by the ranges that have them. */
   formats: { range: string; code: string }[];
+  /** Cells whose formula couldn’t be worked out, in a workbook that is only tried out. */
+  unknown?: [row: number, column: number][];
 }
 /** What a step answers; most say nothing. */
 export interface Reply extends Partial<CellsRead> {

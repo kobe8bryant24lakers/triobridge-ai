@@ -1,0 +1,693 @@
+import { describe, expect, it } from 'vitest';
+import type { Cell } from '../src/workbook/types';
+import {
+  asked,
+  bookWith,
+  cellsOf,
+  change,
+  rows,
+  shown,
+  written,
+  type SheetsGiven,
+} from './helpers/book';
+
+const sales = (): SheetsGiven => ({
+  Sales: [
+    ['Region', 'Units', 'Price', 'Total'],
+    ['North', 10, 4, '=B2*C2'],
+    ['South', 5, 4, '=B3*C3'],
+    ['East', 8, 5, '=B4*C4'],
+    ['Total', '=SUM(B2:B4)', null, '=SUM(D2:D4)'],
+  ],
+  Notes: [['All', '=Sales!D5']],
+});
+const only = async (sheets: SheetsGiven, op: unknown) => {
+  const { refused, changes } = await asked(bookWith(sheets), [op]);
+  expect(changes).toEqual([]);
+  return refused.join('\n');
+};
+
+describe('what the model asks to have written', () => {
+  it('puts values and one formula for many cells where they are meant', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'set', range: 'C2:C4', values: [5, 6, 7] },
+      { op: 'set', range: 'F2:F4', formula: '=D2/D$5', format: 'percent' },
+      { op: 'set', range: 'F1', value: 'Share' },
+      {
+        op: 'set',
+        range: 'A7:B8',
+        values: [
+          ['Date', '2026-03-05'],
+          ['Code', '00123'],
+        ],
+      },
+    ]);
+    expect(changes.map(({ kind, id, op }) => [kind, id, op])).toEqual([
+      ...[
+        ['set', 'c1', 0],
+        ['set', 'c2', 1],
+        ['set', 'c3', 2],
+        ['set', 'c4', 3],
+      ],
+    ]);
+    expect(written(book, 'C1:F5')).toEqual([
+      ['Price', 'Total', null, 'Share'],
+      [5, '=B2*C2', null, '=D2/D$5'],
+      [6, '=B3*C3', null, '=D3/D$5'],
+      [7, '=B4*C4', null, '=D4/D$5'],
+      [null, '=SUM(D2:D4)', null, null],
+    ]);
+    expect(cellsOf(book, 'F2').formats[0].code).toBe('0.0%');
+    expect(shown(book, 'A7:B8')).toEqual([
+      ['Date', 46086],
+      ['Code', '00123'],
+    ]);
+  });
+
+  it('reads full-width signs, names of columns and whole columns', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', range: 'E2:E4', formula: '＝Units*[Price]' },
+      { op: 'set', range: 'C:C', value: 9 },
+    ]);
+    expect(written(book, 'C1:E5')).toEqual([
+      ['Price', 'Total', null],
+      [9, '=B2*C2', '=B2*C2'],
+      [9, '=B3*C3', '=B3*C3'],
+      [9, '=B4*C4', '=B4*C4'],
+      [null, '=SUM(D2:D4)', null],
+    ]);
+  });
+
+  it('says why something can’t be written', async () => {
+    expect(await only(sales(), { op: 'set', range: 'B2', formula: '=SUM(B1:B5)' })).toContain(
+      'its own cell',
+    );
+    expect(await only(sales(), { op: 'set', range: 'F2', formula: '=Costs!B2' })).toContain(
+      '“Costs”, which isn’t there',
+    );
+    expect(await only(sales(), { op: 'set', range: 'F2', formula: '=SUM(B2:B4' })).toMatch(
+      /can’t be used|isn’t a formula/,
+    );
+    expect(await only(sales(), { op: 'set', range: 'F2:F4', values: [1, 2] })).toContain('2 rows');
+    expect(await only(sales(), { op: 'set', range: 'A8' })).toContain('value');
+    expect(await only(sales(), { op: 'set', value: 1 })).toContain('range is missing');
+    expect(await only(sales(), { op: 'paint', range: 'A8' })).toContain('no such operation');
+    // Only the first cell was named, and there is something beside it.
+    expect(await only(sales(), { op: 'set', range: 'A3', values: [['x', 1]] })).toContain(
+      'Name the whole range',
+    );
+    expect(
+      await only({ Data: { cells: [['a']], locked: true } }, { op: 'set', range: 'A2', value: 1 }),
+    ).toContain('is protected');
+  });
+
+  it('counts the formulas that values are written over', async () => {
+    const { changes } = await asked(bookWith(sales()), [
+      { op: 'set', range: 'D2:D4', values: [1, 2, 3] },
+    ]);
+    expect(changes[0]).toMatchObject({ kind: 'set', lost: 3 });
+  });
+});
+
+describe('a new column', () => {
+  it('takes a formula for the first row, the looks beside it and a place in the total', async () => {
+    const book = bookWith({
+      Sales: {
+        ...{ cells: sales().Sales as Cell[][] },
+        formats: { 'C2:C4': '$0.00', 'D2:D5': '$#,##0.00' },
+      },
+    });
+    await change(book, [
+      { op: 'column', table: 'Sales!A1:D5', name: 'Cost', formula: '=Total*0.6' },
+      { op: 'column', table: 'Sales', name: 'Margin', formula: '=(D2-E2)/D2', format: 'percent' },
+    ]);
+    expect(written(book, 'D1:F5')).toEqual([
+      ['Total', 'Cost', 'Margin'],
+      ['=B2*C2', '=D2*0.6', '=(D2-E2)/D2'],
+      ['=B3*C3', '=D3*0.6', '=(D3-E3)/D3'],
+      ['=B4*C4', '=D4*0.6', '=(D4-E4)/D4'],
+      ['=SUM(D2:D4)', '=SUM(E2:E4)', '=(D5-E5)/D5'],
+    ]);
+    expect(shown(book, 'F2:F5')).toEqual([[0.4], [0.4], [0.4], [0.4]]);
+    expect(cellsOf(book, 'E2:F5').formats).toEqual([
+      { range: 'E2:E5', code: '$#,##0.00' },
+      { range: 'F2:F5', code: '0.0%' },
+    ]);
+  });
+
+  it('makes room between others, and everything follows', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'column', name: 'Reduced', after: 'Price', formula: '=C2*0.9' },
+      // Cells are named as the workbook was shown: D was the total.
+      { op: 'set', range: 'D1', value: 'Sum' },
+      { op: 'set', range: 'F2:F4', formula: '=D2' },
+    ]);
+    expect(written(book, 'A1:G5')).toEqual([
+      ['Region', 'Units', 'Price', 'Reduced', 'Sum', null, null],
+      ['North', 10, 4, '=C2*0.9', '=B2*C2', null, '=E2'],
+      ['South', 5, 4, '=C3*0.9', '=B3*C3', null, '=E3'],
+      ['East', 8, 5, '=C4*0.9', '=B4*C4', null, '=E4'],
+      ['Total', '=SUM(B2:B4)', null, null, '=SUM(E2:E4)', null, null],
+    ]);
+    expect(changes.map(({ at }) => at?.left)).toEqual([4, 5, 7]);
+    expect(written(book, 'Notes!B1')).toEqual([['=Sales!E5']]);
+  });
+
+  it('moves what stands beside the table, and only that', async () => {
+    const book = bookWith({
+      Data: [
+        ['Name', 'Units', null, 'Legend'],
+        ['A', 1, null, 'x'],
+        ['B', 2, null, 'y'],
+        [],
+        ['Other', 'things', 'stand', 'here'],
+      ],
+    });
+    await change(book, [{ op: 'column', table: 'Data!A1:B3', name: 'Twice', formula: '=B2*2' }]);
+    expect(written(book, 'A1:E5')).toEqual([
+      ['Name', 'Units', 'Twice', null, 'Legend'],
+      ['A', 1, '=B2*2', null, 'x'],
+      ['B', 2, '=B3*2', null, 'y'],
+      [null, null, null, null, null],
+      ['Other', 'things', 'stand', 'here', null],
+    ]);
+  });
+
+  it('can have a value for each row, and has to fit', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'column', name: 'Lead', values: ['Ann', 'Ben', 'Cy'] }]);
+    expect(shown(book, 'E1:E5')).toEqual([['Lead'], ['Ann'], ['Ben'], ['Cy'], [null]]);
+    expect(await only(sales(), { op: 'column', name: 'Lead', values: ['Ann'] })).toContain(
+      '3 rows',
+    );
+    expect(await only(sales(), { op: 'column', name: 'price', value: 1 })).toContain('already');
+    expect(await only(sales(), { op: 'column', name: 'x', after: 'Cost', value: 1 })).toContain(
+      'Its columns are Region, Units, Price, Total',
+    );
+  });
+});
+
+describe('rows', () => {
+  it('are added above the total, with the formulas of the others', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      {
+        ...{ op: 'append', table: 'Sales' },
+        rows: [{ Region: 'West', Units: 7, Price: 3 }, ['Center', 1, 2, '=B6*C6']],
+      },
+    ]);
+    expect(written(book, 'A4:D7')).toEqual([
+      ['East', 8, 5, '=B4*C4'],
+      ['West', 7, 3, '=B5*C5'],
+      ['Center', 1, 2, '=B6*C6'],
+      ['Total', '=SUM(B2:B6)', null, '=SUM(D2:D6)'],
+    ]);
+    expect(shown(book, 'Notes!B1')).toEqual([[123]]);
+    expect(await only(sales(), { op: 'append', table: 'Sales', rows: [{ Land: 'x' }] })).toContain(
+      'no column “Land”',
+    );
+  });
+
+  it('are put between others, with what goes into them', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'insert', rows: '3:3' },
+      { op: 'set', range: 'A3:D3', values: [['West', 7, 3, '=B3*C3']] },
+      // This one is about a row that was there.
+      { op: 'set', range: 'B4', value: 80 },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['set', 'rows']);
+    expect(written(book, 'A2:D6')).toEqual([
+      ['North', 10, 4, '=B2*C2'],
+      ['West', 7, 3, '=B3*C3'],
+      ['South', 5, 4, '=B4*C4'],
+      ['East', 80, 5, '=B5*C5'],
+      ['Total', '=SUM(B2:B5)', null, '=SUM(D2:D5)'],
+    ]);
+  });
+
+  it('go by number, by what is in them, when they are empty or come again', async () => {
+    const data = (): SheetsGiven => ({
+      Data: [
+        ['Name', 'State', 'Units'],
+        ['Ann', 'open', 1],
+        ['Ben', 'paid', 2],
+        [null, null, null],
+        ['ann ', 'Open', 1],
+        ['Cy', 'late', 4],
+        ['Ben', 'paid', 5],
+      ],
+    });
+    let book = bookWith(data());
+    await change(book, [{ op: 'delete', rows: [3, '6:6'] }]);
+    expect(shown(book, 'A2:A5')).toEqual([['Ann'], [null], ['ann '], ['Ben']]);
+    book = bookWith(data());
+    await change(book, [
+      { op: 'delete', rows: 'empty' },
+      { op: 'delete', where: { column: 'State', is: 'late' } },
+      { op: 'dedupe', table: 'Data' },
+    ]);
+    expect(shown(book, 'A1:C5')).toEqual([
+      ['Name', 'State', 'Units'],
+      ['Ann', 'open', 1],
+      ['Ben', 'paid', 2],
+      ['Ben', 'paid', 5],
+      [null, null, null],
+    ]);
+    book = bookWith(data());
+    await change(book, [{ op: 'dedupe', by: ['Name'] }]);
+    expect(shown(book, 'A2:A6')).toEqual([['Ann'], ['Ben'], [null], ['Cy'], [null]]);
+    expect(await only(data(), { op: 'delete', where: { column: 'State', is: 'x' } })).toContain(
+      'no row',
+    );
+  });
+
+  it('are sorted without the total, by what is in the cells', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'sort', table: 'Sales', by: 'Total descending' }]);
+    expect(written(book, 'A2:D5')).toEqual([
+      ['North', 10, 4, '=B2*C2'],
+      ['East', 8, 5, '=B3*C3'],
+      ['South', 5, 4, '=B4*C4'],
+      ['Total', '=SUM(B2:B4)', null, '=SUM(D2:D4)'],
+    ]);
+    const running: SheetsGiven = {
+      Data: [
+        ['Day', 'In', 'All'],
+        ...rows(4, (i) => [i + 1, i * 2, i ? `=C${i + 1}+B${i + 2}` : '=B2']),
+      ],
+    };
+    expect(await only(running, { op: 'sort', by: [{ column: 'In', descending: true }] })).toContain(
+      'can’t change places',
+    );
+  });
+
+  it('and columns are deleted by name or letter', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'delete', columns: ['Price'] }]);
+    expect(written(book, 'A1:C2')).toEqual([
+      ['Region', 'Units', 'Total'],
+      ['North', 10, '=B2*#REF!'],
+    ]);
+  });
+});
+
+describe('contents', () => {
+  const messy = (): SheetsGiven => ({
+    Orders: {
+      cells: [
+        ['Date', 'Region', 'Amount', 'Code'],
+        ['2026/3/5', ' north', '1,200', '007'],
+        ['3/14/2026', 'North', 300, '012'],
+        ['2026-03-20', 'NORTH ', '$45.50', '013'],
+        [46100, 'South', 12, '100'],
+      ],
+      formats: { A5: 'm/d/yyyy' },
+    },
+  });
+  it('are tidied where they look wrong, and codes stay', async () => {
+    const book = bookWith(messy());
+    const { changes } = await change(book, [{ op: 'clean', range: 'Orders' }]);
+    expect(shown(book, 'A2:D5')).toEqual([
+      [46086, 'North', 1200, '007'],
+      [46095, 'North', 300, '012'],
+      [46101, 'North', 45.5, '013'],
+      [46100, 'South', 12, '100'],
+    ]);
+    expect(changes[0]).toMatchObject({ kind: 'clean', unclear: [] });
+    expect(cellsOf(book, 'A2:A5').formats).toHaveLength(1);
+  });
+  it('get one spelling, one case or one format when that is asked', async () => {
+    const book = bookWith(messy());
+    await change(book, [
+      { op: 'clean', range: 'B:B', map: { north: 'N', South: 'S' } },
+      { op: 'clean', range: 'A2:A5', do: ['date'], format: 'yyyy-mm-dd' },
+    ]);
+    expect(shown(book, 'B2:B5')).toEqual([['N'], ['N'], ['N'], ['S']]);
+    expect(cellsOf(book, 'A2:A5').formats).toEqual([{ range: 'A2:A5', code: 'yyyy-mm-dd' }]);
+    expect(await only(sales(), { op: 'clean', range: 'Sales' })).toContain('nothing to tidy');
+  });
+  it('ask which is the day, when nothing tells', async () => {
+    const book = bookWith({
+      D: [
+        ['Due', 'x'],
+        ['3/5/2026', 1],
+        ['4/6/2026', 2],
+      ],
+    });
+    const { refused } = await asked(book, [{ op: 'clean', range: 'D', do: ['date'] }]);
+    expect(refused.join()).toContain('day or the month first');
+  });
+  it('get other words, and other amounts', async () => {
+    const book = bookWith({
+      Prices: [
+        ['Item', 'Price', 'Rate', 'With tax'],
+        ['Old box', 19.99, 0.035, '=B2*1.1'],
+        ['old lid', 100, 0.04, '=B3*1.1'],
+      ],
+      More: [['An old one']],
+    });
+    await change(book, [
+      { op: 'replace', find: 'old', with: 'New', range: 'all' },
+      { op: 'compute', range: 'B2:B3', times: 1.05 },
+      { op: 'compute', range: 'C2:C3', times: 1.05 },
+    ]);
+    expect(written(book, 'Prices!A2:D3')).toEqual([
+      ['New box', 20.99, 0.03675, '=B2*1.1'],
+      ['New lid', 105, 0.042, '=B3*1.1'],
+    ]);
+    expect(shown(book, 'More!A1')).toEqual([['An New one']]);
+    expect(await only(sales(), { op: 'compute', range: 'D2:D4', times: 2 })).toContain('formulas');
+    expect(await only(sales(), { op: 'replace', find: 'West', with: 'x' })).toContain('isn’t in');
+  });
+});
+
+describe('looks', () => {
+  it('are given to ranges, by rule, or taken from others', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'format', range: 'A1:D1', bold: true, fill: '#E9EEF8', align: 'center' },
+      { op: 'format', range: 'C2:D5', number: 'currency', width: 'auto' },
+      { op: 'format', range: 'A5:D5', like: 'A1:D1' },
+      { op: 'highlight', range: 'D1:D4', when: '< 25', color: 'red' },
+      { op: 'highlight', range: 'A2:D4', when: '=$B2>8', fill: '#FFF2CC' },
+      { op: 'options', range: 'A2:A4', list: ['North', 'South', 'East'] },
+      { op: 'view', freeze: true, filter: true },
+    ]);
+    const look = (range: string) =>
+      book.carryOut([{ do: 'looks', sheet: 'Sales', range, keys: ['bold', 'fill', 'number'] }])[0]
+        .blocks;
+    expect(look('A1:D1')).toEqual([
+      { range: 'A1:D1', look: { bold: true, fill: '#E9EEF8', number: 'General' } },
+    ]);
+    expect(look('A5:D5')).toEqual([
+      { range: 'A5:D5', look: { bold: true, fill: '#E9EEF8', number: 'General' } },
+    ]);
+    expect(book.sheets[0].rules).toMatchObject([
+      { range: 'D2:D4', rule: { when: { is: 'below', value: 25 }, color: '#C00000' } },
+      { range: 'A2:D4', rule: { when: { is: 'formula', formula: '=$B2>8' }, fill: '#FFF2CC' } },
+    ]);
+    expect(book.sheets[0].options).toMatchObject([{ range: 'A2:A4' }]);
+    expect(book.sheets[0].frozen).toEqual({ rows: 1, columns: 0 });
+    expect(book.sheets[0].filter?.range).toBe('A1:D4');
+    expect(changes).toHaveLength(7);
+    expect(await only(sales(), { op: 'format', range: 'A1' })).toContain('how the cells');
+    expect(await only(sales(), { op: 'highlight', range: 'A1', when: 'pretty' })).toContain('when');
+  });
+
+  it('come with a native table, which its total stays out of', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'table', range: 'Sales', name: 'Sales 2026' }]);
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Sales_2026', range: 'A1:D4' }]);
+    expect((await asked(book, [{ op: 'table', range: 'Sales!A1:D4' }])).refused[0]).toContain(
+      'already',
+    );
+  });
+});
+
+describe('what is made of a table', () => {
+  const orders = (): SheetsGiven => ({
+    Orders: {
+      cells: [
+        ['Date', 'Region', 'Amount', 'State'],
+        [46030, 'North', 100, 'Paid'],
+        [46040, 'South', 50, 'Open'],
+        [46060, 'North', 25.5, 'Paid'],
+        [46090, null, 10, 'Paid'],
+        [46100, 'A*', 5, ' paid'],
+      ],
+      formats: { 'A2:A6': 'yyyy-mm-dd', 'C2:C6': '$#,##0.00' },
+    },
+  });
+  it('is a summary with formulas that go on working', async () => {
+    const book = bookWith(orders());
+    const { changes } = await change(book, [
+      {
+        op: 'summarize',
+        from: 'Orders',
+        by: 'Region',
+        show: ['sum Amount', 'count'],
+        to: 'Regions',
+      },
+    ]);
+    expect(changes[0]).toMatchObject({
+      ...{ kind: 'summary', groups: 4, onNew: 'Regions' },
+      ...{ by: ['Region'], show: ['Amount', 'Count'] },
+    });
+    expect(shown(book, 'Regions!A1:C6')).toEqual([
+      ['Region', 'Amount', 'Count'],
+      ['North', 125.5, 2],
+      ['South', 50, 1],
+      ['A*', 5, 1],
+      ['(blank)', 10, 1],
+      ['Total', 190.5, 5],
+    ]);
+    expect(written(book, 'Regions!B2:C2')).toEqual([
+      ['=SUMIFS(Orders!$C$2:$C$6,Orders!$B$2:$B$6,$A2)', '=COUNTIFS(Orders!$B$2:$B$6,$A2)'],
+    ]);
+    expect(written(book, 'Regions!B4:B5')).toEqual([
+      ['=SUMIFS(Orders!$C$2:$C$6,Orders!$B$2:$B$6,"=A~*")'],
+      ['=SUMIFS(Orders!$C$2:$C$6,Orders!$B$2:$B$6,"=")'],
+    ]);
+    expect(cellsOf(book, 'Regions!B2:C6').formats).toEqual([
+      { range: 'B2:B6', code: '$#,##0.00' },
+      { range: 'C2:C6', code: '#,##0' },
+    ]);
+    book.type('Orders!C3', 60);
+    expect(shown(book, 'Regions!B3')).toEqual([[60]]);
+  });
+
+  it('puts dates into periods, and takes only some rows', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      { op: 'summarize', by: 'Date by month', show: 'sum Amount', to: 'Months' },
+      { op: 'summarize', by: 'Date by quarter', show: 'average Amount', to: 'Quarters' },
+      {
+        ...{ op: 'summarize', by: 'Region', show: 'sum Amount', to: 'Orders!F1', total: false },
+        where: { column: 'State', is: 'Paid' },
+      },
+    ]);
+    expect(shown(book, 'Months!A2:B5')).toEqual([
+      [46023, 150],
+      [46054, 25.5],
+      [46082, 15],
+      ['Total', 190.5],
+    ]);
+    expect(cellsOf(book, 'Months!A2:A5').formats[0].code).toBe('yyyy-mm');
+    expect(shown(book, 'Quarters!A1:B3')).toEqual([
+      ['Quarter', 'Average Amount'],
+      ['2026-Q1', 38.1],
+      [null, null],
+    ]);
+  });
+
+  it('writes what the rows say where a formula would say something else', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      {
+        ...{ op: 'summarize', by: 'Region', show: 'sum Amount', to: 'Paid', total: false },
+        where: { column: 'State', is: 'Paid' },
+      },
+    ]);
+    // “ paid” is paid here, and not for Excel.
+    expect(written(book, 'Paid!A2:B4')).toEqual([
+      ['North', '=SUMIFS(Orders!$C$2:$C$6,Orders!$B$2:$B$6,$A2,Orders!$D$2:$D$6,"=Paid")'],
+      ['A*', 5],
+      ['(blank)', '=SUMIFS(Orders!$C$2:$C$6,Orders!$B$2:$B$6,"=",Orders!$D$2:$D$6,"=Paid")'],
+    ]);
+  });
+
+  it('is a chart beside it, of the columns that are named or that have numbers', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'chart', type: 'bar', data: 'Sales', values: ['Total'], title: 'Totals' },
+      { op: 'chart', type: 'line', data: 'Sales!A1:B4' },
+    ]);
+    expect(changes).toMatchObject([
+      {
+        sheet: 'Sales',
+        chart: {
+          ...{ type: 'bar', title: 'Totals', at: 'F1', labels: 'Sales!A2:A4' },
+          series: [{ nameAt: 'Sales!D1', values: 'Sales!D2:D4' }],
+        },
+      },
+      {
+        chart: {
+          ...{ type: 'line', title: 'Units', at: 'F18' },
+          series: [{ nameAt: 'Sales!B1', values: 'Sales!B2:B4' }],
+        },
+      },
+    ]);
+    expect(await only(sales(), { op: 'chart', data: 'Sales', values: ['Region'] })).toContain(
+      'texts',
+    );
+    expect(await only(sales(), { op: 'chart', data: 'Sales', values: ['Cost'] })).toContain(
+      'There are Region, Units, Price, Total',
+    );
+  });
+
+  it('has its rows as lines, when the columns are months', async () => {
+    const book = bookWith({
+      Plan: [
+        ['Team', 'Jan', 'Feb', 'Mar'],
+        ['A', 1, 2, 3],
+        ['B', 4, 5, 6],
+      ],
+    });
+    const { changes } = await change(book, [{ op: 'chart', type: 'line', by: 'rows' }]);
+    expect(changes[0]).toMatchObject({
+      chart: {
+        ...{ labels: 'Plan!B1:D1', title: 'A, B' },
+        series: [
+          { nameAt: 'Plan!A2', values: 'Plan!B2:D2' },
+          { nameAt: 'Plan!A3', values: 'Plan!B3:D3' },
+        ],
+      },
+    });
+  });
+
+  it('is a new sheet with formulas, parts, totals and dropdowns', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      {
+        ...{
+          op: 'sheet',
+          name: 'Budget: 2026',
+          headers: ['Item', 'Plan', 'Actual', 'Left', 'State'],
+        },
+        rows: [
+          ['Home', null, null, null, null],
+          ['Rent', 1200, '1,150', '=B3-C3', 'ok'],
+          ['Power', 90, 100, '=B4-C4', 'over'],
+          { Item: 'Sales', Plan: '=Sales!D5', State: 'ok' },
+        ],
+        ...{ formats: [null, 'currency', 'currency', 'currency'], total: true },
+        options: { State: ['ok', 'over'] },
+      },
+    ]);
+    expect(written(book, 'Budget 2026!A1:E6')).toEqual([
+      ['Item', 'Plan', 'Actual', 'Left', 'State'],
+      ['Home', null, null, null, null],
+      ['Rent', 1200, 1150, '=B3-C3', 'ok'],
+      ['Power', 90, 100, '=B4-C4', 'over'],
+      ['Sales', '=Sales!D5', null, null, 'ok'],
+      ['Total', '=SUM(B2:B5)', '=SUM(C2:C5)', '=SUM(D2:D5)', null],
+    ]);
+    const own = book.sheets.find(({ name }) => name === 'Budget 2026')!;
+    expect(own.options).toMatchObject([{ range: 'E2:E5', list: ['ok', 'over'] }]);
+    expect(own.frozen).toEqual({ rows: 1, columns: 0 });
+    expect(await only(sales(), { op: 'sheet', name: 'notes', headers: ['a'] })).toContain(
+      'already',
+    );
+  });
+});
+
+describe('several changes in one answer', () => {
+  it('see what those before them have made', async () => {
+    const book = bookWith({
+      Orders: [
+        ['Dept', 'Units', 'Price'],
+        ['Sales', 2, 10],
+        ['sales ', 3, 10],
+        ['Office', 1, 7],
+        ['Office', 1, 7],
+        ['HR', 9, 1],
+      ],
+    });
+    const { changes, after } = await change(book, [
+      { op: 'chart', type: 'column', data: 'By dept', title: 'By dept' },
+      { op: 'summarize', from: 'Orders', by: 'Dept', show: 'sum Revenue', to: 'By dept' },
+      { op: 'sort', table: 'Orders', by: 'Revenue descending' },
+      { op: 'column', table: 'Orders', name: 'Revenue', formula: '=B2*C2' },
+      { op: 'dedupe', table: 'Orders' },
+      { op: 'clean', range: 'Orders' },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual([
+      ...['column', 'clean', 'delete', 'sort', 'summary', 'chart'],
+    ]);
+    expect(written(book, 'Orders!A1:D6')).toEqual([
+      ['Dept', 'Units', 'Price', 'Revenue'],
+      ['Sales', 3, 10, '=B2*C2'],
+      ['Sales', 2, 10, '=B3*C3'],
+      ['HR', 9, 1, '=B4*C4'],
+      ['Office', 1, 7, '=B5*C5'],
+      [null, null, null, null],
+    ]);
+    expect(shown(book, 'By dept!A1:B5')).toEqual([
+      ['Dept', 'Revenue'],
+      ['Sales', 50],
+      ['HR', 9],
+      ['Office', 7],
+      ['Total', 66],
+    ]);
+    expect(changes[5]).toMatchObject({
+      chart: { series: [{ nameAt: "'By dept'!B1", values: "'By dept'!B2:B4" }] },
+    });
+    // What it was tried out with says the same.
+    const grid = after.grids.get('By dept')!;
+    expect([grid.value(2, 2), grid.value(5, 2)]).toEqual([50, 66]);
+  });
+
+  it('make a sheet before others that refer to it', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', range: 'F1:G1', values: [['Rate', '=Inputs!B2']] },
+      {
+        op: 'sheet',
+        name: 'Result',
+        headers: ['What', 'Amount'],
+        rows: [['Net', '=Sales!D5*Inputs!B2']],
+      },
+      { op: 'sheet', name: 'Inputs', headers: ['Name', 'Value'], rows: [['Rate', 0.8]] },
+    ]);
+    expect(shown(book, 'Result!B2')).toEqual([[82.4 - 2.4]]);
+    expect(shown(book, 'Sales!G1')).toEqual([[0.8]]);
+  });
+
+  it('go on after one that can’t be made, and say so in their order', async () => {
+    const book = bookWith(sales());
+    const { changes, refused } = await change(
+      book,
+      [
+        { op: 'chart', data: 'Nowhere' },
+        { op: 'set', range: 'A9', value: 'x' },
+        { op: 'set', range: 'Z1', formula: '=Gone!A1' },
+      ],
+      { refusals: true },
+    );
+    expect(changes.map(({ id }) => id)).toEqual(['c2']);
+    expect(refused).toHaveLength(2);
+    expect(refused[0]).toMatch(/^1\. chart: /);
+    expect(refused[1]).toMatch(/^3\. set: /);
+  });
+
+  it('stay with the selected cells, when a request is only about those', async () => {
+    const book = bookWith(sales());
+    const { changes, beyond } = await asked(
+      book,
+      [
+        { op: 'set', range: 'B2', value: 1 },
+        { op: 'set', range: 'C2', value: 1 },
+      ],
+      { only: [{ sheet: 'Sales', top: 2, left: 2, bottom: 4, right: 2 }] },
+    );
+    expect([changes.length, beyond.length]).toEqual([1, 1]);
+  });
+
+  it('are found again where they are, once rows have come and gone since', async () => {
+    const book = bookWith(sales());
+    book.carryOut([{ do: 'insert', sheet: 'Sales', range: '1:2', move: 'down' }]);
+    await change(book, [{ op: 'set', range: 'B2', value: 99 }], {
+      shifts: [
+        {
+          area: { sheet: 'Sales', top: 1, left: 1, bottom: 2, right: 16_384 },
+          ...{ added: true, along: 'rows' },
+        },
+      ],
+    });
+    expect(shown(book, 'A4:B4')).toEqual([['North', 99]]);
+  });
+});

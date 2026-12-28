@@ -1,0 +1,435 @@
+import type { BlockInfo } from '../../workbook/profile';
+import { columnNamed } from '../../workbook/query';
+import {
+  addressOf,
+  areaNow,
+  columnName,
+  columnsOf,
+  contains,
+  MOST_COLUMNS,
+  MOST_ROWS,
+  overlaps,
+  parseArea,
+  rowsOf,
+  sheetPrefix,
+  type Area,
+  type Shift,
+} from '../../workbook/refs';
+import type { Cell, ChartSpec, Entry, Look, Rule, Step } from '../../workbook/types';
+import { Draft } from './draft';
+import * as cells from './ops-cells';
+import * as looks from './ops-looks';
+import * as made from './ops-made';
+import * as rows from './ops-rows';
+import { blockAt, selectedAreas, sheetNamed, type BookRead } from './read';
+
+// What the model asks to have done to the workbook, checked one by one against the cells as they
+// were read. The reasons are for the model, which gets them back to correct itself.
+
+/** A cell that changes: what is in it, and what will be. */
+export interface CellChange {
+  at: Area;
+  from: Cell;
+  to: Cell;
+}
+export type BookChange = {
+  id: string;
+  /** Which operation of the answer it is, counted from 0. */
+  op: number;
+  /** What is done, a step at a time, each with the places that cells have by then. */
+  steps: Step[];
+  /** The cells it is about, as they are called once all changes are made. */
+  at?: Area;
+} &
+  /** Formulas that it writes something else over are counted. */
+  (
+    | { kind: 'set'; area: Area; entries: Entry[][]; formula?: string; lost?: number }
+    | { kind: 'column'; area: Area; name: string; formula?: string; inserted: boolean }
+    /** Rows added at the end of a block, or put between others. */
+    | { kind: 'rows'; area: Area; entries: Entry[][] }
+    | { kind: 'clean'; area: Area; cells: CellChange[]; unclear: Area[]; format?: string }
+    | { kind: 'replace'; areas: Area[]; cells: CellChange[]; find: string; with: string }
+    | { kind: 'compute'; area: Area; cells: CellChange[]; what: Calculation }
+    | { kind: 'sort'; area: Area; by: { name: string; down: boolean }[] }
+    | {
+        kind: 'delete';
+        what: 'rows' | 'columns' | 'repeated' | 'empty';
+        sheet: string;
+        areas: Area[];
+        words?: string;
+      }
+    | { kind: 'insert'; area: Area }
+    | { kind: 'format'; areas: Area[]; look: Look; width?: 'fit' | number; like?: Area }
+    | { kind: 'highlight'; area: Area; rule: Rule }
+    | { kind: 'options'; area: Area; list: string[] }
+    | { kind: 'table'; area: Area; name?: string }
+    | {
+        kind: 'view';
+        sheet: string;
+        frozen?: { rows: number; columns: number };
+        filter?: Area | null;
+      }
+    | {
+        kind: 'summary';
+        from: Area;
+        by: string[];
+        show: string[];
+        area: Area;
+        onNew?: string;
+        groups: number;
+      }
+    | { kind: 'chart'; sheet: string; chart: ChartSpec }
+    | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
+    | { kind: 'rename'; from: string; to: string }
+    | { kind: 'drop'; name: string }
+    /** What so many requests before this one changed is taken back. */
+    | { kind: 'undo'; requests: number }
+  );
+export interface Calculation {
+  times?: number;
+  plus?: number;
+  round?: number;
+}
+
+/** What this connection to Excel can do. Everything else every one of them can. */
+export interface BookAbilities {
+  /** Something that was changed in this conversation can be taken back. */
+  undo?: boolean;
+}
+export interface Resolved {
+  /** In the order they are made. */
+  changes: BookChange[];
+  /** What can't be made: its place in the list, its op and why. */
+  refused: string[];
+  /** Changes to more than the selected cells, when a request is only about those. */
+  beyond: BookChange[];
+  /** The workbook as it will be, as far as that can be told here. */
+  after: BookRead;
+  /** What will have come and gone by then. */
+  shifts: Shift[];
+}
+
+export type Fields = Record<string, unknown>;
+export const fieldsOf = (value: unknown): Fields =>
+  typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as Fields) : {};
+
+/** One request's changes while they are worked out. */
+export interface Desk {
+  /** The workbook with the changes that are worked out already. */
+  read: BookRead;
+  /** What has come and gone since the model saw it. */
+  shifts: Shift[];
+  /** What stands before amounts of money here. */
+  currency: string;
+}
+/** A change before it has its number. */
+export type Made = BookChange extends infer One
+  ? One extends BookChange
+    ? Omit<One, 'id' | 'op'>
+    : never
+  : never;
+
+/** Why something can't be done, for the model. */
+export const refuse = (why: string): never => {
+  throw new Refusal(why);
+};
+export class Refusal extends Error {}
+
+const OF_TABLE = /^([\p{L}_][\p{L}\p{N}_.]*)(?:\[\[?([^\]]+)\]?\])?$/u;
+/**
+ * The cells that the model means, where they are by now: an address as the workbook was shown, a
+ * sheet's name, the name of a table or of a column. Whole columns and rows end where their
+ * contents do.
+ */
+export function areaIn({ read, shifts }: Desk, given: unknown, needed = 'range'): Area {
+  if (typeof given !== 'string' || !given.trim()) return refuse(`${needed} is missing`);
+  const { info } = read;
+  const text = given.trim();
+  const found = parseArea(text, info.active);
+  if (found) {
+    const sheet = sheetNamed(info, found.sheet);
+    if (!sheet)
+      return refuse(`there is no sheet “${found.sheet}”. The sheets are ${sheetsOf(read)}`);
+    const area =
+      areaNow({ ...found, sheet: sheet.name }, shifts) ??
+      refuse(`${text} is gone by then: another change of this answer deletes it`);
+    const whole = parseArea(sheet.used ?? 'A1', sheet.name)!;
+    const { bottom, right } = area;
+    return {
+      ...area,
+      bottom: bottom === MOST_ROWS ? Math.max(area.top, whole.bottom) : bottom,
+      right: right === MOST_COLUMNS ? Math.max(area.left, whole.right) : right,
+      ...(bottom === MOST_ROWS && area.top === 1 && { top: whole.top }),
+      ...(right === MOST_COLUMNS && area.left === 1 && { left: whole.left }),
+    };
+  }
+  const [onSheet, name] = text.includes('!')
+    ? [text.slice(0, text.lastIndexOf('!')), text.slice(text.lastIndexOf('!') + 1)]
+    : [undefined, text];
+  const sheet = sheetNamed(info, (onSheet ?? text).replace(/^'|'$/g, ''));
+  if (sheet && !onSheet) {
+    const blocks = read.blocks.get(sheet.name) ?? [];
+    if (!blocks.length) return refuse(`the sheet “${sheet.name}” is empty`);
+    return [...blocks].sort((a, b) => size(b) - size(a))[0].area;
+  }
+  const [, table, column] = OF_TABLE.exec(name) ?? [];
+  for (const [own, blocks] of read.blocks)
+    for (const block of blocks) {
+      if (sheet && own !== sheet.name) continue;
+      if (table && block.table?.toLowerCase() === table.toLowerCase()) {
+        if (!column) return block.area;
+        const number = columnNamed(block, column.replace(/^@/, ''));
+        if (number) return { ...block.body, left: number, right: number };
+      }
+    }
+  const near = [...read.blocks.entries()]
+    .filter(([own]) => own === (sheet?.name ?? info.active))
+    .flatMap(([, blocks]) => blocks);
+  for (const block of near) {
+    const number = block.columns.find(
+      (one) => one.name.trim().toLowerCase() === name.trim().toLowerCase(),
+    )?.column;
+    if (number) return { ...block.body, left: number, right: number };
+  }
+  return refuse(
+    `“${text}” is no range. Write it like ${addressOf({ sheet: info.active, top: 2, left: 2, bottom: 9, right: 3 })}`,
+  );
+}
+const size = ({ area }: BlockInfo) => rowsOf(area) * columnsOf(area);
+const sheetsOf = ({ info }: BookRead) => info.sheets.map(({ name }) => `“${name}”`).join(', ');
+
+/** The block that something is about: the one an address is on, or the one that is selected. */
+export function blockIn(desk: Desk, given: unknown): BlockInfo {
+  const { read } = desk;
+  if (given === undefined || given === null) {
+    const [selected] = selectedAreas(read);
+    const own = selected && blockAt(read, selected);
+    if (own) return own;
+    const blocks = read.blocks.get(read.info.active) ?? [];
+    if (blocks.length) return [...blocks].sort((a, b) => size(b) - size(a))[0];
+    return refuse('range is missing: say which table is meant');
+  }
+  const area = areaIn(desk, given, 'range');
+  return blockAt(read, area) ?? refuse(`there is nothing in ${addressOf(area)}`);
+}
+/** The number of a column in a block, by its name, its letter or an address in it. */
+export function columnIn(desk: Desk, block: BlockInfo, given: unknown): number {
+  const words = typeof given === 'string' ? given.trim() : '';
+  const named = block.columns.find(
+    ({ name }) => name && name.trim().toLowerCase() === words.toLowerCase(),
+  );
+  if (named) return named.column;
+  // A letter, or the cells of the column, as they were shown.
+  const { sheet } = block.area;
+  const letter = /^(?:column\s+)?\$?([a-z]{1,3})$/i.exec(words)?.[1];
+  const area = parseArea(letter ? `${letter}:${letter}` : words, sheet);
+  const now = area && areaNow(area, desk.shifts);
+  if (now && now.left === now.right && overlaps({ ...now, top: 1, bottom: MOST_ROWS }, block.area))
+    return now.left;
+  const own = letter && desk.shifts.length ? undefined : columnNamed(block, given);
+  if (own !== undefined) return own;
+  return refuse(
+    `there is no column “${String(given)}” in ${addressOf(block.area)}. Its columns are ${block.columns.map(({ name, column }) => name || columnName(column)).join(', ')}`,
+  );
+}
+/** Cells that can be written to: on a sheet that isn't protected, and not in a pivot table. */
+export function writable({ read }: Desk, area: Area): Area {
+  const sheet = read.info.sheets.find(({ name }) => name === area.sheet);
+  if (sheet?.locked)
+    return refuse(
+      `the sheet “${area.sheet}” is protected. Only the person can take that off, under Review > Unprotect Sheet`,
+    );
+  for (const range of sheet?.pivots ?? [])
+    if (overlaps(parseArea(range, area.sheet)!, area))
+      return refuse(`${addressOf(area)} is in a pivot table, whose cells can’t be changed`);
+  return area;
+}
+export const stepOn = (area: Area) => ({ sheet: area.sheet, range: addressOf(area, false) });
+
+type Operation = (desk: Desk, op: Fields) => Made | Made[];
+const OPERATIONS: Record<string, Operation> = {
+  set: cells.set,
+  column: cells.column,
+  append: cells.append,
+  clean: cells.clean,
+  replace: cells.replace,
+  compute: cells.compute,
+  sort: rows.sort,
+  dedupe: rows.dedupe,
+  delete: rows.remove,
+  insert: rows.insert,
+  format: looks.format,
+  highlight: looks.highlight,
+  options: looks.options,
+  table: looks.table,
+  view: looks.view,
+  summarize: made.summarize,
+  chart: made.chart,
+  sheet: made.sheet,
+  rename: made.rename,
+};
+/** What is done first: cells in their places, then rows that come and go, and what is made of it. */
+const RANK: Record<string, number> = {
+  ...{ set: 1, column: 1, clean: 1, replace: 1, compute: 1, format: 1, highlight: 1, options: 1 },
+  ...{ delete: 2, insert: 2, append: 2, dedupe: 2, sort: 3, table: 4, sheet: 5, summarize: 5 },
+  ...{ chart: 6, view: 7, rename: 8 },
+};
+interface Asked {
+  op: Fields;
+  /** Its place in the answer. */
+  i: number;
+  rank: number;
+}
+/** The operations in the order they are made. */
+function arranged(given: unknown[], { info }: BookRead): Asked[] {
+  const asked = given.map((one, i): Asked => {
+    const op = fieldsOf(one);
+    const name = String(op.op ?? '');
+    const drops = name === 'delete' && op.sheet !== undefined && !op.rows && !op.columns;
+    return { op, i, rank: drops && op.where === undefined ? 9 : (RANK[name] ?? 0) };
+  });
+  // Values for rows that this answer puts in go with them.
+  const own = asked.filter((one) => {
+    if (one.op.op !== 'set') return true;
+    const area = parseArea(String(one.op.range ?? one.op.cell ?? ''), info.active);
+    const rows = asked.find(({ op, i }) => {
+      if (op.op !== 'insert' || i > one.i || !area) return false;
+      const lines = linesOf(op, info.active);
+      return lines && contains({ ...lines, sheet: area.sheet }, area) && lines.sheet === area.sheet;
+    });
+    if (rows) rows.op = { ...rows.op, sets: [...((rows.op.sets as Fields[]) ?? []), one.op] };
+    return !rows;
+  });
+  // What is about a sheet that is made here comes after it, and one that others refer to first.
+  const news = own.filter(({ rank }) => rank === 5);
+  const nameOf = ({ op }: Asked) => String(op.op === 'sheet' ? op.name : (op.to ?? op.name ?? ''));
+  const needs = (one: Asked, other: Asked) => {
+    const name = nameOf(other).toLowerCase();
+    const words = JSON.stringify(one.op).toLowerCase();
+    return (
+      one !== other &&
+      name !== '' &&
+      (words.includes(`${name}!`) ||
+        words.includes(`${name.replace(/'/g, "''")}'!`) ||
+        [one.op.sheet, one.op.range, one.op.data, one.op.from, one.op.table].some(
+          (field) => typeof field === 'string' && field.toLowerCase() === name,
+        ))
+    );
+  };
+  for (const one of own)
+    if (one.rank < 5 && news.some((other) => needs(one, other))) one.rank = 5.5;
+  const sorted: Asked[] = [];
+  const add = (one: Asked, under: Asked[] = []) => {
+    if (sorted.includes(one) || under.includes(one)) return;
+    for (const other of news) if (needs(one, other)) add(other, [...under, one]);
+    sorted.push(one);
+  };
+  news.forEach((one) => add(one));
+  const before = own.filter(({ rank }) => rank < 5).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  const after = own.filter(({ rank }) => rank > 5).sort((a, b) => a.rank - b.rank || a.i - b.i);
+  return [...before, ...sorted, ...after];
+}
+/** The rows or columns that an operation puts in, as they are called afterwards. */
+export function linesOf(op: Fields, active: string): Area | undefined {
+  const given = op.rows ?? op.columns;
+  const text = typeof given === 'number' ? `${given}:${given}` : String(given ?? '');
+  const whole = /:/.test(text) ? text : text.replace(/(\$?[A-Z]+|\d+)$/i, '$1:$1');
+  const sheet = op.sheet === undefined || /!/.test(whole) ? '' : sheetPrefix(String(op.sheet));
+  const area = parseArea(sheet + whole, active);
+  if (!area) return undefined;
+  return op.rows === undefined
+    ? { ...area, top: 1, bottom: MOST_ROWS }
+    : { ...area, left: 1, right: MOST_COLUMNS };
+}
+
+/** Works out the operations of an answer, each as far as it can be made. */
+export function resolveChanges(
+  operations: unknown,
+  read: BookRead,
+  {
+    currency = '$',
+    can = {},
+    only,
+    shifts = [],
+  }: {
+    currency?: string;
+    can?: BookAbilities;
+    /** Nothing but these cells may change. */
+    only?: Area[];
+    /** What has come and gone since the model saw the workbook. */
+    shifts?: Shift[];
+  } = {},
+): Resolved {
+  const given = Array.isArray(operations)
+    ? operations
+    : operations === undefined || operations === null
+      ? []
+      : [operations];
+  let draft = new Draft(read, shifts);
+  const changes: { change: BookChange; from: number }[] = [];
+  const beyond: BookChange[] = [];
+  const refused: { i: number; why: string }[] = [];
+  for (const { op, i } of arranged(given, read)) {
+    const name = String(op.op ?? '');
+    const number = (part: number) => `c${i + 1}${part ? String.fromCharCode(97 + part) : ''}`;
+    try {
+      if (name === 'undo') {
+        if (!can.undo) refuse('there is nothing to take back');
+        const requests = Math.max(1, Math.round(Number(op.requests)) || 1);
+        const change: BookChange = { id: number(0), op: i, kind: 'undo', requests, steps: [] };
+        changes.push({ change, from: draft.shifts.length });
+        continue;
+      }
+      const run = Object.prototype.hasOwnProperty.call(OPERATIONS, name)
+        ? OPERATIONS[name]
+        : refuse(`there is no such operation. There are ${Object.keys(OPERATIONS).join(', ')}`);
+      const desk: Desk = { read: draft.read, shifts: draft.shifts, currency };
+      [run(desk, op)].flat().forEach((made, part) => {
+        const change = { ...made, id: number(part), op: i } as BookChange;
+        const allowed = only?.flatMap((area) => areaNow(area, draft.shifts) ?? []);
+        if (allowed && !touched(change).every((area) => allowed.some((one) => contains(one, area))))
+          return void beyond.push(change);
+        draft.make(change.steps);
+        changes.push({ change, from: draft.shifts.length });
+      });
+    } catch (error) {
+      refused.push({
+        i,
+        why: `${i + 1}. ${name || 'an operation'}: ${(error as Error).message}`,
+      });
+      if (error instanceof Refusal) continue;
+      // It may have been made in part: from the start again, without it.
+      draft = new Draft(read, shifts);
+      changes.forEach(({ change }) => draft.make(change.steps));
+    }
+  }
+  return {
+    changes: changes.map(({ change, from }) => {
+      const at = change.at && areaNow(change.at, draft.shifts.slice(from));
+      return { ...change, at } as BookChange;
+    }),
+    refused: refused.sort((a, b) => a.i - b.i).map(({ why }) => why),
+    beyond,
+    after: draft.read,
+    shifts: draft.shifts,
+  };
+}
+
+/** The cells that were there and that a change is about. */
+export function touched(change: BookChange): Area[] {
+  switch (change.kind) {
+    case 'replace':
+    case 'format':
+    case 'delete':
+      return change.areas;
+    case 'undo':
+    case 'sheet':
+    case 'rename':
+    case 'drop':
+    case 'chart':
+    case 'view':
+      return [];
+    default:
+      return [change.area];
+  }
+}

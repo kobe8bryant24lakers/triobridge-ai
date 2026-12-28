@@ -1,0 +1,754 @@
+import { dateOrder, TIDIES, tidied, type Tidy } from '../../workbook/clean';
+import type { Grid } from '../../workbook/grid';
+import { codeFor, dateIn, isDateFormat, kept, numberIn } from '../../workbook/numbers';
+import type { BlockInfo } from '../../workbook/profile';
+import { columnNamed } from '../../workbook/query';
+import {
+  addressOf,
+  adjusted,
+  areaNow,
+  cellAt,
+  columnsOf,
+  MOST_COLUMNS,
+  MOST_ROWS,
+  overlaps,
+  referencesIn,
+  relativeTo,
+  rowsOf,
+  shifted,
+  stretched,
+  type Area,
+  type Shift,
+} from '../../workbook/refs';
+import { isError, type Cell, type Entry, type Step } from '../../workbook/types';
+import {
+  areaIn,
+  blockIn,
+  columnIn,
+  fieldsOf,
+  refuse,
+  stepOn,
+  writable,
+  type Calculation,
+  type CellChange,
+  type Desk,
+  type Fields,
+  type Made,
+} from './changes';
+import { around, formulaFor, formulaIn, rowFormula, withCells } from './formula';
+
+/** As many cells as one change may write. */
+const MOST_WRITTEN = 100_000;
+const gridOf = ({ read }: Desk, sheet: string): Grid =>
+  read.grids.get(sheet) ?? refuse(`the sheet “${sheet}” hasn’t been read. Ask for it in read`);
+
+/** What the model gives for a cell, as it is written there, and the format it needs. */
+function entryOf(
+  desk: Desk,
+  given: unknown,
+  place: Area,
+  near?: { kind?: string; format?: string },
+): { entry: Entry; format?: string } {
+  if (given === null || given === undefined) return { entry: null };
+  if (typeof given === 'number' || typeof given === 'boolean') return { entry: given };
+  const text = typeof given === 'string' ? given : JSON.stringify(given);
+  if (/^\s*[=＝]/.test(text))
+    return { entry: formulaFor(desk, formulaIn(desk, text, place.sheet), place) };
+  const format = near?.format ?? 'General';
+  if (/^\d{4}-\d{1,2}-\d{1,2}(?:[ T]\d{1,2}:\d{2})?$/.test(text.trim())) {
+    const [day, time] = text.trim().split(/[ T]/);
+    const date = dateIn(day);
+    if (date && 'value' in date) {
+      const [hours, minutes] = (time ?? '0:0').split(':').map(Number);
+      return {
+        entry: date.value + (hours * 60 + minutes) / 1440,
+        ...(!isDateFormat(format) && { format: codeFor(time ? 'datetime' : 'date') }),
+      };
+    }
+  }
+  // “1,200” in a column of numbers is one.
+  const number = near?.kind === 'number' ? numberIn(text) : undefined;
+  return { entry: number ? number.value : kept(text) };
+}
+
+/** Rows of values as they are given: rows of cells, one row, or one column. */
+function matrixOf(given: unknown, area: Area): unknown[][] {
+  const all = Array.isArray(given) ? given : [given];
+  if (all.every(Array.isArray)) return all as unknown[][];
+  if (all.some(Array.isArray)) return all.map((row) => [row].flat());
+  return rowsOf(area) === 1 && (columnsOf(area) > 1 || all.length > 1)
+    ? [all]
+    : all.map((one) => [one]);
+}
+
+/** The runs of filled places in a column of entries, so that a long column with few changes stays short. */
+function writesOf(sheet: string, cells: { row: number; column: number; entry: Entry }[]): Step[] {
+  const steps: Step[] = [];
+  const sorted = [...cells].sort((a, b) => a.column - b.column || a.row - b.row);
+  let run: typeof sorted = [];
+  const close = () => {
+    if (!run.length) return;
+    const [first] = run;
+    const last = run[run.length - 1];
+    const entries: Entry[][] = Array.from({ length: last.row - first.row + 1 }, () => [null]);
+    for (const { row, entry } of run) entries[row - first.row] = [entry];
+    const area = {
+      sheet,
+      top: first.row,
+      left: first.column,
+      bottom: last.row,
+      right: first.column,
+    };
+    steps.push({ do: 'write', ...stepOn(area), cells: entries });
+    run = [];
+  };
+  for (const one of sorted) {
+    const last = run[run.length - 1];
+    if (last && (last.column !== one.column || one.row - last.row > 20)) close();
+    run.push(one);
+  }
+  close();
+  return steps;
+}
+const fit = (area: Area): Step => ({ do: 'width', ...stepOn(area), to: 'fit' });
+const numberStep = (area: Area, code: string): Step => ({
+  do: 'style',
+  ...stepOn(area),
+  look: { number: code },
+});
+/** The code of the format that is asked for, or none. */
+export function formatOf(desk: Desk, given: unknown): string | undefined {
+  if (given === undefined || given === null || given === '') return undefined;
+  return (
+    codeFor(String(given), desk.currency) ??
+    refuse(
+      `“${String(given)}” is no number format. Use general, integer, number, percent, currency, date, text or a code such as #,##0.0`,
+    )
+  );
+}
+
+/** The table that cells are in, or beside which they are. */
+function blockBeside({ read }: Desk, area: Area): BlockInfo | undefined {
+  const blocks = read.blocks.get(area.sheet) ?? [];
+  const beside = blocks
+    .filter(({ body }) => area.top >= body.top && area.top <= body.bottom)
+    .map((block) => ({
+      block,
+      far: Math.max(block.area.left - area.right, area.left - block.area.right),
+    }))
+    .sort((a, b) => a.far - b.far);
+  return blocks.find((one) => overlaps(one.area, area)) ?? beside[0]?.block;
+}
+
+export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
+  const where = op.range ?? op.cell;
+  let area = writable(desk, areaIn(desk, where));
+  const { sheet } = area;
+  const grid = gridOf(desk, sheet);
+  const block = blockBeside(desk, area);
+  // A whole column is meant without its name and its total.
+  if (block?.header !== undefined && /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i.test(String(where)))
+    area = { ...area, top: block.body.top, bottom: block.body.bottom };
+  const nearOf = (row: number, column: number) => ({
+    kind:
+      block && row >= block.body.top
+        ? block.columns.find((one) => one.column === column)?.kind
+        : undefined,
+    format: grid.format(row, column),
+  });
+  const code = formatOf(desk, op.format);
+  let entries: Entry[][];
+  let formula: string | undefined;
+  const formats: Step[] = [];
+  if (typeof op.formula === 'string') {
+    const own = formulaIn(desk, op.formula, sheet);
+    formula = formulaFor(
+      desk,
+      block && area.top >= block.body.top ? withCells(own, block, area.top) : own,
+      cellAt(sheet, area.top, area.left),
+    );
+    if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
+      refuse(`${addressOf(area)} has too many cells for one change`);
+    entries = Array.from({ length: rowsOf(area) }, (_, r) =>
+      Array.from({ length: columnsOf(area) }, (_one, c) => shifted(formula!, r, c)),
+    );
+  } else {
+    if (op.values === undefined && op.value === undefined)
+      refuse('it needs value, values or formula');
+    const given = op.values === undefined ? undefined : matrixOf(op.values, area);
+    if (given) {
+      const [rows, columns] = [given.length, Math.max(...given.map((row) => row.length))];
+      if (rowsOf(area) === 1 && columnsOf(area) === 1) {
+        const first = area;
+        area = writable(desk, {
+          ...area,
+          bottom: area.top + rows - 1,
+          right: area.left + columns - 1,
+        });
+        // Only the first cell was named: the others have to be free.
+        const others = [
+          { ...area, bottom: area.top, left: area.left + 1 },
+          { ...area, top: area.top + 1 },
+        ].filter((one) => rowsOf(one) > 0 && columnsOf(one) > 0);
+        if (others.some((one) => !grid.isFree(one)))
+          refuse(
+            `the values need ${addressOf(area)}, where there is something already. Name the whole range if that may be overwritten, and ${addressOf(first, false)} isn’t enough`,
+          );
+      } else if (rows !== rowsOf(area) || columns !== columnsOf(area))
+        refuse(
+          `values has ${rows} rows and ${columns} columns, and ${addressOf(area)} has ${rowsOf(area)} and ${columnsOf(area)}`,
+        );
+    }
+    if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
+      refuse(`${addressOf(area)} has too many cells for one change`);
+    entries = Array.from({ length: rowsOf(area) }, (_, r) =>
+      Array.from({ length: columnsOf(area) }, (_one, c) => {
+        const [row, column] = [area.top + r, area.left + c];
+        const { entry, format } = entryOf(
+          desk,
+          given ? given[r][c] : op.value,
+          cellAt(sheet, row, column),
+          nearOf(row, column),
+        );
+        if (format && !code) formats.push(numberStep(cellAt(sheet, row, column), format));
+        return entry;
+      }),
+    );
+  }
+  const long = entries
+    .flat()
+    .some((entry) => typeof entry === 'string' && !entry.startsWith('=') && entry.length > 40);
+  // Formulas that become what they gave, or something else.
+  let lost = 0;
+  entries.forEach((row, r) =>
+    row.forEach((entry, c) => {
+      const plain = entry !== null && !(typeof entry === 'string' && entry.startsWith('='));
+      if (plain && grid.formula(area.top + r, area.left + c)) lost++;
+    }),
+  );
+  return {
+    kind: 'set',
+    ...{ area, entries, at: area },
+    ...(formula && { formula }),
+    ...(lost && { lost }),
+    steps: [
+      ...(code ? [numberStep(area, code)] : formats),
+      { do: 'write', ...stepOn(area), cells: entries },
+      ...(long || columnsOf(area) > 40 ? [] : [fit(area)]),
+    ],
+  };
+}
+
+/**
+ * What stands in the total row under a new column: a sum, or the same formula for the totals.
+ * `formula` is that of the first row before there was room for the column.
+ */
+function totalFor(
+  grid: Grid,
+  block: BlockInfo,
+  column: number,
+  formula: string | undefined,
+  code: string,
+): { entry: Entry; ofOthers?: boolean } {
+  const { total, body, columns, area } = block;
+  if (total === undefined) return { entry: null };
+  const sums = columns.filter((one) =>
+    /^=\s*(?:SUM|SUBTOTAL)\s*\(/i.test(grid.formula(total, one.column) ?? ''),
+  );
+  if (!sums.length) return { entry: null };
+  const own = formula && shifted(formula, total - body.top, 0);
+  const needs = own
+    ? referencesIn(own, area.sheet).filter((one) => one.sheet === area.sheet && one.top === total)
+    : [];
+  const isSum = (one: Area) => sums.some((sum) => sum.column === one.left);
+  // A share of the totals, where each cell it needs is one.
+  if (/%/.test(code))
+    return { entry: own && needs.length && needs.every(isSum) ? own : null, ofOthers: true };
+  // Prices don’t add up, and neither does what is made of them alone.
+  if (formula && !needs.some(isSum)) return { entry: null };
+  const [near] = sums.slice(-1);
+  const like = grid.formula(total, near.column)!;
+  return { entry: shifted(like, 0, column - near.column) };
+}
+
+export function column(desk: Desk, op: Fields): Made {
+  const block = blockIn(desk, op.table ?? op.range ?? op.beside);
+  const { area, body, header, total, table } = block;
+  const { sheet } = area;
+  const grid = gridOf(desk, sheet);
+  const name =
+    typeof op.name === 'string' && op.name.trim() ? op.name.trim() : refuse('name is missing');
+  const same = block.columns.find((one) => one.name.toLowerCase() === name.toLowerCase());
+  if (same) refuse(`there is a column “${name}” already. Change its cells with set`);
+  const after =
+    op.after === undefined || op.after === null ? area.right : columnIn(desk, block, op.after);
+  const at = after + 1;
+  const top = header ?? body.top;
+  const bottom = total ?? body.bottom;
+  const beside = (column: number): Area => ({ sheet, top, bottom, left: column, right: column });
+  // Another table right beside it would grow together with this one.
+  const inserted = after < area.right || !grid.isFree(beside(at)) || !grid.isFree(beside(at + 1));
+  const own = writable(desk, beside(at));
+  const alone =
+    grid.isFree({ sheet, top: 1, bottom: top - 1, left: at, right: MOST_COLUMNS }) &&
+    grid.isFree({ sheet, top: bottom + 1, bottom: MOST_ROWS, left: at, right: MOST_COLUMNS });
+  const shift: Shift = {
+    area: alone ? { sheet, top: 1, bottom: MOST_ROWS, left: at, right: at } : own,
+    ...{ added: true, along: 'columns' },
+  };
+  // A formula follows what makes room for its column.
+  const moving = inserted ? [shift] : [];
+  let written: string | undefined;
+  let formula: string | undefined;
+  let values: unknown[] = [];
+  const count = rowsOf(body);
+  if (typeof op.formula === 'string') {
+    written = rowFormula(
+      desk,
+      op.formula,
+      block,
+      cellAt(sheet, body.top, inserted ? MOST_COLUMNS : at),
+    );
+    formula = adjusted(written, sheet, ...moving);
+  } else {
+    if (op.values === undefined && op.value === undefined)
+      refuse('it needs formula, values or value');
+    values =
+      op.values === undefined ? Array.from({ length: count }, () => op.value) : [op.values].flat(2);
+    if (values.length !== count)
+      refuse(
+        `values has ${values.length} entries, and the table has ${count} rows (${body.top} to ${body.bottom})`,
+      );
+  }
+  const neighbor = block.columns.find((one) => one.column === after)!;
+  const nearby = neighbor.formats[0]?.[0] ?? 'General';
+  const text = !formula && values.some((one) => typeof one === 'string');
+  const code =
+    formatOf(desk, op.format) ??
+    (text || neighbor.kind !== 'number' || nearby === '@' || isDateFormat(nearby)
+      ? 'General'
+      : nearby);
+  const formats: Step[] = [];
+  const below: Entry[] = Array.from({ length: count }, (_, i) => {
+    if (formula) return shifted(formula, i, 0);
+    const place = cellAt(sheet, body.top + i, at);
+    const { entry, format } = entryOf(desk, values[i], place, { format: code });
+    if (format && op.format === undefined) formats.push(numberStep(place, format));
+    return entry;
+  });
+  const cells: Entry[] = Array.from({ length: bottom - top + 1 }, (_, i) => {
+    const row = top + i;
+    if (row === header) return kept(name);
+    if (row === total && !text) {
+      const { entry, ofOthers } = totalFor(grid, block, at, written, code);
+      return ofOthers && typeof entry === 'string' ? adjusted(entry, sheet, ...moving) : entry;
+    }
+    return row >= body.top && row <= body.bottom ? below[row - body.top] : null;
+  });
+  return {
+    kind: 'column',
+    ...{ area: own, name, inserted, at: own },
+    ...(formula && { formula }),
+    steps: [
+      ...(inserted
+        ? [{ do: 'insert' as const, ...stepOn(shift.area), move: 'right' as const }]
+        : []),
+      ...(table && at > area.right
+        ? [
+            {
+              do: 'resizeTable' as const,
+              sheet,
+              name: table,
+              range: addressOf({ ...area, right: at }, false),
+            },
+          ]
+        : []),
+      { do: 'likewise', ...stepOn(own), from: addressOf(beside(after), false) },
+      numberStep({ ...own, top: body.top }, code),
+      ...formats,
+      { do: 'write', ...stepOn(own), cells: cells.map((entry) => [entry]) },
+      fit(own),
+    ],
+  };
+}
+
+/** The formulas of the workbook that add up a block's rows, for a block with more of them. */
+function longer({ read }: Desk, { body }: BlockInfo, bottom: number, shifts: Shift[]): Step[] {
+  const steps: Step[] = [];
+  for (const [sheet, grid] of read.grids) {
+    if (!grid.formulas) continue;
+    const { top, left, bottom: last, right } = grid.area;
+    for (let row = top; row <= last; row++)
+      for (let column = left; column <= right; column++) {
+        const formula = grid.formula(row, column);
+        if (!formula) continue;
+        const now = adjusted(formula, sheet, ...shifts);
+        const next = stretched(now, sheet, body, bottom);
+        const place = areaNow(cellAt(sheet, row, column), shifts);
+        if (next !== now && place) steps.push({ do: 'write', ...stepOn(place), cells: [[next]] });
+      }
+  }
+  return steps;
+}
+
+export function append(desk: Desk, op: Fields): Made {
+  const block = blockIn(desk, op.table ?? op.range ?? op.to);
+  const { area, body, total, table, columns } = block;
+  const { sheet, left, right } = area;
+  const grid = gridOf(desk, sheet);
+  const given = Array.isArray(op.rows) ? op.rows : op.row === undefined ? [] : [op.row];
+  if (!given.length) refuse('rows is missing');
+  const rows = given.every((one) => typeof one !== 'object' || one === null) ? [given] : given;
+  const top = body.bottom + 1;
+  const bottom = body.bottom + rows.length;
+  const own = writable(desk, { sheet, top, bottom, left, right });
+  // Below a total row, or where something else stands, there has to be room first.
+  const inserted = total !== undefined || !grid.isFree({ ...own, bottom: bottom + 1 });
+  const alone =
+    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: 1, right: left - 1 }) &&
+    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: right + 1, right: MOST_COLUMNS });
+  const place = alone ? { ...own, left: 1, right: MOST_COLUMNS } : own;
+  const shifts: Shift[] = inserted ? [{ area: place, added: true, along: 'rows' }] : [];
+  const formats: Step[] = [];
+  const entries = rows.map((row, r): Entry[] => {
+    const byName = Array.isArray(row) ? undefined : fieldsOf(row);
+    if (Array.isArray(row) && row.length > columns.length)
+      refuse(
+        `a row has ${row.length} values, and the table has ${columns.length} columns: ${columns.map(({ name }) => name).join(', ')}`,
+      );
+    if (byName)
+      for (const name of Object.keys(byName))
+        if (columnNamed(block, name) === undefined) columnIn(desk, block, name);
+    return columns.map((column, i) => {
+      const value = Array.isArray(row)
+        ? row[i]
+        : Object.entries(byName!).find(([name]) => columnNamed(block, name) === column.column)?.[1];
+      const cell = cellAt(sheet, top + r, column.column);
+      if ((value === undefined || value === null) && column.formula && column.formula.count > 1)
+        return shifted(
+          adjusted(column.formula.text, sheet, ...shifts),
+          top + r - column.formula.row,
+          0,
+        );
+      if (typeof value === 'string' && /^\s*[=＝]/.test(value))
+        return around(rowFormula(desk, value, block, cell), sheet, shifts, own);
+      const { entry, format } = entryOf(desk, value, cell, {
+        kind: column.kind,
+        format: grid.format(body.bottom, column.column),
+      });
+      if (format) formats.push(numberStep(cell, format));
+      return entry;
+    });
+  });
+  const last = { ...own, top: body.bottom, bottom: body.bottom };
+  return {
+    kind: 'rows',
+    ...{ area: own, entries, at: own },
+    steps: [
+      ...(inserted ? [{ do: 'insert' as const, ...stepOn(place), move: 'down' as const }] : []),
+      // Between its last row and its total they are in the table by themselves.
+      ...(table && total === undefined
+        ? [
+            {
+              do: 'resizeTable' as const,
+              sheet,
+              name: table,
+              range: addressOf({ ...area, bottom }, false),
+            },
+          ]
+        : []),
+      ...rows.map((_, r): Step => ({
+        ...{
+          do: 'likewise',
+          ...stepOn({ ...own, top: top + r, bottom: top + r }),
+          from: addressOf(last, false),
+        },
+      })),
+      ...formats,
+      { do: 'write', ...stepOn(own), cells: entries },
+      ...longer(desk, block, bottom, shifts),
+      fit(own),
+    ],
+  };
+}
+
+/** The parts of a range that hold a table's rows: no header, no total. */
+function bodiesIn(desk: Desk, area: Area): { block: BlockInfo; area: Area }[] {
+  return (desk.read.blocks.get(area.sheet) ?? []).flatMap((block) => {
+    if (!overlaps(block.body, area)) return [];
+    const own = {
+      ...area,
+      top: Math.max(area.top, block.body.top),
+      bottom: Math.min(area.bottom, block.body.bottom),
+      left: Math.max(area.left, block.body.left),
+      right: Math.min(area.right, block.body.right),
+    };
+    return [{ block, area: own }];
+  });
+}
+
+export function clean(desk: Desk, op: Fields): Made {
+  const area = writable(desk, areaIn(desk, op.range ?? op.table));
+  const { sheet } = area;
+  const grid = gridOf(desk, sheet);
+  const asked = [op.do ?? []].flat().map(String);
+  const unknown = asked.find((one) => !TIDIES.includes(one as Tidy));
+  if (unknown) refuse(`do can be ${TIDIES.join(', ')}, and not “${unknown}”`);
+  const plainly = (text: string) =>
+    text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  const map = new Map(Object.entries(fieldsOf(op.map)).map(([from, to]) => [plainly(from), to]));
+  const all = !asked.length && !map.size;
+  const code = formatOf(desk, op.format);
+  const cells: CellChange[] = [];
+  const unclear: Area[] = [];
+  const styles: Step[] = [];
+  for (const { block, area: own } of bodiesIn(desk, area))
+    for (const info of block.columns) {
+      const { column: number, kind } = info;
+      if (number < own.left || number > own.right) continue;
+      const texts: string[] = [];
+      for (let row = own.top; row <= own.bottom; row++) {
+        const value = grid.value(row, number);
+        if (typeof value === 'string') texts.push(value);
+      }
+      const order = dateOrder(texts);
+      const how: Tidy[] = all
+        ? [
+            'spaces',
+            ...(info.numbersAsText.length ? (['number'] as const) : []),
+            ...(info.datesAsText.length ? (['date'] as const) : []),
+          ]
+        : (asked as Tidy[]);
+      const spelled = new Map(
+        all
+          ? info.variants.flatMap(({ to, from }) => from.map((one) => [plainly(one), to] as const))
+          : [],
+      );
+      const dates: number[] = [];
+      for (let row = own.top; row <= own.bottom; row++) {
+        const value = grid.value(row, number);
+        if (value === null || grid.formula(row, number) || isError(value)) continue;
+        const cell = cellAt(sheet, row, number);
+        const mapped =
+          map.get(plainly(String(value))) ??
+          (typeof value === 'string' ? spelled.get(plainly(value)) : undefined);
+        const {
+          value: to,
+          format,
+          unclear: either,
+        } = mapped === undefined
+          ? tidied(value, how, order)
+          : { value: entryValue(mapped), format: undefined, unclear: false };
+        if (either) unclear.push(cell);
+        if (
+          typeof value === 'string' &&
+          typeof to === 'number' &&
+          how.includes('date') &&
+          !format &&
+          dateIn(value)
+        )
+          dates.push(row);
+        else if (format && !code) styles.push(numberStep(cell, format));
+        else if (typeof to === 'number' && typeof value === 'string' && !code)
+          // In a cell for texts a number would be one, too.
+          if (grid.format(row, number) === '@') styles.push(numberStep(cell, usualOf(info)));
+        if (to !== value) cells.push({ at: cell, from: value, to });
+      }
+      const whole = { ...own, left: number, right: number };
+      const usual = info.formats.find(([one]) => isDateFormat(one))?.[0];
+      const several = info.formats.length > 1 && (kind === 'date' || kind === 'number');
+      if (code && (kind !== 'text' || how.includes('date') || how.includes('number')))
+        styles.push(numberStep(whole, code));
+      else if (dates.length) styles.push(numberStep(whole, usual ?? 'yyyy-mm-dd'));
+      else if (all && several) styles.push(numberStep(whole, info.formats[0][0]));
+    }
+  if (!cells.length && !styles.length)
+    refuse(
+      unclear.length
+        ? `${unclear
+            .map((one) => addressOf(one, false))
+            .slice(0, 5)
+            .join(', ')} could be read with the day or the month first. Ask the person which it is`
+        : `there is nothing to tidy like that in ${addressOf(area)}`,
+    );
+  return {
+    kind: 'clean',
+    ...{ area, cells, unclear, at: area },
+    ...(code && { format: code }),
+    steps: [
+      ...styles,
+      ...writesOf(
+        sheet,
+        cells.map(({ at, to }) => ({ row: at.top, column: at.left, entry: kept(to) as Entry })),
+      ),
+    ],
+  };
+}
+/** The number format of a column, but for texts. */
+const usualOf = ({ formats }: BlockInfo['columns'][number]) =>
+  formats.find(([one]) => one !== '@')?.[0] ?? 'General';
+const entryValue = (given: unknown): Cell =>
+  given === null || typeof given === 'number' || typeof given === 'boolean' ? given : String(given);
+
+export function replace(desk: Desk, op: Fields): Made {
+  const find = typeof op.find === 'string' && op.find !== '' ? op.find : refuse('find is missing');
+  const to = op.with === undefined ? refuse('with is missing') : String(op.with ?? '');
+  const everywhere = op.range === undefined || /^all$/i.test(String(op.range));
+  const { read } = desk;
+  const areas = everywhere
+    ? [...read.grids.values()]
+        .map(({ area }) => area)
+        .filter(({ sheet }) => !read.info.sheets.find(({ name }) => name === sheet)?.locked)
+    : [op.range].flat().map((range) => writable(desk, areaIn(desk, range)));
+  const like = new RegExp(
+    find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'),
+    op.case === true ? 'g' : 'gi',
+  );
+  const cells: CellChange[] = [];
+  for (const area of areas) {
+    const grid = gridOf(desk, area.sheet);
+    for (
+      let row = Math.max(area.top, grid.area.top);
+      row <= Math.min(area.bottom, grid.area.bottom);
+      row++
+    )
+      for (
+        let column = Math.max(area.left, grid.area.left);
+        column <= Math.min(area.right, grid.area.right);
+        column++
+      ) {
+        const value = grid.value(row, column);
+        if (
+          value === null ||
+          grid.formula(row, column) ||
+          isError(value) ||
+          typeof value === 'boolean'
+        )
+          continue;
+        const text = String(value);
+        const whole = text.trim().toLowerCase() === find.trim().toLowerCase();
+        if (typeof value === 'number' ? !whole : op.whole === true ? !whole : !like.test(text))
+          continue;
+        like.lastIndex = 0;
+        const next = whole ? to : text.replace(like, () => to);
+        like.lastIndex = 0;
+        if (next !== text)
+          cells.push({ at: cellAt(area.sheet, row, column), from: value, to: next });
+      }
+  }
+  if (!cells.length)
+    refuse(
+      `“${find}” isn’t in ${everywhere ? 'any cell' : areas.map((area) => addressOf(area)).join(', ')}. Formulas aren’t searched`,
+    );
+  const sheets = [...new Set(cells.map(({ at }) => at.sheet))];
+  return {
+    kind: 'replace',
+    ...{
+      areas: areas.filter(({ sheet }) => sheets.includes(sheet)),
+      cells,
+      find,
+      with: to,
+      at: cells[0].at,
+    },
+    steps: sheets.flatMap((sheet) =>
+      writesOf(
+        sheet,
+        cells
+          .filter(({ at }) => at.sheet === sheet)
+          .map(({ at, from, to: next }) => ({
+            ...{ row: at.top, column: at.left },
+            entry:
+              typeof from === 'number' && numberIn(String(next))
+                ? numberIn(String(next))!.value
+                : next === ''
+                  ? ''
+                  : kept(next as Entry),
+          })),
+      ),
+    ),
+  };
+}
+
+/**
+ * To how many decimals amounts are kept: at least cents. Rates and shares are too small for that,
+ * and stay as exact as they come out.
+ */
+function decimalsIn(grid: Grid, area: Area): number | undefined {
+  let most = 2;
+  for (let row = area.top; row <= Math.min(area.bottom, grid.area.bottom); row++)
+    for (let column = area.left; column <= Math.min(area.right, grid.area.right); column++) {
+      const value = grid.value(row, column);
+      if (typeof value !== 'number' || grid.formula(row, column)) continue;
+      if (value !== 0 && Math.abs(value) < 1) return undefined;
+      most = Math.max(most, /\.(\d+)$/.exec(String(value))?.[1].length ?? 0);
+    }
+  return most > 6 ? undefined : most;
+}
+
+export function compute(desk: Desk, op: Fields): Made {
+  const area = writable(desk, areaIn(desk, op.range));
+  const grid = gridOf(desk, area.sheet);
+  const amount = (name: string) => {
+    const given = op[name];
+    if (given === undefined || given === null) return undefined;
+    const value = typeof given === 'number' ? given : numberIn(String(given))?.value;
+    return value === undefined || !Number.isFinite(value)
+      ? refuse(`${name} has to be a number`)
+      : value;
+  };
+  const what: Calculation = {
+    times: amount('times'),
+    plus: amount('plus'),
+    round: amount('round'),
+  };
+  if (Object.values(what).every((one) => one === undefined))
+    refuse('it needs times, plus or round');
+  what.round ??= decimalsIn(grid, area);
+  const cells: CellChange[] = [];
+  let formulas = 0;
+  for (
+    let row = Math.max(area.top, grid.area.top);
+    row <= Math.min(area.bottom, grid.area.bottom);
+    row++
+  )
+    for (
+      let column = Math.max(area.left, grid.area.left);
+      column <= Math.min(area.right, grid.area.right);
+      column++
+    ) {
+      const value = grid.value(row, column);
+      if (grid.formula(row, column)) formulas++;
+      if (typeof value !== 'number' || grid.formula(row, column)) continue;
+      const next = value * (what.times ?? 1) + (what.plus ?? 0);
+      const factor = 10 ** (what.round ?? 10);
+      const to = Number(
+        (
+          (Math.sign(next) * Math.round(Number((Math.abs(next) * factor).toPrecision(15)))) /
+          factor
+        ).toPrecision(15),
+      );
+      if (to !== value) cells.push({ at: cellAt(area.sheet, row, column), from: value, to });
+    }
+  if (!cells.length)
+    refuse(
+      formulas
+        ? `${addressOf(area)} holds formulas, which follow the cells they refer to. Change those, or the formula with set`
+        : `there are no numbers in ${addressOf(area)} that this would change`,
+    );
+  return {
+    kind: 'compute',
+    ...{ area, cells, what, at: area },
+    steps: writesOf(
+      area.sheet,
+      cells.map(({ at, to }) => ({ row: at.top, column: at.left, entry: to })),
+    ),
+  };
+}
+/** Whether a column's formulas take something from the rows above or below, as a running total does. */
+export const looksAround = (block: BlockInfo): BlockInfo['columns'] =>
+  block.columns.filter(
+    ({ formula, column }) =>
+      formula &&
+      formula.count > 1 &&
+      /R\[-?[1-9]\d*\]/.test(relativeTo(formula.text, formula.row, column)),
+  );

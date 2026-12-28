@@ -5,6 +5,7 @@ import type { Cell, CellsRead } from './types';
 export class Grid {
   private readonly own: (string | undefined)[][];
   private readonly codes = new Map<number, { top: number; bottom: number; code: string }[]>();
+  private readonly unknown: Set<string>;
   readonly formulas: number;
 
   constructor(
@@ -15,6 +16,7 @@ export class Grid {
     this.own = read.values.map(() => []);
     for (const [row, column, formula] of read.formulas) this.own[row][column] = formula;
     this.formulas = read.formulas.length;
+    this.unknown = new Set(read.unknown?.map(([row, column]) => `${row},${column}`));
     for (const { range, code } of read.formats) {
       const area = parseArea(range, this.area.sheet)!;
       for (let column = area.left; column <= area.right; column++) {
@@ -44,6 +46,11 @@ export class Grid {
       this.codes.get(column)?.find(({ top, bottom }) => row >= top && row <= bottom)?.code ??
       'General'
     );
+  }
+  /** Whether it has a formula that couldn’t be worked out. */
+  isUnknown(row: number, column: number): boolean {
+    const { top, left } = this.area;
+    return this.unknown.size > 0 && this.unknown.has(`${row - top},${column - left}`);
   }
   isEmpty(row: number, column: number): boolean {
     return this.value(row, column) === null && !this.formula(row, column);

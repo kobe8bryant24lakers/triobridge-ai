@@ -1,0 +1,357 @@
+import type { Grid } from '../../workbook/grid';
+import type { BlockInfo } from '../../workbook/profile';
+import { readCondition, rowsWhere } from '../../workbook/query';
+import {
+  addressOf,
+  areaNow,
+  cellAt,
+  columnName,
+  columnsOf,
+  MOST_COLUMNS,
+  MOST_ROWS,
+  parseArea,
+  rowsOf,
+  type Area,
+} from '../../workbook/refs';
+import { shiftOf } from '../../workbook/steps';
+import type { Step } from '../../workbook/types';
+import {
+  areaIn,
+  blockIn,
+  columnIn,
+  fieldsOf,
+  linesOf,
+  refuse,
+  stepOn,
+  writable,
+  type Desk,
+  type Fields,
+  type Made,
+} from './changes';
+import { Draft } from './draft';
+import { around } from './formula';
+import { looksAround, set } from './ops-cells';
+import { sheetNamed } from './read';
+
+const gridOf = ({ read }: Desk, sheet: string): Grid =>
+  read.grids.get(sheet) ?? refuse(`the sheet “${sheet}” hasn’t been read. Ask for it in read`);
+/** Whether a filter hides some of the rows: Excel leaves those out of a sort, and of more. */
+function unfiltered({ read }: Desk, sheet: string) {
+  if (read.info.sheets.find(({ name }) => name === sheet)?.filter?.hides)
+    refuse(
+      `a filter on “${sheet}” hides rows. Take it off first: {"op":"view","sheet":"${sheet}","filter":false}`,
+    );
+}
+
+export function sort(desk: Desk, op: Fields): Made {
+  const block = blockIn(desk, op.table ?? op.range);
+  const { body } = block;
+  unfiltered(desk, body.sheet);
+  writable(desk, body);
+  if (rowsOf(body) < 2) refuse('there is only one row');
+  const keys = [op.by ?? refuse('by is missing')].flat().map((one) => {
+    const own = typeof one === 'object' ? fieldsOf(one) : { column: one };
+    const words = String(own.column ?? '');
+    // “Revenue descending” says both.
+    const found =
+      /^(.*?)\s*[,(]?\s*(desc(?:ending)?|asc(?:ending)?|降序|升序|从大到小|从小到大)\)?$/i.exec(
+        words,
+      );
+    const name = found && !block.columns.some((column) => column.name === words) ? found[1] : words;
+    const down =
+      own.descending === true ||
+      own.down === true ||
+      /^(?:desc|降|从大)/i.test(String(own.order ?? own.direction ?? found?.[2] ?? ''));
+    return { column: columnIn(desk, block, name), down };
+  });
+  const [around] = looksAround(block);
+  if (around)
+    refuse(
+      `the column ${around.name || columnName(around.column)} is worked out from the rows above it (${around.formula!.text}), so its rows can’t change places`,
+    );
+  const nameOf = (column: number) =>
+    block.columns.find((one) => one.column === column)?.name || columnName(column);
+  return {
+    kind: 'sort',
+    ...{
+      area: body,
+      by: keys.map(({ column, down }) => ({ name: nameOf(column), down })),
+      at: body,
+    },
+    steps: [
+      {
+        do: 'sort',
+        ...stepOn(body),
+        by: keys.map(({ column, down }) => ({ column: column - body.left, down })),
+      },
+    ],
+  };
+}
+
+/** Rows next to each other as one area each, for a block or for the whole sheet. */
+function areasOf(grid: Grid, block: BlockInfo | undefined, sheet: string, rows: number[]): Area[] {
+  const runs: [number, number][] = [];
+  for (const row of [...new Set(rows)].sort((a, b) => a - b)) {
+    const last = runs[runs.length - 1];
+    if (last && last[1] === row - 1) last[1] = row;
+    else runs.push([row, row]);
+  }
+  // What stands beside the block stays where it is.
+  const beside =
+    block &&
+    runs.some(
+      ([top, bottom]) =>
+        !grid.isFree({ sheet, top, bottom, left: 1, right: block.area.left - 1 }) ||
+        !grid.isFree({ sheet, top, bottom, left: block.area.right + 1, right: MOST_COLUMNS }),
+    );
+  const [left, right] = beside ? [block.area.left, block.area.right] : [1, MOST_COLUMNS];
+  return runs.map(([top, bottom]) => ({ sheet, top, bottom, left, right }));
+}
+/** Takes areas out, the last one first: the others keep their places that way. */
+const deletes = (areas: Area[], move: 'up' | 'left'): Step[] =>
+  [...areas].reverse().map((area) => ({ do: 'delete', ...stepOn(area), move }));
+
+/** As many separate rows as are taken out at once. */
+const MOST_RUNS = 1000;
+function rowsOut(desk: Desk, block: BlockInfo | undefined, sheet: string, rows: number[]) {
+  unfiltered(desk, sheet);
+  const areas = areasOf(gridOf(desk, sheet), block, sheet, rows);
+  if (areas.length > MOST_RUNS)
+    refuse(`${rows.length} rows in ${areas.length} places are too many for one change`);
+  areas.forEach((area) => writable(desk, area));
+  if (block?.table && areas.length && rows.length >= rowsOf(block.body))
+    refuse(`that would leave no row in the table “${block.table}”`);
+  return areas;
+}
+
+export function dedupe(desk: Desk, op: Fields): Made {
+  const block = blockIn(desk, op.table ?? op.range);
+  const { body, emptyRows, columns } = block;
+  const grid = gridOf(desk, body.sheet);
+  const by =
+    op.by === undefined
+      ? columns.map(({ column }) => column)
+      : [op.by].flat().map((name) => columnIn(desk, block, name));
+  const seen = new Set<string>();
+  const again: number[] = [];
+  for (let row = body.top; row <= body.bottom; row++) {
+    if (emptyRows.includes(row)) continue;
+    const key = JSON.stringify(
+      by.map((column) => {
+        const value = grid.value(row, column);
+        return typeof value === 'string'
+          ? value.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase()
+          : value;
+      }),
+    );
+    if (seen.has(key)) again.push(row);
+    seen.add(key);
+  }
+  if (!again.length)
+    refuse(
+      `no row of ${addressOf(block.area)} comes twice${op.by === undefined ? '' : ` by ${[op.by].flat().join(', ')}`}`,
+    );
+  const areas = rowsOut(desk, block, body.sheet, again);
+  return {
+    kind: 'delete',
+    what: 'repeated',
+    sheet: body.sheet,
+    areas,
+    at: block.area,
+    steps: deletes(areas, 'up'),
+  };
+}
+
+export function remove(desk: Desk, op: Fields): Made {
+  const { read } = desk;
+  if (
+    op.sheet !== undefined &&
+    op.rows === undefined &&
+    op.columns === undefined &&
+    op.where === undefined
+  ) {
+    const sheet =
+      sheetNamed(read.info, String(op.sheet)) ?? refuse(`there is no sheet “${String(op.sheet)}”`);
+    if (read.info.sheets.filter(({ hidden }) => !hidden).length < 2)
+      refuse('a workbook has to keep a sheet');
+    return { kind: 'drop', name: sheet.name, steps: [{ do: 'removeSheet', name: sheet.name }] };
+  }
+  if (op.columns !== undefined) {
+    const block =
+      op.table === undefined && op.range === undefined
+        ? undefined
+        : blockIn(desk, op.table ?? op.range);
+    const areas = [op.columns].flat().map((one): Area => {
+      const own =
+        block ??
+        (typeof one === 'string' && !/[:!]|^\$?[A-Z]{1,3}$/i.test(one)
+          ? blockIn(desk, undefined)
+          : undefined);
+      const plain =
+        typeof one === 'string' &&
+        /^\$?[A-Z]{1,3}$/i.test(one) &&
+        !own?.columns.some(({ name }) => name === one)
+          ? `${one}:${one}`
+          : one;
+      const number = own && !/[:!]/.test(String(plain)) ? columnIn(desk, own, one) : undefined;
+      const area = number
+        ? { ...own!.area, left: number, right: number }
+        : areaIn(desk, plain, 'columns');
+      const { sheet, left, right } = area;
+      const others = (read.blocks.get(sheet) ?? []).filter(
+        (one) => one !== own && one.area.left <= right && one.area.right >= left,
+      );
+      return own && others.length
+        ? { ...own.area, left, right }
+        : { sheet, top: 1, bottom: MOST_ROWS, left, right };
+    });
+    areas.forEach((area) => writable(desk, area));
+    areas.sort((a, b) => a.left - b.left);
+    return {
+      kind: 'delete',
+      what: 'columns',
+      sheet: areas[0].sheet,
+      areas,
+      steps: deletes(areas, 'left'),
+    };
+  }
+  const rows = op.rows;
+  if (typeof rows === 'string' && /^(?:empty|blank)/i.test(rows)) {
+    const block = blockIn(desk, op.table ?? op.range ?? op.sheet);
+    if (!block.emptyRows.length) refuse(`there is no empty row in ${addressOf(block.area)}`);
+    const areas = rowsOut(desk, block, block.area.sheet, block.emptyRows);
+    return {
+      kind: 'delete',
+      what: 'empty',
+      sheet: block.area.sheet,
+      areas,
+      at: block.area,
+      steps: deletes(areas, 'up'),
+    };
+  }
+  if (op.where !== undefined) {
+    const block = blockIn(desk, op.table ?? op.range ?? op.sheet);
+    const found = rowsWhere(gridOf(desk, block.area.sheet), block, readCondition(op.where, block));
+    if (!found.length) refuse(`no row of ${addressOf(block.area)} is like that`);
+    const areas = rowsOut(desk, block, block.area.sheet, found);
+    const words = JSON.stringify(op.where);
+    return {
+      kind: 'delete',
+      what: 'rows',
+      sheet: block.area.sheet,
+      areas,
+      words,
+      at: block.area,
+      steps: deletes(areas, 'up'),
+    };
+  }
+  if (rows === undefined) return refuse('it needs rows, columns, where or sheet');
+  const given = [rows].flat().map((one) => {
+    const text = typeof one === 'number' ? `${one}:${one}` : String(one);
+    const sheet = op.sheet === undefined ? '' : `'${String(op.sheet).replace(/'/g, "''")}'!`;
+    return areaIn(
+      desk,
+      /!/.test(text) ? text : `${sheet}${/^\d+$/.test(text) ? `${text}:${text}` : text}`,
+      'rows',
+    );
+  });
+  const { sheet } = given[0];
+  if (given.some((area) => area.sheet !== sheet)) refuse('rows of one sheet at a time');
+  const all = given.flatMap(({ top, bottom }) =>
+    Array.from({ length: Math.min(bottom - top + 1, 100_000) }, (_, i) => top + i),
+  );
+  const blocks = read.blocks.get(sheet) ?? [];
+  const block = blocks.find(
+    ({ area }) =>
+      all.every((row) => row >= area.top && row <= area.bottom) &&
+      (op.table !== undefined || blocks.length > 1),
+  );
+  const areas = rowsOut(desk, block, sheet, all);
+  return { kind: 'delete', what: 'rows', sheet, areas, steps: deletes(areas, 'up') };
+}
+
+export function insert(desk: Desk, op: Fields): Made {
+  const { read, shifts } = desk;
+  const columns = op.rows === undefined;
+  if (columns && op.columns === undefined) refuse('it needs rows or columns');
+  const shown =
+    linesOf(op, read.info.active) ?? refuse('rows can be like 5:6, and columns like C:D');
+  const known = sheetNamed(read.info, shown.sheet) ?? refuse(`there is no sheet “${shown.sheet}”`);
+  const { name: sheet } = known;
+  // Before the line that was called so when the model saw it.
+  const lines = columns ? columnsOf(shown) : rowsOf(shown);
+  const first = columns
+    ? { ...shown, sheet, right: shown.left }
+    : { ...shown, sheet, bottom: shown.top };
+  const now =
+    areaNow(first, shifts) ?? refuse('another change of this answer deletes the line there');
+  const own = writable(
+    desk,
+    columns ? { ...now, right: now.left + lines - 1 } : { ...now, bottom: now.top + lines - 1 },
+  );
+  const step: Step = { do: 'insert', ...stepOn(own), move: columns ? 'right' : 'down' };
+  const shift = shiftOf(step)!;
+  // With what goes into them, in the columns of the table there.
+  const block = (read.blocks.get(sheet) ?? []).find(({ area }) =>
+    columns
+      ? own.left >= area.left && own.left <= area.right + 1
+      : own.top >= area.top && own.top <= area.bottom + 1,
+  );
+  const by = columns ? own.left - shown.left : own.top - shown.top;
+  const sets = ((op.sets as Fields[]) ?? []).map((one): Fields => {
+    const area = parseArea(String(one.range ?? one.cell), sheet)!;
+    const there = columns
+      ? { ...area, left: area.left + by, right: area.right + by }
+      : { ...area, top: area.top + by, bottom: area.bottom + by };
+    return { ...one, range: addressOf(there) };
+  });
+  if (op.values !== undefined)
+    sets.unshift({
+      range: addressOf({
+        ...cellAt(sheet, own.top, own.left),
+        ...(columns ? { top: block?.area.top ?? 1, bottom: block?.area.top ?? 1 } : {}),
+        ...(columns ? {} : { left: block?.area.left ?? 1, right: block?.area.left ?? 1 }),
+      }),
+      values: op.values,
+    });
+  if (!sets.length) return { kind: 'insert', area: own, at: own, steps: [step] };
+  // They are written once the lines are there, which are called what the model calls them.
+  const after = new Draft(read, []);
+  after.make([step]);
+  const moved: Desk = { ...desk, read: after.read, shifts: [] };
+  const filled = sets.map((one) => {
+    const change = set(moved, one);
+    return {
+      ...change,
+      steps: change.steps.map((written) =>
+        written.do === 'write'
+          ? {
+              ...written,
+              cells: written.cells.map((row) =>
+                row.map((entry) =>
+                  typeof entry === 'string' && entry.startsWith('=')
+                    ? around(entry, sheet, [...shifts, shift], own)
+                    : entry,
+                ),
+              ),
+            }
+          : written,
+      ),
+    };
+  });
+  const area = filled.reduce(
+    (all, one): Area => ({
+      sheet,
+      top: Math.min(all.top, one.area.top),
+      left: Math.min(all.left, one.area.left),
+      bottom: Math.max(all.bottom, one.area.bottom),
+      right: Math.max(all.right, one.area.right),
+    }),
+    filled[0].area,
+  );
+  return {
+    kind: 'rows',
+    ...{ area, at: area, entries: filled.flatMap((one) => one.entries) },
+    steps: [step, ...filled.flatMap((one) => one.steps)],
+  };
+}
