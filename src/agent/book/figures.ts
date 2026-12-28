@@ -65,13 +65,25 @@ export function unfounded(say: string, told: string[], read: BookRead): string[]
   });
 }
 
+/** What a change writes, as its steps say it. */
+const writtenBy = ({ steps }: BookChange): Cell[] =>
+  steps.flatMap((step) => (step.do === 'write' ? step.cells.flat() : []));
 /** Numbers that changes write into tables of the person’s, and that are from nowhere. */
 export function unheardNumbers(changes: BookChange[], told: string[], read: BookRead): string[] {
-  const entries = changes.flatMap((change): Cell[] => {
+  const entries = changes.flatMap((change) => {
     if (change.kind === 'set' || change.kind === 'rows') return change.entries.flat();
-    if (change.kind !== 'column' || change.formula) return [];
-    return change.steps.flatMap((step) => (step.do === 'write' ? step.cells.flat() : []));
+    return change.kind === 'column' && !change.formula ? writtenBy(change) : [];
   });
+  return unheard(entries, told, read);
+}
+/** Whether new sheets have numbers that only the person can know: they stand for the real ones. */
+export const hasExamples = (changes: BookChange[], told: string[], read: BookRead): boolean =>
+  unheard(
+    changes.flatMap((change) => (change.kind === 'sheet' ? writtenBy(change) : [])),
+    told,
+    read,
+  ).length > 0;
+function unheard(entries: Cell[], told: string[], read: BookRead): string[] {
   const numbers = entries.filter((one): one is number => typeof one === 'number');
   if (!numbers.length) return [];
   const known = [

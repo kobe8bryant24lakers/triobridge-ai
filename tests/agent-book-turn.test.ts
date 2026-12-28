@@ -238,6 +238,17 @@ describe('changes to the workbook', () => {
     expect(notes()).toEqual(['1 change couldn’t be made and was left out.']);
   });
 
+  it('are examples where only the person knows the numbers, and that is said once', async () => {
+    const budget = { op: 'sheet', name: 'Plan', headers: ['Item', 'Plan'], rows: [['Rent', 1450]] };
+    const said = async (say: string, words = 'Build a budget') =>
+      (await run(words, [{ say, changes: [budget] }])).notes();
+    expect(await said('Here is a budget.')).toEqual([
+      'The numbers on the new sheet are examples. Replace them with your own.',
+    ]);
+    expect(await said('Here is a budget with sample amounts.')).toEqual([]);
+    expect(await said('Here is a budget.', 'Build a budget, the rent is 1,450')).toEqual([]);
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },

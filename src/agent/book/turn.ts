@@ -25,7 +25,7 @@ import {
   type BookChange,
   type Resolved,
 } from './changes';
-import { unfounded, unheardNumbers } from './figures';
+import { hasExamples, unfounded, unheardNumbers } from './figures';
 import { lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
@@ -187,6 +187,9 @@ function completed(next: unknown[], before?: Attempt): unknown[] {
 /** Words that ask for something to go, or that say it is too much. */
 const GONE =
   /删|去掉|去除|去重|移除|拿掉|撤掉|不要|不需要|清除|清理|整理|清洗|剔除|多余|重复|空行|空白行|只留|只保留|合并|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|duplicates?|dedup\w*|clean|tidy|empty rows?|blank rows?|keep only|only keep)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
+/** Words that say of numbers that they stand for others. */
+const EXAMPLES =
+  /示例|样例|举例|例子|占位|假设|\b(?:example|sample|placeholder|illustrative|made.up|assum\w+)/i;
 /** Words that want what formulas give instead of them. */
 const AS_VALUES =
   /[转变换改][成为换]?(?:固定|静态)?(?:数值|值|常量)|只[留保][留存]?(?:数值|结果|值)|去掉公式|不要公式|(?:粘贴|贴)[^，。]{0,3}值|\b(?:plain|static|fixed|hard.?coded) (?:values?|numbers?)\b|\b(?:as|into|to|only) values?\b|\bvalues only\b|\bhard.?code\b/i;
@@ -776,6 +779,14 @@ export class BookTurn {
       });
     const unknown = asked ? [] : this.fromNowhere(changes);
     if (unknown.length) notes.push(() => pleaseCheck(unknown));
+    const { sources } = this;
+    if (sources && hasExamples(changes, sources, this.read!) && !EXAMPLES.test(this.state.say))
+      notes.push(() =>
+        t(
+          '新工作表里的数字是示例，请换成你自己的。',
+          'The numbers on the new sheet are examples. Replace them with your own.',
+        ),
+      );
     if (notes.length) this.note(...notes);
   }
 
