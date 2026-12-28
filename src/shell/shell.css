@@ -229,8 +229,75 @@
 .settings-about h2 {
   margin: 0 0 4px;
 }
-.settings-about p {
+.settings-about > .ui-message-bar {
+  margin-top: 12px;
+}
+.settings-about__version {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.settings-about__version p {
   margin: 0;
   color: var(--muted);
   font-size: 13px;
+}
+.settings-about__version .ui-button {
+  flex: none;
+}
+.settings-about .checkbox-label {
+  margin-top: 14px;
+  font-size: 13px;
+  font-weight: 400;
+}
+/* Lined up with the words of the choice it explains. */
+.settings-about > .field-help {
+  margin: 2px 0 0 25px;
+}
+
+/* A newer version: src/shell/UpdateNotice.tsx. */
+/* It has something to read and to click, so it lines up with the column below. */
+.app-messages > .update-notice {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 760px;
+  justify-self: center;
+}
+.update-notice p {
+  margin: 4px 0 0;
+}
+.update-notice .update-notice__after {
+  color: var(--muted);
+}
+.update-notice__actions {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0 2px;
+}
+.update-notice__progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.update-notice__progress progress {
+  flex: 1;
+  height: 4px;
+  overflow: hidden;
+  appearance: none;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: var(--surface-strong);
+}
+.update-notice__progress progress::-webkit-progress-bar {
+  background: transparent;
+}
+.update-notice__progress progress::-webkit-progress-value {
+  border-radius: var(--radius-small);
+  background: var(--brand);
+  transition: inline-size var(--motion);
 }

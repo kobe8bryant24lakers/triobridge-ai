@@ -2,7 +2,9 @@ import { execFile } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { version } from './version.mjs';
 import { createSharedModelStore } from './shared/shared-model-store.mjs';
+import { installedUpdates } from './shared/update-installer.mjs';
 import { formerStorage, restoring } from './former-storage.mjs';
 import { modelAction } from './models.mjs';
 import { runOffice } from './office-session.mjs';
@@ -21,6 +23,7 @@ await servePane({
     process.platform === 'darwin'
       ? (file) => promisify(execFile)('/usr/bin/open', ['-b', 'com.microsoft.Powerpoint', file])
       : undefined,
+  updates: (restart) => installedUpdates({ version, where: 'window', restart }),
   start: async () => ({
     english: (await store.state().catch(() => undefined))?.uiLanguage === 'en',
     script: restoring(await formerStorage()),

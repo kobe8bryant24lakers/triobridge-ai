@@ -29,6 +29,10 @@ export async function packagedWindows({ unpacked, work, home }) {
       .split('\n')
       .filter((line) => line.startsWith(node)).length;
   const open = async (host, HOME = home) => {
+    // It has nothing to look for on the network.
+    const updates = join(HOME, 'Library/Application Support/TrioBridge AI/updates');
+    await mkdir(updates, { recursive: true });
+    await writeFile(join(updates, 'updates.json'), '{"daily":false}');
     const before = await workers();
     const window = await openWindow(program, app, host, { ...process.env, HOME });
     return {

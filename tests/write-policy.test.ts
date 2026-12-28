@@ -43,6 +43,7 @@ describe('the standalone Excel bridge marks a formula target that holds somethin
       host: 'excel',
       model: vi.fn(),
       cancel: vi.fn(),
+      app: vi.fn(),
       office: vi.fn(async () => ({
         ok: true,
         value: { token: 't', label: 'Excel · Sheet1!$E$2', text, writable: true },

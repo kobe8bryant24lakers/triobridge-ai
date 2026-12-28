@@ -13,7 +13,12 @@ const fields = {
   complete: ['profileId', 'profileRevision', 'messages', 'purpose'],
 };
 
-export function createSharedModelMiddleware({ store, allowedOrigin, authToken }) {
+const LOCAL_CALL = /^\/local-(models|app)\/(.*)$/s;
+/** Whether the page asks this computer's own service for something. */
+export const isLocalCall = (url) => LOCAL_CALL.test(url ?? '');
+
+/** Models at /local-models/ and, in an installed copy, its `updates` at /local-app/. */
+export function createSharedModelMiddleware({ store, allowedOrigin, authToken, updates }) {
   const origin = new URL(allowedOrigin);
   if (
     origin.protocol !== 'https:' ||
@@ -24,7 +29,8 @@ export function createSharedModelMiddleware({ store, allowedOrigin, authToken })
   if (typeof authToken !== 'string' || !/^[a-f0-9]{64}$/.test(authToken))
     throw new Error('Shared models require a per-install local capability.');
   return async (req, res, next) => {
-    if (!req.url?.startsWith('/local-models/')) return next();
+    const [, area, action] = LOCAL_CALL.exec(req.url ?? '') ?? [];
+    if (!area || (area === 'app' && !updates)) return next();
     const send = (status, value, requestId) => {
       if (res.destroyed) return;
       res.statusCode = status;
@@ -41,8 +47,8 @@ export function createSharedModelMiddleware({ store, allowedOrigin, authToken })
       return error(401, 'local_auth', '此加载项尚未连接本机共享服务，请使用本机安装入口重新打开。');
     if (req.method !== 'POST' || !req.headers['content-type']?.startsWith('application/json'))
       return error(405, 'method', '共享模型仅接受 JSON POST。');
-    const action = req.url.slice('/local-models/'.length);
-    if (!Object.hasOwn(fields, action)) return error(404, 'path', '共享模型接口不存在。');
+    if (area === 'models' && !Object.hasOwn(fields, action))
+      return error(404, 'path', '共享模型接口不存在。');
     const controller = new AbortController();
     const disconnect = () => {
       if (!res.writableEnded) controller.abort();
@@ -62,6 +68,11 @@ export function createSharedModelMiddleware({ store, allowedOrigin, authToken })
       } catch {
         return error(400, 'request', '请求需要有效的 JSON。');
       }
+      if (area === 'app')
+        return await updates(action, input).then(
+          (state) => send(200, state),
+          (failure) => error(400, 'request', failure.message),
+        );
       if (
         !input ||
         typeof input !== 'object' ||

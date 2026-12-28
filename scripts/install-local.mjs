@@ -239,13 +239,25 @@ async function withInstallationLock(root, operation) {
   }
 }
 
-async function install(root, driver) {
+/** Whether Office already has this manifest: nothing in it but the version number is new. */
+export async function sameManifest(path, manifest) {
+  const plain = (text) => text.replace(/<Version>[^<]*<\/Version>/, '');
+  try {
+    return plain(await readFile(path, 'utf8')) === plain(manifest);
+  } catch (error) {
+    if (error.code === 'ENOENT') return false;
+    throw error;
+  }
+}
+
+/** With `update`, for the app itself while Office is open: it asks the person for nothing. */
+async function install(root, driver, update = false) {
   console.log('1/5 正在校验安装包及自带运行环境…');
   const metadata = await verifyPackage(packageRoot);
   const previous = await readInstallation(root);
-  if (process.platform === 'darwin')
+  if (process.platform === 'darwin' && !update)
     console.log('首次访问 Office 目录时，请留意并处理 macOS 的数据访问提示。');
-  await driver.preflight();
+  await driver.preflight(update ? 'update' : 'install');
   if (!previous.active && (await portOpen()))
     throw new Error(
       '3000 端口已被使用。请关闭此前手动启动的 TrioBridge 服务或其他占用程序，然后重新双击 Install。',
@@ -264,7 +276,8 @@ async function install(root, driver) {
   const certificate = join(root, 'certificates');
   const hadCertificate = await exists(certificate);
   const identity = hadCertificate ? await certificateIdentity(certificate, previous.id) : undefined;
-  const renew = !identity || identity.expiresAt < Date.now() + 30 * 24 * 60 * 60 * 1000;
+  const daysLeft = ((identity?.expiresAt ?? 0) - Date.now()) / (24 * 60 * 60 * 1000);
+  let renew = daysLeft < 30;
   const journal = {
     id: previous.id,
     previous: previous.active,
@@ -277,9 +290,16 @@ async function install(root, driver) {
     console.log('2/5 正在配置本机 HTTPS；首次安装请批准系统证书信任提示…');
     if (renew) {
       const next = join(root, journal.nextCertificate);
-      await driver.generateCertificate(next, previous.id);
-      await driver.trustCertificate(next, previous.id);
-    } else await driver.trustCertificate(certificate, previous.id);
+      try {
+        await driver.generateCertificate(next, previous.id);
+        await driver.trustCertificate(next, previous.id);
+      } catch (error) {
+        // An update goes on with the one there is, unless that is about to run out.
+        if (!update || daysLeft < 7) throw error;
+        await rm(next, { recursive: true, force: true });
+        renew = false;
+      }
+    } else if (!update) await driver.trustCertificate(certificate, previous.id);
     console.log('3/5 正在启动随登录运行的本机服务…');
     const nextState = { ...previous, active };
     const capability = await startAndVerify(root, driver, nextState, metadata.version, async () => {
@@ -296,8 +316,17 @@ async function install(root, driver) {
       capability,
     );
     const manifestPath = join(directory, 'manifest/triobridge-ai.xml');
-    await writePrivateLocalManifest(manifestPath, manifest);
-    await driver.installManifest(manifestPath);
+    if (!update || !(await sameManifest(manifestPath, manifest))) {
+      await writePrivateLocalManifest(manifestPath, manifest);
+      try {
+        await driver.installManifest(manifestPath);
+      } catch (error) {
+        if (!update) throw error;
+        // Office keeps the button it has, which opens the new version too.
+        await rm(manifestPath, { force: true });
+        console.warn('Office 中的按钮未更新，不影响使用。');
+      }
+    }
     await driver.registerUninstaller();
     console.log('5/5 本机共享服务与配置接口均已通过启动检查。');
     // Commit before optional cleanup: a cleanup failure must not roll back a working upgrade.
@@ -342,8 +371,8 @@ async function install(root, driver) {
 }
 
 export async function runInstaller(action, { driver: injectedDriver } = {}) {
-  if (!['install', 'remove', 'restart'].includes(action))
-    throw new Error('支持 install、remove 或 restart。');
+  if (!['install', 'remove', 'restart', 'update'].includes(action))
+    throw new Error('支持 install、remove、restart 或 update。');
   const root = installedRoot();
   if (action === 'install') await initializeInstallation(root);
   else if (!(await exists(root))) {
@@ -354,6 +383,11 @@ export async function runInstaller(action, { driver: injectedDriver } = {}) {
   await withInstallationLock(root, async () => {
     await recoverInstallation(root, driver);
     if (action === 'install') return install(root, driver);
+    if (action === 'update') {
+      if ((await readInstallation(root)).active) return install(root, driver, true);
+      console.log('未启用内嵌窗格，无需更新。');
+      return;
+    }
     await driver.preflight(action);
     const state = await readInstallation(root);
     if (action === 'restart') {

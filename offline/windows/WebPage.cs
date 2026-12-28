@@ -318,7 +318,8 @@ public abstract class WebPage : UserControl
     host: '" + hostName + @"',
     model: (requestId, action, payload) => invoke('model', {requestId, action, payload}),
     cancel: requestId => { if (!disconnected) channel.postMessage({method: 'cancel', requestId}); },
-    office: (action, data) => invoke('office', {action, data})
+    office: (action, data) => invoke('office', {action, data}),
+    app: (action, data) => invoke('app', {action, data})
   }), writable: false, configurable: false});
 })();";
     }
@@ -347,6 +348,8 @@ public abstract class WebPage : UserControl
             return Guid.TryParse(requestId, out guid) && Field(message, "payload") != null &&
                    (action == "state" || action == "language" || action == "complete" || action == "activate" ||
                     action == "delete" || action == "import" || action == "upsert");
+        if (method == "app")
+            return action == "state" || action == "check" || action == "daily" || action == "install";
         return method == "office" &&
                (action == "release" || action == "selection" || action == "target" ||
                 action == "presentation" || action == "presentationDetails" ||

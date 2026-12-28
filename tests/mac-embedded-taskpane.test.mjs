@@ -74,6 +74,13 @@ test(
       );
       assert.deepEqual(await readdir(scratch), []);
     }
+    // An update runs the same command (offline/mac/update.sh).
+    const [enable] = Object.keys(EMBEDDED_COMMANDS);
+    const { stdout: updating } = await execute('/bin/bash', [join(directory, enable), '--update'], {
+      env,
+    });
+    assert.match(updating, /install-local\.mjs\nupdate\n$/);
+    assert.doesNotMatch(updating, /即将/);
     // A download that broke off, and a command taken out of the ZIP on its own, say so.
     const [first] = Object.keys(EMBEDDED_COMMANDS);
     const failsWith = (words) =>
@@ -101,6 +108,53 @@ test('standalone installation stays certificate-free and the optional component 
     /先运行 Disable-Embedded-Taskpane\.command，再运行 Uninstall\.command/,
   );
 });
+
+test(
+  'an update installs the part it was asked for from, then the other one, and cleans up',
+  { skip: process.platform === 'win32' },
+  async (t) => {
+    const home = await temporary(t);
+    const calls = join(home, 'calls');
+    const update = async (where, { pane = true, window = true, fails = '' } = {}) => {
+      const folder = join(home, 'unpacked');
+      const bundle = join(folder, 'bundle');
+      await mkdir(bundle, { recursive: true });
+      await copyFile(join(repository, 'offline/mac/update.sh'), join(bundle, 'update.sh'));
+      for (const command of ['Install.command', 'Enable-Embedded-Taskpane.command'])
+        await writeFile(
+          join(bundle, command),
+          `echo "${command} $*" >> "${calls}"\n[ "${command}" != "$FAILS" ] || exit 5\n`,
+        );
+      const local = join(home, 'Library/Application Support/TrioBridge AI/local-app');
+      await rm(local, { recursive: true, force: true });
+      await rm(join(home, 'Applications'), { recursive: true, force: true });
+      if (pane) {
+        await mkdir(local, { recursive: true });
+        await writeFile(join(local, 'installation.json'), '{}');
+      }
+      if (window) await mkdir(join(home, 'Applications/TrioBridge AI.app'), { recursive: true });
+      await writeFile(calls, '');
+      const { code = 0 } = await execute('/bin/bash', [join(bundle, 'update.sh'), where, folder], {
+        cwd: '/',
+        env: { PATH: process.env.PATH, HOME: home, FAILS: fails },
+      }).catch((error) => error);
+      assert.equal((await readdir(home)).includes('unpacked'), false);
+      return [code, ...(await readFile(calls, 'utf8')).trim().split('\n')];
+    };
+    const [WINDOW, PANE] = [
+      'Install.command --update',
+      'Enable-Embedded-Taskpane.command --update',
+    ];
+    assert.deepEqual(await update('window'), [0, WINDOW, PANE]);
+    assert.deepEqual(await update('window', { pane: false }), [0, WINDOW]);
+    assert.deepEqual(await update('window', { fails: 'Install.command' }), [5, WINDOW]);
+    // The other part offers the update itself the next time it is opened.
+    const [enable] = Object.keys(EMBEDDED_COMMANDS);
+    assert.deepEqual(await update('window', { fails: enable }), [0, WINDOW, PANE]);
+    assert.deepEqual(await update('pane', { window: false }), [0, PANE]);
+    assert.deepEqual(await update('pane', { fails: enable }), [5, PANE]);
+  },
+);
 
 test(
   'Mac desktop ZIP component contains the current taskpane, verified runtime and shared credential implementation',

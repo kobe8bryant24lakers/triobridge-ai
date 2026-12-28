@@ -39,6 +39,8 @@ if ($Verify) {
     & $Node offline/verify-install.mjs
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     & $Node offline/verify-ui.mjs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    & $Node offline/verify-update.mjs
     exit $LASTEXITCODE
 }
 

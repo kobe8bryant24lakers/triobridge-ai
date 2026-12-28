@@ -5,12 +5,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalS
 import { MessageBar } from './ui/MessageBar';
 import { AppHeader, type Page } from './shell/AppHeader';
 import { useWideLayout } from './shell/useWideLayout';
+import { updateNotice } from './shell/UpdateNotice';
+import { useUpdates } from './shell/useUpdates';
 import { ModelSettings } from './components/ModelSettings';
+import { AboutSection } from './components/settings/AboutSection';
 import type { SettingsFix } from './components/settings/ConnectionForm';
 import { Assistant } from './components/assistant/Assistant';
 import { WordTextPreview } from './components/WordTextPreview';
 import { HOST_NAMES } from './core/tasks';
-import { APP_VERSION } from './core/version';
 import { createProfileController, type LocalProfileState } from './core/profile-store';
 import type { HostBridge, HostKind } from './core/types';
 import { createDemoBridge } from './office/demo';
@@ -43,6 +45,7 @@ export default function App({ officeBridge }: Props) {
     return () => profileController.stop();
   }, [profileController]);
   const [busy, setBusy] = useState(false);
+  const updates = useUpdates();
   const [demoDocument, setDemoDocument] = useState('');
   const [demoScenario, setDemoScenario] = useState<DemoScenario>('basic');
   const bridge = useMemo(
@@ -128,6 +131,8 @@ export default function App({ officeBridge }: Props) {
       )}
     </details>
   );
+  // Settings says the same under About.
+  const notice = updates && page !== 'settings' && updateNotice(updates, { busy });
   // The work page: the assistant, for every app.
   const workProps = {
     bridge,
@@ -160,7 +165,7 @@ export default function App({ officeBridge }: Props) {
         startRef={setStartSlot}
         endRef={setEndSlot}
       />
-      {(languageSaveFailed || profiles.warning) && (
+      {(languageSaveFailed || profiles.warning || notice) && (
         <div className="app-messages">
           {languageSaveFailed && (
             <MessageBar intent="warning">
@@ -173,6 +178,7 @@ export default function App({ officeBridge }: Props) {
           {profiles.warning && (
             <MessageBar intent="error">{uiMessage(profiles.warning)}</MessageBar>
           )}
+          {notice}
         </div>
       )}
       <main id="main" className="main-content" data-page={page}>
@@ -185,10 +191,7 @@ export default function App({ officeBridge }: Props) {
               fix={fix}
               onConnected={backConnected}
             />
-            <section className="settings-section settings-about" aria-labelledby="about-title">
-              <h2 id="about-title">{t('关于', 'About')}</h2>
-              <p>TrioBridge AI {APP_VERSION}</p>
-            </section>
+            <AboutSection updates={updates} busy={busy} />
           </>
         ) : page === 'help' ? (
           <GuidePage />

@@ -5,8 +5,19 @@ import { createOfficeSession } from './office-session.mjs';
 // The installed Office control, or the separate window, owns both ends of this worker's
 // redirected stdio. Each has a dedicated process, cancellation registry and write-target ledger.
 // A pane is inside Office and does what `native` stands for itself; for a window, `native` is the
-// helper that reaches Office from outside, and `start` says how the window should open.
-export async function servePane({ host, root, input, output, model, native, openDeck, start }) {
+// helper that reaches Office from outside, and `start` says how the window should open. `updates`
+// answers what the page asks about newer versions; it gets a way to start the window again.
+export async function servePane({
+  host,
+  root,
+  input,
+  output,
+  model,
+  native,
+  openDeck,
+  start,
+  updates,
+}) {
   if (!['word', 'excel', 'powerpoint'].includes(host)) throw Error('无效的 Office 应用。');
   const lines = createInterface({ input, crlfDelay: Infinity, terminal: false });
   const calls = new Map();
@@ -29,8 +40,10 @@ export async function servePane({ host, root, input, output, model, native, open
     saveDeck: () => callHost('saveDeck'),
     openDeck,
   });
+  const update = updates?.(() => callHost('restart'));
   async function dispatch(msg) {
     if (msg.method === 'office') return office.invoke(msg.action, msg.data);
+    if (msg.method === 'app' && update) return update(msg.action, msg.data);
     if (msg.method === 'start' && start) return start();
     if (msg.method !== 'model' || typeof msg.requestId !== 'string')
       throw Error('未知的侧边栏请求。');

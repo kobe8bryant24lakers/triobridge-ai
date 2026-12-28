@@ -1,12 +1,13 @@
 import AppKit
 
 Workbench.prepare()
-let host = Workbench.host(in: CommandLine.arguments)
+let hosts = Workbench.hosts(in: CommandLine.arguments)
 guard Handover.isFirst() else {
-    Handover.passOn(host)
+    if hosts.isEmpty { Handover.passOn(nil) }
+    hosts.forEach { Handover.passOn($0) }
     exit(0)
 }
 let application = NSApplication.shared
-let workbench = Workbench(package: Package(app: Bundle.main.bundleURL), first: host)
+let workbench = Workbench(package: Package(app: Bundle.main.bundleURL), first: hosts)
 application.delegate = workbench
 application.run()

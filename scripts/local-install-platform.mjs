@@ -116,6 +116,8 @@ export function platformDriver(root, platform = process.platform) {
       if (platform === 'win32')
         return native('Preflight', { RequireClosedOffice: action === 'restart' ? '0' : '1' });
       await checkPlist();
+      // Only these two write there, and macOS asks the person before anything looks inside.
+      if (!['install', 'remove'].includes(action)) return;
       for (const app of ['Word', 'Excel', 'Powerpoint'])
         await preflightLocalManifest(
           join(
@@ -221,7 +223,9 @@ export function platformDriver(root, platform = process.platform) {
           keychain,
         ]);
       } catch (error) {
-        if (!String(error.stderr).includes('could not be found')) throw error;
+        // It isn't in the keychain any more, or never was.
+        if (!/could not be found|Unable to delete certificate matching/.test(error.stderr))
+          throw error;
       }
     },
     async stop() {

@@ -58,6 +58,9 @@ internal static class TaskPaneTests
         Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:2\",\"method\":\"office\",\"action\":\"write\",\"data\":{}}")), "Office write rejected.");
         Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:3\",\"method\":\"office\",\"action\":\"presentationDetails\",\"data\":{}}")), "Reading the tables of selected slides rejected.");
         Check(!TaskPane.ValidRequest(Message("{\"id\":\"pane:2\",\"method\":\"native\",\"action\":\"write\"}")), "Direct native web access accepted.");
+        foreach (string action in new[] { "state", "check", "daily", "install" })
+            Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:4\",\"method\":\"app\",\"action\":\"" + action + "\",\"data\":{}}")), "Update request rejected: " + action);
+        Check(!TaskPane.ValidRequest(Message("{\"id\":\"pane:4\",\"method\":\"app\",\"action\":\"apply\"}")), "Unknown update request accepted.");
         Check(TaskPane.ValidRequest(Message("{\"method\":\"cancel\",\"requestId\":\"11111111-1111-4111-8111-111111111111\"}")), "Cancellation rejected.");
         Console.WriteLine("Windows task pane policies passed.");
     }

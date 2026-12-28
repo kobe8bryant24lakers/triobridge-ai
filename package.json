@@ -29,8 +29,8 @@
     "sideload:mac:remove": "node scripts/sideload.mjs remove",
     "manifest:local": "node scripts/export-local-manifest.mjs",
     "check": "npm run typecheck && npm test && npm run build",
-    "format": "prettier --write src tests scripts vite.config.ts playwright*.config.ts tsconfig.json package.json",
-    "format:check": "prettier --check src tests scripts vite.config.ts playwright*.config.ts tsconfig.json package.json",
+    "format": "prettier --write src tests scripts tools vite.config.ts playwright*.config.ts tsconfig.json package.json",
+    "format:check": "prettier --check src tests scripts tools vite.config.ts playwright*.config.ts tsconfig.json package.json",
     "build:local": "npm run build && node scripts/build-local-installers.mjs",
     "build:installer": "node offline/build.mjs",
     "verify:installer": "node offline/verify-install.mjs"

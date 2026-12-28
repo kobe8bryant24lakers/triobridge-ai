@@ -393,6 +393,10 @@ PowerPoint's full tools are a page inside the pane, opened from + › 更多工�
 
 **Empty states** are one sentence with the next action, such as 页面工具's 读取页面后，填写编辑要求并生成修改方案。
 
+### A newer version
+
+A message bar above the work page says that there is a newer version, in at most four short parts: its number beside the one in use, what is new, what becomes of the conversation, and 更新 with 以后再说 (a week, or until the next version). It lines up with the column, up to 760px wide. The same bar then follows the update: a 4px `brand` bar on `surface-strong` with the megabytes at its end, 正在安装, and on Windows what to close. What went wrong is an error bar with 重试. After an update one `brand-tint` bar says so, once. Settings has all of it under 关于, with 检查更新 and the choice to stop looking once a day, so nothing is ever only in a bar that was dismissed.
+
 ### Cards / Containers
 
 The page itself has no card. On its ground sit the starters, the live result, the request box and the panels above it, the settings and guide sections and the open tool, each a `bg` card with a hairline and 10px corners. Finished results and earlier answers keep the hairline and lose the fill. Nothing inside a card gets a frame of its own unless it is a control, a picture or a table; the formula bar is a control.

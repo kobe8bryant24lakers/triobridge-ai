@@ -143,6 +143,8 @@ jobs:
         run: npm run verify:installer
       - if: runner.os != 'Windows'
         run: node offline/verify-ui.mjs
+      - if: runner.os != 'Windows'
+        run: node offline/verify-update.mjs
       - name: Keep pictures of the packaged windows
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

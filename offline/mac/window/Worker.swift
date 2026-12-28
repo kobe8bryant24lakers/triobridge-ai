@@ -29,6 +29,8 @@ final class Worker {
     private var last = 0
     /// Asks where to save a deck; nil when the person cancels.
     var saveDeck: (@escaping (String?) -> Void) -> Void = { $0(nil) }
+    /// A newer version has taken this one's place on the disk.
+    var restart: () -> Void = {}
 
     var isBusy: Bool { waiting.count >= 32 }
 
@@ -119,11 +121,17 @@ final class Worker {
         if let id = message["id"] as? Int {
             waiting.removeValue(forKey: id)?(line, message)
         } else if let call = message["call"] as? String {
-            guard message["op"] as? String == "saveDeck" else { return }
-            saveDeck { [weak self] path in
-                let answer: [String: Any] = ["reply": call, "ok": true, "value": path ?? NSNull()]
-                guard let data = try? JSONSerialization.data(withJSONObject: answer) else { return }
+            let answer: (String?) -> Void = { [weak self] value in
+                let reply: [String: Any] = ["reply": call, "ok": true, "value": value ?? NSNull()]
+                guard let data = try? JSONSerialization.data(withJSONObject: reply) else { return }
                 self?.write(String(decoding: data, as: UTF8.self))
+            }
+            switch message["op"] as? String {
+            case "saveDeck": saveDeck(answer)
+            case "restart":
+                answer(nil)
+                restart()
+            default: break
             }
         }
     }

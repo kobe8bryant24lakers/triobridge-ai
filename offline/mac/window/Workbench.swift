@@ -53,7 +53,7 @@ enum Handover {
 final class Workbench: NSObject, NSApplicationDelegate {
     static let hosts = ["word", "excel", "powerpoint"]
     private let package: Package
-    private let first: String?
+    private let first: [String]
     private var windows: [String: PageWindow] = [:]
     private var choosing = false
 
@@ -67,12 +67,12 @@ final class Workbench: NSObject, NSApplicationDelegate {
         for name in typing { UserDefaults.standard.register(defaults: ["WebAutomatic\(name)Enabled": false]) }
     }
 
-    /// The Office app named by a start's `--office=word`.
-    static func host(in arguments: [String]) -> String? {
-        hosts.first { arguments.contains("--office=" + $0) }
+    /// The Office apps named by a start's `--office=word`.
+    static func hosts(in arguments: [String]) -> [String] {
+        hosts.filter { arguments.contains("--office=" + $0) }
     }
 
-    init(package: Package, first: String?) {
+    init(package: Package, first: [String]) {
         self.package = package
         self.first = first
     }
@@ -80,7 +80,8 @@ final class Workbench: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         speak(english: false)
         Handover.listen { [weak self] in self?.open($0) }
-        open(first)
+        if first.isEmpty { open(nil) }
+        first.forEach { open($0) }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
@@ -100,6 +101,7 @@ final class Workbench: NSObject, NSApplicationDelegate {
             guard let page, !page.window.isVisible, !page.window.isMiniaturized else { return }
             page.bringForward()
         }
+        page.restart = { [weak self] in self?.restart() }
         page.closed = { [weak self] in
             self?.windows[host] = nil
             // A window that never came up doesn't count as the last one closed.
@@ -108,6 +110,28 @@ final class Workbench: NSObject, NSApplicationDelegate {
             }
         }
         page.open()
+    }
+
+    /// After an update: ends, and has the version that is on the disk now opened with the same
+    /// windows. What waits for the end gets a process group of its own from `set -m`, or it would
+    /// end with this program.
+    private func restart() {
+        let again = """
+            set -m
+            {
+              while /bin/kill -0 "$1"; do /bin/sleep 0.1; done
+              shift
+              for i in 1 2 3 4 5; do /usr/bin/open -n "$0" --args "$@" && break; /bin/sleep 1; done
+            } </dev/null >/dev/null 2>&1 &
+            """
+        let shell = Process()
+        shell.executableURL = URL(fileURLWithPath: "/bin/sh")
+        shell.arguments =
+            ["-c", again, Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+            + windows.keys.map { "--office=" + $0 }
+        try? shell.run()
+        shell.waitUntilExit()
+        NSApplication.shared.terminate(nil)
     }
 
     /// Started by itself, as from Finder, it asks which Office app it is for.

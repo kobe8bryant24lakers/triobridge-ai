@@ -27,11 +27,9 @@ async function freePort() {
   return port;
 }
 
-/** The Windows windows of offline/verify-ui.mjs, driven through WebView2's debugging port. */
-export async function packagedWindows({ unpacked, work, home }) {
-  const address = 'https://triobridge.local/offline.html';
-  const folder = join(unpacked, 'Workbench');
-  const executable = join(folder, 'TrioBridge AI.exe');
+const address = 'https://triobridge.local/offline.html';
+/** Opens `host`'s window of the program in `folder`, and drives it through WebView2's debugging port. */
+export async function openWindow(folder, host, webView, environment = process.env) {
   const workers = async () => {
     const { stdout } = await execute('powershell.exe', [
       '-NoProfile',
@@ -40,46 +38,60 @@ export async function packagedWindows({ unpacked, work, home }) {
     ]);
     return Number(stdout);
   };
+  const port = await freePort();
+  const env = {
+    ...environment,
+    WEBVIEW2_USER_DATA_FOLDER: webView,
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port,
+  };
+  const program = join(folder, 'TrioBridge AI.exe');
+  const child = spawn(program, ['--office=' + host], { env, stdio: 'ignore' });
+  let ended;
+  const exit = once(child, 'exit').then(([code]) => (ended = code));
+  const browser = await until(async () => {
+    assert.equal(ended, undefined, 'The window ended with ' + ended);
+    return chromium.connectOverCDP('http://127.0.0.1:' + port).catch(() => undefined);
+  }, `${host}'s web view`);
+  const pages = () =>
+    browser
+      .contexts()
+      .flatMap((context) => context.pages())
+      .filter((page) => page.url().split('#')[0] === address);
+  const page = await until(() => pages()[0], `${host}'s page`);
+  return {
+    env,
+    pages,
+    evaluate: (script) => page.evaluate(script),
+    picture: (path) => page.screenshot({ path, fullPage: true }),
+    close: async () => {
+      // As when the person closes them: Windows asks one window after the other to.
+      let code = 'still running';
+      for (let left = 20; left && code === 'still running'; left--) {
+        await execute('taskkill.exe', ['/PID', String(child.pid)]).catch(() => {});
+        code = await Promise.race([exit, pause(1000, 'still running')]);
+      }
+      await browser.close().catch(() => {});
+      if (code === 'still running') child.kill();
+      return code === 0 && until(async () => !(await workers()), 'the worker to end', 15);
+    },
+  };
+}
+
+/** The Windows windows of offline/verify-ui.mjs. */
+export async function packagedWindows({ unpacked, work, home }) {
+  const folder = join(unpacked, 'Workbench');
+  const executable = join(folder, 'TrioBridge AI.exe');
   const open = async (host, place = home) => {
-    const port = await freePort();
     const env = {
       ...process.env,
       LOCALAPPDATA: join(place, 'Local'),
       APPDATA: join(place, 'Roaming'),
-      WEBVIEW2_USER_DATA_FOLDER: join(place, 'WebView'),
-      WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=' + port,
     };
-    for (const data of [env.LOCALAPPDATA, env.APPDATA]) await mkdir(data, { recursive: true });
-    const child = spawn(executable, ['--office=' + host], { env, stdio: 'ignore' });
-    let ended;
-    const exit = once(child, 'exit').then(([code]) => (ended = code));
-    const browser = await until(async () => {
-      assert.equal(ended, undefined, 'The window ended with ' + ended);
-      return chromium.connectOverCDP('http://127.0.0.1:' + port).catch(() => undefined);
-    }, `${host}'s web view`);
-    const pages = () =>
-      browser
-        .contexts()
-        .flatMap((context) => context.pages())
-        .filter((page) => page.url().split('#')[0] === address);
-    const page = await until(() => pages()[0], `${host}'s page`);
-    return {
-      env,
-      pages,
-      evaluate: (script) => page.evaluate(script),
-      picture: (path) => page.screenshot({ path, fullPage: true }),
-      close: async () => {
-        // As when the person closes them: Windows asks one window after the other to.
-        let code = 'still running';
-        for (let left = 20; left && code === 'still running'; left--) {
-          await execute('taskkill.exe', ['/PID', String(child.pid)]).catch(() => {});
-          code = await Promise.race([exit, pause(1000, 'still running')]);
-        }
-        await browser.close().catch(() => {});
-        if (code === 'still running') child.kill();
-        return code === 0 && until(async () => !(await workers()), 'the worker to end', 15);
-      },
-    };
+    // It has nothing to look for on the network.
+    const updates = join(env.LOCALAPPDATA, 'TrioBridgeAI/updates');
+    for (const data of [updates, env.APPDATA]) await mkdir(data, { recursive: true });
+    await writeFile(join(updates, 'updates.json'), '{"daily":false}');
+    return openWindow(folder, host, join(place, 'WebView'), env);
   };
   return {
     address,
