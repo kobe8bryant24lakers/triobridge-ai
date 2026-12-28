@@ -285,6 +285,36 @@ describe('Auto-edit', () => {
     expect(within(latest()).queryByText(/这样会删掉/)).toBeNull();
   });
 
+  it('copies slides, puts texts on them and takes objects off, all the way to PowerPoint', async () => {
+    answer({ say: '复制好了。', changes: [{ op: 'duplicate', slide: 1, after: 'end' }] });
+    answer({
+      say: '页码加好了。',
+      changes: [{ op: 'text', slides: 'all', text: '{page}', place: 'bottom right' }],
+    });
+    answer({
+      say: '删掉了。',
+      changes: [{ op: 'remove', slide: 2, objects: ['body-1', 'photo'] }],
+    });
+    const { access } = renderPpt({ auto: true });
+    const slides = async () => (await access.read('all')).slides;
+    say('第 1 页复制一份放到最后');
+    await waitFor(async () => expect(await slides()).toHaveLength(4));
+    await idle();
+    say('每页右下角加上页码');
+    await waitFor(async () =>
+      expect((await slides()).map(({ shapes }) => shapes.slice(-1)[0].text)).toEqual([
+        '1',
+        '2',
+        '3',
+        '4',
+      ]),
+    );
+    expect(await within(latest()).findByText(/全部 4 页：加上文字“1”等/)).toBeInTheDocument();
+    await idle();
+    say('去掉第 2 页的第一个要点');
+    await waitFor(async () => expect((await slides())[1].shapes[1].text).toBe(''));
+  });
+
   it('asks first when it still isn’t what was asked for', async () => {
     const two = { say: '合成了一页。', changes: [title(1, '回顾与挑战')] };
     [two, { ...two, say: '已经合成一页。' }].forEach(answer);
