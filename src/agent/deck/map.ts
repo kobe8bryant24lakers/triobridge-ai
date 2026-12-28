@@ -1,5 +1,6 @@
 import { kindOf } from '../../presentation/redesign';
 import type {
+  DeckSlide,
   MaterialTable,
   PresentationAccess,
   PresentationSnapshot,
@@ -15,6 +16,8 @@ export interface KnownSlide {
   chart?: { type: string; unit?: string; rows: MaterialTable['rows'] };
   /** Its notes: they hold what the slide it was made from said besides. */
   notes?: string;
+  /** The slide as it was made, to make it again with another chart. */
+  slide?: DeckSlide;
 }
 /** How much of the notes of a slide the model sees. */
 const MOST_NOTES = 1500;

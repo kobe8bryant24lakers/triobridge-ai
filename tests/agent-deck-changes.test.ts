@@ -405,12 +405,62 @@ describe('slides', () => {
     ]);
   });
 
-  it('says how a chart is changed when that is tried in place', () => {
-    const chart = { ...growth.chart, type: 'line' };
-    const { refused } = resolve([
-      { op: 'set', slide: 2, object: '4', text: null, layout: 'chart', chart },
+  it('gives a chart it made another form, with all that is on the slide now', () => {
+    const from = readOf([
+      [
+        // The title was changed after the slide was made.
+        title('Revenue is up by half'),
+        shape('3', { text: '12%\nGrowth' }),
+        shape('4', { type: 'Chart', name: 'Chart 4' }),
+      ],
     ]);
-    expect(refused[0]).toContain('make slide 2 again with rebuild');
+    const made = {
+      title: 'Revenue',
+      layout: 'dashboard' as const,
+      metrics: [{ label: 'Growth', value: '12%', detail: '' }],
+      notes: 'Pause.',
+      sources: [],
+    };
+    const rows = [
+      ['', 'Revenue', 'Costs'],
+      ['Q1', 10, 7],
+      ['Q2', 15, 9],
+    ];
+    const chart = { type: 'column', unit: 'k€', rows };
+    const known = new Map([['s1', { layout: made.layout, chart, slide: made }]]);
+    for (const asked of [
+      { type: 'line' },
+      { chart: { type: 'Line chart' } },
+      { text: null, layout: 'chart', chartType: 'line' },
+    ]) {
+      const { changes, refused, saved } = resolve(
+        [{ op: 'set', slide: 1, object: '4', ...asked }],
+        { ...from, known },
+      );
+      expect([refused, saved]).toEqual([[], 0]);
+      const [{ made: again, slideIds }] = only('rebuild', changes);
+      expect(slideIds).toEqual(['s1']);
+      expect(again.slides[0]).toMatchObject({
+        title: 'Revenue is up by half',
+        layout: 'dashboard',
+        metrics: made.metrics,
+        notes: 'Pause.',
+        chart: { type: 'line', unit: 'k€' },
+      });
+      expect(again.context.materials.flatMap(({ tables }) => tables)[0].rows).toEqual(
+        rows.slice(1),
+      );
+    }
+    // A text beside it is still a text.
+    const text = { op: 'set', slide: 1, object: '3', type: 'text', size: 20 };
+    expect(resolve([text], { ...from, known }).changes.map(({ kind }) => kind)).toEqual(['edit']);
+    // With other words on it than it was made with, or a chart of somebody else, it has to be told.
+    const changed = structuredClone(from.snapshot);
+    changed.slides[0].shapes[1].text = 'About a tenth';
+    for (const other of [{ ...from, snapshot: changed, known }, from]) {
+      const { refused } = resolve([{ op: 'set', slide: 1, object: '4', type: 'line' }], other);
+      expect(refused[0]).toContain('make slide 1 again with rebuild');
+    }
   });
 
   it('replaces a chart it made itself, and no other', () => {

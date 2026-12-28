@@ -45,9 +45,10 @@ export interface ApplyOptions {
 }
 
 /** What a new slide shows that PowerPoint won't say of it later. */
-function whatIsOn({ layout, chart, notes }: DeckSlide, { materials }: MaterialContext): KnownSlide {
+function whatIsOn(slide: DeckSlide, { materials }: MaterialContext): KnownSlide {
+  const { layout, chart, notes } = slide;
   const table = materials.flatMap(({ tables }) => tables).find(({ id }) => id === chart?.tableId);
-  const own = { layout, ...(notes && { notes }) };
+  const own = { layout, slide, ...(notes && { notes }) };
   if (!chart || !table) return own;
   const columns = [chart.category, ...chart.series];
   const rows = [table.headers, ...table.rows].map((row) => columns.map((at) => row[at] ?? null));

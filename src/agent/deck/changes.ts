@@ -5,7 +5,7 @@ import { contrast, DEFAULT_THEME, readableOn } from '../../presentation/design-t
 import { shapeOf } from '../../presentation/apply-check';
 import { validateEdit } from '../../presentation/editing';
 import { parseFill } from '../../presentation/page-edits';
-import { contentsOf } from '../../presentation/redesign';
+import { contentsOf, kindOf } from '../../presentation/redesign';
 import { WIDE } from '../../presentation/render';
 import { joiningLook } from '../../presentation/slide-look';
 import { layoutSlide } from '../../presentation/slide-scene';
@@ -21,7 +21,7 @@ import type {
 } from '../../presentation/types';
 import { fitText } from './fit';
 import type { DeckRead } from './map';
-import { lostFigures } from './review';
+import { lostFigures, slideText } from './review';
 import { fieldsOf, saysNothing, settleSlide } from './settle';
 
 // What the model asks to have done to the deck, checked one by one against the slides as they
@@ -118,6 +118,7 @@ export interface Resolved {
   deck?: { pages: number; brief: string };
 }
 type Op = Record<string, unknown>;
+const CHARTS = /column|bar|line|pie|dou?gh?nut|ring|area/i;
 /** What objects get, by slide and object. */
 type Patches = Map<string, ShapePatch>;
 
@@ -339,7 +340,7 @@ export function resolveChanges(
     };
     if (Object.keys(patch).length > 2) return patch;
     throw new Error(
-      op.chart || op.table || op.layout
+      op.chart || op.table || op.layout || op.type || op.chartType
         ? `a chart, a table or a layout isn’t set on an object: make slide ${slide.index + 1} again with rebuild, with all that is on it`
         : 'it says nothing to set',
     );
@@ -351,6 +352,35 @@ export function resolveChanges(
     const order = [after(), ...slides.map((slide) => [slide, ...after(slide.id)])].flat();
     const found = order[Number(number) - 1];
     return copies.find((copy) => copy === found);
+  }
+  /**
+   * A slide that was made here with its chart in another form, or with another chart, and all else
+   * that is on it. Nothing when it isn't about a chart, or somebody has changed the words since.
+   */
+  function withChart(slide: SlideState, op: Op): Op | undefined {
+    const asked = fieldsOf(op.chart);
+    const made = read.known?.get(slide.id);
+    if (!made?.chart || !made.slide) return undefined;
+    const type = op.type ?? op.chartType ?? asked.type ?? (op.chart ? made.chart.type : '');
+    const named = String(op.object ?? '').replace(/^#/, '');
+    const shape = slide.shapes.find((one) => one.id === named);
+    if (!CHARTS.test(String(type)) || (shape && kindOf(shape) !== 'chart')) return undefined;
+    const there = slideText(slide);
+    const { layout, metrics, bullets, notes } = made.slide;
+    const said = [
+      ...(metrics ?? []).flatMap(({ label, value, detail }) => [label, value, detail]),
+      ...(bullets ?? []),
+    ];
+    if (!said.every((text) => there.includes(text))) return undefined;
+    const [[, ...names], ...rows] = made.chart.rows;
+    const chart = {
+      unit: made.chart.unit,
+      categories: rows.map(([name]) => name),
+      series: names.map((name, i) => ({ name, values: rows.map((row) => row[i + 1]) })),
+      ...asked,
+      type,
+    };
+    return { title: slide.title, layout, metrics, bullets, notes, chart };
   }
   /** Makes texts fit that would run out of their boxes. */
   function fit(on: Patches) {
@@ -479,8 +509,11 @@ export function resolveChanges(
   const ops: { [name: string]: ((op: Op) => void) | undefined } = {
     set(op) {
       const copy = copyAt(op.slide);
-      if (copy) edit(patchFor(copy.from, op), copy.on);
-      else edit(patchFor(slideAt(op.slide), op));
+      if (copy) return edit(patchFor(copy.from, op), copy.on);
+      const slide = slideAt(op.slide);
+      const again = withChart(slide, op);
+      if (again) ops.rebuild!({ slides: [slide.index + 1], as: [again] });
+      else edit(patchFor(slide, op));
     },
     style(op) {
       const looks = asked(op, LOOKS);
