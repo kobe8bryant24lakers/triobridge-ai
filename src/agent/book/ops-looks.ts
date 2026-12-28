@@ -1,5 +1,9 @@
+import type { Grid } from '../../workbook/grid';
+import { dateIn, shownAs } from '../../workbook/numbers';
+import type { BlockInfo } from '../../workbook/profile';
+import { columnNamed, readCondition, rowsWhere } from '../../workbook/query';
 import { addressOf, columnsOf, overlaps, rowsOf, type Area } from '../../workbook/refs';
-import type { Look, Rule, Step } from '../../workbook/types';
+import type { Filtered, Look, Rule, Step } from '../../workbook/types';
 import {
   areaIn,
   blockIn,
@@ -296,6 +300,48 @@ export function table(desk: Desk, op: Fields): Made {
   };
 }
 
+/** Conditions as a filter of Excel’s has them, column by column. */
+function filtersOf(where: unknown, block: BlockInfo, grid: Grid): Filtered[] {
+  const amount = (given: unknown) => {
+    const date = typeof given === 'string' ? dateIn(given) : undefined;
+    return String(date && 'value' in date ? date.value : given);
+  };
+  const found = new Map<number, Filtered>();
+  for (const one of [where].flat()) {
+    const { column: name, ...tests } = fieldsOf(one);
+    const own = block.columns.find(({ column }) => column === columnNamed(block, name))!;
+    const column = own.column - block.body.left;
+    const before = found.get(column);
+    const meets: string[] = [...(before?.meets ?? [])];
+    let { values } = before ?? {};
+    for (const [test, sign] of Object.entries({ above: '>', below: '<', from: '>=', to: '<=' }))
+      if (tests[test] !== undefined) meets.push(`${sign}${amount(tests[test])}`);
+    if (typeof tests.contains === 'string') meets.push(`=*${tests.contains}*`);
+    if (tests.not !== undefined && !Array.isArray(tests.not)) meets.push(`<>${amount(tests.not)}`);
+    if (tests.blank === false) meets.push('<>');
+    if (tests.blank === true) values = [''];
+    if (tests.is !== undefined && own.kind === 'date' && !Array.isArray(tests.is))
+      meets.push(`>=${amount(tests.is)}`, `<${Number(amount(tests.is)) + 1}`);
+    else if (tests.is !== undefined) {
+      // All the spellings that there are of it.
+      const [{ meets: like }] = readCondition({ column: name, is: tests.is }, block)!;
+      const texts = new Set<string>();
+      for (let row = block.body.top; row <= block.body.bottom; row++) {
+        const value = grid.value(row, own.column);
+        if (value === null || !like(value)) continue;
+        const shown =
+          typeof value === 'number' ? shownAs(value, grid.format(row, own.column)) : undefined;
+        texts.add(shown ?? String(value));
+      }
+      values = [...texts];
+    }
+    if (meets.length > 2 || (meets.length && values))
+      refuse('a filter can have two conditions a column, or values');
+    found.set(column, { column, ...(values && { values }), ...(meets.length > 0 && { meets }) });
+  }
+  return [...found.values()];
+}
+
 export function view(desk: Desk, op: Fields): Made {
   const { read } = desk;
   const sheet =
@@ -315,11 +361,19 @@ export function view(desk: Desk, op: Fields): Made {
           : { rows: count(own.rows), columns: count(own.columns) };
   }
   let filter: Area | null | undefined;
-  if (op.filter !== undefined) {
-    if (op.filter === false || op.filter === null) filter = null;
-    else {
-      const block = blockIn(desk, op.filter === true ? name : op.filter);
-      filter = { ...block.body, top: block.header ?? block.body.top };
+  let by: Filtered[] = [];
+  let rows: number | undefined;
+  const where = op.where ?? (typeof op.filter === 'object' && op.filter ? op.filter : undefined);
+  if (!where && (op.filter === false || op.filter === null)) filter = null;
+  else if (where || op.filter !== undefined) {
+    const table = typeof op.filter === 'string' ? op.filter : (op.table ?? op.range ?? name);
+    const block = blockIn(desk, table);
+    filter = { ...block.body, top: block.header ?? block.body.top };
+    if (where) {
+      const grid = read.grids.get(block.area.sheet)!;
+      rows = rowsWhere(grid, block, readCondition(where, block)).length;
+      if (!rows) refuse(`no row of ${addressOf(block.area)} is like that`);
+      by = filtersOf(where, block, grid);
     }
   }
   if (!frozen && filter === undefined) refuse('it needs freeze or filter');
@@ -328,10 +382,17 @@ export function view(desk: Desk, op: Fields): Made {
     sheet: name,
     ...(frozen && { frozen }),
     ...(filter !== undefined && { filter }),
+    ...(rows !== undefined && { rows, where: JSON.stringify(where) }),
     steps: [
       ...(frozen ? [{ do: 'freeze' as const, sheet: name, ...frozen }] : []),
       ...(filter !== undefined
-        ? [{ do: 'filter' as const, sheet: name, range: filter && addressOf(filter, false) }]
+        ? [
+            {
+              ...{ do: 'filter' as const, sheet: filter?.sheet ?? name },
+              range: filter && addressOf(filter, false),
+              ...(by.length > 0 && { by }),
+            },
+          ]
         : []),
     ],
   };

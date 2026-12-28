@@ -31,6 +31,7 @@ import {
 import { Draft } from './draft';
 import { around } from './formula';
 import { looksAround, set } from './ops-cells';
+import { chartNamed } from './ops-made';
 import { sheetNamed } from './read';
 
 const gridOf = ({ read }: Desk, sheet: string): Grid =>
@@ -168,6 +169,7 @@ export function remove(desk: Desk, op: Fields): Made {
     op.sheet !== undefined &&
     op.rows === undefined &&
     op.columns === undefined &&
+    op.chart === undefined &&
     op.where === undefined
   ) {
     const sheet =
@@ -175,6 +177,10 @@ export function remove(desk: Desk, op: Fields): Made {
     if (read.info.sheets.filter(({ hidden }) => !hidden).length < 2)
       refuse('a workbook has to keep a sheet');
     return { kind: 'drop', name: sheet.name, steps: [{ do: 'removeSheet', name: sheet.name }] };
+  }
+  if (op.chart !== undefined) {
+    const { sheet, name } = chartNamed(desk, op, op.chart);
+    return { kind: 'unchart', sheet, name, steps: [{ do: 'removeChart', sheet, name }] };
   }
   if (op.columns !== undefined) {
     const block =

@@ -92,6 +92,17 @@ export interface Rule {
   bold?: boolean;
 }
 
+/**
+ * The rows a filter leaves, by one column, which is counted from 0 in its range: those with one of
+ * these texts as they are shown (an empty one for empty cells), or that meet one or two conditions
+ * such as >=100 or =*late*.
+ */
+export interface Filtered {
+  column: number;
+  values?: string[];
+  meets?: string[];
+}
+
 /** What is written into a cell. Nothing (null) leaves it as it is, and '' empties it. */
 export type Entry = Cell;
 
@@ -117,12 +128,14 @@ export type Step =
   | { do: 'resizeTable'; sheet: string; name: string; range: string }
   | { do: 'addChart'; sheet: string; chart: ChartSpec }
   | { do: 'removeChart'; sheet: string; name: string }
+  /** Another kind or title for a chart that is there. */
+  | { do: 'changeChart'; sheet: string; name: string; type?: ChartType; title?: string }
   | { do: 'addRule'; sheet: string; range: string; rule: Rule }
   | { do: 'removeRule'; sheet: string; range: string; id: string }
   /** What a dropdown in the cells offers, or none. */
   | { do: 'options'; sheet: string; range: string; list: string[] | null }
   | { do: 'freeze'; sheet: string; rows: number; columns: number }
-  | { do: 'filter'; sheet: string; range: string | null }
+  | { do: 'filter'; sheet: string; range: string | null; by?: Filtered[] }
   | { do: 'select'; sheet: string; range: string };
 export type StepKind = Step['do'];
 
@@ -150,6 +163,8 @@ export interface Reply extends Partial<CellsRead> {
   list?: string[] | null;
   frozen?: { rows: number; columns: number };
   range?: string | null;
+  /** What a chart was before: no kind when it is one that can’t be made here. */
+  chart?: { type?: ChartType; title: string };
 }
 
 export interface WorkbookAccess {

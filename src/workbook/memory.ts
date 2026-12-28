@@ -28,6 +28,7 @@ import {
   type Cell,
   type ChartSpec,
   type Entry,
+  type Filtered,
   type Look,
   type LookKey,
   type Reply,
@@ -59,7 +60,7 @@ interface Sheet {
   locked?: boolean;
   pivots?: string[];
   frozen?: { rows: number; columns: number };
-  filter?: { range: string; hides: boolean };
+  filter?: { range: string; hides: boolean; by?: Filtered[] };
   /** The last row that was read, and the last one there is; what is between isn’t known. */
   known: number;
   rows?: number;
@@ -707,6 +708,14 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
           throw new Error(`There is no chart ${step.name}.`);
         sheet.charts = sheet.charts.filter(({ name }) => name !== step.name);
         return {};
+      case 'changeChart': {
+        const chart = sheet.charts.find(({ name }) => name === step.name);
+        if (!chart) throw new Error(`There is no chart ${step.name}.`);
+        const before = { type: chart.type, title: chart.title ?? '' };
+        if (step.type) chart.type = step.type;
+        if (step.title !== undefined) chart.title = step.title;
+        return { chart: before };
+      }
       case 'addRule': {
         const name = `rule-${++last}`;
         sheet.rules.push({ id: name, range: step.range, rule: step.rule });
@@ -729,7 +738,9 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
       }
       case 'filter': {
         const before = sheet.filter?.range ?? null;
-        sheet.filter = step.range ? { range: step.range, hides: false } : undefined;
+        sheet.filter = step.range
+          ? { range: step.range, hides: Boolean(step.by?.length), by: step.by }
+          : undefined;
         return { range: before };
       }
       case 'select':
@@ -787,7 +798,7 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
       charts: sheet.charts.map(({ name, title, type }) => ({ name, title, type })),
       ...(sheet.pivots?.length && { pivots: sheet.pivots }),
       ...(sheet.frozen && { frozen: sheet.frozen }),
-      ...(sheet.filter && { filter: sheet.filter }),
+      ...(sheet.filter && { filter: { range: sheet.filter.range, hides: sheet.filter.hides } }),
     };
   };
   const book: MemoryWorkbook = {

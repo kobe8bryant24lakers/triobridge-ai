@@ -33,6 +33,16 @@ import type {
   PresentationSnapshot,
   ShapePatch,
 } from '../../presentation/types';
+import {
+  correction,
+  misread,
+  TOO_LONG,
+  type PastTurn,
+  type Progress,
+} from '../shared/conversation';
+import { partsOf, tableParts, unknownFigures } from '../shared/figures';
+import { check, secondsSince } from '../shared/time';
+import { ASKS, DONE, YES } from '../shared/words';
 import { readAnswer, type Answer } from './answer';
 import type { Applied, DeckEditor } from './apply';
 import { asMaterial, buildDeck, isBlank, taskOf } from './builder';
@@ -48,28 +58,18 @@ import {
   type Resolved,
 } from './changes';
 import { completeSlides, deckListing, readDeck, type DeckRead } from './map';
-import {
-  correction,
-  deckMessages,
-  misread,
-  TOO_LONG,
-  type PastTurn,
-  type Progress,
-} from './prompt';
+import { deckMessages } from './prompt';
 import { isNumbering, numberOf, pageNumbers, repeatedKeys } from './repeated';
 import { fieldsOf } from './settle';
 import {
   afterChanges,
   isForeign,
   lostFigures,
-  partsOf,
   patchesOf,
   reviewDeck,
   slideText,
-  tableParts,
   tellIssue,
   unheardOf,
-  unknownFigures,
   type Issue,
 } from './review';
 
@@ -255,12 +255,6 @@ function completed(next: Resolved, before?: Attempt): Resolved {
 /** Words that ask for something made of what is there. */
 const FROM_HERE =
   /根据|基于|依据|按照|总结|概括|摘要|[一这]份内容|版本|员工版|客户版|\b(?:based on|from (?:this|the|these)|version|summar\w*|recap)\b/i;
-/** Words that say something was done. */
-const DONE =
-  /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
-/** Words that ask the person for something. */
-const ASKS =
-  /[?？]\s*$|请(?:先)?(?:提供|告诉|说明|给出|补充|确认)|\bplease (?:provide|tell|share|give|send|let me know|confirm)\b/i;
 /** Thoughts about an answer that went back, not about the deck. */
 const ABOUT_FORM =
   /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|style|replace|rebuild|add|duplicate|delete|move|background|deck|undo|op)['"’”`]|\b(?:set|style|replace|rebuild|duplicate) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|style|replace|rebuild|duplicate|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
@@ -308,9 +302,6 @@ const COPY =
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
 const NAMED =
   /第\s*[\d一二两三四五六七八九十]+(?:\s*页?\s*[、，,和与及到至–—~～-]\s*第?\s*[\d一二两三四五六七八九十]+)*\s*页/g;
-/** A request that agrees to what was said before it. */
-const YES =
-  /^\s*(?:是的?|对|好的?|行|可以|没问题|同意|按你说的|就这样|照做|yes|yep|sure|ok(?:ay)?|please do|go ahead|do (?:it|that)|sounds good)(?![\w])/i;
 
 /** The slides that words name, by number or by title. */
 const namedIn = (words: string, { slides }: PresentationSnapshot): number[] => [
@@ -1856,7 +1847,6 @@ function pleaseCheck(figures: string[]): string {
     `Please check: ${some}${more > 0 ? ` and ${more} more` : ''} ${figures.length > 1 ? 'are' : 'is'} in none of the slides, files and messages.`,
   );
 }
-const secondsSince = (started: number) => Math.max(1, Math.round((Date.now() - started) / 1000));
 const operationsOf = ({ changes }: Answer): unknown[] => (Array.isArray(changes) ? changes : []);
 /** Whether an answer meant to change something. */
 const asksForChanges = ({ changes, broken }: Answer) =>
@@ -1893,6 +1883,3 @@ const edited = (changes: DeckChange[]): string[] => [
     ),
   ),
 ];
-function check(signal: AbortSignal) {
-  if (signal.aborted) throw new DOMException('Stopped', 'AbortError');
-}

@@ -15,7 +15,7 @@ import {
   type Area,
   type Shift,
 } from '../../workbook/refs';
-import type { Cell, ChartSpec, Entry, Look, Rule, Step } from '../../workbook/types';
+import type { Cell, ChartSpec, ChartType, Entry, Look, Rule, Step } from '../../workbook/types';
 import { Draft } from './draft';
 import * as cells from './ops-cells';
 import * as looks from './ops-looks';
@@ -68,6 +68,9 @@ export type BookChange = {
         sheet: string;
         frozen?: { rows: number; columns: number };
         filter?: Area | null;
+        /** Which rows the filter leaves, for the model, and how many that are. */
+        where?: string;
+        rows?: number;
       }
     | {
         kind: 'summary';
@@ -79,6 +82,9 @@ export type BookChange = {
         groups: number;
       }
     | { kind: 'chart'; sheet: string; chart: ChartSpec }
+    /** Another kind or title for a chart that is there. */
+    | { kind: 'rechart'; sheet: string; name: string; type?: ChartType; title?: string }
+    | { kind: 'unchart'; sheet: string; name: string }
     | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
     | { kind: 'rename'; from: string; to: string }
     | { kind: 'drop'; name: string }
@@ -427,6 +433,8 @@ export function touched(change: BookChange): Area[] {
     case 'rename':
     case 'drop':
     case 'chart':
+    case 'rechart':
+    case 'unchart':
     case 'view':
       return [];
     default:

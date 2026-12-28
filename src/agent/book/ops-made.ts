@@ -447,11 +447,44 @@ const TYPES: Record<string, ChartType> = {
 const MOST_POINTS = 60;
 const MOST_SERIES = 12;
 
+const typeIn = (given: unknown): ChartType =>
+  TYPES[String(given).toLowerCase()] ??
+  refuse(`type can be ${[...new Set(Object.values(TYPES))].join(', ')}`);
+
+/** The chart that a name or a title means, on the sheet that is named or on any. */
+export function chartNamed({ read }: Desk, op: Fields, given: unknown) {
+  const { info } = read;
+  const plain = (text: unknown) =>
+    String(text ?? '')
+      .trim()
+      .toLowerCase();
+  const on = op.sheet === undefined ? undefined : sheetNamed(info, String(op.sheet))?.name;
+  const all = info.sheets
+    .filter(({ name }) => !on || name === on)
+    .flatMap((sheet) => sheet.charts.map((chart) => ({ ...chart, sheet: sheet.name })));
+  const own = all.filter((one) => [one.name, one.title].map(plain).includes(plain(given)));
+  const there = all.map(({ title, name }) => `“${title || name}”`).join(', ');
+  return (
+    own.find(({ sheet }) => sheet === info.active) ??
+    own[0] ??
+    refuse(
+      `there is no chart “${String(given)}”. ${there ? `There are ${there}` : 'There is none'}`,
+    )
+  );
+}
+
 export function chart(desk: Desk, op: Fields): Made {
-  const type =
-    TYPES[String(op.type ?? 'column').toLowerCase()] ??
-    refuse(`type can be ${[...new Set(Object.values(TYPES))].join(', ')}`);
   const given = op.data ?? op.range ?? op.table ?? op.from;
+  if (op.name !== undefined && given === undefined) {
+    // One that is there gets another kind or title.
+    const { sheet, name } = chartNamed(desk, op, op.name);
+    const type = op.type === undefined ? undefined : typeIn(op.type);
+    const title = typeof op.title === 'string' ? op.title.trim().slice(0, 120) : undefined;
+    if (!type && title === undefined) refuse('it needs another type or title for that chart');
+    const next = { sheet, name, ...(type && { type }), ...(title !== undefined && { title }) };
+    return { kind: 'rechart', ...next, steps: [{ do: 'changeChart', ...next }] };
+  }
+  const type = typeIn(op.type ?? 'column');
   const block = blockIn(desk, given);
   const { sheet } = block.area;
   // Of a part of a table only that part.

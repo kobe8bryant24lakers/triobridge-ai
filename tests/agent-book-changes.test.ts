@@ -691,3 +691,59 @@ describe('several changes in one answer', () => {
     expect(shown(book, 'A4:B4')).toEqual([['North', 99]]);
   });
 });
+
+describe('what is there already', () => {
+  it('can be a chart that gets another kind, or goes', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'chart', data: 'Sales', title: 'Units' }]);
+    const [{ name }] = book.info().sheets[0].charts;
+    const { changes } = await change(book, [{ op: 'chart', name: 'units', type: 'line' }]);
+    expect(changes).toMatchObject([{ kind: 'rechart', sheet: 'Sales', name, type: 'line' }]);
+    expect(book.info().sheets[0].charts).toMatchObject([{ title: 'Units', type: 'line' }]);
+    const { refused } = await asked(book, [{ op: 'chart', name: 'Costs', type: 'bar' }]);
+    expect(refused[0]).toContain('There are “Units”');
+    await change(book, [{ op: 'delete', chart: 'Units' }]);
+    expect(book.info().sheets[0].charts).toEqual([]);
+  });
+
+  it('can be shown in part, by what is in its columns', async () => {
+    const book = bookWith({
+      Orders: {
+        cells: [
+          ['Date', 'State', 'Amount'],
+          [46030, 'Paid', 1200],
+          [46060, ' paid', 80],
+          [46100, 'Open', 300],
+        ],
+        formats: { 'A2:A4': 'yyyy-mm-dd', 'C2:C4': '#,##0' },
+      },
+    });
+    const { changes } = await change(book, [
+      {
+        ...{ op: 'view', sheet: 'Orders' },
+        where: [
+          { column: 'State', is: 'Paid' },
+          { column: 'Date', from: '2026-01-01', to: '2026-01-31' },
+          { column: 'Amount', above: 100 },
+        ],
+      },
+    ]);
+    expect(changes[0]).toMatchObject({ kind: 'view', rows: 1 });
+    expect(book.sheets[0].filter).toMatchObject({
+      range: 'A1:C4',
+      by: [
+        { column: 1, values: ['Paid', ' paid'] },
+        { column: 0, meets: ['>=46023', '<=46053'] },
+        { column: 2, meets: ['>100'] },
+      ],
+    });
+    // Rows that a filter hides aren't sorted by Excel, so nothing is until it is off.
+    const { refused } = await asked(book, [{ op: 'sort', by: 'Amount' }]);
+    expect(refused[0]).toContain('Take it off first');
+    await change(book, [
+      { op: 'view', filter: false },
+      { op: 'format', range: 'A1:C1', bold: true },
+    ]);
+    expect(book.sheets[0].filter).toBeUndefined();
+  });
+});

@@ -273,6 +273,14 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
           alone(({ name }) => (name ? { do: 'removeChart', sheet: step.sheet, name } : undefined)),
         );
         break;
+      case 'changeChart':
+        // One whose kind can’t be made here can’t be had back either.
+        parts.push(
+          alone(({ chart }) =>
+            chart && (chart.type || !step.type) ? { ...step, ...chart } : undefined,
+          ),
+        );
+        break;
       case 'addRule': {
         const { sheet, range } = step;
         parts.push(

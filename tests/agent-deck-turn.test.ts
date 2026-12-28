@@ -3,7 +3,7 @@ import type { ChatMessage } from '../src/core/types';
 import { ModelError } from '../src/core/model-client';
 import { createDeckEditor } from '../src/agent/deck/apply';
 import { DeckTurn, type TurnState } from '../src/agent/deck/turn';
-import type { PastTurn } from '../src/agent/deck/prompt';
+import type { PastTurn } from '../src/agent/shared/conversation';
 import { setUiLanguage } from '../src/i18n';
 import { FixedSlideError } from '../src/presentation/editing';
 import { deckOf, shape, title } from './helpers/deck';
