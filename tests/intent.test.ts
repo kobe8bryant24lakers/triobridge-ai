@@ -10,6 +10,7 @@ import {
   redesignCount,
   slideCount,
   slideScope,
+  slidesNamed,
   slidesToRedesign,
   targetLanguage,
 } from '../src/core/intent';
@@ -180,6 +181,27 @@ describe('targetLanguage', () => {
   it('without a named language, turns Chinese into English and anything else into Chinese', () => {
     expect(targetLanguage('翻译一下', '本季度团队')).toBe('英语');
     expect(targetLanguage('translate', 'This quarter')).toBe('简体中文');
+  });
+});
+
+describe('slidesNamed', () => {
+  it('knows them by number', () => {
+    expect(slidesNamed('把第 5 到 8 页改得更精炼', 12)).toEqual([5, 6, 7, 8]);
+    expect(slidesNamed('shorten slides 2-4 and slide 9', 12)).toEqual([2, 3, 4, 9]);
+    expect(slidesNamed('第3页和第 7 页', 5)).toEqual([3]);
+    expect(slidesNamed('add 3 slides about 2026', 12)).toEqual([]);
+    expect(slidesNamed('第 2、3、5 页字大一点', 12)).toEqual([2, 3, 5]);
+    expect(slidesNamed('第 3 页第 2 段', 12)).toEqual([3]);
+  });
+
+  it('and in words', () => {
+    expect(slidesNamed('把第二页和第三页换个位置', 12)).toEqual([2, 3]);
+    expect(slidesNamed('第二到五页，还有第十二页', 12)).toEqual([2, 3, 4, 5, 12]);
+    expect(slidesNamed('最后一页加上电话', 9)).toEqual([9]);
+    expect(slidesNamed('倒数第二页太空', 9)).toEqual([8]);
+    expect(slidesNamed('the second slide and the last slide', 9)).toEqual([2, 9]);
+    expect(slidesNamed('在最后加一页', 9)).toEqual([]);
+    expect(slidesNamed('第一点和第二点合并', 9)).toEqual([]);
   });
 });
 

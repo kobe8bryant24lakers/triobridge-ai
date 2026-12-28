@@ -6,8 +6,10 @@ import {
   asksForWholeSlide,
   asksOnly,
   asksToDropSlides,
+  asksToSwap,
   namesLanguage,
   slideScope,
+  slidesNamed,
   translationInto,
 } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
@@ -34,7 +36,7 @@ import {
   type Only,
   type Resolved,
 } from './changes';
-import { completeSlides, deckListing, readDeck, slidesNamed, type DeckRead } from './map';
+import { completeSlides, deckListing, readDeck, type DeckRead } from './map';
 import {
   correction,
   deckMessages,
@@ -84,7 +86,8 @@ export interface Round {
  * Why an answer goes back: something can't be done, it goes beyond the selected objects, something
  * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
- * slides apart that were to be one, or it may change another slide than the one that is meant.
+ * slides apart that were to be one, it adds a slide instead of changing one, or it may change
+ * another slide than the one that is meant.
  */
 export type Why =
   | 'cannot'
@@ -96,6 +99,7 @@ export type Why =
   | 'fewer'
   | 'apart'
   | 'together'
+  | 'beside'
   | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
@@ -237,11 +241,15 @@ const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.s
 const GONE =
   /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)|\btake\b.{0,20}\b(?:out|away)\b/i;
 const FEWER =
-  /精简|压缩|合并|浓缩|缩短|缩减|只留|只保留|简短|[成到为只剩共用][^，。]{0,3}[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|cut (?:it )?down|summar|\b(?:to|into|in|on|only|just) (?:a single|one|two|three|four|five|[1-5]) slides?\b/i;
+  /精简|压缩|合并|并[到入]|浓缩|缩短|缩减|减[到少至]|控制在|不超过|只留|只保留|简短|[成到为只剩共用][^，。]{0,3}[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|reduce|at most|no more than|\bcut\b.{0,20}\b(?:down|to)\b|summar|\b(?:to|into|in|on|only|just) (?:a single|one|two|three|four|five|[1-5]) slides?\b/i;
 
 /** Words that want slides to become one. */
 const TOGETHER =
   /(?:合并|合成|合到|并到|并成|并入|放[在到进])[^，。]{0,6}(?:一页|一张)|合并[^，。]{0,4}[第这][^，。]{0,16}页|\b(?:merge|combine|join)\b[^.]{0,30}\bslides?\b|\b(?:put|bring|fit)\b[^.]{0,40}\b(?:on|onto|into|in) (?:one|a single|the same) slide\b/i;
+
+/** Words that ask for a new slide, or say where it goes. */
+const NEW_SLIDE =
+  /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
 
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
 const NAMED =
@@ -417,13 +425,15 @@ export class DeckTurn {
       const { selection: only } = this;
       const can = this.abilities;
       const { words: said } = this.options;
+      const named = slidesNamed(said, this.read!.snapshot.slides.length);
       const resolved = resolveChanges(answer.changes, this.read!, {
         context,
         can,
         only,
         titles: asksForTitle(said),
         looks: asksForLooks(said),
-        named: slidesNamed(said, this.read!.snapshot.slides.length),
+        named,
+        swap: asksToSwap(said) && named.length === 2 ? named : undefined,
       });
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;
@@ -969,8 +979,22 @@ export class DeckTurn {
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ once: true, why: 'unknown', text: noSource(unknown), figures: unknown });
+    const { words } = this.options;
+    const named = slidesNamed(words, snapshot.slides.length);
+    const more = !question && !rounds.length && changes.every(({ kind }) => kind === 'add');
+    if (
+      more &&
+      changes.length &&
+      named.length &&
+      !NEW_SLIDE.test(words) &&
+      this.firstTime('beside')
+    )
+      problems.push({
+        once: true,
+        why: 'beside',
+        text: `The request is about slide ${named.join(', ')} itself, and this adds another one. Change what is there with set, or make it again with rebuild and all that is on it.`,
+      });
     // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
-    const named = slidesNamed(this.options.words, snapshot.slides.length);
     for (const one of changes) {
       if (one.kind !== 'copy' || one.patches) continue;
       const at = snapshot.slides[one.afterId ? number(one.afterId) : 0];

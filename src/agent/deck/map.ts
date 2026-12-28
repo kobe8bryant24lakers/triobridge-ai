@@ -126,23 +126,6 @@ export async function completeSlides(
   };
 }
 
-/** Slides that words name by number: 第 5 到 8 页, slides 2-4. Only those the deck has. */
-export function slidesNamed(words: string, count: number): number[] {
-  const found = new Set<number>();
-  const range = String.raw`(\d{1,3})(?:\s*(?:-|–|—|~|～|到|至|to|and|和|、|,)\s*第?\s*(\d{1,3}))?`;
-  for (const pattern of [
-    new RegExp(String.raw`第\s*${range}\s*(?:页|张)`, 'g'),
-    new RegExp(String.raw`\bslides?\s+${range}`, 'gi'),
-  ])
-    for (const [all, from, to] of words.matchAll(pattern)) {
-      const [first, last] = [Number(from), Number(to ?? from)];
-      const both = /和|、|,|\band\b/.test(all.replace(/^\D*\d+/, ''));
-      if (both) [first, last].forEach((n) => found.add(n));
-      else for (let n = first; n <= Math.min(last, count); n++) found.add(n);
-    }
-  return [...found].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
-}
-
 /** What is most common among the texts, counted by length: the deck's own font. */
 function commonFont(slides: SlideState[]): string | undefined {
   const lengths = new Map<string, number>();

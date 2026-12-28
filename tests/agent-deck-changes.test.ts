@@ -644,10 +644,32 @@ describe('slides', () => {
     ]);
   });
 
+  it('swaps the two slides a request names, however the model moves them', () => {
+    const five = readOf(['A', 'B', 'C', 'D', 'E'].map((name) => [title(name)]));
+    const swapped = (swap: [number, number], ...given: object[]) =>
+      only(
+        'move',
+        resolveChanges(
+          given.map((one) => ({ op: 'move', ...one })),
+          five,
+          { context: NONE, can: ALL, swap },
+        ).changes,
+      ).map(({ slideIds, afterId }) => `${slideIds} after ${afterId ?? '-'}`);
+    // “After 2” is taken for the second place.
+    expect(swapped([2, 3], { slides: [3], after: 2 })).toEqual(['s2 after s3']);
+    expect(swapped([2, 3], { slides: [3], after: 1 })).toEqual(['s2 after s3']);
+    // The other one has to move as well.
+    expect(swapped([2, 5], { slides: [5], after: 1 })).toEqual(['s5 after s1', 's2 after s4']);
+    // Something else is moved: that is no swap.
+    expect(swapped([2, 3], { slides: [4], after: 1 })).toEqual(['s4 after s1']);
+  });
+
   it('says so when moves end where they began', () => {
     const { changes, refused } = resolve([{ op: 'move', slides: [2], after: 1 }]);
     expect(changes).toEqual([]);
-    expect(refused).toEqual(['1. move: the slides are in that order already']);
+    expect(refused).toEqual([
+      '1. move: slide 2 is behind slide 1 already. "after":0 puts it before that',
+    ]);
     // With others it can’t be told so easily, and counts as it is.
     expect(resolve([{ op: 'move', slides: [3], after: 1 }]).changes).toHaveLength(1);
   });

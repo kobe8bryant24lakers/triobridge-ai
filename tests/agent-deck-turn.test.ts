@@ -1825,10 +1825,55 @@ describe('slides that would go without being asked to', () => {
       '第 3 页不要了',
       'Drop the last slide',
       '精简一下整份 PPT',
+      '减到 7 页',
+      '控制在 8 页以内',
+      'Cut the deck to 7 slides',
+      'No more than 8 slides, please',
     ])
       expect((await run(words, [drop])).asked).toHaveLength(1);
     const turns = [{ words: 'What is weak?', say: 'I would delete slide 3. Shall I?', done: [] }];
     expect((await run('Yes, please', [drop], { turns })).asked).toHaveLength(1);
+  });
+});
+
+describe('a slide that gets something more', () => {
+  const beside = {
+    say: 'The phone number is on the last slide.',
+    changes: [
+      { op: 'add', after: 2, as: [{ title: 'Three', layout: 'closing', subtitle: '555' }] },
+    ],
+  };
+  const on = {
+    say: 'The phone number is on the last slide.',
+    changes: [
+      { op: 'rebuild', slides: [3], as: [{ title: 'Three', layout: 'closing', subtitle: '555' }] },
+    ],
+  };
+
+  it('is changed itself, instead of getting another one beside it', async () => {
+    for (const words of ['最后一页加上电话 555', 'Put our number 555 on slide 3']) {
+      const { asked, said, deck, state } = await run(words, [beside, on]);
+      expect(asked).toHaveLength(2);
+      expect(said(1)).toContain('The request is about slide 3 itself');
+      expect(deck.now.slides).toHaveLength(3);
+      expect(state.steps).toContainEqual({ kind: 'returned', why: ['beside'] });
+    }
+  });
+
+  it('isn’t meant where a new one is asked for', async () => {
+    for (const words of ['第 2 页后面加一页电话 555', 'Add a slide with 555 after slide 2'])
+      expect((await run(words, [beside])).asked).toHaveLength(1);
+  });
+});
+
+describe('slides that are to change places', () => {
+  it('do, whatever the model makes of “after”', async () => {
+    const swap = { say: 'Done.', changes: [{ op: 'move', slides: [3], after: 2 }] };
+    for (const words of ['把第 2 页和第 3 页换个位置', 'Swap slides 2 and 3', '第 2、3 页对调']) {
+      const { asked, deck } = await run(words, [swap]);
+      expect(asked).toHaveLength(1);
+      expect(deck.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Three', 'Two']);
+    }
   });
 });
 

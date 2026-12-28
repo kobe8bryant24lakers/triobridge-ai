@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deckListing, readDeck, slideListing, slidesNamed } from '../src/agent/deck/map';
+import { deckListing, readDeck, slideListing } from '../src/agent/deck/map';
 import type { PresentationAccess } from '../src/presentation/types';
 import { deckOf as deck, readOf, shape, title } from './helpers/deck';
 
@@ -78,13 +78,6 @@ describe('the deck as the model sees it', () => {
     // The others are there by title and first words, and say that there is more to read.
     expect(text).toMatch(/Slide 59 \(in short\) "Title 59" · word word/);
     expect(text).toContain('60 slides');
-  });
-
-  it('knows the slides a request names', () => {
-    expect(slidesNamed('把第 5 到 8 页改得更精炼', 12)).toEqual([5, 6, 7, 8]);
-    expect(slidesNamed('shorten slides 2-4 and slide 9', 12)).toEqual([2, 3, 4, 9]);
-    expect(slidesNamed('第3页和第 7 页', 5)).toEqual([3]);
-    expect(slidesNamed('add 3 slides about 2026', 12)).toEqual([]);
   });
 });
 

@@ -285,6 +285,7 @@ export function resolveChanges(
     titles = false,
     looks: onlyLooks = false,
     named,
+    swap,
   }: {
     context: MaterialContext;
     can: DeckAbilities;
@@ -295,6 +296,8 @@ export function resolveChanges(
     looks?: boolean;
     /** The slides it names, by number. */
     named?: number[];
+    /** Two of them that are to change places. */
+    swap?: number[];
   },
 ): Resolved {
   const { snapshot } = read;
@@ -438,28 +441,37 @@ export function resolveChanges(
     for (const patch of own) edit(patch!, copy.on);
   }
   /**
-   * Two slides that each go after the other change places: one after the other, the moves would
-   * bring them back. And a move to where a slide is already is none.
+   * Two slides change places when the request says so, or when each is to go after the other: one
+   * after the other, those moves would bring them back. And a move to where a slide is is none.
    */
   function settleMoves() {
-    const [one, two, ...more] = moves;
-    if (!one || more.length || whole.length > moves.length) return;
+    if (!moves.length || whole.length > moves.length) return;
     const order = slides.map((slide) => slide.id);
-    if (!two) {
-      const { slideIds, afterId } = one.change;
+    const [{ change: a, i }, two] = moves;
+    const b = two?.change;
+    const wanted = swap?.map((number) => order[number - 1]);
+    const each =
+      moves.length === 2 && a.slideIds.length === 1 && b.slideIds.length === 1
+        ? [a.slideIds[0], b.slideIds[0]]
+        : [];
+    const pair = wanted
+      ? moves.every(({ change }) => change.slideIds.every((own) => wanted.includes(own))) && wanted
+      : each.length && a.afterId === each[1] && b.afterId === each[0] && each;
+    if (!pair) {
+      const { slideIds, afterId } = a;
       const rest = order.filter((slideId) => !slideIds.includes(slideId));
       rest.splice(afterId ? rest.indexOf(afterId) + 1 : 0, 0, ...slideIds);
-      if (rest.join() !== order.join()) return;
+      if (moves.length > 1 || rest.join() !== order.join()) return;
       whole.length = 0;
-      refused[one.i] = `${one.i + 1}. move: the slides are in that order already`;
+      const at = order.indexOf(slideIds[0]);
+      refused[i] = `${i + 1}. move: ${
+        at && slideIds.length === 1
+          ? `slide ${at + 1} is behind slide ${at} already. "after":${at - 1} puts it before that`
+          : 'the slides are in that order already'
+      }`;
       return;
     }
-    const [a, b] = [one.change, two.change];
-    if (a.slideIds.length > 1 || b.slideIds.length > 1) return;
-    if (a.afterId !== b.slideIds[0] || b.afterId !== a.slideIds[0]) return;
-    const [first, last] = [a, b]
-      .map(({ slideIds }) => order.indexOf(slideIds[0]))
-      .sort((x, y) => x - y);
+    const [first, last] = pair.map((own) => order.indexOf(own)).sort((x, y) => x - y);
     const move = (from: number, afterId?: string) =>
       whole.push({
         id: id(),

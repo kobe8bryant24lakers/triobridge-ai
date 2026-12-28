@@ -364,10 +364,10 @@ const NAMED_SLIDES = [
 ];
 const NUMBER_OR_RANGE = new RegExp(`${NUMBER_ZH}|到|至|to|through|[-–—~～]`, 'gi');
 
-/** The slides a redesign names, in order; none when it is about the selected ones. */
-export function slidesToRedesign(text: string): number[] {
+/** The numbers that patterns find in a text, their first group being a list such as 2、4 到 6. */
+function numbersFound(text: string, patterns: RegExp[]): number[] {
   const slides = new Set<number>();
-  for (const pattern of NAMED_SLIDES)
+  for (const pattern of patterns)
     for (const [, numbers] of text.matchAll(pattern)) {
       let from: number | undefined;
       let range = false;
@@ -385,6 +385,30 @@ export function slidesToRedesign(text: string): number[] {
     }
   return [...slides].filter((number) => number > 0).sort((a, b) => a - b);
 }
+/** The slides a redesign names, in order; none when it is about the selected ones. */
+export const slidesToRedesign = (text: string): number[] => numbersFound(text, NAMED_SLIDES);
+
+const ORDINALS = 'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'.split('|');
+const FROM_END = new RegExp(`倒数第\\s*(${NUMBER_ZH})\\s*[页张]`, 'g');
+const ORDINAL_SLIDE = new RegExp(`\\b(${ORDINALS.join('|')}) (?:slide|page)\\b`, 'gi');
+/** The slides of a deck that a text names, wherever it does: 第 2、3 页, 最后一页, slides 4-6. */
+export function slidesNamed(text: string, count: number): number[] {
+  const back = numbersFound(text, [FROM_END]).map((number) => count + 1 - number);
+  const said = text.replace(FROM_END, '');
+  const found = new Set([
+    ...back,
+    ...numbersFound(said, [
+      new RegExp(NUMBERS_ZH, 'gi'),
+      new RegExp(`\\b(?:slides?|pages?)\\s+${NUMBERS_EN}`, 'gi'),
+    ]),
+    ...[...said.matchAll(ORDINAL_SLIDE)].map(([, one]) => ORDINALS.indexOf(one.toLowerCase()) + 1),
+    ...(/最后(?:一|1)\s*[页张]|末页|\blast (?:slide|page)\b/i.test(said) ? [count] : []),
+  ]);
+  return [...found].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
+}
+/** Whether a request wants two things to change places. */
+export const asksToSwap = (text: string): boolean =>
+  /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);
 
 const COUNT_WORDS_EN = `(a\\s+single|${ENGLISH_NUMBERS.slice(1, 11).join('|')}|\\d{1,2})`;
 const REDESIGN_COUNT = [

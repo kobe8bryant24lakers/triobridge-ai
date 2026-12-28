@@ -164,6 +164,45 @@ for (const width of [320, 1280])
     await expect(page.locator('.demo-document')).toContainText('第 1 页后插入 3 页');
   });
 
+for (const language of ['zh-CN', 'en'] as const)
+  test(`a yes in words applies what waits, and a no lets it go (${language})`, async ({ page }) => {
+    await useLanguage(page, language);
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('/?demo-host=powerpoint');
+    await useWideFont(page);
+    const box = page.getByRole('textbox', { name: say(language, '输入要求', 'Your request') });
+    const hint = say(
+      language,
+      '回复“好”就应用，也可以说要改哪里',
+      'Reply “yes” to apply, or say what to change',
+    );
+    await send(page, say(language, '标题短一点', 'A shorter title'));
+    await expect(box).toHaveAttribute('placeholder', hint);
+    // The hint shows whole in the empty box.
+    await expect
+      .poll(() => box.evaluate((one) => one.scrollHeight - one.clientHeight))
+      .toBeLessThanOrEqual(1);
+    await send(page, say(language, '好的，就这样改', 'Yes, go ahead'));
+    const undo = answer(page).getByRole('button', { name: say(language, '撤销', 'Undo') });
+    await expect(undo).toBeEnabled();
+    await expect(page.getByRole('region', { name: /^(回答|Answer)$/ })).toHaveCount(1);
+    await expect(page.getByText(say(language, '好的，就这样改', 'Yes, go ahead'))).toBeVisible();
+    await expect(box).not.toHaveAttribute('placeholder', hint);
+    await noOverflow(page);
+
+    // The demo's change is always the same one, so there has to be something to change again.
+    await undo.click();
+    await expect(answer(page)).toContainText(say(language, '已撤销', 'Undone'));
+    await send(page, say(language, '再短一点', 'Even shorter'));
+    await expect(box).toHaveAttribute('placeholder', hint);
+    await send(page, say(language, '不用了', 'No, thanks'));
+    await expect(
+      answer(page).getByText(say(language, '没有应用这些改动。', 'Not applied.')),
+    ).toBeVisible();
+    await noOverflow(page);
+    expect(await lowContrast(page)).toEqual([]);
+  });
+
 test('says what it is doing, and can be stopped', async ({ page }) => {
   await useTestModel(page, 'unused');
   await page.unroute('https://example.test/v1/chat/completions');

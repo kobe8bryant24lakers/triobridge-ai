@@ -26,14 +26,16 @@ function Message({ message, redo, retry }: { message: RunMessage } & MessageActi
   const id = useId();
   const { text, context, files, detail, error } = message;
   const redoable = redo && message.kind === 'request';
+  // Under words of its own; a message without any shows it in their place.
+  const tag = text && message.tag();
   return (
     <article className="assistant-message">
       <p className={cx('assistant-message-text', !text && 'assistant-message-tag')}>
         {text || message.tag()}
       </p>
-      {(text || context || files || detail || redoable) && (
+      {(tag || context || files || detail || redoable) && (
         <div className="assistant-message-meta">
-          {text && <span className="assistant-message-tag">{message.tag()}</span>}
+          {tag && <span className="assistant-message-tag">{tag}</span>}
           {context && (
             <button
               type="button"

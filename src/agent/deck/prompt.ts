@@ -1,10 +1,10 @@
 import { t } from '../../i18n';
-import { asksForDeck } from '../../core/intent';
+import { asksForDeck, slidesNamed } from '../../core/intent';
 import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { MaterialContext } from '../../presentation/types';
 import type { DeckAbilities } from './changes';
-import { DECK_ROOM, deckListing, slidesNamed, type DeckRead } from './map';
+import { DECK_ROOM, deckListing, type DeckRead } from './map';
 
 /** An earlier request of the conversation and what became of it. */
 export interface PastTurn {
