@@ -232,7 +232,9 @@ export function readGiven(
   } catch {
     ({ broken, ...value } = inParts(raw, marks));
   }
-  const { think, say, changes, read, more, beyond } = value;
+  const { think, say, changes, read, beyond } = value;
+  // A question to the person, or an offer, is no work that is left.
+  const more = typeof value.more === 'string' && /[?？]\s*$/.test(value.more) ? '' : value.more;
   if (typeof say !== 'string' && !Array.isArray(changes) && !Array.isArray(read)) return undefined;
   return {
     raw,

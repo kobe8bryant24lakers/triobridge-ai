@@ -330,6 +330,30 @@ describe('contents', () => {
     expect(cellsOf(book, 'A2:A5').formats).toEqual([{ range: 'A2:A5', code: 'yyyy-mm-dd' }]);
     expect(await only(sales(), { op: 'clean', range: 'Sales' })).toContain('nothing to tidy');
   });
+  it('are left alone in columns of a table where nothing of the kind is wrong', async () => {
+    const book = bookWith({
+      Stock: [
+        ['Code', 'Item', 'State', 'Units'],
+        ['007', 'USB cable', 'open', '12'],
+        ['008', 'McDonald tray', 'Open', 5],
+        ['009', 'iPad stand', 'Open', 7],
+        ['010', 'Lid', 'closed', 9],
+      ],
+    });
+    const { changes } = await change(book, [
+      { op: 'clean', range: 'Stock', do: ['spaces', 'title', 'number', 'date'] },
+    ]);
+    expect(changes[0]).toMatchObject({ kind: 'clean' });
+    expect(shown(book, 'A2:D5')).toEqual([
+      ['007', 'USB cable', 'Open', 12],
+      ['008', 'McDonald tray', 'Open', 5],
+      ['009', 'iPad stand', 'Open', 7],
+      ['010', 'Lid', 'Closed', 9],
+    ]);
+    // One column is taken at its word.
+    await change(book, [{ op: 'clean', range: 'B2:B5', do: ['title'] }]);
+    expect(shown(book, 'B2:B3').flat()).toEqual(['USB Cable', 'McDonald Tray']);
+  });
   it('ask which is the day, when nothing tells', async () => {
     const book = bookWith({
       D: [

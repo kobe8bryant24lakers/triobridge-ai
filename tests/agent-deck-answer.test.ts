@@ -23,6 +23,15 @@ describe('the model’s answer', () => {
     });
   });
 
+  it('leaves nothing to do when it only asks or offers something', () => {
+    const more = (words: unknown) =>
+      readAnswer(JSON.stringify({ say: 'Done.', changes: [], more: words }))!.more;
+    expect(more('Would you like a chart as well?')).toBeUndefined();
+    expect(more('还要再加一页吗？ ')).toBeUndefined();
+    expect(more('the titles of slides 6 to 9')).toBe('the titles of slides 6 to 9');
+    expect(more(true)).toBe('the rest');
+  });
+
   it('may be plain words', () => {
     expect(readAnswer('The deck has nine slides.')).toMatchObject({
       say: 'The deck has nine slides.',

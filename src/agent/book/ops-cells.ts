@@ -526,13 +526,14 @@ export function clean(desk: Desk, op: Fields): Made {
         if (typeof value === 'string') texts.push(value);
       }
       const order = dateOrder(texts);
+      // Of several columns each gets what is wrong in it. One alone is taken at its word.
+      const isWrong = (one: Tidy) =>
+        one === 'spaces' ||
+        (one === 'number' ? info.numbersAsText : one === 'date' ? info.datesAsText : info.variants)
+          .length > 0;
       const how: Tidy[] = all
-        ? [
-            'spaces',
-            ...(info.numbersAsText.length ? (['number'] as const) : []),
-            ...(info.datesAsText.length ? (['date'] as const) : []),
-          ]
-        : (asked as Tidy[]);
+        ? (['spaces', 'number', 'date'] as const).filter(isWrong)
+        : (asked as Tidy[]).filter((one) => own.left === own.right || isWrong(one));
       const spelled = new Map(
         all
           ? info.variants.flatMap(({ to, from }) => from.map((one) => [plainly(one), to] as const))
