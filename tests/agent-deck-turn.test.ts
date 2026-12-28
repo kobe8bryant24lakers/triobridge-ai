@@ -1223,7 +1223,8 @@ describe('a model that goes on when it is done', () => {
     ]);
     expect(state.rounds.map(({ changes }) => changes.map(({ kind }) => kind))).toEqual([
       ['rebuild'],
-      ['edit', 'rebuild'],
+      // One size for all titles, also for that of the first new slide.
+      ['edit', 'edit', 'rebuild'],
     ]);
     expect(deck.now.slideIds).toEqual(['new-1', 'new-2', 's3']);
   });
@@ -1897,7 +1898,10 @@ describe('a slide that was deleted', () => {
   });
 
   it('isn’t followed by the one that has its number now', async () => {
-    const again = { say: 'Both are done.', changes: [drop(2), set(1, 'Up 12%')] };
+    const again = {
+      say: 'Both are done.',
+      changes: [{ op: 'delete', slide: 2 }, set(1, 'Up 12%')],
+    };
     const { state, deck, said } = await run('Delete slide 2 and shorten the others', [
       { say: 'Slide 2 is gone.', changes: [drop(2)], more: 'the others' },
       again,
@@ -1909,6 +1913,28 @@ describe('a slide that was deleted', () => {
     expect(state.omitted.map((note) => note())).toEqual(['第 2 页保留了：你没有要求删它。']);
   });
 
+  it('is no reason to ask again when the same answer comes once more', async () => {
+    const first = [drop(2), set(3, 'New store')];
+    const { state, deck, asked } = await run('Delete slide 2 and shorten the others', [
+      { say: 'Two of three.', changes: first, more: 'slide 1' },
+      { say: 'All done.', changes: [...first, set(1, 'Up 12%')] },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(names(deck)).toEqual(['One', 'Three']);
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual(['Up 12%', 'New store']);
+    expect(state.omitted).toEqual([]);
+  });
+
+  it('leaves the numbers of the request where they were', async () => {
+    const { said, deck } = await run('Delete slide 1 and shorten slide 3', [
+      { say: 'Slide 1 is gone.', changes: [drop(1)], more: 'slide 3' },
+      { say: 'Shorter.', changes: [set(2, 'New store')] },
+    ]);
+    expect(said(0)).toContain('NAMED\\nslide 1 “One”, slide 3 “Three”');
+    expect(said(1)).toContain('NAMED\\nslide 2 “Three”');
+    expect(names(deck)).toEqual(['Two', 'Three']);
+  });
+
   it('may be followed by others until there are as few as asked for', async () => {
     const { state, deck } = await run('Cut the deck down to one slide', [
       { say: 'First one.', changes: [drop(3)], more: 'slide 2' },
@@ -1916,6 +1942,29 @@ describe('a slide that was deleted', () => {
     ]);
     expect(state.phase).toBe('done');
     expect(names(deck)).toEqual(['One']);
+  });
+});
+
+describe('slides that were put together', () => {
+  it('take no other one with them when the same comes once more', async () => {
+    const one = { title: 'One and two', layout: 'statement', subtitle: 'Up 12%, and costs fell' };
+    const merge = { op: 'rebuild', slides: [1, 2], as: [one] };
+    const first = {
+      say: 'One and two are one now.',
+      changes: [merge, set(3, 'Open a store and '.repeat(80))],
+    };
+    const { state, deck } = await run('Put slides 1 and 2 together, and say more on slide 3', [
+      first,
+      first,
+      {
+        say: 'Shorter.',
+        // The third slide is the second one by now.
+        changes: [{ ...merge, as: [{ ...one, notes: 'Pause.' }] }, set(2, 'Open a store in May')],
+      },
+    ]);
+    expect(state).toMatchObject({ phase: 'done', issues: [] });
+    expect(deck.now.slides.map(({ id }) => id)).toEqual([expect.stringMatching(/^new/), 's3']);
+    expect(deck.now.slides[1].shapes[1].text).toBe('Open a store in May');
   });
 });
 

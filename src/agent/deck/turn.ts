@@ -405,6 +405,9 @@ export class DeckTurn {
   private open = new Set<string>();
   /** The model is asked to put them right, and for nothing else. */
   private repairing = false;
+  /** The operations it has carried out, as they were given, and those it is about to. */
+  private readonly carried = new Set<string>();
+  private giving: string[] = [];
   /** What this request has done, by slide: changed, made, copied and moved. */
   private readonly edited = new Set<string>();
   /** The objects it has changed. */
@@ -498,10 +501,14 @@ export class DeckTurn {
       const answer = await this.ask(signal, question);
       const { context, automatic } = this.options;
       if (answer.beyond) this.selection = undefined;
-      // Nothing comes or goes to put something right. A model may give its whole answer again, and
-      // where a slide was deleted another one has its number now.
-      if (this.repairing && Array.isArray(answer.changes))
-        answer.changes = answer.changes.filter((one) => REPAIRS.includes(String(fieldsOf(one).op)));
+      const given = operationsOf(answer);
+      if (given.length) {
+        answer.changes = this.due(given);
+        if (!operationsOf(answer).length && !answer.broken.length) {
+          this.more = undefined;
+          break;
+        }
+      }
       await this.complete(slidesNeeded(answer.changes, this.read!));
       check(signal);
       const { selection: only } = this;
@@ -720,6 +727,12 @@ export class DeckTurn {
       asked: unsure,
     });
     if (!changes.length) return false;
+    // What comes after an undo waits for the next answer, and what can't be made may be by then.
+    const missed = refused.map((text) => parseInt(text, 10) - 1);
+    const back = undoes(changes);
+    this.giving = operationsOf(answer)
+      .filter((one, i) => (back ? fieldsOf(one).op === 'undo' : !missed.includes(i)))
+      .map((one) => JSON.stringify(one));
     if (automatic && !shrunk && !gone.length && !doubt && !unsure) {
       try {
         await this.carryOut(changes, signal);
@@ -749,6 +762,37 @@ export class DeckTurn {
         ? changes.map((one) => noted(one, before)).join('; ')
         : operations;
     this.set({ phase: 'waiting', ...why, proposal: { changes, before } });
+  }
+
+  /**
+   * The operations of a later answer that are still to be carried out. A model may give its whole
+   * answer again, and where a slide went, or two became one, another one has the number by now.
+   */
+  private due(operations: unknown[]): unknown[] {
+    if (!this.state.rounds.length) return operations;
+    const { carried, made, open, repairing } = this;
+    const { slides } = this.read!.snapshot;
+    const named = (title: unknown) =>
+      String(title ?? '')
+        .trim()
+        .toLowerCase();
+    const own = new Set(slides.filter(({ id }) => made.has(id)).map(({ title }) => named(title)));
+    return operations.flatMap((one): unknown[] => {
+      const { op, slides: some, slide, as } = fieldsOf(one);
+      if (carried.has(JSON.stringify(one))) return [];
+      // Nothing comes or goes to put something right.
+      if (repairing && !REPAIRS.includes(String(op))) return [];
+      if (op !== 'rebuild') return [one];
+      const numbers = [some ?? slide].flat();
+      const idOf = (number: unknown) => slides[Number(number) - 1]?.id;
+      // Made once more it takes the place of what was made, and of nothing beside it.
+      const again =
+        [as].flat().every((spec) => own.has(named(fieldsOf(spec).title))) ||
+        (numbers.length > 1 && numbers.some((number) => made.has(idOf(number))));
+      if (!again && !repairing) return [one];
+      const meant = numbers.filter((number) => (again ? made : open).has(idOf(number)));
+      return meant.length ? [{ ...(one as object), slide: undefined, slides: meant }] : [];
+    });
   }
 
   /**
@@ -1196,9 +1240,12 @@ export class DeckTurn {
     }
     return undefined;
   }
-  /** The slides that the request names. */
+  /** The slides that the request names in the deck as it was, by the numbers they have now. */
   private get named(): number[] {
-    return namedIn(this.options.words, this.read!.snapshot);
+    const [{ slides }, now] = [this.first!.snapshot, this.read!.snapshot];
+    return namedIn(this.options.words, this.first!.snapshot)
+      .map((number) => now.slideIds.indexOf(slides[number - 1].id) + 1)
+      .filter(Boolean);
   }
 
   /** The request, and with a yes what it agrees to. */
@@ -1475,6 +1522,7 @@ export class DeckTurn {
     });
     this.read = { ...applied.read, known: editor.known };
     const whole = applied.failed === undefined && !applied.stopped;
+    if (whole) this.giving.forEach((one) => this.carried.add(one));
     if (this.repairing && whole && this.seen().length > this.state.issues.length) {
       // It was to put something right, and there is more to see now: better as it was.
       await editor.undo(applied.undo);
@@ -1663,6 +1711,7 @@ function pleaseCheck(figures: string[]): string {
   );
 }
 const secondsSince = (started: number) => Math.max(1, Math.round((Date.now() - started) / 1000));
+const operationsOf = ({ changes }: Answer): unknown[] => (Array.isArray(changes) ? changes : []);
 /** Whether an answer meant to change something. */
 const asksForChanges = ({ changes, broken }: Answer) =>
   broken.length > 0 || (Array.isArray(changes) && changes.length > 0);
