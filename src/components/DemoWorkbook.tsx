@@ -25,7 +25,7 @@ export function DemoWorkbook({ book }: { book: MemoryWorkbook }) {
     };
   }, [book]);
   void changes;
-  const { sheets, active } = book.info();
+  const { sheets, active, selected } = book.info();
   const sheet = sheets.find(({ name }) => name === (chosen ?? active)) ?? sheets[0];
   const used = sheet.used ? parseArea(sheet.used, sheet.name)! : undefined;
   const rows = Math.min(used?.bottom ?? 0, MOST_ROWS);
@@ -36,6 +36,13 @@ export function DemoWorkbook({ book }: { book: MemoryWorkbook }) {
     { do: 'looks', sheet: sheet.name, range, keys: ['number', 'bold', 'color', 'fill'] },
   ]);
   const { values } = cells as CellsRead;
+  const chosenCells = selected.flatMap((own) => parseArea(own, active) ?? []);
+  const isSelected = (row: number, column: number) =>
+    sheet.name === active &&
+    chosenCells.some(
+      ({ top, left, bottom, right }) =>
+        row >= top && row <= bottom && column >= left && column <= right,
+    );
   const lookAt = (row: number, column: number): Look =>
     looks.blocks!.find(({ range: own }) => {
       const { top, left, bottom, right } = parseArea(own, '')!;
@@ -83,6 +90,7 @@ export function DemoWorkbook({ book }: { book: MemoryWorkbook }) {
                     <td
                       key={c}
                       data-number={typeof value === 'number' ? '' : undefined}
+                      data-selected={isSelected(r + 1, c + 1) ? '' : undefined}
                       style={{
                         ...(bold && { fontWeight: 600 }),
                         ...(color && color !== '#000000' && { color }),

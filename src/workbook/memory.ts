@@ -850,14 +850,16 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
     async run(steps, asked) {
       const replies: Reply[] = [];
       if (asked !== base.id) return { replies, failed: 'Another workbook is in front.' };
-      const before = book.log.length;
+      const { length } = book.log;
+      const at = () => [book.active, ...book.selected].join();
+      const before = at();
       try {
         carryAll(steps, replies);
         return { replies };
       } catch (error) {
         return { replies, failed: (error as Error).message };
       } finally {
-        if (book.log.length > before) book.onChange?.();
+        if (book.log.length > length || at() !== before) book.onChange?.();
       }
     },
   };

@@ -2,10 +2,10 @@
 // tall the card is, and gives way to whatever the box needs.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  askFormula,
   openPlanSlide,
   planDeck,
   openPlus,
-  send,
   startWith,
   useLanguage,
   useTestModel,
@@ -115,7 +115,7 @@ test("a pinned footer's menu and the box's menus open over each other", async ({
 test('a short card ends in its footer, with no gap under it', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 760 });
   await page.goto('/?demo-host=excel');
-  await send(page, '求和 B2:B4');
+  await askFormula(page, '求和 B2:B4');
   const card = page.getByRole('region', { name: '公式', exact: true });
   const footer = card.getByRole('group', { name: '写入', exact: true });
   await expect(footer).toBeVisible();
@@ -135,7 +135,7 @@ test("the footer's fade leaves a short card's last line clear", async ({ page })
   await page.setViewportSize({ width: 360, height: 760 });
   await useTestModel(page, '=SUM(B2:B4)');
   await page.goto('/?demo-host=excel');
-  await send(page, '求和 B2:B4');
+  await askFormula(page, '求和 B2:B4');
   const card = page.getByRole('region', { name: '公式', exact: true });
   const footer = card.getByRole('group', { name: '写入', exact: true });
   await expect(footer).toBeVisible();

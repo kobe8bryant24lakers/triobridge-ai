@@ -2,7 +2,7 @@
 // new result above its pinned box, and keeps one centred column on desktop. The footer and
 // markup work from the keyboard and across views.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { send, startWith, useLanguage } from './shell-helpers';
+import { askFormula, startWith, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 type Host = 'word' | 'excel';
@@ -34,7 +34,7 @@ async function sampleResult(page: Page, host: Host, language: Language) {
   const copy = COPY[language];
   await page.goto('/?demo-host=' + host);
   if (host === 'word') await startWith(page, copy.rewrite);
-  else await send(page, copy.formula);
+  else await askFormula(page, copy.formula);
   const result = page.getByRole('region', { name: copy.card[host], exact: true });
   return { result, footer: result.getByRole('group', { name: copy.footer, exact: true }) };
 }

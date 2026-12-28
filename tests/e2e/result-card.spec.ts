@@ -2,6 +2,8 @@
 // whole in both languages, and in dark mode it is dark.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  askFormula,
+  askTable,
   chooseAction,
   lowContrast,
   send,
@@ -107,7 +109,7 @@ test('a long target shortens the write button, never Copy or Discard', async ({ 
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/?demo-host=excel');
   await useWideFont(page);
-  await send(page, 'Sum B2:B4 with a formula');
+  await askFormula(page, 'Sum B2:B4');
   const card = page.getByRole('region', { name: 'Formula', exact: true });
   const footer = card.getByRole('group', { name: 'Write', exact: true });
   const write = footer.getByRole('button', { name: 'Write to Sales Summary!B6' });
@@ -136,7 +138,7 @@ test('a long formula wraps inside its bar', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
   await page.goto('/?demo-host=excel');
   await page.getByLabel('示例文档').selectOption('complex');
-  await send(page, '用公式计算华东的差额率');
+  await askFormula(page, '计算华东的差额率');
   const card = page.getByRole('region', { name: '公式', exact: true });
   const bar = card.locator('.formula-bar');
   await expect(bar).toContainText('IFERROR');
@@ -182,8 +184,7 @@ test.describe('in dark mode', () => {
     await expect(page.locator('.report-preview')).toBeVisible();
     expect(await lowContrast(page)).toEqual([]);
     await page.goto('/?demo-host=excel');
-    await chooseAction(page, '新建表格');
-    await send(page, '项目进度表');
+    await askTable(page, '项目进度表');
     await expect(page.locator('.table-preview')).toBeVisible();
     expect(await lowContrast(page)).toEqual([]);
   });
@@ -192,7 +193,7 @@ test.describe('in dark mode', () => {
 test("a message's action and what was read sit on one line", async ({ page }) => {
   await page.setViewportSize({ width: 460, height: 640 });
   await page.goto('/?demo-host=excel');
-  await send(page, '求和 B2:B4');
+  await askFormula(page, '求和 B2:B4');
   const meta = page.locator('.assistant-message-meta');
   await expect(meta.getByRole('button', { name: /^目标 / })).toBeVisible();
   const bottoms = await meta.evaluate((line) =>

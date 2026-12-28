@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { chooseAction, chooseApp, send, startWith } from './shell-helpers';
+import { askTable, chooseAction, chooseApp, send, startWith } from './shell-helpers';
 
 test('Word structured report: inspect, edit paragraphs and tables, and write it as reviewed', async ({
   page,
@@ -33,8 +33,7 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
 }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
-  await startWith(page, '新建表格…');
-  await send(page, '48 行运营数据，差额与差额率用公式');
+  await askTable(page, '48 行运营数据，差额与差额率用公式');
   const card = page.getByRole('region', { name: '新工作表', exact: true });
   await expect(card.locator('.result-count')).toHaveText('48 行 · 8 列 · 96 个公式');
   await card.getByRole('button', { name: '编辑', exact: true }).click();
@@ -59,8 +58,10 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
   await card.getByRole('button', { name: '创建新工作表' }).click();
   await expect(card.getByText('已新建工作表「区域运营演示」', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await page.getByText('查看模拟文档 · 已应用的内容').click();
-  await expect(page.locator('.demo-document')).toContainText('1500.25');
+  // The sample workbook opens for what is new in it.
+  const workbook = page.locator('.demo-workbook');
+  await workbook.getByRole('button', { name: '区域运营演示', exact: true }).click();
+  await expect(workbook.getByRole('table')).toContainText('1,500.25');
 });
 
 test('the conversation survives Settings and the Guide, and a stopped request keeps the last result', async ({
@@ -174,8 +175,7 @@ for (const width of [320, 360, 768, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/');
     await chooseApp(page, 'Excel');
-    await startWith(page, '新建表格…');
-    await send(page, '创建复杂数据表');
+    await askTable(page, '创建复杂数据表');
     const card = page.getByRole('region', { name: '新工作表', exact: true });
     // Every data row; the demo table also has a totals row.
     await expect(card.locator('.table-preview tbody tr:not(.table-totals)')).toHaveCount(48);
@@ -193,8 +193,7 @@ for (const width of [320, 360, 768, 1280]) {
 test("Excel: a new sheet's preview shows its totals row and dropdown column", async ({ page }) => {
   await page.goto('/');
   await page.getByRole('button', { name: 'Excel', exact: true }).click();
-  await startWith(page, '新建表格…');
-  await send(page, '48 行运营数据，汇总收入、成本与差额');
+  await askTable(page, '48 行运营数据，汇总收入、成本与差额');
   const preview = page
     .getByRole('region', { name: '新工作表', exact: true })
     .locator('.table-preview');

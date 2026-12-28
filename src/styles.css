@@ -1403,6 +1403,10 @@ summary {
   text-align: end;
   font-variant-numeric: tabular-nums;
 }
+.demo-workbook__sheet [data-selected] {
+  outline: 2px solid var(--brand);
+  outline-offset: -2px;
+}
 .boot-screen {
   min-height: 80vh;
   max-width: 500px;

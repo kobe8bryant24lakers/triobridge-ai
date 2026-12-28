@@ -658,6 +658,7 @@ textarea.assistant-paste {
 }
 .chat-answer__lines {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   margin: 0;
   padding: 0;
