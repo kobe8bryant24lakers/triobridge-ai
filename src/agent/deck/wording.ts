@@ -241,6 +241,7 @@ export function reason(why: Why, some: string[] = []): string {
     quote: t('编了别人的话', 'it made up somebody’s words'),
     other: t('可能改错了页', 'it may have been the wrong slide'),
     figures: t('会把原有的数字改成别的', 'it would make other figures of those there are'),
+    numbers: t('改的不是页码', 'it isn’t about the page numbers'),
   };
   return reasons[why];
 }

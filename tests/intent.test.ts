@@ -11,6 +11,7 @@ import {
   isQuestion,
   redesignCount,
   slideCount,
+  slidesAlone,
   slideScope,
   slidesNamed,
   slidesTitled,
@@ -363,6 +364,9 @@ describe('speaksOfNumbers', () => {
     ['Number the slides at the bottom right', true],
     ['No page number on the cover', true],
     ['Make the slide numbers bigger', true],
+    ['Number all the slides', true],
+    ['给这三点编号', false],
+    ['Number the steps on slide 4', false],
     ['在第 4 页后面加一页，讲外卖包装怎么换', false],
     ['把数字突出出来', false],
     ['Add a slide on opening hours after slide 5', false],
@@ -411,6 +415,43 @@ describe('asksToDropSlides', () => {
     ['优化第 3 页', false],
     ['Improve this deck', false],
   ])('%s → %s', (text, expected) => expect(asksToDropSlides(text)).toBe(expected));
+});
+
+describe('slidesAlone', () => {
+  it.each([
+    ['在第 4 页后面加一页，讲外卖包装怎么换', 'new'],
+    ['最后加一页总结', 'new'],
+    ['再加两页，分别讲成本和风险', 'new'],
+    ['在封面后面插入目录页', 'new'],
+    ['前面加个封面', 'new'],
+    ['加一张幻灯片讲团队', 'new'],
+    ['Add a slide on opening hours after the stores slide', 'new'],
+    ['Add two more slides about costs', 'new'],
+    ['Insert an agenda after the cover', 'new'],
+    ['Please add another short slide with the next steps', 'new'],
+    ['第 5 页删掉', 'gone'],
+    ['删掉最后两页', 'gone'],
+    ['Delete the slide on opening hours', 'gone'],
+    ['Remove slides 3 and 5', 'gone'],
+    // Something else is asked for, too, or only on a slide that is there.
+    ['加一页讲风险，并把第 3 页缩短', undefined],
+    ['把第 5 页拆成两页', undefined],
+    ['加一页总结，其他页统一字号', undefined],
+    ['第 5 页删掉，内容合并到第 4 页', undefined],
+    ['用一页新的替换第 3 页', undefined],
+    ['加上页码', undefined],
+    ['每页右下角加上页码', undefined],
+    ['第 2 页加一张图', undefined],
+    ['在第 3 页加一行小字', undefined],
+    ['给每一页加标题', undefined],
+    ['Add a slide on risks and shorten slide 3', undefined],
+    ['Add a note to the last slide', undefined],
+    ['Add a chart to slide 3', undefined],
+    ['Add a line to every slide', undefined],
+    ['Delete slide 2 and shorten the others', undefined],
+    ['Replace slide 3 with a chart', undefined],
+    ['Delete the subtitle on slide 1', undefined],
+  ])('%s → %s', (text, expected) => expect(slidesAlone(text)).toBe(expected));
 });
 
 describe('slidesWanted', () => {

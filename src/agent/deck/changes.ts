@@ -21,7 +21,7 @@ import type {
   ShapeState,
   SlideState,
 } from '../../presentation/types';
-import { speaksOfNumbers } from '../../core/intent';
+import { asksForPicture, speaksOfNumbers } from '../../core/intent';
 import { arrange, type Arrangement } from './arrange';
 import { fitText } from './fit';
 import { marginOf, placeText, type Spot } from './place';
@@ -141,6 +141,9 @@ export interface Resolved {
   deck?: { pages: number; brief: string };
 }
 type Op = Record<string, unknown>;
+/** Words that only say that a picture belongs there. */
+const STAND_IN =
+  /^[\s[\]()（）【】"“”]*(?:(?:your|our|the|company|insert|add)\s+)*(?:logo|picture|photo|image|icon)(?:\s+(?:here|placeholder))?[\s[\]()（）【】"“”]*$|^[\s[\]()（）【】"“”]*(?:此处|这里)?(?:放置?|插入)?(?:公司|贵司|我们)?的?\s*(?:logo|标志|徽标|图片|照片|图标)(?:位置|占位符?)?[\s[\]()（）【】"“”]*$/i;
 const CHARTS = /column|bar|line|pie|dou?gh?nut|ring|area/i;
 /** What objects get, by slide and object. */
 type Patches = Map<string, ShapePatch>;
@@ -450,6 +453,20 @@ export function resolveChanges(
     const own = found.filter(([slide, shape]) => shape === numberOf(slide, numbers));
     return own.length > found.length / 2 ? by((slide) => numberOf(slide, numbers)) : found;
   }
+  /**
+   * The objects that an operation names, with their slides. For several slides the ids may be a
+   * list beside that of the slides, one for each.
+   */
+  function targets(some: SlideState[], op: Op): [SlideState, ShapeState][] {
+    const given = [op.objects ?? op.object ?? []].flat() as unknown[];
+    const pairs = some.flatMap((slide, i): [SlideState, ShapeState][] => {
+      const shape = given.length === some.length ? objectOn(slide, given[i]) : undefined;
+      return shape ? [[slide, shape]] : [];
+    });
+    const everywhere = given.every((one) => some.every((slide) => objectOn(slide, one)));
+    if (some.length > 1 && pairs.length === some.length && !everywhere) return pairs;
+    return given.flatMap((one) => onEach(some, one));
+  }
   /** Checks a change by the rules for all edits, and adds it to what the object gets already. */
   function edit(patch: ShapePatch, on = patches) {
     const key = `${patch.slideId}/${patch.shapeId}`;
@@ -487,14 +504,16 @@ export function resolveChanges(
       typeof op.text === 'string' && shape === numbers.get(slide.id)
         ? filledIn(op.text, slide.index + 1, slides.length)
         : op.text;
-    const words = ink || onlyLooks || marked || op.text === null ? undefined : own;
+    const others = { ...asked(op, LOOKS), ...asked(op, PLACES) };
+    // Nothing for the text beside something else says that it stays.
+    const none = op.text === null || (op.text === '' && Object.keys(others).length > 0);
+    const words = ink || onlyLooks || marked || none ? undefined : own;
     const patch = {
       slideId: slide.id,
       shapeId: shape.id,
       ...(words !== undefined && { text: words as string }),
       ...(ink && { fontColor: colorOf(op.text) as string }),
-      ...asked(op, LOOKS),
-      ...asked(op, PLACES),
+      ...others,
     };
     if (Object.keys(patch).length > 2) return patch;
     if (marked)
@@ -804,10 +823,9 @@ export function resolveChanges(
     set(op) {
       const some = several(op);
       if (some) {
-        const { slide: _slide, slides: _slides, ...rest } = op;
-        const found = onEach(some, op.object);
-        if (!found.length)
-          throw new Error(`none of these slides has an object ${String(op.object)}`);
+        const { slide: _slide, slides: _slides, objects: _objects, ...rest } = op;
+        const found = targets(some, op);
+        if (!found.length) throw new Error('none of these slides has such an object');
         if (typeof op.text === 'string' && found.length > 1 && !/\{page\}/.test(op.text))
           throw new Error('that would put one text on several slides. Set each by itself');
         for (const [slide, shape] of found) edit(patchFor(slide, { ...rest, object: shape.id }));
@@ -828,8 +846,11 @@ export function resolveChanges(
       // With objects in it, it isn't about all texts.
       const objects = [op.objects ?? op.object ?? (isNumberName(role) ? role : [])].flat();
       if (objects.length) {
-        const slide = op.slides ?? op.slide ?? 'all';
-        for (const one of objects) ops.set!({ ...op, slides: slide, text: undefined, object: one });
+        const some = slidesOf(op.slides ?? op.slide);
+        const found = targets(some, { objects });
+        if (!found.length) throw new Error('none of these slides has such an object');
+        for (const [slide, shape] of found)
+          edit(patchFor(slide, { ...op, text: undefined, object: shape.id }));
         return;
       }
       if (!['title', 'text', 'all'].includes(String(role)))
@@ -860,6 +881,14 @@ export function resolveChanges(
     text(op) {
       if (!can.write) throw new Error('a text can’t be put on a slide here; say so');
       const words = text(op.text, 2000, 'text');
+      if (
+        STAND_IN.test(words) &&
+        asksForPicture(said ?? '') &&
+        !context.materials.some(({ image }) => image)
+      )
+        throw new Error(
+          'words in place of a picture are of no use. Leave them out, and say that Insert > Pictures in PowerPoint does it',
+        );
       const looks = asked(op, LOOKS);
       const size = snapshot.size ?? WIDE;
       const spot = {
@@ -916,9 +945,11 @@ export function resolveChanges(
       // Where most slides have a number, one without it is meant to have none, unless the request
       // is about just that.
       const listed = Array.isArray(there) && there.length < slides.length;
+      const alone = listed && !on.some((slide) => numbers.has(slide.id));
       const usual =
         template && numbers.size > 1 && onMost(numbers.size, slides.length) && said !== undefined;
-      const lacking = usual && (!speaksOfNumbers(said) || (changed.length > 0 && !listed));
+      const lacking =
+        usual && !alone && (!speaksOfNumbers(said) || (changed.length > 0 && !listed));
       const boxes = on.flatMap((slide) => {
         if (template && (numbers.has(slide.id) || lacking)) return [];
         // What the same answer does counts, and a number is no text to go below, but like a footer.
@@ -972,7 +1003,17 @@ export function resolveChanges(
     remove(op) {
       const wanted = [op.objects ?? op.object ?? []].flat() as unknown[];
       const some = several(op) ?? [slideAt(op.slide ?? [op.slides].flat()[0])];
-      const found = wanted.flatMap((one) => onEach(some, one));
+      const found = targets(some, op);
+      const own = some.flatMap((slide) => numberOf(slide, numbers) ?? []);
+      const ids = wanted.map((one) => String(one).replace(/^#/, ''));
+      // What goes is gone: an id that is meant for one slide mustn't take anything off another.
+      if (
+        some.length > 1 &&
+        !(found.length === some.length && wanted.length === some.length) &&
+        !wanted.every(isNumberName) &&
+        !(ids.every((one) => numberIds.has(one)) && own.every((shape) => ids.includes(shape.id)))
+      )
+        throw new Error('an id counts for one slide only. Give one remove for each slide');
       if (!found.length)
         throw new Error(
           some.length > 1

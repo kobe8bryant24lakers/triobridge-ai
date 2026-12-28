@@ -113,6 +113,32 @@ describe('page numbers that were put on slides', () => {
     expect(none.refused).toEqual(['1. remove: there is no page number on slide 1']);
   });
 
+  it('are paired with their slides when both are lists', () => {
+    // “Take the page numbers off” emptied the texts of five slides: #5 is the number on one.
+    const pairs = { op: 'remove', slides: [2, 3, 4], objects: ['4', '5', '4'] };
+    const { changes, refused } = resolve([pairs]);
+    expect(refused).toEqual([]);
+    expect(texts(changes)).toEqual([
+      ['s2/4', ''],
+      ['s3/5', ''],
+      ['s4/4', ''],
+    ]);
+    // Without a pair for each, they are the numbers when all of them are the number somewhere.
+    expect(texts(resolve([{ ...pairs, slides: 'all' }]).changes)).toEqual(texts(changes));
+    expect(texts(resolve([{ ...pairs, objects: ['4', '5'] }]).changes)).toEqual(texts(changes));
+    // Anything else is named slide by slide: ids count for one slide, and what goes is gone.
+    const wide = resolve([{ op: 'remove', slides: [2, 3], objects: ['3', '4', '5'] }]);
+    expect(wide.changes).toEqual([]);
+    expect(wide.refused).toEqual([
+      '1. remove: an id counts for one slide only. Give one remove for each slide',
+    ]);
+    const looks = { op: 'style', slides: [2, 3], objects: ['3', '4'], size: 20 };
+    expect(edits(resolve([looks]).changes).map(([key]) => key)).toEqual([
+      ...['s2/3', 's2/4'],
+      ...['s3/3', 's3/4'],
+    ]);
+  });
+
   it('get another form, and figures that look like them stay', () => {
     const form = (n: number) => `${n} of 4`;
     const all = [

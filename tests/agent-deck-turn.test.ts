@@ -1826,13 +1826,15 @@ describe('slides that would go without being asked to', () => {
     expect(said(1)).toContain('Nobody asked to delete slide 1');
     expect(deck.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two', 'Three', 'One']);
     expect(state.steps).toContainEqual({ kind: 'returned', why: ['fewer'] });
-    // One slide that is spoken of, or is to be added, is no amount for the deck.
-    for (const words of [
-      '复制这一页放到最后',
-      '在最后加一页，和第 1 页一样',
-      'Add one slide like slide 1',
-    ])
-      expect((await run(words, [gone, copied])).asked).toHaveLength(2);
+    // One slide that is spoken of is no amount for the deck.
+    expect((await run('复制这一页放到最后', [gone, copied])).asked).toHaveLength(2);
+    // Where one is to be added it is clear that the others stay.
+    for (const words of ['在最后加一页，和第 1 页一样', 'Add one slide like slide 1']) {
+      const added = await run(words, [gone]);
+      expect(added.deck.now.slides.map(({ title: name }) => name)).toEqual([
+        ...['One', 'Two', 'Three', 'One'],
+      ]);
+    }
     // These are.
     for (const words of ['精简一下这份稿子', '总结成一页', 'Make it one slide shorter'])
       expect((await run(words, [gone])).asked).toHaveLength(1);
@@ -1942,6 +1944,141 @@ describe('a slide that was deleted', () => {
     ]);
     expect(state.phase).toBe('done');
     expect(names(deck)).toEqual(['One']);
+  });
+});
+
+describe('a request about page numbers', () => {
+  const numbered = () => {
+    const deck = fakeDeck(deckOf(slides()));
+    deck.now.slides.forEach(({ shapes, index }) =>
+      shapes.push(
+        shape('4', {
+          ...{ name: `TrioBridge n${index}`, type: 'TextBox', text: String(index + 1) },
+          ...{ left: 880, top: 506, width: 40, height: 22, alignment: 'Right' },
+          font: { name: 'Arial', size: 12, color: '#333333', bold: false },
+        }),
+      ),
+    );
+    return deck;
+  };
+  const words = (deck: FakeDeck) =>
+    deck.now.slides.map(({ shapes }) => shapes.map(({ text }) => text).join(' | '));
+  const off = [1, 2, 3].map((slide) => ({ op: 'remove', slide, objects: ['3', '4'] }));
+
+  it('changes nothing else, whatever comes with it', async () => {
+    const deck = numbered();
+    const { state } = await run(
+      'Take the page numbers off',
+      [{ say: 'They are gone.', changes: off }],
+      { deck },
+    );
+    expect(words(deck)).toEqual([
+      'One | Revenue rose 12% | ',
+      'Two | Costs fell | ',
+      'Three | Open a store | ',
+    ]);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '只改页码，没有采用对其他内容的 3 项改动。',
+    ]);
+  });
+
+  it('goes back when it is about something else altogether', async () => {
+    const deck = numbered();
+    const { said } = await run(
+      '页码字号改成 16',
+      [
+        { say: '好了。', changes: [{ op: 'style', slides: 'all', role: 'text', size: 16 }] },
+        { say: '页码是 16 磅了。', changes: [{ op: 'style', role: 'number', size: 16 }] },
+      ],
+      { deck },
+    );
+    expect(said(1)).toContain('about the page numbers');
+    expect(deck.now.slides[0].shapes.map(({ font }) => font!.size)).toEqual([28, 18, 16]);
+  });
+
+  it('may ask for more than that', async () => {
+    const deck = numbered();
+    await run(
+      '页码字号改成 16，标题统一 30 磅',
+      [
+        {
+          say: '好了。',
+          changes: [
+            { op: 'style', role: 'number', size: 16 },
+            { op: 'style', role: 'title', size: 30 },
+          ],
+        },
+      ],
+      { deck },
+    );
+    expect(deck.now.slides[0].shapes.map(({ font }) => font!.size)).toEqual([30, 18, 16]);
+  });
+
+  it('knows those that the person put there', async () => {
+    const deck = numbered();
+    for (const { shapes } of deck.now.slides) shapes[2].name = 'TextBox 3';
+    const { state } = await run(
+      'No page numbers please',
+      [{ say: 'They are gone.', changes: off.map((one) => ({ ...one, objects: ['4'] })) }],
+      { deck },
+    );
+    expect(words(deck)[2]).toBe('Three | Open a store | ');
+    expect(state.omitted).toEqual([]);
+  });
+});
+
+describe('a request about slides that come or go', () => {
+  const risks = {
+    title: 'Risks',
+    layout: 'process',
+    steps: [{ title: 'Rent', detail: 'May rise' }],
+  };
+  const names = (deck: FakeDeck) => deck.now.slides.map(({ id }) => id);
+
+  it('adds a slide, and leaves the others as they are', async () => {
+    // Asked for one more, a small model rearranged the ones around it, up to slide 12.
+    const { state, deck, asked } = await run('在第 2 页后面加一页，讲风险', [
+      {
+        say: '已在第 2 页后加了一页。',
+        changes: [
+          { op: 'add', after: 2, as: [risks] },
+          { op: 'remove', slide: 3, objects: ['3'] },
+          { op: 'move', slides: [3], after: 1 },
+          { op: 'set', slide: 12, object: '3', text: '开店' },
+        ],
+      },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(state.phase).toBe('done');
+    expect(names(deck)).toEqual(['s1', 's2', 'new-1', 's3']);
+    expect(deck.now.slides[3].shapes[1].text).toBe('Open a store');
+    expect(state.omitted.map((note) => note())).toEqual([
+      '只加新页，没有采用对其他页的 2 项改动。',
+    ]);
+  });
+
+  it('takes a slide out, and does nothing to the others', async () => {
+    const { state, deck } = await run('Delete slide 2', [
+      {
+        say: 'Slide 2 is gone.',
+        changes: [
+          { op: 'rebuild', slides: [3], as: [{ title: 'Three', layout: 'statement' }] },
+          { op: 'delete', slides: [2] },
+        ],
+      },
+    ]);
+    expect(names(deck)).toEqual(['s1', 's3']);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '只删要删的页，没有采用对其他页的 1 项改动。',
+    ]);
+  });
+
+  it('may be about more than that', async () => {
+    const { deck } = await run('Add a slide on risks and shorten slide 1', [
+      { say: 'Done.', changes: [{ op: 'add', after: 3, as: [risks] }, set(1, 'Up 12%')] },
+    ]);
+    expect(names(deck)).toEqual(['s1', 's2', 's3', 'new-1']);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Up 12%');
   });
 });
 

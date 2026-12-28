@@ -11,9 +11,11 @@ import {
   asksToSwap,
   namesLanguage,
   slideScope,
+  slidesAlone,
   slidesNamed,
   slidesTitled,
   slidesWanted,
+  speaksOfNumbers,
   translationInto,
   undoAsked,
   undoesMore,
@@ -52,7 +54,7 @@ import {
   type PastTurn,
   type Progress,
 } from './prompt';
-import { repeatedKeys } from './repeated';
+import { isNumbering, numberOf, pageNumbers, repeatedKeys } from './repeated';
 import { fieldsOf } from './settle';
 import {
   afterChanges,
@@ -97,8 +99,8 @@ export interface Round {
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
  * slides apart that were to be one, it adds a slide instead of changing one, there would be
  * another number of slides than was asked for, it changes backgrounds that nobody asked about, it
- * makes up what somebody said, it may change another slide than is meant, or it makes other
- * figures of those there are.
+ * makes up what somebody said, it may change another slide than is meant, it makes other figures
+ * of those there are, or it isn't about the page numbers, as the request is.
  */
 export type Why =
   | 'cannot'
@@ -115,7 +117,8 @@ export type Why =
   | 'background'
   | 'quote'
   | 'other'
-  | 'figures';
+  | 'figures'
+  | 'numbers';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
   why: Why;
@@ -199,6 +202,7 @@ interface Attempt {
   resolved: Resolved;
   problems: Problem[];
 }
+type Alone = 'numbers' | 'new' | 'gone';
 /** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
 function worse(one: Attempt, other: Attempt): boolean {
   // Not to do it at all is better than what nobody asked for.
@@ -551,6 +555,18 @@ export class DeckTurn {
         resolved.changes = resolved.changes.filter(({ kind }) => kind !== 'background');
         if (resolved.changes.length < length)
           resolved.refused.push('background: nobody asked for another one');
+      }
+      const { alone } = this;
+      if (alone && !only && !question && !this.repairing) {
+        // Asked for one more slide, or for the page numbers to go, a small model did away with
+        // what other slides say.
+        const kept = resolved.changes.filter(this.meets(alone));
+        if (kept.length) {
+          resolved.beyond.push(...resolved.changes.filter((one) => !kept.includes(one)));
+          resolved.changes = kept;
+          if (alone !== 'numbers')
+            resolved.refused = resolved.refused.filter((one) => /^\d+\. (?:add|del)/.test(one));
+        }
       }
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);
@@ -1005,7 +1021,20 @@ export class DeckTurn {
     const objects = only?.shapeIds.length ?? 0;
     const more = beyond.length + (only && deck ? 1 : 0);
     const notes: (() => string)[] = [];
-    if (more)
+    if (more && !only)
+      notes.push(() => {
+        const [zh, en] =
+          this.alone === 'new'
+            ? ['只加新页，没有采用对其他页', 'Only new slides.']
+            : this.alone === 'gone'
+              ? ['只删要删的页，没有采用对其他页', 'Only the slides that were to go.']
+              : ['只改页码，没有采用对其他内容', 'Only the page numbers.'];
+        return t(
+          `${zh}的 ${more} 项改动。`,
+          `${en} ${more} change${more > 1 ? 's' : ''} to anything else ${more > 1 ? 'were' : 'was'} left out.`,
+        );
+      });
+    if (more && only)
       notes.push(() =>
         t(
           `只改选中的 ${objects} 个对象，没有采用对其他内容的 ${more} 项改动。`,
@@ -1199,6 +1228,11 @@ export class DeckTurn {
     const { words } = this.options;
     const { slides } = this.read!.snapshot;
     const { named } = this;
+    if (this.alone === 'numbers' && !changes.some(this.meets('numbers')))
+      return {
+        why: 'numbers',
+        text: 'The request is about the page numbers, and nothing of this is. They are listed as number: style them with "role":"number", take them off with "object":"number", and put them on slides with the op text and {page}.',
+      };
     const { length } = this.after(changes);
     const first = !this.state.rounds.length;
     if (first && TOGETHER.test(words) && length >= slides.length)
@@ -1239,6 +1273,44 @@ export class DeckTurn {
       };
     }
     return undefined;
+  }
+  /** What the request is about and nothing else: page numbers, new slides, or those to go. */
+  private get alone(): Alone | undefined {
+    const { words } = this.options;
+    if (speaksOfNumbers(words)) return SEVERAL.test(words) ? undefined : 'numbers';
+    return slidesAlone(words);
+  }
+  /** Tells whether a change is about that. */
+  private meets(alone: Alone): (change: DeckChange) => boolean {
+    if (alone === 'gone') return ({ kind }) => kind === 'delete' || kind === 'undo';
+    if (alone === 'new')
+      return (one) => {
+        const about = slidesOf(one);
+        const own = about.every((id) => this.made.has(id) || this.copies.has(id));
+        return ['add', 'copy', 'undo'].includes(one.kind) || (about.length > 0 && own);
+      };
+    // Numbers are those that were put there here, and what looks like one.
+    const { snapshot } = this.read!;
+    const { height } = snapshot.size ?? { height: 540 };
+    const numbers = pageNumbers(snapshot);
+    const is = (slideId: string, shapeId: string) => {
+      const slide = snapshot.slides.find(({ id }) => id === slideId);
+      const shape = slide?.shapes.find(({ id }) => id === shapeId);
+      if (!slide || !shape) return false;
+      const text = shape.text?.trim() ?? '';
+      const atEdge = shape.top + shape.height < height * 0.15 || shape.top > height * 0.85;
+      return (
+        shape.role === 'footer' ||
+        shape === numberOf(slide, numbers) ||
+        isNumbering(String(slide.index + 1), text) ||
+        (atEdge && /\d/.test(text) && text.length < 20)
+      );
+    };
+    return (one) => {
+      if (one.kind === 'edit') return is(one.patch.slideId, one.patch.shapeId);
+      if (one.kind === 'erase') return one.shapeIds.every((id) => is(one.slideId, id));
+      return one.kind === 'text' || one.kind === 'undo';
+    };
   }
   /** The slides that the request names in the deck as it was, by the numbers they have now. */
   private get named(): number[] {

@@ -154,6 +154,18 @@ describe('changes to what is there', () => {
     ).toBe('Use <b> or <strong>');
   });
 
+  it('takes an empty text beside looks or a place for no change of the words', () => {
+    // Nine page numbers were to move, and were gone.
+    const { changes } = resolve([
+      { op: 'set', slide: 2, object: '3', text: '', y: 200, size: 20 },
+      { op: 'set', slide: 1, object: '3', text: '' },
+    ]);
+    expect(only('edit', changes).map(({ patch }) => patch)).toEqual([
+      { slideId: 's1', shapeId: '3', text: '' },
+      { slideId: 's2', shapeId: '3', top: 200, fontSize: 20 },
+    ]);
+  });
+
   it('takes a text away, with the box around it', () => {
     const from = readOf([
       [
@@ -300,6 +312,24 @@ describe('changes to what is there', () => {
       '1. text: a text can’t be put on a slide here; say so',
     ]);
     expect(resolve([{ op: 'text', slide: 2, text: ' ' }], read(), can).refused).toHaveLength(1);
+  });
+
+  it('puts no words where a picture is asked for', () => {
+    const can = { ...ALL, write: true };
+    const put = (text: string, said: string) =>
+      resolveChanges([{ op: 'text', slides: 'all', text, place: 'top right' }], read(), {
+        ...{ context: NONE, can, said },
+      });
+    for (const text of ['Logo', '[Logo here]', 'Company logo', 'Your logo placeholder']) {
+      const { changes, refused } = put(text, 'Put our logo in the top right corner');
+      expect(changes).toEqual([]);
+      expect(refused[0]).toContain('words in place of a picture are of no use');
+    }
+    for (const text of ['公司 Logo', '（此处放图片）', '图标占位符'])
+      expect(put(text, '右上角放上我们的 logo').changes).toEqual([]);
+    // Other words are what somebody wants there.
+    expect(put('Logo refresh in May', 'Put our logo at the top').changes).toHaveLength(1);
+    expect(put('Logo', 'Write “Logo” at the top right').changes).toHaveLength(1);
   });
 
   it('leaves out a slide of the deck that comes along with the one made again', () => {

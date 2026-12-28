@@ -236,6 +236,19 @@ export function asksToDropSlides(text: string): boolean {
     );
   });
 }
+/** Words for a new slide, and not for something that goes onto one. */
+const NEW_SLIDES =
+  /(?:加|增|添|插入?|补充?|再来)[上入个加]?\s*(?:一个|[一二两三四五六七八九十几\d]+\s*)?(?:页(?![码脚眉面边])|张\s*(?:幻灯片|PPT)|幻灯片|封面|目录|议程)|\b(?:add|insert|create|append)\s+(?:me\s+)?(?:an?|one|another|two|three|four|five|some|\d)\b(?:\s+(?!(?:to|on|of|in|into|from|at|the|this|each|every|for)\b)[\w-]+){0,4}\s+slides?\b(?!\s*\d)|\b(?:add|insert)\s+an?\s+(?:agenda|cover|title page|table of contents)\b/i;
+/** Words that ask for something to be done to slides that are there. */
+const ALSO =
+  /并(?!列)|同时|顺便|另外|其[他它余]|然后|统一|[挪拆]|移[到动至]|合并|精简|缩短|翻译|改[成为一]|调整|替换|代替|换[成掉]|\b(?:and|also|then|but)\s+(?:\w+\s+){0,2}(?:add|align|bold|center|change|check|color|combine|correct|cut|delete|enlarge|expand|fix|give|highlight|improve|insert|keep|leave|let|make|merge|move|number|polish|put|redesign|remove|rename|reorder|replace|rewrite|say|set|shorten|show|simplify|split|swap|tell|translate|turn|update|use|write)\b|\b(?:replace|merge|combine|instead)\b/i;
+/** Whether a request is only about slides that are to come, or that are to go. */
+export function slidesAlone(text: string): 'new' | 'gone' | undefined {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (ALSO.test(said)) return undefined;
+  if (asksToDropSlides(said)) return /其余|剩|\brest\b/i.test(said) ? undefined : 'gone';
+  return NEW_SLIDES.test(said) && !/[把将删]|去掉/.test(said) ? 'new' : undefined;
+}
 /** Whether a request speaks of titles. */
 export const asksForTitle = (text: string): boolean =>
   /标题|题目|\b(?:titles?|headings?|headlines?)\b/i.test(text);
@@ -505,9 +518,9 @@ export function undoAsked(text: string): number | undefined {
   const some = UNDO_SOME.exec(said);
   return some ? numberFrom(some[1] ?? some[2]) : undefined;
 }
-/** Whether a request speaks of the numbers of slides. */
+/** Whether a request speaks of the numbers of slides, and not of those of steps or points. */
 export const speaksOfNumbers = (text: string): boolean =>
-  /页码|页号|编号|第几页|\b(?:page|slide)\s*(?:numbers?|no\.?)(?![a-z])|\bnumber(?:s|ed|ing)?\b/i.test(
+  /页码|页号|第几页|[每各][一]?[页张][^，。]{0,4}(?:编号|标号|编上号)|\b(?:page|slide)\s*numbers?\b|\bnumber\s+(?:(?:all|the|every|each|these|my|of)\s+)*(?:slides?|pages?)\b/i.test(
     text,
   );
 /** Whether a request to take something back means more than the last change. */
