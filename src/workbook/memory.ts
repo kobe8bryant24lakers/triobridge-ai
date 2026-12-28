@@ -11,6 +11,7 @@ import {
   areaNow,
   cellAt,
   columnsOf,
+  contains,
   MOST_COLUMNS,
   overlaps,
   parseArea,
@@ -37,6 +38,20 @@ import {
   type Step,
   type WorkbookAccess,
 } from './types';
+
+/** What is left of an area without some of its cells. */
+function without(area: Area, cut: Area): Area[] {
+  if (!overlaps(area, cut)) return [area];
+  const top = Math.max(area.top, cut.top);
+  const bottom = Math.min(area.bottom, cut.bottom);
+  const all = [
+    { ...area, bottom: cut.top - 1 },
+    { ...area, top: cut.bottom + 1 },
+    { ...area, top, bottom, right: cut.left - 1 },
+    { ...area, top, bottom, left: cut.right + 1 },
+  ];
+  return all.filter((one) => one.top <= one.bottom && one.left <= one.right);
+}
 
 interface Stored {
   /** What is in it, or what its formula gives: undefined when that can’t be told here. */
@@ -725,10 +740,13 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
         sheet.rules = sheet.rules.filter((one) => one.id !== step.id);
         return {};
       case 'options': {
-        const before = sheet.options.find(({ range }) => range === step.range)?.list ?? null;
-        sheet.options = sheet.options.filter(({ range }) => range !== step.range);
+        const on = ({ range }: { range: string }) => areaIn(sheet.name, range);
+        const own = sheet.options.find((one) => contains(on(one), area!));
+        sheet.options = sheet.options.flatMap((one) =>
+          without(on(one), area!).map((rest) => ({ ...one, range: addressOf(rest, false) })),
+        );
         if (step.list) sheet.options.push({ range: step.range, list: step.list });
-        return { list: before };
+        return { list: own?.list ?? null };
       }
       case 'freeze': {
         const before = sheet.frozen ?? { rows: 0, columns: 0 };

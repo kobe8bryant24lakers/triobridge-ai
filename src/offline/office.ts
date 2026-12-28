@@ -1,6 +1,7 @@
 import { uiMessage } from '../i18n-errors';
 import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
 import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
+import type { BookInfo, Reply, WorkbookAccess } from '../workbook/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { inBreaksOf, nothingTaken, outcome, shapeOf } from '../presentation/apply-check';
@@ -79,6 +80,18 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   async function release(token: string) {
     await call('release', { token });
   }
+  // The window does one thing at a time, and a click on a cell can come while it works.
+  let last: Promise<unknown> = Promise.resolve();
+  function inTurn<T>(act: () => Promise<T>): Promise<T> {
+    const next = last.then(act, act);
+    last = next;
+    return next;
+  }
+  const workbook: WorkbookAccess = {
+    overview: () => inTurn(() => call<BookInfo>('workbook')),
+    run: (steps, id) =>
+      inTurn(() => call<{ replies: Reply[]; failed?: string }>('workbookRun', { id, steps })),
+  };
   function prepareValue(kind: WriteKind, text: string) {
     if (kind === 'document') return parseReport(text);
     if (kind === 'table') {
@@ -146,6 +159,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
         },
       };
     },
+    ...(excel && { workbook }),
     presentation: ppt
       ? {
           capabilities: {

@@ -177,4 +177,24 @@ describe('a workbook in memory', () => {
     expect((await book.overview()).active).toBe('New');
     expect((await book.run([], 'another')).failed).toBeDefined();
   });
+
+  it('offers choices cell by cell, as Excel does', async () => {
+    const book = sales();
+    const options = (range: string, list: string[] | null): Step => ({
+      ...{ do: 'options', sheet: 'Sales', range, list },
+    });
+    expect(
+      await run(
+        book,
+        options('B1:D9', ['x']),
+        options('C3:C4', ['y']),
+        options('C3', null),
+        options('B8:C9', null),
+        options('A1:B1', null),
+      ),
+    ).toEqual([{ list: null }, { list: ['x'] }, { list: ['y'] }, { list: ['x'] }, { list: null }]);
+    expect(book.sheets[0].options.map(({ range, list }) => `${range} ${list}`).sort()).toEqual([
+      ...['B2:D2 x', 'B3:B4 x', 'B5:D7 x', 'C1:D1 x', 'C4 y', 'D3:D4 x', 'D8:D9 x'],
+    ]);
+  });
 });
