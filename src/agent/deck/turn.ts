@@ -507,6 +507,7 @@ export class DeckTurn {
         swap: asksToSwap(said) && named.length === 2 ? named : undefined,
         clears: GONE.test(said) && !asksToDropSlides(said),
         turns: asksForDirection(said),
+        said,
       });
       resolved.refused.push(...answer.broken);
       if (this.askedAbout.has('gone')) {

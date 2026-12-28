@@ -24,7 +24,7 @@ import { arrange, type Arrangement } from './arrange';
 import { fitText } from './fit';
 import { marginOf, placeText, type Spot } from './place';
 import type { DeckRead } from './map';
-import { newName, pageNumbers, repeatedKeys } from './repeated';
+import { isPlaced, newName, pageNumbers, repeatedKeys } from './repeated';
 import { lostFigures, slideText, solid } from './review';
 import { fieldsOf, saysNothing, settleSlide } from './settle';
 
@@ -312,6 +312,7 @@ export function resolveChanges(
     swap,
     clears = false,
     turns = false,
+    said,
   }: {
     context: MaterialContext;
     can: DeckAbilities;
@@ -328,6 +329,8 @@ export function resolveChanges(
     clears?: boolean;
     /** It says whether objects are to stand beside or below each other. */
     turns?: boolean;
+    /** Its words. */
+    said?: string;
   },
 ): Resolved {
   const { snapshot } = read;
@@ -759,7 +762,12 @@ export function resolveChanges(
           ...slide.shapes,
           ...made.flatMap((one) => (one.slideId === slide.id ? [one.box] : [])),
         ];
-        if (there.some(near)) return [];
+        // Or it came with an earlier request, and this one says nothing of it.
+        const earlier =
+          said !== undefined &&
+          !said.includes(words) &&
+          slide.shapes.some((one) => isPlaced(one) && one.text === like.text);
+        if (earlier || there.some(near)) return [];
         return [{ slideId: slide.id, box: { name: newName(), ...at(all) } }];
       });
       if (!boxes.length) return;

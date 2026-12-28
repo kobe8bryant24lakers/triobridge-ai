@@ -2033,6 +2033,20 @@ describe('a text that is put on slides', () => {
     expect(given.asked).toHaveLength(1);
   });
 
+  it('isn’t put there again with a later request', async () => {
+    const phone = { op: 'text', slide: 3, text: 'Call 555', place: 'bottom' };
+    const deck = fakeDeck(deckOf(slides()), []);
+    await run('Put “Call 555” on slide 3', [{ say: 'It is there.', changes: [phone] }], { deck });
+    const both = [...numbers.changes, { ...phone, place: 'bottom left' }];
+    await run('Number the slides', [{ ...numbers, changes: both }], { deck });
+    expect(deck.log).toEqual(['write s3', 'write s1 s2 s3']);
+    // When it is asked for once more it is.
+    const more = { say: 'There as well.', changes: [{ ...phone, place: 'top right' }] };
+    await run('“Call 555” at the top right of slide 3, too', [more], { deck });
+    expect(deck.log.slice(-1)).toEqual(['write s3']);
+    expect(deck.log).toHaveLength(3);
+  });
+
   it('isn’t put there twice', async () => {
     const { deck } = await run('Number the slides', [
       { ...numbers, more: 'the last slide' },
