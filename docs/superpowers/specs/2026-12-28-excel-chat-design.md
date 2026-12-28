@@ -111,3 +111,16 @@ Every list of steps checks first that the workbook in front is still the one tha
 ## Left out for now
 
 Pivot tables, macros, queries and links to other files, protecting sheets, comments, pictures, printing. The model gets no picture of a chart. Named ranges are shown and can be used in formulas, but not made.
+
+## Changes during implementation (2026-12-28)
+
+- **Operations are worked out on a draft.** They were to be resolved against the workbook as it was read, all at once. A chart of a column that the same answer adds, or a summary after a cleanup, would have been wrong. Each operation now sees what those before it do.
+- **More operations:** another kind or title for a chart that is there, a chart that goes, and a filter that leaves only some rows.
+- **The model can look up rows,** in an order and as many as it asks for. Asked which orders cost the most, a small model went round six times with sums alone.
+- **A tidy table is said to be tidy.** Asked to clean up a sheet with nothing wrong in it, a small model invented something.
+- **Example amounts on a new sheet are named as such** by a note, unless the answer says so itself.
+- **A step that Excel refuses halfway is taken back** as far as it went. What can't be taken back at once stays in Undo.
+- **A long step goes in parts** to the helpers of the windows, which stop in time and are asked for the rest.
+- **A workbook that was saved under another name** is still the same one for Undo.
+- **On a Mac, rules other than plain comparisons are formulas** (`=COUNTIF(…)>1` for duplicates): Excel's scripting has no way to make its own kinds.
+- **A dropdown takes no other data validation away.** What it would replace couldn't be had back.
