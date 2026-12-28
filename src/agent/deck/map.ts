@@ -9,6 +9,7 @@ import type {
   SlideLayout,
   SlideState,
 } from '../../presentation/types';
+import { pageNumbers } from './repeated';
 
 /** A slide made in this conversation. PowerPoint doesn't say what is in a chart; we know. */
 export interface KnownSlide {
@@ -141,15 +142,14 @@ const place = ({ left, top, width, height }: ShapeState) =>
 function objectLine(
   shape: ShapeState,
   font: string | undefined,
-  picked: boolean,
+  { picked, number }: { picked: boolean; number: boolean },
   rows?: string[][],
   chart?: KnownSlide['chart'],
 ) {
   const { text } = shape;
   const words: string[] = [`#${shape.id}`];
-  words.push(
-    text === undefined ? shape.type : shape.role === 'body' ? 'text' : (shape.role ?? 'text'),
-  );
+  const role = number ? 'number' : shape.role === 'body' ? 'text' : (shape.role ?? 'text');
+  words.push(text === undefined ? shape.type : role);
   words.push(place(shape));
   if (text !== undefined && shape.font) {
     const { name, size, color, bold } = shape.font;
@@ -180,6 +180,7 @@ export function slideListing(
   slide: SlideState,
   { snapshot, details, selectedSlides, selectedObjects, known }: DeckRead,
   font = commonFont(snapshot.slides),
+  numbers = pageNumbers(snapshot),
 ): string {
   const picked = selectedSlides.includes(slide.id);
   const fill = slide.background;
@@ -198,7 +199,10 @@ export function slideListing(
       objectLine(
         shape,
         font,
-        picked && selectedSlides.length === 1 && selectedObjects.includes(shape.id),
+        {
+          picked: picked && selectedSlides.length === 1 && selectedObjects.includes(shape.id),
+          number: numbers.get(slide.id)?.id === shape.id,
+        },
         details?.tables.find((one) => one.slideId === slide.id && one.shapeId === shape.id)?.rows,
         kindOf(shape) === 'chart' ? made?.chart : undefined,
       ),
@@ -242,7 +246,8 @@ export function deckListing(
     '.',
     font ? ` Font: ${font}.` : '',
   ].join('');
-  const long = slides.map((slide) => slideListing(slide, read, font));
+  const numbers = pageNumbers(read.snapshot);
+  const long = slides.map((slide) => slideListing(slide, read, font, numbers));
   const short = slides.map(shortListing);
   const first = slides
     .map((slide) => slide.index)

@@ -1878,6 +1878,68 @@ describe('slides that would go without being asked to', () => {
   });
 });
 
+describe('a slide that was deleted', () => {
+  const long = set(1, 'Revenue rose 12% and '.repeat(40));
+  const drop = (slide: number) => ({ op: 'delete', slides: [slide] });
+  const names = (deck: FakeDeck) => deck.now.slides.map(({ title: name }) => name);
+
+  it('takes no other one with it while something is put right', async () => {
+    // Asked to put slide 1 right, a small model gave its whole answer once more.
+    const first = { say: 'Slide 2 is gone.', changes: [drop(2), long] };
+    const { state, deck } = await run('Delete slide 2 and write more on slide 1', [
+      first,
+      first,
+      { say: 'Shorter now.', changes: [drop(1), set(1, 'Revenue rose 12% in a year')] },
+    ]);
+    expect(state).toMatchObject({ phase: 'done', issues: [], say: 'Slide 2 is gone.' });
+    expect(names(deck)).toEqual(['One', 'Three']);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12% in a year');
+  });
+
+  it('isn’t followed by the one that has its number now', async () => {
+    const again = { say: 'Both are done.', changes: [drop(2), set(1, 'Up 12%')] };
+    const { state, deck, said } = await run('Delete slide 2 and shorten the others', [
+      { say: 'Slide 2 is gone.', changes: [drop(2)], more: 'the others' },
+      again,
+      again,
+    ]);
+    expect(said(2)).toContain('Nobody asked to delete slide 2');
+    expect(names(deck)).toEqual(['One', 'Three']);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Up 12%');
+    expect(state.omitted.map((note) => note())).toEqual(['第 2 页保留了：你没有要求删它。']);
+  });
+
+  it('may be followed by others until there are as few as asked for', async () => {
+    const { state, deck } = await run('Cut the deck down to one slide', [
+      { say: 'First one.', changes: [drop(3)], more: 'slide 2' },
+      { say: 'One is left.', changes: [drop(2)] },
+    ]);
+    expect(state.phase).toBe('done');
+    expect(names(deck)).toEqual(['One']);
+  });
+});
+
+describe('figures that would become others', () => {
+  const wrong = { say: 'Tidied up.', changes: [set(1, 'Revenue rose 37%')] };
+
+  it('wait for the person after a second answer, in Auto-edit too', async () => {
+    const { state, deck, asked } = await run('Tidy up slide 1', [wrong, { ...wrong, more: '' }]);
+    expect(asked).toHaveLength(2);
+    expect(state).toMatchObject({ phase: 'waiting', doubt: 'figures' });
+    expect(deck.log).toEqual([]);
+  });
+
+  it('are changed at once where that is asked for', async () => {
+    const twice = { say: 'Rounded.', changes: [set(1, 'Revenue rose about 10%')] };
+    const { state, deck } = await run('Round the figures on slide 1', [
+      twice,
+      { ...twice, more: '' },
+    ]);
+    expect(state.phase).toBe('done');
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose about 10%');
+  });
+});
+
 describe('a slide that is named by its title', () => {
   // “The quarterly figures as a table” had made a table of the problems, two slides further.
   const table = (slide: number, name: string) => ({

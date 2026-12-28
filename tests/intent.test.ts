@@ -16,6 +16,7 @@ import {
   slidesTitled,
   slidesToRedesign,
   slidesWanted,
+  speaksOfNumbers,
   targetLanguage,
   undoAsked,
   undoesMore,
@@ -352,6 +353,21 @@ describe('asksForPicture', () => {
     ['Make the logo smaller', false],
     ['Add a slide about our new logo', false],
   ])('%s → %s', (text, expected) => expect(asksForPicture(text)).toBe(expected));
+});
+
+describe('speaksOfNumbers', () => {
+  it.each([
+    ['每页右下角加上页码', true],
+    ['封面不要页码', true],
+    ['给每页编号', true],
+    ['Number the slides at the bottom right', true],
+    ['No page number on the cover', true],
+    ['Make the slide numbers bigger', true],
+    ['在第 4 页后面加一页，讲外卖包装怎么换', false],
+    ['把数字突出出来', false],
+    ['Add a slide on opening hours after slide 5', false],
+    ['Write them as “2 of 10”', false],
+  ])('%s → %s', (text, expected) => expect(speaksOfNumbers(text)).toBe(expected));
 });
 
 describe('asksToDropSlides', () => {

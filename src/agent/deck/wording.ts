@@ -240,6 +240,7 @@ export function reason(why: Why, some: string[] = []): string {
     background: t('要改没有提到的背景', 'it changed backgrounds nobody asked about'),
     quote: t('编了别人的话', 'it made up somebody’s words'),
     other: t('可能改错了页', 'it may have been the wrong slide'),
+    figures: t('会把原有的数字改成别的', 'it would make other figures of those there are'),
   };
   return reasons[why];
 }

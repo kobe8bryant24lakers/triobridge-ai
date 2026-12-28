@@ -587,7 +587,7 @@ export function createDeckEditor(access: PresentationAccess) {
         let same = repeated.find(({ template }) => template === one.text);
         if (!same) repeated.push((same = { template: one.text, on: [], most: false }));
         same.on.push(...one.boxes.map(({ slideId, box }) => ({ slideId, shapeId: box.name })));
-        same.most = onMost(same.on, snapshot.slides.length);
+        same.most = onMost(same.on.length, snapshot.slides.length);
         same.look = one.boxes[0].box;
       }
       const moves = ['copy', 'add', 'rebuild', 'erase', 'delete', 'move'];

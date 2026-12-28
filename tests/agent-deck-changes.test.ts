@@ -186,7 +186,8 @@ describe('changes to what is there', () => {
     const [{ boxes }] = only('text', resolve([number('{page}')], from, can).changes);
     from.snapshot.slides.forEach((slide, i) => {
       const { box } = boxes[i];
-      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, id: `9${i}` });
+      const font = { name: 'Arial', size: box.fontSize, color: box.fontColor, bold: false };
+      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, font, id: `9${i}` });
     });
     // As they are they need no change.
     expect(resolve([number('{page}')], from, can).changes).toEqual([]);
@@ -215,7 +216,8 @@ describe('changes to what is there', () => {
     const [{ boxes }] = only('text', resolve([number], from, can).changes);
     from.snapshot.slides.forEach((slide, i) => {
       const { box } = boxes[i];
-      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, id: `9${i}` });
+      const font = { name: 'Arial', size: box.fontSize, color: box.fontColor, bold: false };
+      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, font, id: `9${i}` });
     });
     // There is no room right below the title: it goes below the last text of the slide.
     const phone = { op: 'text', slide: 2, text: 'Call 555', under: '2' };

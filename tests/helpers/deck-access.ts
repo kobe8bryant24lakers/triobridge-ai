@@ -146,8 +146,10 @@ export function fakeDeck(
           ...place
         } = box;
         const slide = deck.now.slides.find(({ id }) => id === slideId)!;
+        // PowerPoint counts the objects of each slide by themselves.
+        const next = Math.max(...slide.shapes.map(({ id }) => Number(id) || 1), 1) + 1;
         slide.shapes.push(
-          shape(String(900 + ++last), {
+          shape(String(next), {
             ...place,
             name,
             text,

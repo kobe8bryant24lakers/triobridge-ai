@@ -505,6 +505,11 @@ export function undoAsked(text: string): number | undefined {
   const some = UNDO_SOME.exec(said);
   return some ? numberFrom(some[1] ?? some[2]) : undefined;
 }
+/** Whether a request speaks of the numbers of slides. */
+export const speaksOfNumbers = (text: string): boolean =>
+  /页码|页号|编号|第几页|\b(?:page|slide)\s*(?:numbers?|no\.?)(?![a-z])|\bnumber(?:s|ed|ing)?\b/i.test(
+    text,
+  );
 /** Whether a request to take something back means more than the last change. */
 export const undoesMore = (text: string): boolean =>
   /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(

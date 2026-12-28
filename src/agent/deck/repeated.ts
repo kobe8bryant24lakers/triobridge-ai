@@ -1,4 +1,4 @@
-import type { PresentationSnapshot, ShapeState } from '../../presentation/types';
+import type { PresentationSnapshot, ShapeState, SlideState } from '../../presentation/types';
 
 // Texts that were put on many slides here: the number of each, and what else is on all of them.
 // They belong to the deck, not to what a slide says. When slides come, go or move, the numbers
@@ -39,8 +39,8 @@ function templateOf(text: string, page: number, pages: number): string {
 export const filledIn = (template: string, page: number, pages: number): string =>
   template.replace(/\{page\}/g, String(page)).replace(/\{pages\}/g, String(pages));
 
-/** Whether a text with these places is on more than half of the slides. */
-export const onMost = (on: Repeated['on'], slides: number) => on.length > slides / 2;
+/** Whether a text that is on so many slides is on more than half of them. */
+export const onMost = (count: number, slides: number) => count > slides / 2;
 /**
  * The texts that were put on more than half of the slides, at the same place on each, and the
  * numbers of slides also where only some have one.
@@ -63,7 +63,7 @@ export function repeatedTexts({ slides }: PresentationSnapshot): Repeated[] {
         });
     }
   return [...found.values()]
-    .map(({ template, on }) => ({ template, on, most: onMost(on, slides.length) }))
+    .map(({ template, on }) => ({ template, on, most: onMost(on.length, slides.length) }))
     .filter(({ template, on, most }) => on.length > 1 && (most || template.includes('{page}')));
 }
 /** Texts that are a template on some slide, whatever numbers they hold. */
@@ -87,6 +87,26 @@ export function pageNumbers(deck: PresentationSnapshot): Map<string, ShapeState>
   }
   return found;
 }
+/** The number on a slide: one that was put there here, or PowerPoint's own. */
+export const numberOf = (
+  { id, shapes }: SlideState,
+  numbers: Map<string, ShapeState>,
+): ShapeState | undefined =>
+  numbers.get(id) ??
+  shapes.find(
+    ({ role, name }) =>
+      role === 'footer' && /(?:slide|page) number|(?:幻灯片|灯片)?编号|页码/i.test(name),
+  );
+/** What an operation may call the number of a slide, instead of naming an object. */
+export const isNumberName = (name: unknown): boolean =>
+  /^#?(?:(?:the\s+)?(?:page|slide)?[\s_-]*(?:number|no\.?)s?|页码|页号|编号|\{page\})$/i.test(
+    String(name ?? '').trim(),
+  );
+const NUMBERING =
+  /^(?:page|slide|no\.?|p\.?|第|#|[-–—|·\s])*\{page\}\s*(?:页|頁)?\s*(?:[,，]?\s*(?:of|[/／|]|共)\s*(?:\d+|\{pages\})\s*(?:页|頁|pages?|slides?)?)?[-–—|·\s]*$/i;
+/** Whether `form` is the number of a slide in another form: “2 of 9” or “第 2 页” for 2. */
+export const isNumbering = (number: string, form: string): boolean =>
+  NUMBERING.test(named(form, Number(number), 'page'));
 /** The same as keys, slide/object. */
 export const repeatedKeys = (deck: PresentationSnapshot): Set<string> =>
   new Set(

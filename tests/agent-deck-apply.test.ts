@@ -145,17 +145,25 @@ describe('objects that come and go', () => {
       expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
     });
 
-    it('doesn’t come back where its box goes and the others are emptied', async () => {
+    it('doesn’t come back where it goes together with a picture', async () => {
       const ppt = await numbered();
       const [first, second, third] = boxes(ppt);
-      // Emptied before: there are no words to take out, so the box itself goes.
-      ppt.now.slides[2].shapes.find(({ id }) => id === third.object)!.text = '';
-      await make(
-        ppt,
-        [first, second, third].map((one) => ({ op: 'remove', ...one })),
-      );
+      ppt.now.slides[2].shapes.push(shape('9', { type: 'Image', name: 'Logo' }));
+      await make(ppt, [
+        ...[first, second].map((one) => ({ op: 'remove', ...one })),
+        { op: 'remove', slide: 3, objects: [third.object, '9'] },
+      ]);
       expect(ppt.log.filter((one) => one.startsWith('erase'))).toHaveLength(1);
       expect(numbers(ppt)).toEqual(['', '', '']);
+    });
+
+    it('is gone once it has no words, and needs nothing more for that', async () => {
+      const ppt = await numbered();
+      const [first] = boxes(ppt);
+      await make(ppt, [{ op: 'remove', ...first }]);
+      ppt.log.length = 0;
+      await make(ppt, [{ op: 'remove', ...first }]);
+      expect(ppt.log).toEqual([]);
     });
 
     it('isn’t on what stands in for a slide that had none', async () => {

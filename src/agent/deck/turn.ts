@@ -18,6 +18,7 @@ import {
   undoAsked,
   undoesMore,
 } from '../../core/intent';
+import { extractFigures } from '../../core/figures';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { askedOf, shapeOf } from '../../presentation/apply-check';
@@ -52,6 +53,7 @@ import {
   type Progress,
 } from './prompt';
 import { repeatedKeys } from './repeated';
+import { fieldsOf } from './settle';
 import {
   afterChanges,
   isForeign,
@@ -95,7 +97,8 @@ export interface Round {
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
  * slides apart that were to be one, it adds a slide instead of changing one, there would be
  * another number of slides than was asked for, it changes backgrounds that nobody asked about, it
- * makes up what somebody said, or it may change another slide than is meant.
+ * makes up what somebody said, it may change another slide than is meant, or it makes other
+ * figures of those there are.
  */
 export type Why =
   | 'cannot'
@@ -111,7 +114,8 @@ export type Why =
   | 'number'
   | 'background'
   | 'quote'
-  | 'other';
+  | 'other'
+  | 'figures';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
   why: Why;
@@ -257,7 +261,7 @@ const ABOUT_FORM =
 const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.say);
 /** Words that ask for something to go, or for fewer slides. */
 const GONE =
-  /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)|\btake\b.{0,20}\b(?:out|away)\b/i;
+  /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)|\btake\b.{0,30}\b(?:out|away|off)\b/i;
 const FEWER =
   /精简|压缩|合并|并[到入]|浓缩|缩短|缩减|减[到少至]|控制在|不超过|只留|只保留|简短|[成到为只剩共用][^，。]{0,3}[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|reduce|at most|no more than|\bcut\b.{0,20}\b(?:down|to)\b|summar|\b(?:to|into|in|on|only|just) (?:a single|one|two|three|four|five|[1-5]) slides?\b/i;
 
@@ -283,6 +287,9 @@ const OPEN = /待补|待定|待填|此处|to be (?:added|confirmed)|\bTBD\b|plac
 const NEW_SLIDE =
   /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
 
+/** Words that ask for figures in another form, which makes others of them. */
+const CONVERTS =
+  /四舍五入|取整|整数|约数|小数|换算|折合|折成|单位|百分|增[长幅]|\b(?:round\w*|convert\w*|currenc\w*|units?|decimals?|percent\w*|estimate\w*|approximate\w*|growth)\b/i;
 /** Words that make two slides of one, or say that one holds too much. */
 const SPLIT =
   /拆|分[成为开]|[两二三几多]\s*[页张]|太[满挤多密长]|挤|密|\b(?:split|divide|break|separate|two|three|several|crowded|full|busy|dense|too much|too long)\b/i;
@@ -491,6 +498,10 @@ export class DeckTurn {
       const answer = await this.ask(signal, question);
       const { context, automatic } = this.options;
       if (answer.beyond) this.selection = undefined;
+      // Nothing comes or goes to put something right. A model may give its whole answer again, and
+      // where a slide was deleted another one has its number now.
+      if (this.repairing && Array.isArray(answer.changes))
+        answer.changes = answer.changes.filter((one) => REPAIRS.includes(String(fieldsOf(one).op)));
       await this.complete(slidesNeeded(answer.changes, this.read!));
       check(signal);
       const { selection: only } = this;
@@ -700,8 +711,8 @@ export class DeckTurn {
     const { automatic } = this.options;
     const shrunk = this.shrinks(changes);
     const gone = this.unasked(changes);
-    const doubt = this.amiss(changes, answer)?.why;
-    const { data } = this.fromNowhere(changes);
+    const { data, all } = this.fromNowhere(changes);
+    const doubt = this.amiss(changes, answer)?.why ?? (this.alters(changes, all) || undefined);
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
       nothing: nothing && over && (failed || asksForChanges(answer)),
@@ -1209,12 +1220,22 @@ export class DeckTurn {
   private unasked(changes: DeckChange[]): number[] {
     return this.mayGo ? this.strays(changes) : this.deleted(changes);
   }
-  /** Those of them that aren't among the slides that the request names. */
+  /**
+   * Those of them that aren't among the slides that the request names, which are those of the deck
+   * as it was: once a slide is gone, another one has its number.
+   */
   private strays(changes: DeckChange[]): number[] {
     const { words } = this.options;
-    const { named } = this;
-    if (!named.length || OTHERS.test(words)) return [];
-    return this.deleted(changes).filter((number) => !named.includes(number));
+    const [first, { slides }] = [this.first!.snapshot, this.read!.snapshot];
+    const others = OTHERS.test(words);
+    const named = others ? [] : namedIn(words, first).map((n) => first.slides[n - 1].id);
+    // A model that goes on may give the same once more. What was to go has gone by then.
+    const count = slidesWanted(words);
+    const over =
+      this.state.rounds.some(({ changes: made }) => made.some(({ kind }) => kind === 'delete')) &&
+      !(count && slides.length > count.most);
+    if (!named.length && !over) return [];
+    return this.deleted(changes).filter((number) => !named.includes(slides[number - 1].id));
   }
   private deleted(changes: DeckChange[]): number[] {
     const gone = changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : []));
@@ -1335,6 +1356,23 @@ export class DeckTurn {
     const said = unknownFigures([...edits, ...made.map(wordsOf)].join('\n'), [...sources, ...data]);
     return { data, all: [...data, ...said.filter((one) => !data.includes(one))] };
   }
+  /** Whether a text gets figures from nowhere in place of its own, and nobody asked for others. */
+  private alters(changes: DeckChange[], unknown: string[]): 'figures' | false {
+    if (!unknown.length || CONVERTS.test(this.meant)) return false;
+    const lost = this.lost(changes);
+    const has = (text: string, some: string[]) =>
+      extractFigures(text).some(({ shown }) => some.includes(shown));
+    const { snapshot } = this.read!;
+    return (
+      lost.length > 0 &&
+      changes.flatMap(patchesOf).some((patch) => {
+        const was = shapeOf(snapshot, patch)?.text ?? '';
+        return patch.text !== undefined && has(was, lost) && has(patch.text, unknown);
+      }) &&
+      'figures'
+    );
+  }
+
   /**
    * Statements that slides say now and nothing the model was shown does. In a slide that is new
    * they are what was asked for, unless it is to say what the deck or a file says; and a title
@@ -1632,6 +1670,8 @@ const objectOf = ({ slideId, shapeId }: ShapePatch) => `${slideId}/${shapeId}`;
 const undoes = (changes: DeckChange[]) => changes.some(({ kind }) => kind === 'undo');
 /** Changes to what is on a slide. */
 const EDITS: DeckChange['kind'][] = ['edit', 'background'];
+/** The operations that can put a slide right. */
+const REPAIRS = ['set', 'style', 'replace', 'arrange', 'rebuild', 'background'];
 /** The slides that are there already which a change is about. */
 const slidesOf = (change: DeckChange): string[] => {
   switch (change.kind) {
