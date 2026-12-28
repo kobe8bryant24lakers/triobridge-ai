@@ -283,24 +283,22 @@ export function refineExample(kind: CardKind | TaskSpec['output'] = 'text'): str
   }
 }
 
-/** The empty box after a write, and in PowerPoint after any answer: on to the next thing. */
-export function nextPlaceholder(host: HostKind): string {
-  switch (host) {
-    case 'word':
-      return t('选中下一段，继续输入要求', 'Select the next passage, then type');
-    case 'excel':
-      return t('选中下一处数据，继续输入要求', 'Select the next cells, then type');
-    case 'powerpoint':
-      return t('继续说要改什么，或提问', 'Say what to change next, or ask');
-  }
+/** The empty box after a write, and in a conversation after any answer: on to the next thing. */
+export function nextPlaceholder(host: HostKind, chats = host === 'powerpoint'): string {
+  if (chats) return t('继续说要改什么，或提问', 'Say what to change next, or ask');
+  return host === 'word'
+    ? t('选中下一段，继续输入要求', 'Select the next passage, then type')
+    : t('选中下一处数据，继续输入要求', 'Select the next cells, then type');
 }
 
 /** The example shown in an empty request box for a task, or for Auto. */
-export function taskPlaceholder(taskId: string, host: HostKind): string {
+export function taskPlaceholder(taskId: string, host: HostKind, chats = false): string {
   switch (taskId) {
     case 'auto':
       return host === 'excel'
-        ? t('例如：哪个区域增长最快？', 'e.g. which region leads?')
+        ? chats
+          ? t('例如：加一列毛利率，并画一张柱形图', 'e.g. add the margin and chart it')
+          : t('例如：哪个区域增长最快？', 'e.g. which region leads?')
         : host === 'powerpoint'
           ? t('例如：把第 3 页讲得更清楚', 'e.g. make slide 3 clearer')
           : t('例如：更正式一些', 'e.g. make it more formal');

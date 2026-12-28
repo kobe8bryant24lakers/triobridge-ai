@@ -821,7 +821,9 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
     },
     carryOut(steps) {
       const replies: Reply[] = [];
+      const before = book.log.length;
       carryAll(steps, replies);
+      if (book.log.length > before) book.onChange?.();
       return replies;
     },
     async overview() {

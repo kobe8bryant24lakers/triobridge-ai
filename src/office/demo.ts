@@ -10,6 +10,7 @@ import {
   tableToText,
 } from '../core/structured-output';
 import { createDemoPresentation } from './presentation-demo';
+import { createDemoWorkbook, sheetOf } from './workbook-demo';
 import { getComplexSamples, type DemoScenario } from './complex-samples';
 
 function makeDemoSources(language: UiLanguage): Record<HostKind, string> {
@@ -64,6 +65,7 @@ export function createDemoBridge(
 ): HostBridge {
   let content: string | undefined;
   let sheetAddress: string;
+  const workbook = host === 'excel' ? createDemoWorkbook(scenario) : undefined;
   function documentContent() {
     if (content === undefined) {
       sheetAddress = t('销售汇总!A1:D5', 'Sales Summary!A1:D5');
@@ -83,6 +85,7 @@ export function createDemoBridge(
           ),
         }
       : {}),
+    ...(workbook && { workbook }),
     // The demo's formulas go to B6, under the sample table.
     ...(host === 'excel'
       ? {
@@ -184,6 +187,12 @@ export function createDemoBridge(
                 : text;
           content = `${documentContent()}\n\n${display}`;
           onWrite(content);
+          // In the sample workbook it is where Excel would have it.
+          if (kind === 'table') workbook?.carryOut(sheetOf(parseTable(text), workbook.active));
+          if (kind === 'formula')
+            workbook?.carryOut([
+              { do: 'write', sheet: workbook.sheets[0].name, range: 'B6', cells: [[text]] },
+            ]);
           if (tableName)
             return {
               done: () => t(`已新建工作表「${tableName}」。`, `Created the sheet “${tableName}”.`),

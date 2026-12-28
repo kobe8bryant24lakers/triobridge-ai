@@ -13,7 +13,7 @@ import {
   sizeOf,
   type Area,
 } from '../../workbook/refs';
-import { isError, type Cell, type SheetInfo } from '../../workbook/types';
+import { isError, type BookInfo, type Cell, type SheetInfo } from '../../workbook/types';
 import { selectedAreas, sheetNamed, type BookRead } from './read';
 
 /** How much of a request the workbook may take, in characters. */
@@ -369,17 +369,25 @@ export function cellListing(read: BookRead, area: Area): string {
 
 const NAMED =
   /(?:('(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?([A-Z]{1,3})\$?(\d{1,7})(?::\$?([A-Z]{1,3})\$?(\d{1,7}))?(?![\p{L}\p{N}])/gu;
+/** Cells that a text names, and where in it. */
+export interface NamedCells {
+  at: number;
+  text: string;
+  area: Area;
+}
 /** The cells that words name: B145, Prices!A2:B9. Q1 and H2 are quarters and halves of a year. */
-export function areasNamed(words: string, read: Pick<BookRead, 'info'>): Area[] {
+export function namedCells(words: string, info: BookInfo): NamedCells[] {
   return [...words.matchAll(NAMED)].flatMap((found) => {
-    const [all, sheet, letters, digits, last] = found;
+    const [text, sheet, letters, digits, last] = found;
     if (/[\p{L}\p{N}]/u.test(words[found.index - 1] ?? '')) return [];
     if (!sheet && !last && /^[QH]$/.test(letters) && Number(digits) <= 4) return [];
-    const area = parseArea(all, read.info.active);
-    const own = area && sheetNamed(read.info, area.sheet);
-    return own ? [{ ...area, sheet: own.name }] : [];
+    const area = parseArea(text, info.active);
+    const own = area && sheetNamed(info, area.sheet);
+    return own ? [{ at: found.index, text, area: { ...area, sheet: own.name } }] : [];
   });
 }
+export const areasNamed = (words: string, { info }: Pick<BookRead, 'info'>): Area[] =>
+  namedCells(words, info).map(({ area }) => area);
 /** What is in the cells that a request names, with what they refer to. */
 export const cellsNamed = (words: string, read: BookRead): string =>
   areasNamed(words, read)

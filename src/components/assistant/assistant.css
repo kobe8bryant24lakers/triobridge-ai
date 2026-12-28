@@ -740,6 +740,69 @@ textarea.assistant-paste {
   background: var(--brand-tint);
   color: var(--brand);
 }
+/* Cells of a workbook: their names on the left, what was in them and what is on the right. */
+.chat-answer__values .chat-answer__cells > div {
+  display: grid;
+  grid-template-columns: minmax(34px, max-content) 1fr;
+  gap: 8px;
+  align-items: baseline;
+}
+.chat-answer__values .chat-answer__cells > div + div {
+  margin-top: 4px;
+}
+.chat-answer__cells dd {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  margin: 0;
+}
+.chat-answer__cells del {
+  color: var(--danger);
+}
+.chat-answer__cells ins {
+  background: var(--brand-tint);
+  color: var(--brand);
+  text-decoration: none;
+}
+.chat-answer__cells span {
+  color: var(--muted);
+}
+/* The first rows of a new table, which scrolls by itself where it is wider than the pane. */
+.chat-answer__sheet {
+  margin: 6px 0 0 24px;
+  overflow-x: auto;
+  font-size: 12px;
+}
+.chat-answer__sheet table {
+  border-collapse: collapse;
+}
+.chat-answer__sheet th,
+.chat-answer__sheet td {
+  max-width: 180px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-answer__sheet th {
+  background: var(--surface);
+  font-weight: 600;
+}
+/* A cell that an answer names: pressed, it is selected in the sheet. */
+.chat-answer__cell {
+  padding: 0 2px;
+  border: 0;
+  border-radius: 3px;
+  background: var(--brand-tint);
+  color: var(--brand);
+  font: inherit;
+  cursor: pointer;
+}
+.chat-answer__cell:hover {
+  text-decoration: underline;
+}
 .chat-answer__pictures {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));

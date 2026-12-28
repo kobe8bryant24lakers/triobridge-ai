@@ -4,7 +4,6 @@ import { ModelError } from '../src/core/model-client';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import type { MemoryWorkbook } from '../src/workbook/memory';
-import { parseArea } from '../src/workbook/refs';
 import { bookWith, rows, shown, stateOf, written, type SheetsGiven } from './helpers/book';
 
 beforeEach(() => setUiLanguage('en'));
@@ -449,7 +448,7 @@ describe('what goes on while the model thinks', () => {
 });
 
 describe('a request about the selected cells only', () => {
-  const only = [parseArea('Shops!A1:B3', '')!];
+  const selected = (...ranges: string[]) => Object.assign(bookWith(shops()), { selected: ranges });
   it('shows the model nothing else, and changes nothing else', async () => {
     const { said, book, state, notes } = await run(
       'Make the names upper case',
@@ -463,7 +462,7 @@ describe('a request about the selected cells only', () => {
         },
         { say: 'All in capitals.', changes: [{ op: 'clean', range: 'A2:A3', do: ['upper'] }] },
       ],
-      { only },
+      { book: selected('A1:B3'), onlySelected: true },
     );
     expect(said(0)).toContain('Shops!A1:B3. Only these cells may be seen and changed');
     expect(said(0)).toContain('2 | Mitte | 1200');
@@ -472,6 +471,11 @@ describe('a request about the selected cells only', () => {
     expect(shown(book, 'A2:A4').flat()).toEqual(['MITTE', 'NORD', 'West']);
     expect(state.steps[0]).toMatchObject({ selected: 'A1:B3', only: true, cells: 6 });
     expect(notes()).toEqual([]);
+  });
+  it('needs something in them', async () => {
+    await expect(
+      run('Make it bold', [], { book: selected('G1:G9'), onlySelected: true }),
+    ).rejects.toThrow('selected cells are empty');
   });
 });
 

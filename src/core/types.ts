@@ -92,6 +92,8 @@ export interface FormulaTarget {
 
 export interface HostBridge {
   presentation?: import('../presentation/types').PresentationAccess;
+  /** The whole workbook, where this connection to Excel can read and change it. */
+  workbook?: import('../workbook/types').WorkbookAccess;
   host: HostKind;
   mode: 'office' | 'demo';
   /** Excel: captures the selected cell as a formula's target, with the table around it. */

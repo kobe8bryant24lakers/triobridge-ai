@@ -3,7 +3,7 @@ import { asksNothing, asksOnly, undoAsked, undoesMore } from '../../core/intent'
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
-import { addressOf, sizeOf, type Area, type Shift } from '../../workbook/refs';
+import { addressOf, overlaps, sizeOf, type Area, type Shift } from '../../workbook/refs';
 import type { WorkbookAccess } from '../../workbook/types';
 import { readGiven, type GivenAnswer } from '../shared/answer';
 import {
@@ -26,11 +26,11 @@ import {
 } from './changes';
 import { unfounded, unheardNumbers } from './figures';
 import { lookUp, onlySeen, sheetsNeeded } from './look';
-import { bookListing } from './map';
+import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
 import { changeText } from './wording';
 import { bookMessages } from './prompt';
-import { completeSheets, readBook, type BookRead } from './read';
+import { completeSheets, readBook, selectedAreas, type BookRead } from './read';
 import { brokenCells, drift, tellBroken, type Broken } from './review';
 
 /** How often the model is asked for one request at most. */
@@ -130,8 +130,8 @@ export interface TurnOptions {
   earlier?: BookTurn[];
   access: WorkbookAccess;
   context: MaterialContext;
-  /** Nothing but these cells may be seen and changed. */
-  only?: Area[];
+  /** Nothing but the selected cells may be seen and changed. */
+  onlySelected?: boolean;
   request: (
     messages: ChatMessage[],
     signal: AbortSignal,
@@ -224,6 +224,31 @@ function currencyOf(read: BookRead, words: string): string {
   return most?.[0] ?? (/[\u3400-\u9fff]/.test(words) ? '¥' : '$');
 }
 
+/** The selected cells, as far as something is in them. */
+function filledCells(read: BookRead): Area[] {
+  const areas = selectedAreas(read).flatMap((area): Area[] => {
+    const all = read.grids.get(area.sheet)?.area;
+    if (!all || !overlaps(area, all) || read.grids.get(area.sheet)!.isFree(area)) return [];
+    return [
+      {
+        ...area,
+        top: Math.max(area.top, all.top),
+        left: Math.max(area.left, all.left),
+        bottom: Math.min(area.bottom, all.bottom),
+        right: Math.min(area.right, all.right),
+      },
+    ];
+  });
+  if (!areas.length)
+    throw new Error(
+      t(
+        '选中的单元格是空的。请选中有内容的单元格，或取消“只看选中的单元格”。',
+        'The selected cells are empty. Select cells with something in them, or turn off “Selected cells only”.',
+      ),
+    );
+  return areas;
+}
+
 /** As much of what was proposed as goes along for later requests. */
 const MOST_OFFERED = 6000;
 
@@ -281,6 +306,8 @@ export class BookTurn {
   /** What is proposed and not applied, as later requests know it. */
   private offered?: string;
   private more?: string;
+  /** The selected cells, when a request is about nothing else. */
+  private only?: Area[];
   /** What is still to be taken back, once Undo was pressed. */
   private back?: { undo: Back[]; left: number; stays: string[] };
 
@@ -330,7 +357,7 @@ export class BookTurn {
    * something fails. Run again, it goes on from what is done.
    */
   async run(signal: AbortSignal): Promise<void> {
-    const { words, only } = this.options;
+    const { words, onlySelected } = this.options;
     if (asksNothing(words)) {
       // Nothing is asked for. A model finds something to do all the same.
       const say = t(
@@ -347,6 +374,8 @@ export class BookTurn {
     this.extra = [];
     this.repairing = false;
     const { info, grids } = read;
+    if (onlySelected) this.only ??= filledCells(read);
+    const { only } = this;
     const seen = only ? only.map(sizeOf) : [...grids.values()].map(({ area }) => sizeOf(area));
     const [selected] = only ?? [];
     const own = selected ? addressOf(selected, false) : info.selected[0];
@@ -471,11 +500,10 @@ export class BookTurn {
     read = this.read!,
     { shifts, keep }: { shifts?: Shift[]; keep?: Area[] } = {},
   ): Resolved {
-    const { words, only } = this.options;
     return resolveChanges(operations, read, {
-      currency: currencyOf(read, words),
+      currency: currencyOf(read, this.options.words),
       can: this.abilities,
-      only,
+      only: this.only,
       ...(shifts && { shifts }),
       ...(keep && { keep }),
     });
@@ -486,7 +514,7 @@ export class BookTurn {
     this.set({ phase: 'looking' });
     this.looks++;
     await this.complete(sheetsNeeded(wanted, this.read!));
-    const { only } = this.options;
+    const { only } = this;
     const looked = lookUp(only ? onlySeen(this.read!, only) : this.read!, wanted);
     this.looked = [this.looked, looked].filter(Boolean).join('\n\n');
     this.step({ kind: 'looked', count: wanted.length });
@@ -514,13 +542,14 @@ export class BookTurn {
   }
 
   private async ask(signal: AbortSignal, question: boolean): Promise<GivenAnswer> {
-    const { words, context, automatic, turns, only, request } = this.options;
+    const { words, context, automatic, turns, request } = this.options;
     for (let misses = 0; ; misses++) {
       check(signal);
       this.set({ phase: 'thinking', progress: undefined });
       this.asked++;
       const messages = bookMessages({
-        ...{ words, context, automatic, turns, only, question },
+        ...{ words, context, automatic, turns, question },
+        only: this.only,
         read: this.read!,
         can: this.abilities,
         progress: this.progress,
@@ -568,7 +597,7 @@ export class BookTurn {
     answer: GivenAnswer,
     question: boolean,
   ): Problem[] {
-    const { only } = this.options;
+    const { only } = this;
     const problems: Problem[] = refused.map((text) => ({
       ...{ why: 'cannot', text },
       about: [parseInt(text, 10) - 1],
@@ -993,6 +1022,10 @@ export class BookTurn {
     this.settled({ phase: 'done', undone: { left: back.left, stays: back.stays } });
   }
 
+  /** The cells that words of the answer name. */
+  cellsIn(words: string): NamedCells[] {
+    return this.read ? namedCells(words, this.read.info) : [];
+  }
   /** Shows the cells of a change. */
   async show(area: Area): Promise<void> {
     const { failed } = await this.options.access.run(

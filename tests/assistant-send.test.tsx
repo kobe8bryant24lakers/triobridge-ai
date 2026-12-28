@@ -9,6 +9,7 @@ import type { HostBridge, SelectionSnapshot } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION } from '../src/office/bridge';
 import { DEMO_SOURCES, createDemoBridge } from '../src/office/demo';
+import { olderExcel } from './helpers/excel';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -111,7 +112,7 @@ describe('sending reads the selection, routes the request and shows the result',
   });
 
   it('routes a typed Excel question to Ask, and keeps focus in the box', async () => {
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     box().focus();
     await say('哪个区域合计最高？');
     const thread = await findLog();
@@ -125,7 +126,7 @@ describe('sending reads the selection, routes the request and shows the result',
 
   it('answers render formatted in every app', async () => {
     reply.mockResolvedValueOnce('## 结论\n\n华东最高。');
-    renderAssistant(createDemoBridge('excel', vi.fn()), withModel);
+    renderAssistant(olderExcel(), withModel);
     await say('哪个区域合计最高？');
     const card = await screen.findByRole('region', { name: '回答' });
     expect(await within(card).findByRole('heading', { name: '结论' })).toBeInTheDocument();
@@ -133,7 +134,7 @@ describe('sending reads the selection, routes the request and shows the result',
 
   it('a formula reads its target cell, not the selection', async () => {
     const user = userEvent.setup();
-    const bridge = createDemoBridge('excel', vi.fn());
+    const bridge = olderExcel();
     const readSelection = vi.spyOn(bridge, 'readSelection');
     const formulaTarget = vi.spyOn(bridge as Required<HostBridge>, 'formulaTarget');
     renderAssistant(bridge);

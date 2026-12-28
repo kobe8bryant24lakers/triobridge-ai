@@ -1353,6 +1353,56 @@ summary {
   padding: 14px;
   background: var(--surface);
 }
+/* The demo's workbook: its sheets as tabs, and the cells of one of them. */
+.demo-workbook__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.demo-workbook__tabs button {
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.demo-workbook__tabs button[aria-pressed='true'] {
+  border-color: var(--brand);
+  color: var(--brand);
+}
+.demo-workbook__sheet {
+  max-height: 260px;
+  overflow: auto;
+  background: var(--bg);
+  color: var(--ink);
+}
+.demo-workbook__sheet table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.demo-workbook__sheet th,
+.demo-workbook__sheet td {
+  max-width: 200px;
+  padding: 3px 8px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.demo-workbook__sheet th {
+  background: var(--surface);
+  color: var(--muted);
+  font-weight: 400;
+}
+.demo-workbook__sheet [data-number] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
 .boot-screen {
   min-height: 80vh;
   max-width: 500px;
