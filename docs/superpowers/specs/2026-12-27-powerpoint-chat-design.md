@@ -56,7 +56,7 @@ New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts a
 
 ## What a small model taught
 
-The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end thirty with 98, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end thirty-two with 115, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
 
 - **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text. Slides that end up among the operations go back to the one before them; nine rebuilt slides had become one.
 - **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
@@ -80,6 +80,9 @@ The first version was tested with scripted answers. Then conversations went thro
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
 - **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.
 - **Copies are changed as they are made.** The model gave the copy's number before there was one, and the title went to another slide.
+- **Once is enough.** Sent back to put something right, the model gave its whole answer again: "delete slide 6" took the next slide with it, and then one more, and "rebuild 5 and 6" as one took in slide 7. What was carried out is left out of later answers, the numbers in a request mean the deck as it was when it was sent, and nothing comes or goes while something is put right.
+- **One thing, and the rest stays.** Asked for the page numbers to go, the model named the objects of six slides in one list, and the texts of five of them were emptied; asked for one more slide, it rearranged the ones around it. Requests that are only about page numbers, about new slides or about slides to delete change nothing else.
+- **Page numbers are one thing.** They are listed as such and changed by name, on all slides at once. The model had written "2 of 10" for every 2 it found, and "15 million" became "1 of 105 million". Figures are replaced whole, and a text whose own figures would turn into others waits for the person.
 - **Undo in words** needs an operation of its own. Asked to put two merged slides apart again, the model tried to write them from memory.
 - **Figures from nowhere.** New figures are looked up in the slides, the files and the conversation, or worked out from two of one slide; a chart's have to be there as they are. The others go back once and are then named to the person. Statements that are new altogether are named as well: "below the industry average" was on a slide that had never said so.
 - **The truth.** When nothing was changed, the answer says so, whatever the model says, and the next request knows it. "Delete the slide you just added" took one of the person's own before.

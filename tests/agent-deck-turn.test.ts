@@ -1996,6 +1996,24 @@ describe('a request about page numbers', () => {
     expect(deck.now.slides[0].shapes.map(({ font }) => font!.size)).toEqual([28, 18, 16]);
   });
 
+  it('is about all of them, also when an answer names only some', async () => {
+    // With slide 1 in front, a small model changed the numbers of slides 1 and 3.
+    const sizes = [1, 3].map((slide) => ({ op: 'set', slide, object: '4', size: 16 }));
+    const deck = numbered();
+    const larger = await run('页码字号改成 16', [{ say: '好了。', changes: sizes }], { deck });
+    expect(deck.now.slides.map(({ shapes }) => shapes[2].font!.size)).toEqual([16, 16, 16]);
+    expect(larger.state.omitted).toEqual([]);
+    const some = off.slice(0, 2).map((one) => ({ ...one, objects: ['4'] }));
+    await run('把页码去掉', [{ say: '去掉了。', changes: some }], { deck });
+    expect(words(deck).map((one) => one.split(' | ')[2])).toEqual(['', '', '']);
+    // Not where the request names some of them.
+    for (const about of ['封面不要页码', 'Take the page number off slide 1']) {
+      const kept = numbered();
+      await run(about, [{ say: '好了。', changes: some.slice(0, 1) }], { deck: kept });
+      expect(words(kept).map((one) => one.split(' | ')[2])).toEqual(['', '2', '3']);
+    }
+  });
+
   it('may ask for more than that', async () => {
     const deck = numbered();
     await run(
@@ -2071,6 +2089,28 @@ describe('a request about slides that come or go', () => {
     expect(state.omitted.map((note) => note())).toEqual([
       '只删要删的页，没有采用对其他页的 1 项改动。',
     ]);
+  });
+
+  it('says nothing of page numbers, which are put right anyway', async () => {
+    const number = (page: number) =>
+      shape('4', { name: `TrioBridge n${page}`, type: 'TextBox', text: String(page), top: 506 });
+    const deck = fakeDeck(deckOf(slides().map((shapes, i) => [...shapes, number(i + 1)])));
+    const { state } = await run(
+      'Delete slide 2',
+      [
+        {
+          say: 'Slide 2 is gone.',
+          changes: [
+            { op: 'delete', slides: [2] },
+            { op: 'set', slide: 3, object: '4', text: '2' },
+            { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' },
+          ],
+        },
+      ],
+      { deck },
+    );
+    expect(deck.now.slides.map(({ shapes }) => shapes[2].text)).toEqual(['1', '2']);
+    expect(state.omitted).toEqual([]);
   });
 
   it('may be about more than that', async () => {
@@ -2279,6 +2319,48 @@ describe('a text that is put on slides', () => {
     // These are given.
     const given = await run('Add this quote on slide 1: “We love what we do.” Our CEO', [made]);
     expect(given.asked).toHaveLength(1);
+  });
+
+  it('puts no made-up words in anybody’s mouth without a click', async () => {
+    // Without quotation marks, and on a slide of its own beside the one that was named.
+    const words = 'Our focus on efficiency has directly improved every customer experience.';
+    const made = (more: object) => ({
+      say: 'I added a quote.',
+      changes: [
+        {
+          ...{ op: 'add', after: 1, ...more },
+          as: [{ title: 'Customers', layout: 'statement', subtitle: words }],
+        },
+      ],
+    });
+    const { asked, said, deck, state } = await run('Add a quote from our CEO on slide 1', [
+      made({}),
+      made({ more: '' }),
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('Nobody has said what the words are');
+    expect(said(1)).toContain('The request is about slide 1 itself');
+    expect(state.phase).toBe('waiting');
+    expect(state.doubt).toBeDefined();
+    expect(deck.log).toEqual([]);
+    const text = { op: 'text', slide: 1, text: words, under: '3' };
+    const again = await run('Add a quote from our CEO on slide 1', [
+      { say: 'Added.', changes: [text] },
+      { say: 'Added.', changes: [{ ...text, size: 14 }] },
+    ]);
+    expect(again.state).toMatchObject({ phase: 'waiting', doubt: 'quote' });
+  });
+
+  it('says so when only a few words were to look different', async () => {
+    const marked = { op: 'replace', slides: [1], find: '12%', with: '<b>12%</b>' };
+    const { state } = await run('Make the 12% stand out', [
+      { say: 'It stands out.', changes: [marked] },
+      { say: 'It stands out now.', changes: [{ ...marked, slides: 'all' }] },
+      { say: 'It does.', changes: [marked] },
+    ]);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '一段文字里的几个字还不能单独设置格式。可以把整段设成这个样子，或者在 PowerPoint 里选中那几个字来改。',
+    ]);
   });
 
   it('isn’t put there again with a later request', async () => {

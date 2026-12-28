@@ -109,6 +109,10 @@ describe('page numbers that were put on slides', () => {
         ['s4/4', ''],
       ]);
     }
+    // Any other object needs its slide.
+    expect(resolve([{ op: 'style', object: '3', size: 20 }]).refused).toEqual([
+      '1. style: name the slides',
+    ]);
     const none = resolve([{ op: 'remove', slide: 1, object: 'number' }]);
     expect(none.refused).toEqual(['1. remove: there is no page number on slide 1']);
   });
@@ -132,6 +136,8 @@ describe('page numbers that were put on slides', () => {
     expect(wide.refused).toEqual([
       '1. remove: an id counts for one slide only. Give one remove for each slide',
     ]);
+    // #9 is on neither, so #3 isn't meant for both.
+    expect(resolve([{ op: 'remove', slides: [2, 3], objects: ['3', '9'] }]).changes).toEqual([]);
     const looks = { op: 'style', slides: [2, 3], objects: ['3', '4'], size: 20 };
     expect(edits(resolve([looks]).changes).map(([key]) => key)).toEqual([
       ...['s2/3', 's2/4'],
@@ -192,6 +198,41 @@ describe('page numbers that were put on slides', () => {
     expect(put(changes)).toEqual([]);
   });
 
+  it('move when new ones are put there and the old ones are to go', () => {
+    const next = { op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom left' };
+    const off = { op: 'remove', slides: 'all', object: 'number' };
+    for (const both of [
+      [next, off],
+      [off, next],
+    ]) {
+      const { changes, refused } = resolve(both, 'Move the page numbers to the left');
+      expect(refused).toEqual([]);
+      expect(texts(changes)).toEqual([
+        ['s2/4', '2 / 4'],
+        ['s3/5', '3 / 4'],
+        ['s4/4', '4 / 4'],
+      ]);
+      expect(edits(changes)[0][1]).toMatchObject({ left: 40, alignment: 'Left' });
+    }
+  });
+
+  it('are left alone once they are empty: nobody sees them', () => {
+    const from = deck();
+    from.snapshot.slides[1].shapes[2].text = '';
+    const each = [2, 3, 4].map((slide, i) => ({
+      ...{ op: 'set', slide, object: ['4', '5', '4'][i], y: 8 },
+    }));
+    expect(edits(resolve(each, undefined, from).changes).map(([key]) => key)).toEqual([
+      ...['s3/5', 's4/4'],
+    ]);
+  });
+
+  it('are known wherever they are on a slide', () => {
+    const from = deck();
+    Object.assign(from.snapshot.slides[2].shapes[3], { top: 8 });
+    expect(deckListing(from).text).toContain('#5 number 880,8');
+  });
+
   it('aren’t put on a slide without one, unless that is asked for', () => {
     const all = { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' };
     const add = { op: 'add', after: 2, as: [risks] };
@@ -206,6 +247,40 @@ describe('page numbers that were put on slides', () => {
     // With another place for all of them the cover still has none.
     const moved = { ...all, place: 'top right' };
     expect(put(resolve([moved], 'Page numbers at the top right').changes)).toEqual([]);
+  });
+
+  it('go where the others are on a slide that gets one later, and look like them', () => {
+    const from = deck();
+    for (const { shapes } of from.snapshot.slides)
+      for (const one of shapes)
+        if (one.name.startsWith('TrioBridge'))
+          Object.assign(one, {
+            ...{ top: 8, height: 29 },
+            font: { name: 'Arial', size: 18, color: '#2447A8', bold: false },
+          });
+    for (const under of [undefined, 'number', '3']) {
+      const one = { op: 'text', slides: [1], text: '{page}', under };
+      const { changes, refused } = resolve([one], 'Give the cover a page number, too', from);
+      expect(refused).toEqual([]);
+      expect(put(changes)).toMatchObject([
+        {
+          slideId: 's1',
+          box: { text: '1', top: 8, left: 880, fontSize: 18, fontColor: '#2447A8' },
+        },
+      ]);
+    }
+  });
+
+  it('need no room below anything to get another form', () => {
+    const from = deck();
+    from.snapshot.slides[1].shapes[1].height = 420;
+    const op = { op: 'text', slides: [2, 3], text: 'Page {page}', under: '3' };
+    const { changes, refused } = resolve([op], 'Write “Page 2”', from);
+    expect(refused).toEqual([]);
+    expect(texts(changes)).toEqual([
+      ['s2/4', 'Page 2'],
+      ['s3/5', 'Page 3'],
+    ]);
   });
 
   it('may be given for slides that are only coming', () => {

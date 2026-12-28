@@ -275,6 +275,9 @@ const OTHERS =
 /** Words that name a slide the others are to be like, or say where something is from. */
 const ALIKE =
   /像|照|参考|根据|依据|一样|同样|一致|相同|其他|\b(?:like|same|match\w*|based on|from|according to|others?|consistent)\b/i;
+/** Words that leave some slides out: 封面不要页码. */
+const SOME =
+  /封面|首页|[末尾]页|目录|只|除|以外|其[余他它]|这[一两几]?[页张]|\b(?:cover|title|first|last|agenda|only|except|but|this|these)\b/i;
 /** Words that say more than one thing. */
 const SEVERAL = /[，,;；。]\s*\S|\band\b|并且|并把|再|然后|同时/i;
 /** Words that want slides to become one. */
@@ -289,7 +292,7 @@ const QUOTE = /引用|语录|名言|原话|寄语|证言|\bquot(?:es?|ations?)\b
 const OPEN = /待补|待定|待填|此处|to be (?:added|confirmed)|\bTBD\b|placeholder|\[[^\]]*\]/i;
 /** Words that ask for a new slide, or say where it goes. */
 const NEW_SLIDE =
-  /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
+  /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write)\s+(?:me\s+)?(?:an?|one|another|two|three|some|\d)\b(?:\s+(?!(?:to|on|of|in|into|from|at|the|this)\b)[\w-]+){0,4}\s+slides?\b(?!\s*\d)|\bnew\b[^.]{0,20}\bslides?\b|\b(?:after|before|behind)\b/i;
 
 /** Words that ask for figures in another form, which makes others of them. */
 const CONVERTS =
@@ -297,7 +300,8 @@ const CONVERTS =
 /** Words that make two slides of one, or say that one holds too much. */
 const SPLIT =
   /拆|分[成为开]|[两二三几多]\s*[页张]|太[满挤多密长]|挤|密|\b(?:split|divide|break|separate|two|three|several|crowded|full|busy|dense|too much|too long)\b/i;
-const COPY = /复制|拷贝|副本|\b(?:cop(?:y|ies)|duplicate|clone)\b/i;
+const COPY =
+  /复制|拷贝|副本|版本|\b(?:cop(?:y|ies)|duplicate|clone|versions?|variants?|variations?)\b/i;
 
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
 const NAMED =
@@ -530,6 +534,7 @@ export class DeckTurn {
         clears: GONE.test(said) && !asksToDropSlides(said),
         turns: asksForDirection(said),
         said,
+        alike: this.alone === 'numbers' && !named.length && !SOME.test(said),
       });
       resolved.refused.push(...answer.broken);
       if (this.askedAbout.has('gone')) {
@@ -562,7 +567,13 @@ export class DeckTurn {
         // what other slides say.
         const kept = resolved.changes.filter(this.meets(alone));
         if (kept.length) {
-          resolved.beyond.push(...resolved.changes.filter((one) => !kept.includes(one)));
+          // Page numbers are put right anyway when slides come or go.
+          const number = this.meets('numbers');
+          const is = (one: DeckChange) =>
+            one.kind === 'text' ? one.text.includes('{page}') : number(one);
+          resolved.beyond.push(
+            ...resolved.changes.filter((one) => !kept.includes(one) && !is(one)),
+          );
           resolved.changes = kept;
           if (alone !== 'numbers')
             resolved.refused = resolved.refused.filter((one) => /^\d+\. (?:add|del)/.test(one));
@@ -735,7 +746,9 @@ export class DeckTurn {
     const shrunk = this.shrinks(changes);
     const gone = this.unasked(changes);
     const { data, all } = this.fromNowhere(changes);
-    const doubt = this.amiss(changes, answer)?.why ?? (this.alters(changes, all) || undefined);
+    const doubt =
+      this.amiss(changes, answer)?.why ??
+      (this.alters(changes, all) || (this.madeUp(changes) ? 'quote' : undefined));
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
       nothing: nothing && over && (failed || asksForChanges(answer)),
@@ -1042,7 +1055,15 @@ export class DeckTurn {
         ),
       );
     const n = refused.length;
-    if (n)
+    const few = refused.some((text) => text.includes('a few words of a text'));
+    if (few)
+      notes.push(() =>
+        t(
+          '一段文字里的几个字还不能单独设置格式。可以把整段设成这个样子，或者在 PowerPoint 里选中那几个字来改。',
+          'A few words of a text can’t get a look of their own here yet. The whole text can, or select the words in PowerPoint.',
+        ),
+      );
+    if (n && !few)
       notes.push(() =>
         nothing
           ? t(
@@ -1185,12 +1206,7 @@ export class DeckTurn {
         why: 'number',
         text: `Slide ${number(alone.slideIds[0])} would become ${alone.made.slides.length} slides, and nobody asked for that. Give one slide in "as", unless it can’t hold what the old one says.`,
       });
-    if (
-      !question &&
-      QUOTE.test(this.options.words) &&
-      this.madeUp(changes) &&
-      this.firstTime('quote')
-    )
+    if (!question && this.madeUp(changes) && this.firstTime('quote'))
       problems.push({
         once: true,
         why: 'quote',
@@ -1512,10 +1528,10 @@ export class DeckTurn {
     return [...new Set(unheardOf(said, sources))];
   }
 
-  /** Whether new words are in quotation marks, or are a quote as a whole, that is found nowhere. */
+  /** Whether a quote is asked for, and there are new words for it that nobody has said. */
   private madeUp(changes: DeckChange[]): boolean {
     const { sources } = this;
-    if (!sources) return false;
+    if (!sources || !QUOTE.test(this.options.words)) return false;
     const plain = (text: string) => text.toLowerCase().replace(/[\s“”"'‘’「」『』.,，。!！]+/g, '');
     const known = plain(sources.join('\n'));
     const said = changes.flatMap((one) => {
@@ -1524,6 +1540,13 @@ export class DeckTurn {
         return one.made.slides.flatMap((slide) => [slide.title, ...statementsOf(slide)]);
       return patchesOf(one).map(({ text }) => text ?? '');
     });
+    if (
+      unheardOf(
+        said.filter((text) => !OPEN.test(text)),
+        sources,
+      ).length
+    )
+      return true;
     return said.some((text) =>
       [...text.matchAll(/“([^”]{8,})”|"([^"]{8,})"|「([^」]{4,})」/g)].some(([, a, b, c]) => {
         const words = a ?? b ?? c;

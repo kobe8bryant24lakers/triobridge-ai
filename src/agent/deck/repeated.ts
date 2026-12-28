@@ -52,7 +52,10 @@ export function repeatedTexts({ slides }: PresentationSnapshot): Repeated[] {
       if (!isPlaced(shape) || !shape.text?.trim()) continue;
       const template = templateOf(shape.text, index + 1, slides.length);
       const same = [...found.values()].find(
-        ({ template: other, at }) => other === template && Math.abs(at.top - shape.top) < 12,
+        ({ template: other, at }) =>
+          other === template &&
+          // The number of a slide is one wherever it is.
+          (template.includes('{page}') || Math.abs(at.top - shape.top) < 12),
       );
       if (same) same.on.push({ slideId, shapeId: shape.id });
       else
@@ -86,6 +89,11 @@ export function pageNumbers(deck: PresentationSnapshot): Map<string, ShapeState>
     if (own) found.set(id, own);
   }
   return found;
+}
+/** The number of one slide as it is on another one. Nothing where it isn't the slide's number. */
+export function numberFor(text: string, from: number, to: number, slides: number) {
+  const template = templateOf(text, from, slides);
+  return template.includes('{page}') ? filledIn(template, to, slides) : undefined;
 }
 /** The number on a slide: one that was put there here, or PowerPoint's own. */
 export const numberOf = (

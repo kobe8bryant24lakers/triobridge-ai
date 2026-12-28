@@ -166,6 +166,17 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('says what can’t be done when a few words are to stand out', () => {
+    for (const op of [
+      { op: 'replace', slides: [1], find: '12%', with: '<b>12%</b>' },
+      { op: 'replace', slides: [1], find: '12%', with: '12%', color: '#FF0000', bold: true },
+    ]) {
+      const { changes, refused } = resolve([op]);
+      expect(changes).toEqual([]);
+      expect(refused[0]).toContain('a few words of a text can’t get looks of their own here');
+    }
+  });
+
   it('takes a text away, with the box around it', () => {
     const from = readOf([
       [
@@ -327,8 +338,12 @@ describe('changes to what is there', () => {
     }
     for (const text of ['公司 Logo', '（此处放图片）', '图标占位符'])
       expect(put(text, '右上角放上我们的 logo').changes).toEqual([]);
+    for (const text of ['Insert > Pictures > Logo', 'Logo goes here'])
+      expect(put(text, 'Put our logo in the top right corner').changes).toEqual([]);
     // Other words are what somebody wants there.
-    expect(put('Logo refresh in May', 'Put our logo at the top').changes).toHaveLength(1);
+    const both = 'Put our logo at the top, and “Logo refresh in May” below it';
+    expect(put('Logo refresh in May', both).changes).toHaveLength(1);
+    expect(put('Board update', 'Put our logo at the top').changes).toHaveLength(1);
     expect(put('Logo', 'Write “Logo” at the top right').changes).toHaveLength(1);
   });
 
