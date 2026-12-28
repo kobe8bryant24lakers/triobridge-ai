@@ -322,3 +322,26 @@ export const relativeTo = (formula: string, row: number, column: number): string
         .join(':')}`;
     })
     .join('');
+
+/**
+ * A formula with its cells named by how far they are from the one it stands in, as Excel writes it
+ * in R1C1 style. It means the same wherever the cursor is.
+ */
+export const inR1C1 = (formula: string, row: number, column: number): string =>
+  piecesOf(formula)
+    .map(({ text, prefix, ends }) => {
+      if (!ends) return text;
+      const part = (
+        letter: string,
+        own: number | undefined,
+        stays: boolean | undefined,
+        from: number,
+      ) =>
+        own === undefined ? '' : `${letter}${stays ? own : own === from ? '' : `[${own - from}]`}`;
+      const [one, other] = ends.map(
+        (end) =>
+          part('R', end.row, end.rowStays, row) + part('C', end.column, end.columnStays, column),
+      );
+      return `${prefix}${text.includes(':') ? `${one}:${other}` : one}`;
+    })
+    .join('');
