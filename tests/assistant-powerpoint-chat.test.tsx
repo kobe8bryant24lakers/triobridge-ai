@@ -285,6 +285,30 @@ describe('Auto-edit', () => {
     expect(within(latest()).queryByText(/这样会删掉/)).toBeNull();
   });
 
+  it('asks first when it still isn’t what was asked for', async () => {
+    const two = { say: '合成了一页。', changes: [title(1, '回顾与挑战')] };
+    [two, { ...two, say: '已经合成一页。' }].forEach(answer);
+    const { textOf, user } = renderPpt({ auto: true });
+    say('把第 1 页和第 2 页合成一页');
+    const proposal = await screen.findByRole('group', { name: '要这样改吗？' });
+    expect(
+      within(proposal).getByText(
+        '这样改可能不是你要的：这几页还没有合在一起。所以还没有改，合适就点“应用”。',
+      ),
+    ).toBeInTheDocument();
+    expect(await textOf(1)).toBe('季度业务回顾');
+    await user.click(button('放弃')!);
+    expect(within(latest()).queryByText(/可能不是你要的/)).toBeNull();
+  });
+
+  it('answers thanks without the model, and says nothing of slides it didn’t read', async () => {
+    renderPpt({ auto: true });
+    say('好的，谢谢！');
+    expect(await screen.findByText('不客气。还要改什么，接着说就行。')).toBeInTheDocument();
+    expect(reply).not.toHaveBeenCalled();
+    expect(screen.queryByText(/整份演示稿|3 页/)).toBeNull();
+  });
+
   it('makes the changes without a click, and takes them back with one', async () => {
     answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
     const { textOf, user } = renderPpt({ auto: true });
@@ -397,7 +421,7 @@ describe('the conversation', () => {
     await idle();
     say('改回去');
     await waitFor(async () => expect(await textOf(1)).toBe('季度业务回顾'));
-    await screen.findByText('上一次要求的改动撤销了，页面和那之前一样。');
+    await screen.findByText('页面和那之前一样。');
     expect(within(answers()[0]).getByText('已撤销，页面和之前一样。')).toBeInTheDocument();
     expect(within(latest()).getByText('撤销上一次要求的改动')).toBeInTheDocument();
     expect(button('撤销')).toBeNull();

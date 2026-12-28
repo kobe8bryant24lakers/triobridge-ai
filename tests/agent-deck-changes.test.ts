@@ -179,6 +179,157 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('has one number on a slide, which a new one takes the place of', () => {
+    const can = { ...ALL, write: true };
+    const from = read();
+    const number = (text: string) => ({ op: 'text', slides: 'all', text, place: 'bottom right' });
+    const [{ boxes }] = only('text', resolve([number('{page}')], from, can).changes);
+    from.snapshot.slides.forEach((slide, i) => {
+      const { box } = boxes[i];
+      slide.shapes.push({ ...shape(`9${i}`, { text: box.text }), ...box, id: `9${i}` });
+    });
+    // As they are they need no change.
+    expect(resolve([number('{page}')], from, can).changes).toEqual([]);
+    // Two slides were moved by hand: “update the page numbers”.
+    from.snapshot.slides[1].shapes.slice(-1)[0].text = '3';
+    from.snapshot.slides[2].shapes.slice(-1)[0].text = '3';
+    const changed = resolve([number('{page}')], from, can).changes;
+    expect(only('edit', changed).map(({ patch }) => [patch.slideId, patch.text])).toEqual([
+      ['s2', '2'],
+    ]);
+    expect(only('text', changed)).toEqual([]);
+    // Another form takes their place as well.
+    const other = resolve([number('Slide {page}')], from, can).changes;
+    expect(only('edit', other).map(({ patch }) => patch.text)).toEqual([
+      'Slide 1',
+      'Slide 2',
+      'Slide 3',
+    ]);
+    expect(only('text', other)).toEqual([]);
+  });
+
+  it('puts a text on the slide that takes the place of one, and none on one that goes', () => {
+    const can = { ...ALL, write: true };
+    const risks = { title: 'Risks', layout: 'statement', subtitle: 'Rents may rise' };
+    const { changes, refused } = resolve(
+      [
+        { op: 'text', slides: 'all', text: 'As of May', under: '3' },
+        { op: 'rebuild', slides: [2], keep: true, as: [risks] },
+        { op: 'rebuild', slides: [1], as: [risks] },
+        { op: 'delete', slides: [3] },
+      ],
+      read(),
+      can,
+    );
+    expect(refused).toEqual([]);
+    const [{ boxes }] = only('text', changes);
+    expect(boxes.map(({ slideId }) => slideId)).toEqual(['s1', 's2']);
+    // What was below a text there is at the lower edge now, whatever the new slide holds.
+    expect(boxes[0].box.top).toBeGreaterThan(490);
+    expect(boxes[1].box.top).toBe(168);
+  });
+
+  it('counts texts and objects beside the selected ones on their slide', () => {
+    const can = { ...ALL, write: true, erase: true };
+    const { changes, beyond } = resolveChanges(
+      [
+        { op: 'remove', slide: 2, object: '4' },
+        { op: 'text', slide: 2, text: 'Our logo', under: '3' },
+        { op: 'text', slide: 1, text: 'Our logo', under: '3' },
+      ],
+      read(),
+      { context: NONE, can, only: { slideId: 's2', shapeIds: ['4'] } },
+    );
+    expect(changes.map(({ kind }) => kind)).toEqual(['erase', 'text']);
+    expect(beyond).toHaveLength(1);
+  });
+
+  it('puts the same text on a slide only once', () => {
+    const can = { ...ALL, write: true };
+    const number = { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' };
+    const { changes } = resolve([number, number, number], read(), can);
+    expect(only('text', changes)).toHaveLength(1);
+    const from = read();
+    const [first] = only('text', changes)[0].boxes;
+    from.snapshot.slides[0].shapes.push({ ...shape('9', { text: '1' }), ...first.box, id: '9' });
+    const rest = only('text', resolve([number], from, can).changes);
+    expect(rest[0].boxes.map(({ slideId }) => slideId)).toEqual(['s2', 's3']);
+  });
+
+  it('puts a text on a slide, or on all of them', () => {
+    const can = { ...ALL, write: true };
+    const { changes, refused } = resolve(
+      [
+        { op: 'text', slide: 2, text: 'Call 555', under: '#3' },
+        { op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom right', size: 11 },
+      ],
+      read(),
+      can,
+    );
+    expect(refused).toEqual([]);
+    const [one, all] = only('text', changes);
+    expect(one).toMatchObject({ text: 'Call 555', boxes: [{ slideId: 's2' }] });
+    expect(one.boxes[0].box).toMatchObject({ text: 'Call 555', left: 40, top: 168 });
+    expect(all.boxes.map(({ slideId, box }) => [slideId, box.text, box.fontSize])).toEqual([
+      ['s1', '1 / 3', 11],
+      ['s2', '2 / 3', 11],
+      ['s3', '3 / 3', 11],
+    ]);
+    // Each has a name of its own, by which it is found again.
+    const names = [one, all].flatMap(({ boxes }) => boxes.map(({ box }) => box.name));
+    expect(new Set(names).size).toBe(4);
+    expect(resolve([{ op: 'text', slide: 2, text: 'Call 555' }]).refused).toEqual([
+      '1. text: a text can’t be put on a slide here; say so',
+    ]);
+    expect(resolve([{ op: 'text', slide: 2, text: ' ' }], read(), can).refused).toHaveLength(1);
+  });
+
+  it('takes a slide out when all that is on it is to go', () => {
+    const all = [{ op: 'remove', slide: 2, objects: ['2', '3', '4', '9'] }];
+    expect(resolve(all)).toMatchObject({
+      changes: [{ kind: 'delete', slideIds: ['s2'] }],
+      refused: [],
+    });
+    // Where slides can't be deleted it stays as it is: an empty one is of no use to anybody.
+    expect(resolve(all, read(), { ...ALL, remove: false })).toMatchObject({
+      changes: [],
+      refused: [expect.stringMatching(/^1\. remove: that would leave slide 2 empty/)],
+    });
+    // One that isn't there is no reason to leave the others.
+    expect(resolve([{ op: 'remove', slide: 2, objects: ['3', '9'] }]).changes).toMatchObject([
+      { kind: 'edit', patch: { shapeId: '3', text: '' } },
+    ]);
+  });
+
+  it('takes pictures and other objects off a slide, where that can be undone', () => {
+    const from = readOf([
+      [
+        title('Cover'),
+        shape('3', { text: 'October 2026' }),
+        shape('5', { type: 'Image', name: 'Logo' }),
+        shape('6', { type: 'Image', name: 'Photo' }),
+      ],
+    ]);
+    const can = { ...ALL, erase: true };
+    const { changes, refused } = resolve(
+      [
+        { op: 'remove', slide: 1, objects: ['5', '3'] },
+        { op: 'remove', slide: 1, object: '6' },
+      ],
+      from,
+      can,
+    );
+    expect(refused).toEqual([]);
+    // Texts that go with others go the same way.
+    expect(changes).toEqual([
+      { id: expect.any(String), kind: 'erase', slideId: 's1', shapeIds: ['3', '5', '6'] },
+    ]);
+    // A text alone is emptied: that is quicker, and needs no copy of the slide.
+    expect(resolve([{ op: 'remove', slide: 1, object: '3' }], from, can).changes).toMatchObject([
+      { kind: 'edit', patch: { shapeId: '3', text: '' } },
+    ]);
+  });
+
   it('works out the places of objects that are to be arranged', () => {
     const three = () =>
       readOf([
@@ -195,6 +346,14 @@ describe('changes to what is there', () => {
       ['4', undefined, 180],
       ['5', undefined, 260],
     ]);
+    // Three lines stay lines, unless it is said that they are to stand beside each other.
+    expect(places({ as: 'row', gap: 20 }).map(([, left]) => left)).toEqual([undefined, undefined]);
+    const beside = resolveChanges([{ op: 'arrange', slide: 1, as: 'row', gap: 20 }], three(), {
+      context: NONE,
+      can: ALL,
+      turns: true,
+    }).changes;
+    expect(new Set(only('edit', beside).map(({ patch }) => patch.left)).size).toBe(3);
     // Without a list it is about the texts, or about what is selected.
     expect(places({ gap: 20 })).toHaveLength(2);
     const { changes } = resolveChanges([{ op: 'arrange', slide: 1, gap: 20 }], three(), {
@@ -231,6 +390,13 @@ describe('changes to what is there', () => {
     expect(resolve([{ op: 'replace', find: 'supplier', with: 'vendor' }]).refused[0]).toMatch(
       /“supplier” is on none of these slides/,
     );
+  });
+
+  it('takes a text away that is replaced with nothing', () => {
+    const { changes } = resolve([{ op: 'replace', slides: [2], find: 'Open a store', with: '' }]);
+    expect(only('edit', changes).map(({ patch }) => patch)).toEqual([
+      { slideId: 's2', shapeId: '3', text: '' },
+    ]);
   });
 
   it('knows a new text for an object under another name', () => {
@@ -703,6 +869,18 @@ describe('slides', () => {
     expect(swapped([2, 5], { slides: [5], after: 1 })).toEqual(['s5 after s1', 's2 after s4']);
     // Something else is moved: that is no swap.
     expect(swapped([2, 3], { slides: [4], after: 1 })).toEqual(['s4 after s1']);
+    // By way of copies and deletions, too, and with what else is asked for.
+    const { changes } = resolveChanges(
+      [
+        { op: 'duplicate', slide: 3, after: 1 },
+        { op: 'delete', slides: [3] },
+        { op: 'add', after: 5, as: [{ title: 'Risks', layout: 'statement', subtitle: 'Rents' }] },
+      ],
+      five,
+      { context: NONE, can: ALL, swap: [2, 3] },
+    );
+    expect(changes.map(({ kind }) => kind)).toEqual(['move', 'add']);
+    expect(changes[0]).toMatchObject({ slideIds: ['s2'], afterId: 's3' });
   });
 
   it('says so when moves end where they began', () => {

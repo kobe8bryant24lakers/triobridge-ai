@@ -19,7 +19,7 @@ The same evening they added a fourth: "Presenting the thought process".
 7. The 13 PowerPoint requests of the comparison do what they say, or say in one sentence why they can't. They are a test in CI.
 8. It works in the pane and in the separate window, on Mac and Windows, with any chat model, without tool calling.
 9. The thought process shows as it goes on: what was read, how the model decided and why, what went back to it, what a look at the result found. Afterwards it is one line that opens.
-10. A question changes nothing, in Auto-edit either, and neither does a request to check something. Changes that would delete slides nobody asked to delete, or leave less than half of them, wait for a click.
+10. A question changes nothing, in Auto-edit either, and neither does a request to check something. Changes that would delete slides nobody asked to delete, or leave less than half of them, wait for a click, and so do those that still miss the request after the model was told: how many slides, which ones, put together or not.
 11. What waits for a click can be answered in words as well. A yes applies what is ticked, a no lets it go, and "yes, but in blue" is a new request that knows what was proposed.
 
 ## A turn
@@ -42,7 +42,8 @@ Slides are named by number and objects by the short id in the map.
 | `style` | The same looks for all titles or body text on some slides or all |
 | `replace` | Words, everywhere they occur, keeping their formatting |
 | `arrange` | Objects below or beside each other, lined up and with equal gaps. The places are worked out here (`arrange.ts`), within the room there is |
-| `remove` | A text off its slide: it is emptied, with the box around it, so that Undo can bring it back. Not pictures, charts and tables |
+| `text` | A new text box on some slides or all, below an object or at an edge of the slide, with `{page}` for the number of each. Its place and size are worked out here (`place.ts`). What is on most slides belongs to the deck (`repeated.ts`): when slides come, go or move here, the numbers are put right and new slides get theirs |
+| `remove` | Objects off a slide. A text alone is emptied, with the box around it, which Undo fills again. With pictures, charts and tables among them the slide is copied, they are deleted on the copy, and the copy takes the slide's place: Undo brings the slide back |
 | `rebuild` | Slides made again from their content with a layout of ours, in the deck's own look, in place of the old ones. Refused where pictures, charts, media or notes would be lost |
 | `add` | New slides after a number, in the deck's look |
 | `delete`, `move` | Slides. Two that each go after the other change places |
@@ -55,7 +56,7 @@ New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts a
 
 ## What a small model taught
 
-The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-eight with 87, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end thirty with 98, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
 
 - **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text. Slides that end up among the operations go back to the one before them; nine rebuilt slides had become one.
 - **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
@@ -68,10 +69,12 @@ The first version was tested with scripted answers. Then conversations went thro
 - **A subtitle isn't a slide.** "Delete the subtitle on slide 1" deleted slide 1, since there was nothing smaller to delete. Texts can be taken off a slide now, and a slide only goes at once when the request is for that.
 - **A swap is one change.** "2 after 3" and "3 after 2", one after the other, leave everything where it was.
 - **Slides are counted.** One slide of two came out as a copy beside the first, a split as a copy and a third slide, "five slides" as four, and a phone number for the last slide as a second last slide. What the request says of slides, how many and which, is held against what would come out, once.
+- **A slide isn't emptied by the way.** With an op that takes texts off a slide, the model emptied slides it wanted gone, and the last one with them. All that is on a slide taken off it is the slide deleted, and that has to be asked for. Of several slides only those that are named may go.
+- **Thanks ask for nothing.** To "Thanks, that is all" the model cut the deck to five slides, which had been undone before. Thanks are answered here, without a model, and so is a plain "undo that".
 - **Undo is one request back.** "Undo that" had taken back two. More only goes when the words say so. What came back is said here: the model hasn't seen it, and had counted the slides wrong.
 - **Backgrounds** only change when the request is about how slides look. For "our logo in the top right corner" the model turned every slide grey, and called it a placeholder.
 - **No markup on slides.** "Make the 25% stand out" put `<b><font color="#D70000">25%</font></b>` into the sentence. Markup is taken out of every text, and marks around a few words are no new text.
-- **What can't be done has to be said.** Asked for page numbers, the model found no way and right-aligned every text of the deck instead. It is told what no operation does.
+- **What can't be done has to be said.** Asked for page numbers, the model found no way and right-aligned every text of the deck instead. It is told what no operation does. And it kept trying to put a text box on a slide: now there is one.
 - **Yes** to a proposal had gone to the model, which proposed again. It is taken for a click now.
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
 - **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.
@@ -94,6 +97,8 @@ Each step notes how to go back: the old values of what was set, the new slides t
 | Delete slides | `delete`, 1.2 | `Slide.Delete` | `delete` |
 | Copy a slide | `exportAsBase64` and back in, 1.8 | `Duplicate`, then `MoveTo` | copied and pasted at the end, then moved |
 | Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package on the clipboard, which gets its old content back |
+| Add a text box | `addTextBox`, 1.4 | `AddTextbox` | a new `text box` |
+| Delete objects | `shape.delete`, 1.4 | `Shape.Delete` | `delete`, the highest number first |
 | Put them back | `insertSlidesFromBase64`, in the deck's own design | `InsertFromFile`, then its layout | pasted, then moved |
 | Speaker notes, for a slide made again | in the file from `exportAsBase64`, 1.8 | `NotesPage` | the notes page's text box |
 | Move | `moveTo`, 1.8 | `MoveTo` | AppleScript `move … to before …`, only upwards |
@@ -119,4 +124,4 @@ Where a connection can't do something, the rules for the model leave it out.
 
 ## Left out for now
 
-The thinking word by word while the model writes it, which needs streaming in the four places that talk to a model. Deleting pictures, charts and other objects without text, and adding text boxes. Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.
+The thinking word by word while the model writes it, which needs streaming in the four places that talk to a model. Adding pictures and shapes, and looks for a few words of a text. Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.

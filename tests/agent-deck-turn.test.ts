@@ -1419,6 +1419,23 @@ describe('taking back what an earlier request did', () => {
   }
   const system = (asked: ChatMessage[][]) => String(asked[0][0].content);
 
+  it('needs no model when that is all that is asked for', async () => {
+    const one = await after('撤销', []);
+    expect(one.asked).toHaveLength(0);
+    expect(one.texts()).toEqual(['Up 12%', 'Costs fell', 'Open a store']);
+    expect(one.turn.state).toMatchObject({
+      phase: 'done',
+      say: '页面和那之前一样。',
+    });
+    // It is what the button does, so it doesn't ask in Ask first either.
+    const all = await after('Undo everything', [], false);
+    expect(all.asked).toHaveLength(0);
+    expect(all.texts()).toEqual(['Revenue rose 12%', 'Costs fell', 'Open a store']);
+    // With nothing to take back the model answers.
+    const none = await run('Undo', [{ say: 'There is nothing to undo.', changes: [] }]);
+    expect(none.asked).toHaveLength(1);
+  });
+
   it('is about the last request, unless more are named', async () => {
     const both = [{ say: 'All is back.', changes: [{ op: 'undo', requests: 2 }] }];
     const one = await after('Undo that, one slide was too few', [...both]);
@@ -1439,7 +1456,7 @@ describe('taking back what an earlier request did', () => {
     // What it brought back is said here: the model hasn't seen it, and gets numbers wrong.
     expect(turn.state).toMatchObject({
       phase: 'done',
-      say: '上一次要求的改动撤销了，页面和那之前一样。',
+      say: '页面和那之前一样。',
     });
     expect(turn.state.rounds[0].changes).toEqual([
       { id: expect.any(String), kind: 'undo', requests: 1 },
@@ -1466,9 +1483,9 @@ describe('taking back what an earlier request did', () => {
     expect(texts()).toEqual(['Up 12%', 'Costs fell', 'New store']);
   });
 
-  it('waits for a click in Ask first', async () => {
+  it('waits for a click in Ask first where it is the model’s reading', async () => {
     const { turn, texts } = await after(
-      'Undo that',
+      'No, keep them apart',
       [{ say: 'I would undo it.', changes: [{ op: 'undo' }] }],
       false,
     );
@@ -1922,6 +1939,101 @@ describe('a slide that gets something more', () => {
   });
 });
 
+describe('a text that is put on slides', () => {
+  const numbers = {
+    say: 'Every slide has its number now, bottom right. It is plain text.',
+    changes: [{ op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom right' }],
+  };
+
+  it('is there after one answer, and gone after Undo', async () => {
+    const { asked, turn, deck, state } = await run('每页右下角加上页码', [numbers]);
+    expect(asked).toHaveLength(1);
+    expect(String(asked[0][0].content)).toContain('{"op":"text"');
+    expect(deck.now.slides.map(({ shapes }) => shapes.slice(-1)[0].text)).toEqual([
+      '1 / 3',
+      '2 / 3',
+      '3 / 3',
+    ]);
+    // Numbers of slides are no figures without a source.
+    expect(state.omitted).toEqual([]);
+    expect(turn.past().done).toEqual(['put “{page} / {pages}” on slide 1, 2, 3']);
+    await turn.undo();
+    expect(deck.now.slides.map(({ shapes }) => shapes.length)).toEqual([2, 2, 2]);
+  });
+
+  it('is checked like any other: its figures and what it says', async () => {
+    const praise = {
+      say: 'Added.',
+      changes: [
+        { op: 'text', slide: 1, text: 'Nearly everybody recommends our coffee: 97%', under: '3' },
+      ],
+    };
+    const { said, state } = await run('Add a line on slide 1', [praise, praise]);
+    expect(said(1)).toContain('97%');
+    const notes = state.omitted.map((note) => note()).join(' ');
+    expect(notes).toContain('97%');
+    expect(notes).toContain('Nearly everybody recommends our coffee');
+  });
+
+  it('makes up nobody’s words', async () => {
+    const made = {
+      say: 'The quote is on slide 1.',
+      changes: [{ op: 'text', slide: 1, text: '“We love what we do.” Our CEO', under: '3' }],
+    };
+    const open = { say: 'What did your CEO say?', changes: [] };
+    for (const words of ['Add a quote from our CEO on slide 1', '第 1 页加一句老板的寄语']) {
+      const { asked, said, deck, state } = await run(words, [made, open]);
+      expect(asked).toHaveLength(2);
+      expect(said(1)).toContain('Nobody has said what the words are');
+      expect(state.say).toBe(open.say);
+      expect(deck.log).toEqual([]);
+    }
+    // These are given.
+    const given = await run('Add this quote on slide 1: “We love what we do.” Our CEO', [made]);
+    expect(given.asked).toHaveLength(1);
+  });
+
+  it('isn’t put there twice', async () => {
+    const { deck } = await run('Number the slides', [
+      { ...numbers, more: 'the last slide' },
+      numbers,
+    ]);
+    expect(deck.log).toEqual(['write s1 s2 s3']);
+  });
+});
+
+describe('a picture that is to go', () => {
+  it('goes, and comes back with Undo', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    deck.now.slides[1].shapes.push(shape('9', { type: 'Image', name: 'Logo' }));
+    const { turn, asked } = await run(
+      'Take the logo off slide 2',
+      [{ say: 'The logo is gone.', changes: [{ op: 'remove', slide: 2, objects: ['9'] }] }],
+      { deck },
+    );
+    expect(asked).toHaveLength(1);
+    expect(deck.now.slides.map(({ shapes }) => shapes.length)).toEqual([2, 2, 2]);
+    expect(turn.past().done).toEqual(['took #9 off slide 2']);
+    await turn.undo();
+    expect(deck.now.slides[1].shapes.map(({ name }) => name)).toContain('Logo');
+  });
+
+  it('stays where PowerPoint can’t copy slides, and the model says so', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    deck.now.slides[1].shapes.push(shape('9', { type: 'Image', name: 'Logo' }));
+    deck.copy = undefined;
+    const { said } = await run(
+      'Take the logo off slide 2',
+      [
+        { say: 'The logo is gone.', changes: [{ op: 'remove', slide: 2, objects: ['9'] }] },
+        { say: 'Click the logo and press Delete.', changes: [] },
+      ],
+      { deck },
+    );
+    expect(said(1)).toContain('only texts can be taken away here');
+  });
+});
+
 describe('a background that nobody asked about', () => {
   // For “our logo in the top right corner” every slide was to turn grey.
   const grey = {
@@ -1993,6 +2105,33 @@ describe('slides that are to change places', () => {
   });
 });
 
+describe('slides beside the ones that are named', () => {
+  // Two were to be one. The new one was there, and all three after it were emptied.
+  const add = {
+    op: 'add',
+    after: 1,
+    as: [{ title: 'Both', layout: 'statement', subtitle: '12%' }],
+  };
+  const empty = (slide: number) => ({ op: 'remove', slide, objects: ['2', '3'] });
+  const all = { say: 'They are one now.', changes: [add, empty(1), empty(2), empty(3)] };
+
+  it('stay, whatever becomes of those', async () => {
+    const { asked, said, deck, state } = await run('把第 1 页和第 2 页合成一页', [all, all]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('Nobody asked to delete slide 3');
+    expect(deck.now.slideIds).toEqual(['new-1', 's3']);
+    expect(deck.now.slides[1].shapes[1].text).toBe('Open a store');
+    expect(state.phase).toBe('done');
+    expect(state.omitted.map((note) => note())).toContain('第 3 页保留了：你没有要求删它。');
+  });
+
+  it('go when the words name the ones that are to stay', async () => {
+    const rest = { say: 'Only slide 1 is left.', changes: [{ op: 'delete', slides: [2, 3] }] };
+    for (const words of ['只保留第 1 页，其余删掉', 'Delete everything after slide 1'])
+      expect((await run(words, [rest])).asked).toHaveLength(1);
+  });
+});
+
 describe('a deck that is to have so many slides', () => {
   const nine = () =>
     fakeDeck(deckOf(Array.from({ length: 9 }, (_, i) => [title(`Slide ${i + 1}`)])), []);
@@ -2012,6 +2151,46 @@ describe('a deck that is to have so many slides', () => {
     expect(deck.now.slides).toHaveLength(5);
     const most = await run('控制在 6 页以内', [gone(5, 6, 7, 8, 9)], { deck: nine() });
     expect(most.asked).toHaveLength(1);
+  });
+});
+
+describe('an answer that isn’t what was asked for after all', () => {
+  const nine = () =>
+    fakeDeck(deckOf(Array.from({ length: 9 }, (_, i) => [title(`Slide ${i + 1}`)])), []);
+  const seven = { say: 'Five slides now.', changes: [{ op: 'delete', slides: [8, 9] }] };
+
+  it('waits for the person, with what is odd about it', async () => {
+    const { asked, deck, state, turn } = await run(
+      'Cut the deck down to five slides',
+      [seven, { ...seven, say: 'It has five slides now.' }],
+      { deck: nine() },
+    );
+    expect(asked).toHaveLength(2);
+    expect(deck.now.slides).toHaveLength(9);
+    expect(state).toMatchObject({ phase: 'waiting', doubt: 'number' });
+    await turn.apply(turn.chosen, new AbortController().signal);
+    expect(deck.now.slides).toHaveLength(7);
+    expect(turn.state.doubt).toBeUndefined();
+  });
+});
+
+describe('words that ask for nothing', () => {
+  it('are answered here, and change nothing', async () => {
+    // To “Thanks, that is all” a small model emptied four slides.
+    const { asked, deck, state, turn } = await run('Thanks, that is all', []);
+    expect(asked).toHaveLength(0);
+    expect(deck.log).toEqual([]);
+    expect(state).toMatchObject({ phase: 'done', say: '不客气。还要改什么，接着说就行。' });
+    expect(turn.past()).toMatchObject({ done: [] });
+  });
+});
+
+describe('a picture that is to be added', () => {
+  it('can’t be, and the model is told so with the request', async () => {
+    const no = { say: 'Use Insert > Pictures.', changes: [] };
+    const { said } = await run('Put our logo in the top right corner', [no]);
+    expect(said(0)).toContain('No picture can be put on a slide here');
+    expect((await run('Make the logo smaller', [no])).said(0)).not.toContain('No picture can be');
   });
 });
 

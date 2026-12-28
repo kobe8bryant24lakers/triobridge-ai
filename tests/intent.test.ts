@@ -4,6 +4,8 @@ import {
   chooseTask,
   asksForDeck,
   asksForLooks,
+  asksForPicture,
+  asksNothing,
   asksOnly,
   asksToDropSlides,
   isQuestion,
@@ -14,6 +16,7 @@ import {
   slidesToRedesign,
   slidesWanted,
   targetLanguage,
+  undoAsked,
   undoesMore,
 } from '../src/core/intent';
 import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
@@ -288,6 +291,41 @@ describe('agreement', () => {
   ])('%s → %s', (text, expected) => expect(agreement(text)).toBe(expected));
 });
 
+describe('asksNothing', () => {
+  it.each([
+    ['谢谢', true],
+    ['好的，谢谢！', true],
+    ['很好，辛苦了', true],
+    ['就这些，没有别的了', true],
+    ['太棒了', true],
+    ['Thanks, that is all', true],
+    ['Great, thank you!', true],
+    ['Perfect. That’s it for today.', true],
+    // It may agree to something, or there is more.
+    ['好的', false],
+    ['OK', false],
+    ['谢谢，第 3 页也这样改', false],
+    ['Great, now slide 4', false],
+    ['加一页谢谢', false],
+    ['Add a thank you slide', false],
+  ])('%s → %s', (text, expected) => expect(asksNothing(text)).toBe(expected));
+});
+
+describe('asksForPicture', () => {
+  it.each([
+    ['右上角放上我们的 logo', true],
+    ['第 3 页加一张图片', true],
+    ['给每一步配个图标', true],
+    ['Put our logo in the top right corner', true],
+    ['Add a photo of the café to slide 2', true],
+    ['去掉第 2 页的图片', false],
+    ['第 3 页加一张柱状图', false],
+    ['把图片放大', false],
+    ['Make the logo smaller', false],
+    ['Add a slide about our new logo', false],
+  ])('%s → %s', (text, expected) => expect(asksForPicture(text)).toBe(expected));
+});
+
 describe('asksToDropSlides', () => {
   it.each([
     ['删掉第 3 页', true],
@@ -307,6 +345,9 @@ describe('asksToDropSlides', () => {
     ['Get rid of the empty slides', true],
     ['Delete it', true],
     ['Replace slide 3 with a chart', true],
+    ['Delete everything after slide 5', true],
+    ['Drop the rest', true],
+    ['第 1 到 3 页留下，其余删掉', true],
     // It is about something on a slide.
     ['第 1 页的副标题删掉', false],
     ['删掉第 2 页的图片', false],
@@ -319,6 +360,7 @@ describe('asksToDropSlides', () => {
     ['Remove the picture from this slide', false],
     ['Drop the last sentence on slide 3', false],
     ['Delete the slide titles', false],
+    ['Delete everything on slide 3', false],
     ['Remove the slide’s background', false],
     ['Replace the title on slide 3', false],
     // Nothing is to go.
@@ -343,6 +385,31 @@ describe('slidesWanted', () => {
     ['加两页', undefined],
     ['精简一下', undefined],
   ])('%s → %j', (text, expected) => expect(slidesWanted(text)).toEqual(expected));
+});
+
+describe('undoAsked', () => {
+  it.each([
+    ['撤销', 1],
+    ['撤销刚才的改动', 1],
+    ['改回去吧', 1],
+    ['还原', 1],
+    ['Undo', 1],
+    ['Undo that.', 1],
+    ['undo the last change', 1],
+    ['Put it back', 1],
+    ['撤销前两次', 2],
+    ['撤销前 3 次的改动', 3],
+    ['Undo the last two changes', 2],
+    ['全部撤销', Infinity],
+    ['Undo everything', Infinity],
+    // There is more to it, or it is about something else.
+    ['撤销，标题再改短一点', undefined],
+    ['标题改回原来的', undefined],
+    ['Undo the title only', undefined],
+    ['Undo that, five was too few', undefined],
+    ['不对，还是分开吧', undefined],
+    ['怎么撤销？', undefined],
+  ])('%s → %s', (text, expected) => expect(undoAsked(text)).toBe(expected));
 });
 
 describe('undoesMore', () => {

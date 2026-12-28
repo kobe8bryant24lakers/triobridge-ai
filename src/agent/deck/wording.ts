@@ -136,6 +136,34 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
         edits: patches.map((patch, i) => ({ id: `${change.id}.${i}`, kind: 'edit', patch })),
       });
     }
+    if (change.kind === 'text') {
+      const { boxes } = change;
+      const words = boxes[0].box.text.replace(/\s+/g, ' ');
+      const some = words.length > 40 ? `${words.slice(0, 40)}…` : words;
+      // Page numbers differ from slide to slide.
+      const each = boxes.some(({ box }) => box.text !== boxes[0].box.text);
+      const { length } = boxes;
+      const where =
+        length > 1 && length === before.slides.length
+          ? t(`全部 ${length} 页`, `All ${length} slides`)
+          : pages(boxes.map(({ slideId }) => at(slideId)));
+      lines.push({
+        ...line,
+        text: `${where}${t(
+          `：加上文字“${some}”${each ? '等' : ''}`,
+          `: “${some}”${each ? ' and so on' : ''} added`,
+        )}`,
+        slideId: boxes[0].slideId,
+      });
+    }
+    if (change.kind === 'erase') {
+      const n = change.shapeIds.length;
+      lines.push({
+        ...line,
+        text: `${pages([at(change.slideId)])}${t(`：去掉 ${n} 个对象`, `: ${n} object${n > 1 ? 's' : ''} taken away`)}`,
+        slideId: change.slideId,
+      });
+    }
     if (change.kind === 'undo')
       lines.push({
         ...line,
@@ -166,7 +194,8 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
   // In the order of the slides. What comes after a slide follows what is done to it.
   const place = (change: DeckChange) => {
     if (change.kind === 'edit') return at(change.patch.slideId);
-    if (change.kind === 'background') return at(change.slideId);
+    if (change.kind === 'background' || change.kind === 'erase') return at(change.slideId);
+    if (change.kind === 'text') return at(change.boxes[0].slideId);
     if (change.kind === 'add' || change.kind === 'copy')
       return change.afterId ? at(change.afterId) + 0.5 : 0;
     if (change.kind === 'undo') return 0;
@@ -193,6 +222,28 @@ export function valuesOf(line: ChangeLine, before: PresentationSnapshot) {
   });
 }
 
+/** Why changes went back to the model, or wait for the person. */
+export function reason(why: Why, some: string[] = []): string {
+  const figures = some.slice(0, 5).join(t('、', ', '));
+  const reasons: Record<Why, string> = {
+    cannot: t('有的改动做不到', 'something can’t be done'),
+    beyond: t('改到了选中内容以外', 'it went beyond the selection'),
+    looks: t('有的内容放不下或会重叠', 'something wouldn’t fit or would overlap'),
+    lost: t('会丢掉原有的数字', 'figures would get lost'),
+    unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
+    empty: t('没有给出改动', 'it gave no changes'),
+    fewer: t('会少掉没说要删的页', 'slides would go that nobody asked to delete'),
+    apart: t('另做了一份，而不是改这一份', 'it made another deck instead of improving this one'),
+    together: t('这几页还没有合在一起', 'the slides weren’t put together'),
+    beside: t('另加了一页，而不是改这一页', 'it added a slide instead of changing this one'),
+    number: t('页数和要求的不一样', 'the number of slides wasn’t the one asked for'),
+    background: t('要改没有提到的背景', 'it changed backgrounds nobody asked about'),
+    quote: t('编了别人的话', 'it made up somebody’s words'),
+    other: t('可能改错了页', 'it may have been the wrong slide'),
+  };
+  return reasons[why];
+}
+
 /** A step of the thought process in a line. What the model thought goes under it. */
 export function stepText(step: Step): string {
   const some = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
@@ -216,26 +267,7 @@ export function stepText(step: Step): string {
     case 'thought':
       return t(`思考了 ${duration(step.seconds)}`, `Thought for ${duration(step.seconds)}`);
     case 'returned': {
-      const figures = (step.figures ?? []).slice(0, 5).join(t('、', ', '));
-      const reasons: Record<Why, string> = {
-        cannot: t('有的改动做不到', 'something can’t be done'),
-        beyond: t('改到了选中内容以外', 'it went beyond the selection'),
-        looks: t('有的内容放不下或会重叠', 'something wouldn’t fit or would overlap'),
-        lost: t('会丢掉原有的数字', 'figures would get lost'),
-        unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
-        empty: t('没有给出改动', 'it gave no changes'),
-        fewer: t('会少掉没说要删的页', 'slides would go that nobody asked to delete'),
-        apart: t(
-          '另做了一份，而不是改这一份',
-          'it made another deck instead of improving this one',
-        ),
-        together: t('这几页还没有合在一起', 'the slides weren’t put together'),
-        beside: t('另加了一页，而不是改这一页', 'it added a slide instead of changing this one'),
-        number: t('页数和要求的不一样', 'the number of slides wasn’t the one asked for'),
-        background: t('要改没有提到的背景', 'it changed backgrounds nobody asked about'),
-        other: t('可能改错了页', 'it may have been the wrong slide'),
-      };
-      const why = step.why.map((one) => reasons[one]).join(t('；', '; '));
+      const why = step.why.map((one) => reason(one, step.figures)).join(t('；', '; '));
       return t(`重新考虑：${why}`, `Thought again: ${why}`);
     }
     case 'misread':
@@ -292,6 +324,8 @@ export function phaseLabel(
           `正在插入 ${change.made.slides.length} 页`,
           `Adding ${change.made.slides.length} slide${change.made.slides.length > 1 ? 's' : ''}`,
         );
+      if (change?.kind === 'text') return t('正在加上文字', 'Adding text');
+      if (change?.kind === 'erase') return t('正在去掉对象', 'Taking objects away');
       if (change?.kind === 'undo') return t('正在撤销', 'Undoing');
       if (change?.kind === 'copy') return t('正在复制页面', 'Copying a slide');
       if (change?.kind === 'delete') return t('正在删除页面', 'Deleting slides');

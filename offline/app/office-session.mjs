@@ -103,6 +103,28 @@ async function clearLeftBehind() {
       await rm(folder, { recursive: true, force: true }).catch(() => {});
   }
 }
+const isSlideId = (one) => typeof one === 'string' && /^\d{1,12}$/.test(one);
+const TEXTS = 20;
+/** Whether a text box is what the window makes: nothing else reaches PowerPoint. */
+function isNewText({ slideId, box } = {}) {
+  if (!isSlideId(slideId) || !box || typeof box !== 'object') return false;
+  const { name, text, fontName, fontSize, fontColor, bold, alignment } = box;
+  const within = (value, most) => Number.isFinite(value) && value >= 0 && value <= most;
+  return (
+    /^TrioBridge [a-z0-9]{1,12}$/.test(name) &&
+    typeof text === 'string' &&
+    text.length > 0 &&
+    text.length <= 4000 &&
+    // A paragraph ends in \r here.
+    !/[\u0000-\u0008\u000a-\u000c\u000e-\u001f]/.test(text) &&
+    ['left', 'top', 'width', 'height'].every((key) => within(box[key], 10_000)) &&
+    within(fontSize, 400) &&
+    /^#[0-9a-f]{6}$/i.test(fontColor) &&
+    (fontName === undefined || (typeof fontName === 'string' && fontName.length <= 80)) &&
+    (bold === undefined || typeof bold === 'boolean') &&
+    ['Left', 'Center', 'Right'].includes(alignment)
+  );
+}
 // What a helper says when every change it was given is for words edited since.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 
@@ -249,8 +271,7 @@ export function createOfficeSession(
       if (action === 'duplicate' && host === 'powerpoint') {
         const { id, after } = data;
         const from = presentations.find((one) => one.id === data.documentId);
-        const known = (one) => typeof one === 'string' && /^\d{1,12}$/.test(one);
-        if (!from || !known(id) || (after !== null && !known(after)))
+        if (!from || !isSlideId(id) || (after !== null && !isSlideId(after)))
           throw Error('要复制的页面无效。');
         await office('duplicate', {
           guard: from.guard,
@@ -259,15 +280,44 @@ export function createOfficeSession(
         });
         return;
       }
+      if (action === 'writeTexts' && host === 'powerpoint') {
+        const from = presentations.find((one) => one.id === data.documentId);
+        const { boxes } = data;
+        if (!from || !Array.isArray(boxes) || !boxes.length || !boxes.every(isNewText))
+          throw Error('要加上的文字无效。');
+        // One text takes a Mac about a fifth of a second.
+        for (let i = 0; i < boxes.length; i += TEXTS)
+          await office('writeTexts', {
+            guard: from.guard,
+            boxes: boxes
+              .slice(i, i + TEXTS)
+              .map(({ slideId, box }) => ({ slideId: latest(slideId), box })),
+          });
+        return;
+      }
+      if (action === 'eraseShapes' && host === 'powerpoint') {
+        const from = presentations.find((one) => one.id === data.documentId);
+        const { objects } = data;
+        const named = ({ slideId, shapeId, name } = {}) =>
+          isSlideId(slideId) &&
+          [shapeId, name].every((one) => typeof one === 'string' && one.length <= 255) &&
+          shapeId !== '';
+        if (!from || !Array.isArray(objects) || !objects.length || !objects.every(named))
+          throw Error('要删除的对象无效。');
+        await office('eraseShapes', {
+          guard: from.guard,
+          objects: objects.map(({ slideId, shapeId, name }) => ({
+            slideId: latest(slideId),
+            shapeId,
+            name,
+          })),
+        });
+        return;
+      }
       if (action === 'remove' && host === 'powerpoint') {
         const { ids } = data;
         const from = presentations.find((one) => one.id === data.documentId);
-        if (
-          !from ||
-          !Array.isArray(ids) ||
-          !ids.length ||
-          ids.some((id) => typeof id !== 'string' || !/^\d{1,12}$/.test(id))
-        )
+        if (!from || !Array.isArray(ids) || !ids.length || !ids.every(isSlideId))
           throw Error('要删除的页面无效。');
         await clearLeftBehind();
         const folder = await mkdtemp(join(tmpdir(), KEPT));

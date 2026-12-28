@@ -246,6 +246,22 @@ export interface AppliedEdit {
   left: LeftChange[];
   differs: DifferentValue[];
 }
+/** A text box that is put on a slide. */
+export interface NewText {
+  /** What it is called in PowerPoint, by which it is found again. */
+  name: string;
+  text: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** The font of the presentation, without one. */
+  fontName?: string;
+  fontSize: number;
+  fontColor: string;
+  bold?: boolean;
+  alignment: 'Left' | 'Center' | 'Right';
+}
 export interface PresentationAccess {
   capabilities: {
     read: boolean;
@@ -309,6 +325,13 @@ export interface PresentationAccess {
     slideIds: string[],
     read: PresentationSnapshot,
   ) => Promise<() => Promise<Record<string, string>>>;
+  /** Puts text boxes on slides, above everything else. */
+  write?: (boxes: { slideId: string; box: NewText }[], read: PresentationSnapshot) => Promise<void>;
+  /** Deletes objects for good. Each is named twice, so that it isn't another one that goes. */
+  erase?: (
+    objects: { slideId: string; shapeId: string; name: string }[],
+    read: PresentationSnapshot,
+  ) => Promise<void>;
   create: (base64: string) => Promise<void>;
   thumbnail: (id: string) => Promise<string>;
   backup: () => Promise<Blob>;

@@ -1052,6 +1052,41 @@ function pptDetails(a, q) {
   const colors = optional(() => pptThemeColors(doc.slides[slideIds.indexOf(q.ids[0])]), undefined);
   return { tables, ...(colors && { colors }) };
 }
+const OBJECTS_CHANGED = '对象已经变化，没有删除。请再试一次。';
+// Text boxes on top of what is there. The place is set again at the end: PowerPoint fits a box to
+// its text while that is written.
+function pptWriteTexts(app, q) {
+  const doc = pptNamed(app, q.guard),
+    order = pptSlideIds(doc);
+  if (q.boxes.some(({ slideId }) => !order.includes(slideId))) fail(SLIDE_DELETED);
+  for (const { slideId, box } of q.boxes) {
+    const slide = doc.slides[order.indexOf(slideId)],
+      count = slide.shapes.length,
+      { name, left, top, width, height, ...look } = box;
+    slide.textBoxes.push(app.TextBox({ leftPosition: left, top, width, height }));
+    if (slide.shapes.length !== count + 1) fail('PowerPoint 没有加上文字，请直接在页面上插入文本框。');
+    const shape = slide.shapes[count],
+      frame = shape.textFrame;
+    shape.name = name;
+    frame.wordWrap = true;
+    optional(() => (frame.autoSize = 'auto size none'));
+    pptChange(app, shape, look, []);
+    pptChange(app, shape, { left, top, width, height }, []);
+  }
+}
+// All of the objects or none. The highest number goes first: the others keep theirs that way.
+function pptErase(app, q) {
+  const doc = pptNamed(app, q.guard),
+    order = pptSlideIds(doc);
+  const found = q.objects.map(({ slideId, shapeId, name }) => {
+    const slide = doc.slides[order.indexOf(slideId)],
+      at = Number(shapeId) - 1;
+    if (!slide || !(at >= 0 && at < slide.shapes.length)) fail(OBJECTS_CHANGED);
+    if (String(slide.shapes[at].name()) !== name) fail(OBJECTS_CHANGED);
+    return { slide, at };
+  });
+  for (const { slide, at } of found.sort((a, b) => b.at - a.at)) app.delete(slide.shapes[at]);
+}
 function powerpoint(a, q) {
   if (q.op === 'presentationDetails') return pptDetails(a, q);
   if (q.op === 'presentationTarget') return pptInsertTarget(a, q.position === 'selected');
@@ -1064,6 +1099,8 @@ function powerpoint(a, q) {
   if (q.op === 'presentation')
     return pptSnapshot(a, q.scope, { reviewed: q.ids, guard: q.guard, lean: q.lean });
   if (q.op === 'duplicate') return pptCopy(a, q);
+  if (q.op === 'writeTexts') return pptWriteTexts(a, q);
+  if (q.op === 'eraseShapes') return pptErase(a, q);
   if (q.op === 'remove') return pptRemove(a, q);
   if (q.op === 'restore') return pptRestore(a, q);
   if (q.op === 'presentationCopy') {

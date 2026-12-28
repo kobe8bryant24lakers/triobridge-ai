@@ -11,6 +11,7 @@ import {
 import type {
   AppliedEdit,
   EditProposal,
+  NewText,
   PresentationAccess,
   PresentationInsertTarget,
   PresentationSnapshot,
@@ -618,6 +619,41 @@ const copySlide = (id: string, afterSlideId: string | null) =>
     await ctx.sync();
   });
 
+/** Puts text boxes on slides, above what is there. */
+const writeTexts = (boxes: { slideId: string; box: NewText }[]) =>
+  PowerPoint.run(async (ctx) => {
+    for (const { slideId, box } of boxes) {
+      const { left, top, width, height } = box;
+      const { shapes } = ctx.presentation.slides.getItem(slideId);
+      const shape = shapes.addTextBox(box.text, { left, top, width, height });
+      shape.name = box.name;
+      const { textFrame } = shape;
+      textFrame.wordWrap = true;
+      textFrame.autoSizeSetting = 'AutoSizeNone';
+      const { font, paragraphFormat } = textFrame.textRange;
+      if (box.fontName) font.name = box.fontName;
+      font.size = box.fontSize;
+      font.color = box.fontColor;
+      if (box.bold !== undefined) font.bold = box.bold;
+      paragraphFormat.horizontalAlignment = box.alignment;
+    }
+    await ctx.sync();
+  });
+/** Deletes objects, all of them or none: one that isn't there under its name any more stops it. */
+const eraseShapes = (objects: { slideId: string; shapeId: string; name: string }[]) =>
+  PowerPoint.run(async (ctx) => {
+    const found = objects.map(({ slideId, shapeId, name }) => {
+      const shape = ctx.presentation.slides.getItem(slideId).shapes.getItem(shapeId);
+      shape.load('name');
+      return { shape, name };
+    });
+    await ctx.sync();
+    if (found.some(({ shape, name }) => shape.name !== name))
+      throw new Error('对象已经变化，没有删除。请再试一次。');
+    for (const { shape } of found) shape.delete();
+    await ctx.sync();
+  });
+
 /** The speaker notes of slides. Office.js has no name for them, but the file of a slide has them. */
 const readNotes = (ids: string[]) =>
   PowerPoint.run(async (ctx) => {
@@ -736,6 +772,7 @@ export function createPresentationAccess(): PresentationAccess {
     },
     prepareInsert: (position) => PowerPoint.run((ctx) => loadInsertTarget(ctx, position)),
     apply: applyEdits,
+    ...(supports('1.4') && { write: writeTexts, erase: eraseShapes }),
     ...(supports('1.8') && { copy: copySlide, remove: removeSlides }),
     create: async (base64) => {
       await PowerPoint.createPresentation(base64);

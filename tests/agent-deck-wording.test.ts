@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeckChange, NewSlides } from '../src/agent/deck/changes';
+import type { NewText } from '../src/presentation/types';
 import { changeLines, phaseLabel, stepText, valuesOf } from '../src/agent/deck/wording';
 import { setUiLanguage } from '../src/i18n';
 import { deckOf, shape, title } from './helpers/deck';
@@ -62,6 +63,34 @@ describe('changes in words', () => {
       'Slide 3: a new layout',
       'Slide 3 moved after slide 1',
       'A copy of slide 1 after slide 3',
+    ]);
+  });
+
+  it('says which text comes and which objects go', () => {
+    const box = (slideId: string, text: string) => ({ slideId, box: { text } as NewText });
+    const changes: DeckChange[] = [
+      { id: '1', kind: 'text', text: '555', boxes: [box('s3', 'Call us:\n555')] },
+      {
+        id: '2',
+        kind: 'text',
+        text: '{page} / {pages}',
+        boxes: [box('s1', '1 / 3'), box('s2', '2 / 3'), box('s3', '3 / 3')],
+      },
+      { id: '3', kind: 'erase', slideId: 's2', shapeIds: ['8', '9'] },
+      { id: '4', kind: 'erase', slideId: 's3', shapeIds: ['8'] },
+    ];
+    expect(lines(changes)).toEqual([
+      '全部 3 页：加上文字“1 / 3”等',
+      '第 2 页：去掉 2 个对象',
+      '第 3 页：加上文字“Call us: 555”',
+      '第 3 页：去掉 1 个对象',
+    ]);
+    setUiLanguage('en');
+    expect(lines(changes)).toEqual([
+      'All 3 slides: “1 / 3” and so on added',
+      'Slide 2: 2 objects taken away',
+      'Slide 3: “Call us: 555” added',
+      'Slide 3: 1 object taken away',
     ]);
   });
 

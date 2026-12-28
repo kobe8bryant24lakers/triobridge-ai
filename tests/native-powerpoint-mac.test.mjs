@@ -1172,6 +1172,122 @@ test('Mac PowerPoint copies a slide to where it belongs, and gives the clipboard
   assert.equal(mac.ids().length, 7);
 });
 
+/** Slides whose objects can be added and deleted: how each was made, and what was set on it. */
+function withObjects({ takes = true } = {}) {
+  const f = deck({ ids: [1, 2] });
+  const added = [];
+  const settable = (values) =>
+    new Proxy(values, {
+      get: (target, key) => (key in target ? () => target[key] : undefined),
+      set: (target, key, value) => ((target[key] = value), true),
+    });
+  for (const slide of f.slides) {
+    const { shapes } = slide;
+    slide.textBoxes = {
+      push(made) {
+        if (!takes) return;
+        const own = { ...made.properties, name: `TextBox ${shapes.length + 1}` };
+        const font = settable({
+          fontName: 'Aptos',
+          fontSize: 18,
+          bold: false,
+          fontColor: [0, 0, 0],
+        });
+        const paragraphFormat = settable({ alignment: 'paragraph align left' });
+        const range = settable({ content: '' });
+        const frame = settable({ wordWrap: false, autoSize: 'shape to fit text' });
+        const textRange = new Proxy(range, {
+          get: (target, key) =>
+            key === 'font' ? font : key === 'paragraphFormat' ? paragraphFormat : target[key],
+        });
+        const textFrame = new Proxy(frame, {
+          get: (target, key) => (key === 'textRange' ? textRange : target[key]),
+        });
+        const shape = new Proxy(settable({ ...own, shapeType: 'shape type text box' }), {
+          get: (target, key) => (key === 'textFrame' ? textFrame : target[key]),
+        });
+        added.push({ slide: slide.slideID(), shape, font, paragraphFormat, frame });
+        shapes.push(shape);
+      },
+    };
+  }
+  f.app.TextBox = (properties) => ({ properties });
+  f.app.delete = (shape) => {
+    for (const { shapes } of f.slides)
+      if (shapes.includes(shape)) shapes.splice(shapes.indexOf(shape), 1);
+  };
+  const call = (op, q) => powerpoint(f.app, { op, guard: DECK, ...q });
+  return { ...f, added, call };
+}
+
+test('Mac PowerPoint puts a text box on a slide, as it was worked out', () => {
+  const mac = withObjects();
+  const box = {
+    name: 'TrioBridge ab12',
+    text: '电话 010-5555',
+    left: 440,
+    top: 370,
+    width: 240,
+    height: 24,
+    fontSize: 12,
+    fontColor: '#C00000',
+    bold: true,
+    alignment: 'Right',
+  };
+  mac.call('writeTexts', {
+    boxes: [
+      { slideId: '2', box },
+      { slideId: '1', box: { ...box, fontName: 'Arial' } },
+    ],
+  });
+  assert.deepEqual(
+    mac.added.map(({ slide }) => slide),
+    [2, 1],
+  );
+  const [{ shape, font, paragraphFormat, frame }, other] = mac.added;
+  assert.equal(shape.name(), 'TrioBridge ab12');
+  assert.equal(shape.textFrame.textRange.content(), '电话 010-5555');
+  assert.deepEqual(
+    [shape.leftPosition(), shape.top(), shape.width(), shape.height()],
+    [440, 370, 240, 24],
+  );
+  assert.deepEqual([font.fontSize(), font.bold(), font.fontName()], [12, true, 'Aptos']);
+  assert.deepEqual(plain(font.fontColor()), [192, 0, 0]);
+  assert.equal(other.font.fontName(), 'Arial');
+  assert.equal(paragraphFormat.alignment(), 'paragraph align right');
+  assert.deepEqual([frame.wordWrap(), frame.autoSize()], [true, 'auto size none']);
+  assert.throws(
+    () => mac.call('writeTexts', { boxes: [{ slideId: '9', box }] }),
+    /目标页面已经删除/,
+  );
+  assert.throws(
+    () => mac.call('writeTexts', { guard: ['other.pptx', ''], boxes: [{ slideId: '1', box }] }),
+    /已发生变化/,
+  );
+  // One that PowerPoint doesn't make is no text box, whatever it answers.
+  const none = withObjects({ takes: false });
+  assert.throws(
+    () => none.call('writeTexts', { boxes: [{ slideId: '1', box }] }),
+    /PowerPoint 没有加上文字/,
+  );
+});
+
+test('Mac PowerPoint deletes the objects that are meant, and none that has taken their place', () => {
+  const mac = withObjects();
+  const names = () => mac.slides[0].shapes.map((shape) => shape.name());
+  mac.slides[0].shapes.push({ name: () => 'Logo' }, { name: () => 'Photo' });
+  const gone = (...objects) =>
+    mac.call('eraseShapes', {
+      objects: objects.map(([shapeId, name]) => ({ slideId: '1', shapeId, name })),
+    });
+  // An object is only a number in the pile here.
+  assert.throws(() => gone(['3', 'Logo'], ['4', 'Chart']), /对象已经变化/);
+  assert.throws(() => gone(['9', 'Logo']), /对象已经变化/);
+  assert.deepEqual(names(), ['Title 1', 'Content 2', 'Logo', 'Photo']);
+  gone(['1', 'Title 1'], ['3', 'Logo']);
+  assert.deepEqual(names(), ['Content 2', 'Photo']);
+});
+
 test('Mac PowerPoint puts slides in a new order, and changes them where they are then', () => {
   const mac = macWithClipboard();
   const read = mac.call('presentation', { scope: 'all', guard: undefined });

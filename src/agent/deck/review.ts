@@ -10,6 +10,7 @@ import type {
   SlideState,
 } from '../../presentation/types';
 import type { DeckChange } from './changes';
+import { isPlaced } from './repeated';
 
 // Looks at slides after a change, or as they would be after it, for what a person would see at
 // once. Only what the change brought about counts: a slide that was crowded before may stay so.
@@ -40,10 +41,22 @@ export const overflow = (shape: ShapeState) => {
 };
 
 /** Objects that hide what is under them, or can't be read when something lies over them. */
-const solid = ({ text, type }: ShapeState) =>
+export const solid = ({ text, type }: ShapeState) =>
   Boolean(text?.trim()) || /image|picture|table|chart|smart|media|graphic/i.test(type);
+/** Where the words of a text are, in a box that isn't seen. A title's box is as wide as the slide. */
+function seen(shape: ShapeState): ShapeState {
+  const { text, font, fill, line, left, width, alignment } = shape;
+  const bare = [fill, line].every((one) => one === undefined || one === 'none');
+  if (!bare || !text?.trim() || !font?.size) return shape;
+  const longest = Math.max(...text.split(/\r\n?|[\n\v]/).map(textUnits)) * font.size + 14.4;
+  if (longest >= width) return shape;
+  const free = width - longest;
+  const before = /right/i.test(alignment ?? '') ? 1 : /cent/i.test(alignment ?? '') ? 0.5 : 0;
+  return { ...shape, left: left + free * before, width: longest };
+}
 /** How much of the smaller of two objects lies under or over the other. */
-function overlap(a: ShapeState, b: ShapeState): number {
+export function overlap(one: ShapeState, other: ShapeState): number {
+  const [a, b] = [seen(one), seen(other)];
   const width = Math.min(a.left + a.width, b.left + b.width) - Math.max(a.left, b.left);
   const height = Math.min(a.top + a.height, b.top + b.height) - Math.max(a.top, b.top);
   if (width <= 0 || height <= 0) return 0;
@@ -100,6 +113,8 @@ export function reviewDeck(
       for (const other of slide.shapes.slice(0, i)) {
         if (!solid(other) || overlap(shape, other) < 0.12) continue;
         const [one, two] = [earlier, was(other.id)];
+        // What is around a text that was just put there was looked at then.
+        if ((!one && isPlaced(shape)) || (!two && isPlaced(other))) continue;
         if (one && two && overlap(one, two) >= overlap(shape, other) - 0.05) continue;
         // The one that moved is the one to look at.
         const changed = (now: ShapeState, then?: ShapeState) =>
@@ -196,6 +211,20 @@ export function afterChanges(
       });
     if (fillColor !== undefined) shape.fill = fillColor;
     if (lineColor !== undefined) shape.line = lineColor;
+  }
+  for (const change of changes) {
+    if (change.kind === 'erase') {
+      const slide = next.slides.find(({ id }) => id === change.slideId);
+      if (slide) slide.shapes = slide.shapes.filter(({ id }) => !change.shapeIds.includes(id));
+    }
+    if (change.kind !== 'text') continue;
+    for (const { slideId, box } of change.boxes) {
+      const { fontName = null, fontSize, fontColor, bold = false, ...own } = box;
+      const font = { name: fontName, size: fontSize, color: fontColor, bold };
+      next.slides
+        .find(({ id }) => id === slideId)
+        ?.shapes.push({ ...own, id: box.name, type: 'TextBox', role: 'body', font });
+    }
   }
   return next;
 }

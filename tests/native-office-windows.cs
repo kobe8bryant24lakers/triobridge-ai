@@ -17,16 +17,38 @@ public class TestSlide
     public int SlideIndex { get { return Owner.Items.IndexOf(this) + 1; } }
     public TestSlides Owner { get; set; }
     public object[] ThemeShapes;
+    public TestShapes Objects;
     public string Notes;
     public int HasNotesPage;
     public TestNotesPage NotesPage;
     public TestColorScheme ThemeColorScheme;
     public TestDesign Design;
     public TestLayout CustomLayout;
-    public object Shapes { get { if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
+    public object Shapes { get { if (Objects != null) return Objects; if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
     public TestSlide Duplicate() { return Owner.Copy(this); }
     public void MoveTo(int place) { Owner.MoveTo(this, place); }
+}
+// Objects that can be added and deleted.
+public class TestShapes : IEnumerable
+{
+    public readonly List<TestThemeShape> Items = new List<TestThemeShape>();
+    public IEnumerator GetEnumerator() { return Items.ToList().GetEnumerator(); }
+    public TestThemeShape Add(string name)
+    {
+        var shape = new TestThemeShape { Id = Items.Count + 7, Name = name, Owner = this };
+        Items.Add(shape);
+        return shape;
+    }
+    public TestThemeShape AddTextbox(int orientation, float left, float top, float width, float height)
+    {
+        if (orientation != 1) throw new Exception("The text must be horizontal.");
+        var shape = Add("TextBox");
+        shape.HasTextFrame = -1;
+        shape.TextFrame = new TestFrame();
+        shape.Left = left; shape.Top = top; shape.Width = width; shape.Height = 99;
+        return shape;
+    }
 }
 public class TestNotesPage { public TestNotesShapes Shapes; }
 public class TestNotesShapes { public object[] Placeholders; }
@@ -61,6 +83,8 @@ public class TestThemeShape
     public TestShapeFill Fill;
     public TestShapeLine Line;
     public int Connector;
+    public TestShapes Owner;
+    public void Delete() { Owner.Items.Remove(this); }
 }
 public class TestShapeFill
 {
@@ -101,7 +125,7 @@ public class TestColorScheme
     public int[] Values;
     public TestColor Colors(int index) { return new TestColor { RGB = Values[index - 1] }; }
 }
-public class TestFrame { public TestTextRange TextRange = new TestTextRange(); }
+public class TestFrame { public int WordWrap, AutoSize = 1; public TestTextRange TextRange = new TestTextRange(); }
 public class TestTextRange
 {
     public string Text = "Original heading";
@@ -1151,6 +1175,41 @@ internal class WindowsOfficeTests
         }
         Console.WriteLine("Windows PowerPoint copies: 5 scenarios passed.");
     }
+    static void ObjectScenarios()
+    {
+        var guard = Json.DeserializeObject("{\"name\":\"Synthetic.pptx\",\"window\":\"Synthetic.pptx\"}");
+        var app = App();
+        TestShapes first = new TestShapes(), second = new TestShapes();
+        app.ActivePresentation.Slides.Items[0].Objects = first;
+        app.ActivePresentation.Slides.Items[1].Objects = second;
+        first.Add("Logo"); first.Add("Photo");
+        Func<string, string, string, object> call = (op, key, json) => Call(app, op, new Dictionary<string, object> {
+            { "guard", guard }, { key, Json.DeserializeObject(json) } });
+        string look = "\"name\":\"TrioBridge ab12\",\"text\":\"Call 555\",\"left\":640,\"top\":500.5,\"width\":240,\"height\":24," +
+                      "\"fontSize\":12,\"fontColor\":\"#C00000\",\"bold\":true,\"alignment\":\"Right\"";
+        call("writeTexts", "boxes", "[{\"slideId\":\"257\",\"box\":{" + look + "}},{\"slideId\":\"256\",\"box\":{" + look +
+                                    ",\"fontName\":\"Georgia\"}}]");
+        TestThemeShape made = second.Items.Single(), other = first.Items.Last();
+        var words = made.TextFrame.TextRange;
+        Check(made.Name == "TrioBridge ab12" && words.Text == "Call 555" && words.Font.Size == 12 && words.Font.Bold == -1
+              && words.Font.Color.RGB == 0x0000C0 && words.ParagraphFormat.Alignment == 3, "A new text must look as it was worked out.");
+        Check(made.Left == 640 && made.Top == 500.5f && made.Width == 240 && made.Height == 24
+              && made.TextFrame.AutoSize == 0 && made.TextFrame.WordWrap == -1, "A new text must have the place it was given.");
+        Check(words.Font.Name == "Arial" && other.TextFrame.TextRange.Font.Name == "Georgia", "Its font is the deck's, unless one is named.");
+        Func<string, string> refused = json =>
+        {
+            try { call("eraseShapes", "objects", json); return null; }
+            catch (InvalidOperationException e) { return e.Message; }
+        };
+        string one = "{\"slideId\":\"256\",\"shapeId\":\"7\",\"name\":\"Logo\"}";
+        foreach (string wrong in new[] { "{\"slideId\":\"256\",\"shapeId\":\"8\",\"name\":\"Chart\"}",
+                                         "{\"slideId\":\"999\",\"shapeId\":\"7\",\"name\":\"Logo\"}" })
+            Check(refused("[" + one + "," + wrong + "]") == "对象已经变化，没有删除。请再试一次。" && first.Items.Count == 3,
+                  "All of the objects go or none.");
+        Check(refused("[" + one + "]") == null && string.Join(" ", first.Items.Select(s => s.Name)) == "Photo TrioBridge ab12",
+              "Only the object that is meant may go.");
+        Console.WriteLine("Windows PowerPoint new texts and deleted objects: 6 scenarios passed.");
+    }
     static void FrontScenario()
     {
         var app = App();
@@ -1202,6 +1261,7 @@ internal class WindowsOfficeTests
         OutlineScenarios();
         RemovalScenarios();
         FrontScenario();
+        ObjectScenarios();
         WordScenarios();
         PaneDispatchScenarios();
     }

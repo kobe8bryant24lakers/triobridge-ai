@@ -3,6 +3,7 @@ import { createPresentationAccess } from '../src/office/presentation';
 import { box, run, slideFile } from './helpers/slide-file';
 
 function office() {
+  let boxes = 0;
   const writes: string[] = [];
   const load = () => {};
   function shape(id: string, value: string, top = 40, size = 22.5) {
@@ -32,6 +33,7 @@ function office() {
     };
     return {
       id,
+      load,
       name: `Text ${id}`,
       type: 'TextBox',
       left: 40,
@@ -57,6 +59,17 @@ function office() {
       load,
       getItem(shapeId: string) {
         return this.items.find((s) => s.id === shapeId)!;
+      },
+      addTextBox(value: string, place: object) {
+        const made = Object.assign(shape(`box${++boxes}`, value), place, {
+          delete: () => {
+            this.items.splice(this.items.indexOf(made), 1);
+            writes.push(`delete ${made.id}`);
+          },
+        });
+        writes.push(`text box on ${id}`);
+        this.items.push(made);
+        return made;
       },
     },
     exportAsBase64() {
@@ -533,6 +546,43 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     expect(host.writes.slice(-1)).toEqual(['insert file of b']);
     await expect(host.access.copy!('gone', 'a', read)).rejects.toThrow();
     expect(host.slides).toHaveLength(6);
+  });
+  it('puts texts on slides, and deletes only the object that is meant', async () => {
+    const host = office();
+    const read = await host.access.read('all');
+    const box = {
+      name: 'TrioBridge x',
+      text: '1 / 3',
+      left: 640,
+      top: 500,
+      width: 60,
+      height: 24,
+      fontSize: 12,
+      fontColor: '#333333',
+      bold: true,
+      alignment: 'Right' as const,
+    };
+    await host.access.write!([{ slideId: 'a', box }], read);
+    expect(host.writes[0]).toBe('text box on a');
+    const made = host.slides[0].shapes.items.slice(-1)[0];
+    expect(made).toMatchObject({
+      name: 'TrioBridge x',
+      left: 640,
+      top: 500,
+      width: 60,
+      height: 24,
+    });
+    expect(made.textFrame).toMatchObject({ wordWrap: true, autoSizeSetting: 'AutoSizeNone' });
+    const { font, paragraphFormat } = made.textFrame.textRange;
+    expect(font).toMatchObject({ name: 'Arial', size: 12, color: '#333333', bold: true });
+    expect(paragraphFormat.horizontalAlignment).toBe('Right');
+    // Another object may have its place by now.
+    const gone = (name: string) =>
+      host.access.erase!([{ slideId: 'a', shapeId: made.id, name }], read);
+    await expect(gone('Text a')).rejects.toThrow('对象已经变化');
+    expect(host.slides[0].shapes.items).toContain(made);
+    await gone('TrioBridge x');
+    expect(host.slides[0].shapes.items).not.toContain(made);
   });
   it('takes nothing out that it couldn’t put back', async () => {
     const host = office();

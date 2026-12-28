@@ -253,6 +253,22 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
           async copy(id, after, read) {
             await call('duplicate', { documentId: slideTokens.get(read)?.documentId, id, after });
           },
+          async write(boxes, read) {
+            await call('writeTexts', {
+              documentId: slideTokens.get(read)?.documentId,
+              // Here PowerPoint's paragraphs end in \r.
+              boxes: boxes.map(({ slideId, box }) => ({
+                slideId,
+                box: { ...box, text: box.text.replace(/\r?\n/g, '\r') },
+              })),
+            });
+          },
+          async erase(objects, read) {
+            await call('eraseShapes', {
+              documentId: slideTokens.get(read)?.documentId,
+              objects,
+            });
+          },
           async remove(ids, read) {
             const { token } = await call<{ token: string }>('remove', {
               documentId: slideTokens.get(read)?.documentId,

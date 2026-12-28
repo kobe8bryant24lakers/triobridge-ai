@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode, type Ref } from 'react';
 import type { NewSlides } from '../../../agent/deck/changes';
 import { patchesOf } from '../../../agent/deck/review';
 import type { TurnState } from '../../../agent/deck/turn';
-import { changeLines, valuesOf, type ChangeLine } from '../../../agent/deck/wording';
+import { changeLines, reason, valuesOf, type ChangeLine } from '../../../agent/deck/wording';
 import { t } from '../../../i18n';
 import { PATCH_LABELS } from '../../../presentation/editing';
 import { WIDE } from '../../../presentation/render';
@@ -124,7 +124,7 @@ function ProposalList({
   busy: boolean;
 } & Required<Pick<DeckAnswerProps, 'onLeave' | 'onApply' | 'onDiscard' | 'onAlways'>>) {
   const id = useId();
-  const { question, fewer, gone, unsure } = state;
+  const { question, fewer, gone, doubt, unsure } = state;
   const figures = unsure?.slice(0, 5).join(t('、', ', '));
   // Why it asks, where it otherwise wouldn't.
   const why = question
@@ -142,11 +142,16 @@ function ProposalList({
             `这样会删掉第 ${gone.join('、')} 页，而你没有这样要求，所以还没有改。确定要删就点“应用”。`,
             `This would delete slide${gone.length > 1 ? 's' : ''} ${gone.join(', ')}, which you didn’t ask for, so nothing was changed yet. Apply it if you want that.`,
           )
-        : figures &&
-          t(
-            `图表或表格里的 ${figures} 在演示稿、资料和对话里都找不到，所以还没有改。核对后再点“应用”。`,
-            `${figures} in the chart or table ${unsure!.length > 1 ? 'are' : 'is'} in none of the slides, files and messages, so nothing was changed yet. Check before you apply it.`,
-          );
+        : doubt
+          ? t(
+              `这样改可能不是你要的：${reason(doubt)}。所以还没有改，合适就点“应用”。`,
+              `This may not be what you asked for: ${reason(doubt)}. Nothing was changed yet; apply it if it is right.`,
+            )
+          : figures &&
+            t(
+              `图表或表格里的 ${figures} 在演示稿、资料和对话里都找不到，所以还没有改。核对后再点“应用”。`,
+              `${figures} in the chart or table ${unsure!.length > 1 ? 'are' : 'is'} in none of the slides, files and messages, so nothing was changed yet. Check before you apply it.`,
+            );
   const { changes, before, left = [] } = state.proposal!;
   const lines = changeLines(changes, before);
   const ticked = ({ ids }: ChangeLine) => !left.includes(ids[0]);

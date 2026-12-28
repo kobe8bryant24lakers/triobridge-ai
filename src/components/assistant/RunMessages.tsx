@@ -24,10 +24,11 @@ interface MessageActions {
 function Message({ message, redo, retry }: { message: RunMessage } & MessageActions) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const { text, context, files, detail, error } = message;
+  const { text, context, files, error } = message;
   const redoable = redo && message.kind === 'request';
   // Under words of its own; a message without any shows it in their place.
   const tag = text && message.tag();
+  const detail = message.detail?.();
   return (
     <article className="assistant-message">
       <p className={cx('assistant-message-text', !text && 'assistant-message-tag')}>
@@ -53,7 +54,7 @@ function Message({ message, redo, retry }: { message: RunMessage } & MessageActi
               {t(`参考文件 · ${files}`, `Reference files · ${files}`)}
             </span>
           )}
-          {detail && <span className="assistant-chip assistant-chip--static">{detail()}</span>}
+          {detail && <span className="assistant-chip assistant-chip--static">{detail}</span>}
           {redoable && (
             <MenuButton
               label={null}

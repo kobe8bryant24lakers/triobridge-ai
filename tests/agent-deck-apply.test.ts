@@ -12,7 +12,15 @@ vi.mock('../src/presentation/render', async (original) => ({
 }));
 
 const NONE = { materials: [], includeImages: false };
-const CAN = { insert: true, remove: true, reorder: true, backgrounds: true, copy: true };
+const CAN = {
+  insert: true,
+  remove: true,
+  reorder: true,
+  backgrounds: true,
+  copy: true,
+  write: true,
+  erase: true,
+};
 const start = () =>
   fakeDeck(
     deckOf([
@@ -31,6 +39,115 @@ async function make(deck: ReturnType<typeof fakeDeck>, ops: unknown[]) {
 const texts = (deck: ReturnType<typeof fakeDeck>) =>
   deck.now.slides.map(({ shapes }) => shapes.map(({ text }) => text).join(' | '));
 const risks = { title: 'Risks', layout: 'process', steps: [{ title: 'Rent', detail: 'May rise' }] };
+
+describe('objects that come and go', () => {
+  const deck = () =>
+    fakeDeck(
+      deckOf([
+        [title('One'), shape('3', { text: 'First' })],
+        [title('Two'), shape('3', { text: 'Second' }), shape('4', { type: 'Image', name: 'Logo' })],
+      ]),
+    );
+
+  it('puts texts on slides and takes them away again', async () => {
+    const ppt = deck();
+    const { editor, applied } = await make(ppt, [
+      { op: 'set', slide: 1, object: '3', text: 'First of all' },
+      { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' },
+    ]);
+    expect(ppt.log).toEqual(['edit 1', 'write s1 s2']);
+    expect(ppt.now.slides.map(({ shapes }) => shapes.slice(-1)[0].text)).toEqual(['1', '2']);
+    // One of them has other words by now: that one is the person's.
+    ppt.now.slides[1].shapes.slice(-1)[0].text = 'Page 2';
+    expect(await editor.undo(applied.undo)).toEqual({ left: 1 });
+    expect(ppt.now.slides.map(({ shapes }) => shapes.length)).toEqual([2, 4]);
+    expect(ppt.now.slides[0].shapes[1].text).toBe('First');
+  });
+
+  describe('with the number of its slide', () => {
+    const numbered = async () => {
+      const ppt = start();
+      await make(ppt, [
+        { op: 'text', slides: 'all', text: '{page} / {pages}', place: 'bottom right' },
+        { op: 'text', slides: 'all', text: 'Internal', place: 'bottom left' },
+      ]);
+      ppt.log.length = 0;
+      return ppt;
+    };
+    const numbers = (ppt: ReturnType<typeof fakeDeck>) =>
+      ppt.now.slides.map(({ shapes }) =>
+        shapes.flatMap(({ text }) => (/\d \/ \d/.test(text ?? '') ? [text] : [])).join(),
+      );
+
+    it('is put right when slides come, go or move', async () => {
+      const ppt = await numbered();
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+      const { editor, applied } = await make(ppt, [{ op: 'add', after: 1, as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['1 / 4', '2 / 4', '3 / 4', '4 / 4']);
+      // What else is on all slides is on the new one, too.
+      expect(ppt.now.slides[1].shapes.map(({ text }) => text)).toContain('Internal');
+      await editor.undo(applied.undo);
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+      await make(ppt, [{ op: 'move', slides: [3], after: 0 }]);
+      expect(ppt.now.slides[0].title).toBe('Three');
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+      await make(ppt, [{ op: 'delete', slides: [1] }]);
+      expect(numbers(ppt)).toEqual(['1 / 2', '2 / 2']);
+    });
+
+    it('is on a slide that is made again', async () => {
+      const ppt = await numbered();
+      await make(ppt, [{ op: 'rebuild', slides: [2], as: [risks] }]);
+      expect(numbers(ppt)).toEqual(['1 / 3', '2 / 3', '3 / 3']);
+      expect(ppt.now.slides[1].shapes.filter(({ text }) => text === 'Internal')).toHaveLength(1);
+    });
+
+    it('is left alone where nothing moves, and where the person changed it', async () => {
+      const ppt = await numbered();
+      ppt.now.slides[1].shapes.find(({ text }) => text === '2 / 3')!.text = 'two';
+      await make(ppt, [{ op: 'set', slide: 1, object: '3', text: 'Up' }]);
+      expect(ppt.log).toEqual(['edit 1']);
+      await make(ppt, [{ op: 'delete', slides: [1] }]);
+      expect(ppt.now.slides[0].shapes.map(({ text }) => text)).toContain('two');
+      expect(numbers(ppt)).toEqual(['', '2 / 2']);
+    });
+  });
+
+  it('leaves no text behind when not all of them can be put there', async () => {
+    const ppt = deck();
+    const { write } = ppt;
+    ppt.write = async (boxes, read) => {
+      await write!(boxes.slice(0, 1), read);
+      throw new Error('PowerPoint is busy.');
+    };
+    const number = { op: 'text', slides: 'all', text: '{page}', place: 'bottom right' };
+    await expect(make(ppt, [number])).rejects.toThrow('busy');
+    expect(ppt.now.slides.map(({ shapes }) => shapes.length)).toEqual([2, 3]);
+  });
+
+  it('takes objects off a copy that stands in for the slide, which can come back', async () => {
+    const ppt = deck();
+    const { editor, applied } = await make(ppt, [
+      { op: 'remove', slide: 2, object: '4' },
+      { op: 'move', slides: [2], after: 0 },
+    ]);
+    expect(ppt.log.slice(0, 3)).toEqual(['copy s2 after s2', 'erase copy-1/4', 'remove s2']);
+    expect(ppt.now.slides.map(({ title: name }) => name)).toEqual(['Two', 'One']);
+    expect(ppt.now.slides[0].shapes.map(({ id }) => id)).toEqual(['2', '3']);
+    await editor.undo(applied.undo);
+    expect(ppt.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Two']);
+    expect(ppt.now.slides[1].shapes.map(({ name }) => name)).toContain('Logo');
+  });
+
+  it('leaves no copy behind when an object can’t be taken away', async () => {
+    const ppt = deck();
+    ppt.erase = async () => {
+      throw new Error('PowerPoint is busy.');
+    };
+    await expect(make(ppt, [{ op: 'remove', slide: 2, object: '4' }])).rejects.toThrow('busy');
+    expect(ppt.now.slideIds).toEqual(['s1', 's2']);
+  });
+});
 
 describe('speaker notes', () => {
   const drawn = () => vi.mocked(renderDeck).mock.calls.slice(-1)[0][0].slides;

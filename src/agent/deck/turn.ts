@@ -1,9 +1,11 @@
 import { t } from '../../i18n';
 import {
   asksForDeck,
+  asksForDirection,
   asksForLooks,
   asksForTitle,
   asksForWholeSlide,
+  asksNothing,
   asksOnly,
   asksToDropSlides,
   asksToSwap,
@@ -12,6 +14,7 @@ import {
   slidesNamed,
   slidesWanted,
   translationInto,
+  undoAsked,
   undoesMore,
 } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
@@ -47,6 +50,7 @@ import {
   type PastTurn,
   type Progress,
 } from './prompt';
+import { repeatedKeys } from './repeated';
 import {
   afterChanges,
   isForeign,
@@ -89,8 +93,8 @@ export interface Round {
  * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
  * slides apart that were to be one, it adds a slide instead of changing one, there would be
- * another number of slides than was asked for, it changes backgrounds that nobody asked about, or
- * it may change another slide than is meant.
+ * another number of slides than was asked for, it changes backgrounds that nobody asked about, it
+ * makes up what somebody said, or it may change another slide than is meant.
  */
 export type Why =
   | 'cannot'
@@ -105,6 +109,7 @@ export type Why =
   | 'beside'
   | 'number'
   | 'background'
+  | 'quote'
   | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
@@ -151,6 +156,8 @@ export interface TurnState {
   fewer?: { from: number; to: number };
   /** Or that delete these slides, by number, though nobody asked for it. */
   gone?: number[];
+  /** Or that don't keep to the request, after the model was told: which slides, and how many. */
+  doubt?: Why;
   /** And, in Auto-edit, a chart or a table with these figures, which are from nowhere. */
   unsure?: string[];
   /** In Ask first: a deck of its own, whose plan the person sees in the deck builder. */
@@ -190,7 +197,7 @@ interface Attempt {
 /** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
 function worse(one: Attempt, other: Attempt): boolean {
   // Not to do it at all is better than what nobody asked for.
-  if (other.problems.some(({ why }) => why === 'background')) return false;
+  if (other.problems.some(({ why }) => why === 'background' || why === 'quote')) return false;
   const refused = ({ resolved }: Attempt) => resolved.refused.length + resolved.beyond.length;
   if (refused(one) !== refused(other)) return refused(one) > refused(other);
   if (!one.resolved.changes.length && other.resolved.changes.length) return true;
@@ -250,6 +257,9 @@ const GONE =
 const FEWER =
   /精简|压缩|合并|并[到入]|浓缩|缩短|缩减|减[到少至]|控制在|不超过|只留|只保留|简短|[成到为只剩共用][^，。]{0,3}[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|reduce|at most|no more than|\bcut\b.{0,20}\b(?:down|to)\b|summar|\b(?:to|into|in|on|only|just) (?:a single|one|two|three|four|five|[1-5]) slides?\b/i;
 
+/** Words that name slides to say something of the others. */
+const OTHERS =
+  /只|其[余他它]|除|以外|剩|[之以][前后]|[前后]面|到最后|\b(?:only|just|all but|except|others?|rest|everything|after|before|behind|following|keep)\b/i;
 /** Words that want slides to become one. */
 const TOGETHER =
   /(?:合并|合成|合到|并到|并成|并入|放[在到进])[^，。]{0,6}(?:一页|一张)|合并[^，。]{0,4}[第这][^，。]{0,16}页|\b(?:merge|combine|join)\b[^.]{0,30}\bslides?\b|\b(?:put|bring|fit)\b[^.]{0,40}\b(?:on|onto|into|in) (?:one|a single|the same) slide\b/i;
@@ -257,6 +267,9 @@ const TOGETHER =
 /** Words that are about how slides look, or want them better in any way. */
 const LOOK =
   /背景|底[色图]|色|风格|样式|主题|设计|美化|好看|漂亮|高级|专业|优化|改进|提升|完善|统一|单调|[红橙黄绿青蓝紫黑白灰]|\b(?:back(?:ground|drop)s?|dark|light|colou?r\w*|looks?|styl\w+|theme|\w*design\w*|beautif\w*|nicer|better|polish\w*|professional\w*|improve\w*|modern|elegant|visual\w*|red|orange|yellow|green|blue|purple|black|white|gr[ae]y)\b/i;
+/** Words that ask for what somebody said, and words that only keep its place. */
+const QUOTE = /引用|语录|名言|原话|寄语|证言|\bquot(?:es?|ations?)\b|\btestimonials?\b/i;
+const OPEN = /待补|待定|待填|此处|to be (?:added|confirmed)|\bTBD\b|placeholder|\[[^\]]*\]/i;
 /** Words that ask for a new slide, or say where it goes. */
 const NEW_SLIDE =
   /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
@@ -312,6 +325,10 @@ function noted(change: DeckChange, snapshot: PresentationSnapshot): string {
       const set = patchesOf(change).map((patch) => `#${patch.shapeId}: ${keysOf(patch)}`);
       return `copied slide ${at(change.slideId)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}${set.length ? `, and changed on the copy ${set.join(', ')}` : ''}`;
     }
+    case 'text':
+      return `put “${change.text.slice(0, MOST_WAS)}” on ${list(change.boxes.map(({ slideId }) => slideId))}`;
+    case 'erase':
+      return `took ${change.shapeIds.map((id) => `#${id}`).join(', ')} off slide ${at(change.slideId)}`;
     case 'undo':
       return `took back what the ${change.requests > 1 ? `${change.requests} requests` : 'request'} before changed`;
     case 'delete':
@@ -368,6 +385,8 @@ export class DeckTurn {
   private readonly touched = new Set<string>();
   private readonly made = new Set<string>();
   private readonly copied = new Set<string>();
+  /** The texts it has put on slides. */
+  private readonly written = new Set<string>();
   private readonly copies = new Set<string>();
   private readonly moved = new Set<string>();
   private promises = 0;
@@ -386,13 +405,16 @@ export class DeckTurn {
 
   constructor(options: TurnOptions) {
     this.options = options;
-    const { capabilities, remove, copy } = options.access;
+    const { capabilities, remove, copy, write, erase } = options.access;
     this.can = {
       insert: capabilities.insert,
       remove: Boolean(remove),
       reorder: capabilities.reorder,
       backgrounds: Boolean(capabilities.backgrounds),
       copy: Boolean(copy),
+      // Undo takes a text off its slide again, and brings a slide back that lost an object.
+      write: Boolean(write && erase),
+      erase: Boolean(erase && copy && remove),
     };
   }
 
@@ -409,6 +431,14 @@ export class DeckTurn {
    * something fails. Run again, it goes on from what is done.
    */
   async run(signal: AbortSignal): Promise<void> {
+    if (asksNothing(this.options.words)) {
+      // Nothing is asked for. A model finds something to do all the same.
+      const say = t(
+        '不客气。还要改什么，接着说就行。',
+        'You’re welcome. Just say what to change next.',
+      );
+      return this.set({ phase: 'done', say });
+    }
     this.set({ phase: 'reading' });
     const { access, editor } = this.options;
     const read = { ...(await readDeck(access)), known: editor.known };
@@ -426,6 +456,13 @@ export class DeckTurn {
     };
     this.set({ deck });
     this.step({ kind: 'read', ...deck });
+    // Nothing but Undo in words: that is what the button does, too.
+    const back = undoAsked(this.options.words);
+    const { length } = this.takeable;
+    if (back && length && !this.state.rounds.length) {
+      await this.takeBack({ id: 'u1', kind: 'undo', requests: Math.min(back, length) });
+      return this.set({ phase: 'done', change: undefined });
+    }
     await this.goOn(signal);
   }
 
@@ -449,8 +486,27 @@ export class DeckTurn {
         looks: asksForLooks(said),
         named,
         swap: asksToSwap(said) && named.length === 2 ? named : undefined,
+        clears: GONE.test(said) && !asksToDropSlides(said),
+        turns: asksForDirection(said),
       });
       resolved.refused.push(...answer.broken);
+      if (this.askedAbout.has('gone')) {
+        // The slides that are named may go, and none beside them.
+        const kept = this.strays(resolved.changes);
+        const stay = kept.map((number) => this.read!.snapshot.slides[number - 1].id);
+        resolved.changes = resolved.changes.flatMap((one): DeckChange[] => {
+          if (one.kind !== 'delete') return [one];
+          const slideIds = one.slideIds.filter((id) => !stay.includes(id));
+          return slideIds.length ? [{ ...one, slideIds }] : [];
+        });
+        if (kept.length)
+          this.note(() =>
+            t(
+              `第 ${kept.join('、')} 页保留了：你没有要求删它${kept.length > 1 ? '们' : ''}。`,
+              `Slide${kept.length > 1 ? 's' : ''} ${kept.join(', ')} stayed: you didn’t ask to delete ${kept.length > 1 ? 'them' : 'it'}.`,
+            ),
+          );
+      }
       if (this.askedAbout.has('background')) {
         // It was told, and wants it all the same.
         const { length } = resolved.changes;
@@ -621,6 +677,7 @@ export class DeckTurn {
     const { automatic } = this.options;
     const shrunk = this.shrinks(changes);
     const gone = this.unasked(changes);
+    const doubt = this.amiss(changes, answer)?.why;
     const { data } = this.fromNowhere(changes);
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
@@ -629,7 +686,7 @@ export class DeckTurn {
       asked: unsure,
     });
     if (!changes.length) return false;
-    if (automatic && !shrunk && !gone.length && !unsure) {
+    if (automatic && !shrunk && !gone.length && !doubt && !unsure) {
       try {
         await this.carryOut(changes, signal);
       } catch (error) {
@@ -642,6 +699,7 @@ export class DeckTurn {
     this.propose(answer, changes, {
       fewer: shrunk && { from: shrunk.from, to: shrunk.to },
       gone: gone.length ? gone : undefined,
+      doubt,
       unsure,
     });
     return true;
@@ -680,6 +738,10 @@ export class DeckTurn {
           return one.made.slides.every(({ title }) => titles.has(title.trim()));
         case 'copy':
           return copied.has(one.slideId);
+        case 'text':
+          return this.written.has(one.text);
+        case 'erase':
+          return made.has(one.slideId);
         case 'move':
           return one.slideIds.every((id) => moved.has(id));
         case 'undo':
@@ -999,22 +1061,8 @@ export class DeckTurn {
         why: 'fewer',
         text: `Nobody asked to delete slide ${gone.join(', ')}. Leave ${gone.length > 1 ? 'them' : 'it'} in the deck, unless the request means it. Something on a slide is taken away with the op remove.`,
       });
-    const { length } = this.after(changes);
-    const apart = changes.length && length >= snapshot.slides.length;
-    if (!question && apart && TOGETHER.test(this.options.words) && this.firstTime('together'))
-      problems.push({
-        once: true,
-        why: 'together',
-        text: `The deck would still have ${length} slides, though some are to be put together. That is one rebuild: "slides" names all of them, and "as" holds the one slide that takes their place.`,
-      });
-    const count = question || answer.more ? undefined : slidesWanted(this.options.words);
-    const off = count && (length > count.most || length < (count.least ?? 0));
-    if (off && changes.length && this.firstTime('number'))
-      problems.push({
-        once: true,
-        why: 'number',
-        text: `The deck would have ${length} slides, and ${count.least ? '' : 'at most '}${count.most} are asked for, the cover included.`,
-      });
+    const odd = question ? undefined : this.amiss(changes, answer);
+    if (odd && this.firstTime(odd.why)) problems.push({ once: true, ...odd });
     const [alone] = changes;
     if (
       !question &&
@@ -1030,6 +1078,17 @@ export class DeckTurn {
         why: 'number',
         text: `Slide ${number(alone.slideIds[0])} would become ${alone.made.slides.length} slides, and nobody asked for that. Give one slide in "as", unless it can’t hold what the old one says.`,
       });
+    if (
+      !question &&
+      QUOTE.test(this.options.words) &&
+      this.madeUp(changes) &&
+      this.firstTime('quote')
+    )
+      problems.push({
+        once: true,
+        why: 'quote',
+        text: 'Nobody has said what the words are. Never make up a quote, least of all in somebody’s name: ask for the words, or keep a place for them, such as “[Quote to be added]”.',
+      });
     const fills = !question && changes.some(({ kind }) => kind === 'background');
     if (fills && !LOOK.test(this.meant) && this.firstTime('background'))
       problems.push({
@@ -1040,18 +1099,7 @@ export class DeckTurn {
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ once: true, why: 'unknown', text: noSource(unknown), figures: unknown });
-    const { words } = this.options;
-    const named = slidesNamed(words, snapshot.slides.length);
-    const about = !question && !rounds.length && named.length > 0 && !NEW_SLIDE.test(words);
-    const others = changes.every(
-      ({ kind }) => kind === 'add' || (kind === 'copy' && !COPY.test(words)),
-    );
-    if (about && changes.length && others && this.firstTime('beside'))
-      problems.push({
-        once: true,
-        why: 'beside',
-        text: `The request is about slide ${named.join(', ')} itself, and this only puts others beside it. Change what is there with set, or make it again with rebuild and all that is on it; “as” may hold two slides.`,
-      });
+    const named = slidesNamed(this.options.words, snapshot.slides.length);
     // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
     for (const one of changes) {
       if (one.kind !== 'copy' || one.patches) continue;
@@ -1065,6 +1113,36 @@ export class DeckTurn {
         });
     }
     return problems;
+  }
+
+  /** What of the request changes don't keep to, as far as that shows: which slides, and how many. */
+  private amiss(changes: DeckChange[], { more }: Answer): { why: Why; text: string } | undefined {
+    if (!changes.length) return undefined;
+    const { words } = this.options;
+    const { slides } = this.read!.snapshot;
+    const named = slidesNamed(words, slides.length);
+    const { length } = this.after(changes);
+    const first = !this.state.rounds.length;
+    if (first && TOGETHER.test(words) && length >= slides.length)
+      return {
+        why: 'together',
+        text: `The deck would still have ${length} slides, though some are to be put together. That is one rebuild with all of them in "slides" and exactly one slide in "as": {"op":"rebuild","slides":[${named.join(',') || '…'}],"as":[SLIDE]}. It needs no other operation.`,
+      };
+    const count = more ? undefined : slidesWanted(words);
+    if (count && (length > count.most || length < (count.least ?? 0)))
+      return {
+        why: 'number',
+        text: `The deck would have ${length} slides, and ${count.least ? '' : 'at most '}${count.most} are asked for, the cover included.`,
+      };
+    const others = changes.every(
+      ({ kind }) => kind === 'add' || (kind === 'copy' && !COPY.test(words)),
+    );
+    if (first && named.length && others && !NEW_SLIDE.test(words))
+      return {
+        why: 'beside',
+        text: `The request is about slide ${named.join(', ')} itself, and this only puts others beside it. Change what is there with set, or make it again with all that is on it: {"op":"rebuild","slides":[${named.join(',')}],"as":[SLIDE]}, and to split it “as” may hold two slides.`,
+      };
+    return undefined;
   }
 
   /** The request, and with a yes what it agrees to. */
@@ -1084,8 +1162,17 @@ export class DeckTurn {
   }
   /** The slides, by number, that would be deleted though nobody asked for it. */
   private unasked(changes: DeckChange[]): number[] {
+    return this.mayGo ? this.strays(changes) : this.deleted(changes);
+  }
+  /** Those of them that aren't among the slides that the request names. */
+  private strays(changes: DeckChange[]): number[] {
+    const { words } = this.options;
+    const named = slidesNamed(words, this.read!.snapshot.slides.length);
+    if (!named.length || OTHERS.test(words)) return [];
+    return this.deleted(changes).filter((number) => !named.includes(number));
+  }
+  private deleted(changes: DeckChange[]): number[] {
     const gone = changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : []));
-    if (!gone.length || this.mayGo) return [];
     return this.read!.snapshot.slides.flatMap(({ id, index }) =>
       gone.includes(id) ? [index + 1] : [],
     );
@@ -1128,9 +1215,14 @@ export class DeckTurn {
     const { snapshot } = this.read!;
     const emptied = GONE.test(this.options.words)
       ? changes.flatMap((one) =>
-          one.kind === 'edit' && one.patch.text === '' ? [objectOf(one.patch)] : [],
+          one.kind === 'edit' && one.patch.text === ''
+            ? [objectOf(one.patch)]
+            : one.kind === 'erase'
+              ? one.shapeIds.map((shapeId) => `${one.slideId}/${shapeId}`)
+              : [],
         )
       : [];
+    const repeated = repeatedKeys(snapshot);
     const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
     const replaced = new Set(
       changes.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])),
@@ -1141,7 +1233,10 @@ export class DeckTurn {
         .filter(({ id }) => !ids.has(id))
         .map((slide) => ({
           ...slide,
-          shapes: slide.shapes.filter(({ id }) => !emptied.includes(`${slide.id}/${id}`)),
+          shapes: slide.shapes.filter(({ id }) => {
+            const key = `${slide.id}/${id}`;
+            return !emptied.includes(key) && !repeated.has(key);
+          }),
         })),
     });
     const written = changes.flatMap((one) =>
@@ -1186,7 +1281,9 @@ export class DeckTurn {
     const made = changes.flatMap((one) =>
       one.kind === 'add' || one.kind === 'rebuild' ? [one.made] : [],
     );
-    const edits = changes.flatMap((one) => patchesOf(one).map(({ text }) => text ?? ''));
+    const edits = changes.flatMap((one) =>
+      one.kind === 'text' ? [one.text] : patchesOf(one).map(({ text }) => text ?? ''),
+    );
     const { sources } = this;
     if (!sources) return { data: [], all: [] };
     const data = unknownFigures(made.map(dataOf).join('\n'), sources, 'data');
@@ -1205,11 +1302,32 @@ export class DeckTurn {
     const said = changes.flatMap((one) => {
       if (one.kind === 'rebuild' || (one.kind === 'add' && FROM_HERE.test(this.options.words)))
         return one.made.slides.flatMap(statementsOf);
+      if (one.kind === 'text') return [one.text];
       return patchesOf(one)
         .filter((patch) => shapeOf(snapshot, patch)?.role !== 'title')
         .map(({ text }) => text ?? '');
     });
     return [...new Set(unheardOf(said, sources))];
+  }
+
+  /** Whether new words are in quotation marks, or are a quote as a whole, that is found nowhere. */
+  private madeUp(changes: DeckChange[]): boolean {
+    const { sources } = this;
+    if (!sources) return false;
+    const plain = (text: string) => text.toLowerCase().replace(/[\s“”"'‘’「」『』.,，。!！]+/g, '');
+    const known = plain(sources.join('\n'));
+    const said = changes.flatMap((one) => {
+      if (one.kind === 'text') return [one.text];
+      if (one.kind === 'add' || one.kind === 'rebuild')
+        return one.made.slides.flatMap((slide) => [slide.title, ...statementsOf(slide)]);
+      return patchesOf(one).map(({ text }) => text ?? '');
+    });
+    return said.some((text) =>
+      [...text.matchAll(/“([^”]{8,})”|"([^"]{8,})"|「([^」]{4,})」/g)].some(([, a, b, c]) => {
+        const words = a ?? b ?? c;
+        return !OPEN.test(words) && !known.includes(plain(words));
+      }),
+    );
   }
 
   /** What is wrong on the slides changed so far, that wasn't when the request was sent. */
@@ -1252,15 +1370,7 @@ export class DeckTurn {
     // The model hasn't seen what came back, and it may say anything of it.
     if (!this.more)
       this.set({
-        say: [
-          t(
-            `${requests > 1 ? `前 ${requests} 次` : '上一次'}要求的改动撤销了${left ? '。' : '，页面和那之前一样。'}`,
-            `What ${requests > 1 ? `the last ${requests} requests` : 'the last request'} changed is taken back.`,
-          ),
-          left ? '' : t('', 'The slides are as they were before.'),
-        ]
-          .filter(Boolean)
-          .join(' '),
+        say: left ? '' : t('页面和那之前一样。', 'The slides are as they were before that.'),
       });
     if (left)
       this.note(() =>
@@ -1332,6 +1442,7 @@ export class DeckTurn {
     }
     if (EDITS.includes(change.kind)) slidesOf(change).forEach((id) => this.edited.add(id));
     if (change.kind === 'edit') this.touched.add(objectOf(change.patch));
+    if (change.kind === 'text') this.written.add(change.text);
     if (change.kind === 'move') change.slideIds.forEach((id) => this.moved.add(id));
     made.forEach((id) => this.made.add(id));
   }
@@ -1403,6 +1514,7 @@ export class DeckTurn {
       proposal: undefined,
       fewer: undefined,
       gone: undefined,
+      doubt: undefined,
       unsure: undefined,
       ...next,
     });
@@ -1453,7 +1565,7 @@ export class DeckTurn {
 const leftOut = (change: string) => `left out by the person: ${change}`;
 /** What is seen on a slide, for the model, and what helps. */
 const told = (issue: Issue, deck: PresentationSnapshot) =>
-  tellIssue(issue, deck).model +
+  tellIssue(issue, deck).model.replace(/#TrioBridge \w+/g, 'the new text') +
   (issue.kind === 'overlap' ? '; the op arrange works out places that don’t overlap' : '');
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
@@ -1480,7 +1592,10 @@ const slidesOf = (change: DeckChange): string[] => {
       return [change.patch.slideId];
     case 'background':
     case 'copy':
+    case 'erase':
       return [change.slideId];
+    case 'text':
+      return change.boxes.map(({ slideId }) => slideId);
     case 'add':
     case 'undo':
       return [];
@@ -1488,11 +1603,11 @@ const slidesOf = (change: DeckChange): string[] => {
       return change.slideIds;
   }
 };
-/** The slides whose objects are changed, not made anew. */
+/** The slides whose objects are changed or get company, not made anew. */
 const edited = (changes: DeckChange[]): string[] => [
   ...new Set(
     changes.flatMap((one) =>
-      one.kind === 'edit' ? [one.patch.slideId] : one.kind === 'background' ? [one.slideId] : [],
+      one.kind === 'edit' || one.kind === 'background' || one.kind === 'text' ? slidesOf(one) : [],
     ),
   ),
 ];

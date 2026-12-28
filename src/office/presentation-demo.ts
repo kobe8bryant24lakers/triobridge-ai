@@ -170,6 +170,24 @@ ${JSON.stringify(plan, null, 2)}`,
       slides.splice(at, 0, { ...structuredClone(from), id: `demo-copy-${++made}` });
       renumber();
     },
+    write: async (boxes) => {
+      for (const { slideId, box } of boxes) {
+        const { fontName = 'Arial', fontSize, fontColor, bold = false, ...own } = box;
+        const font = { name: fontName, size: fontSize, color: fontColor, bold };
+        current()
+          .slides.find(({ id }) => id === slideId)!
+          .shapes.push({ ...own, id: `text-${++made}`, type: 'TextBox', role: 'body', font });
+      }
+      onWrite(
+        t(`演示：在 ${boxes.length} 页上加了文字。`, `Demo: added text to ${boxes.length} slides.`),
+      );
+    },
+    erase: async (objects) => {
+      for (const { slideId, shapeId } of objects) {
+        const slide = current().slides.find(({ id }) => id === slideId)!;
+        slide.shapes = slide.shapes.filter(({ id }) => id !== shapeId);
+      }
+    },
     remove: async (ids) => {
       const before = [...current().slides];
       current().slides = before.filter(({ id }) => !ids.includes(id));

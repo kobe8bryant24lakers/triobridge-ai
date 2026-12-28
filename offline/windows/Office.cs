@@ -373,6 +373,7 @@ internal class Office
     // says the same, and neither names the selection: Apply does not read it.
     const string SlidesChanged = "页面或内容已变化，尚未应用改动。请重新读取并生成方案。";
     const string SlideDeleted = "目标页面已经删除，请重新读取。";
+    const string ObjectsChanged = "对象已经变化，没有删除。请再试一次。";
     // What has a fill of its own (shapes, callouts, freeforms, placeholders and text boxes), and what
     // has only a line (lines, linked and embedded pictures). The parts of a table, a chart or a group
     // have theirs.
@@ -707,6 +708,16 @@ internal class Office
             CopySlide(app, doc, S(q["id"]), q["after"] == null ? null : S(q["after"]));
             return null;
         }
+        if (op == "writeTexts")
+        {
+            WriteTexts(app, doc, A(q["boxes"]).Select(D).ToList());
+            return null;
+        }
+        if (op == "eraseShapes")
+        {
+            EraseShapes(app, doc, A(q["objects"]).Select(D).ToList());
+            return null;
+        }
         if (op == "remove")
             return Remove(app, doc, A(q["ids"]).Select(S).ToList(), S(q["folder"]));
         if (op == "restore")
@@ -848,8 +859,6 @@ internal class Office
             ids.Add(S(slide.SlideID));
         return ids;
     }
-    // Takes slides out. First a copy of the presentation is kept, so that Undo can bring them back:
-    // without one, nothing is deleted.
     // An exact copy of a slide, after another one or at the front.
     static void CopySlide(dynamic app, dynamic doc, string id, string after)
     {
@@ -861,6 +870,45 @@ internal class Office
         doc.Slides.FindBySlideID(I(made)).MoveTo(order.IndexOf(made) + 1);
         Same(order, SlideIds(doc), "插入后的页数或位置核对未通过。");
     }
+    // Text boxes on top of what is there. The place is set again with the looks: PowerPoint may fit
+    // a box to its text while that is written.
+    static void WriteTexts(dynamic app, dynamic doc, List<Dictionary<string, object>> boxes)
+    {
+        List<string> order = SlideIds(doc);
+        Check(boxes.All(one => order.Contains(S(one["slideId"]))), SlideDeleted);
+        app.StartNewUndoEntry();
+        foreach (var one in boxes)
+        {
+            var box = D(one["box"]);
+            dynamic shapes = doc.Slides.FindBySlideID(I(one["slideId"])).Shapes;
+            dynamic shape = shapes.AddTextbox(1, Convert.ToSingle(box["left"]), Convert.ToSingle(box["top"]),
+                                              Convert.ToSingle(box["width"]), Convert.ToSingle(box["height"]));
+            shape.Name = S(box["name"]);
+            shape.TextFrame.WordWrap = -1;
+            shape.TextFrame.AutoSize = 0;
+            ChangeShape(shape, box, new Stack<Action>());
+        }
+    }
+    // All of the objects or none.
+    static void EraseShapes(dynamic app, dynamic doc, List<Dictionary<string, object>> objects)
+    {
+        List<string> order = SlideIds(doc);
+        var found = new List<object>();
+        foreach (var one in objects)
+        {
+            Check(order.Contains(S(one["slideId"])), ObjectsChanged);
+            object shape = null;
+            foreach (dynamic each in doc.Slides.FindBySlideID(I(one["slideId"])).Shapes)
+                if (S(each.Id) == S(one["shapeId"]) && S(each.Name) == S(one["name"]))
+                    shape = each;
+            Check(shape != null, ObjectsChanged);
+            found.Add(shape);
+        }
+        app.StartNewUndoEntry();
+        foreach (dynamic shape in found) shape.Delete();
+    }
+    // Takes slides out. First a copy of the presentation is kept, so that Undo can bring them back:
+    // without one, nothing is deleted.
     static object Remove(dynamic app, dynamic doc, List<string> ids, string folder)
     {
         List<string> order = SlideIds(doc);

@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { asksForDeck, slidesNamed } from '../../core/intent';
+import { asksForDeck, asksForPicture, slidesNamed } from '../../core/intent';
 import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { MaterialContext } from '../../presentation/types';
@@ -41,11 +41,11 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - Wording, tone, translation, sizes, colors, alignment, consistency: change what is there with set, style and replace. Touch only what the request is about.
 - Typos, spelling, grammar: correct only what is wrong, with replace, and leave the style alone. When nothing is wrong, say so and change nothing.
 - A slide that is crowded, plain or hard to follow, and requests to improve, redesign or beautify: ${can.insert ? 'rebuild it with the layout that shows its content best. Figures that compare or develop become a chart or metrics, both together a dashboard; steps become a process; options a comparison; a single strong thought a statement. Give every slide one message and put it in the title. Slides with pictures, charts or drawings are rearranged with set instead' : 'rearrange it with set'}.
-- Something is missing: ${can.insert ? 'add slides where they belong. One more line on a slide goes into a text that is there with set; for a chart, a table or cards make the slide again with all that is on it' : 'say what to add'}.
+- Something is missing: ${can.insert ? `add slides where they belong. One more line on a slide goes into a text that is there with set${can.write ? ', or on the slide with text' : ''}; for a chart, a table or cards make the slide again with all that is on it` : 'say what to add'}.
 - The whole deck: first think about who it is for and what they should take away. Then go through it: one message a slide, titles that state it, no repetition, a clear order, the same sizes and colors for the same things.${line(can.insert, '- A presentation of its own, or more than six new slides at once: use deck.')}${line(Boolean(can.undo), '- "Undo that", "put it back", "no, keep them apart": undo takes back what your last changes did. To put back only a part, set what it was before.')}
 Change only what the request is about. A request about one slide leaves the others as they are, and one about looks leaves the words as they are.
 "This", "it" and "these" are what is selected. With something selected and nothing else named, work on that; with nothing selected, on the deck. A short follow-up such as "bigger", "shorter" or "as a bar chart" goes on with the slides under LAST CHANGED, whatever is selected. What you proposed and wasn't applied is still to be done: when they agree to it, to a part of it or with a change, give those operations again as they want them.
-What no operation does you can't do: page numbers, logos, pictures, shapes, animations, a color for a few words of a text. Then change nothing, say so, and where PowerPoint has it, such as Insert > Slide Number.
+What no operation does you can't do: ${can.write ? '' : 'page numbers, text boxes, '}logos, pictures, shapes, animations, a color for a few words of a text. Then change nothing, say so, and where PowerPoint has it, such as Insert > ${can.write ? 'Pictures' : 'Slide Number'}.
 Decide and act; say what you assumed. Ask a question only when the answers would lead to very different results, and then change nothing yet.
 
 CONTENT
@@ -66,7 +66,10 @@ Slides are named by their number, objects by the id after #. Positions and sizes
 {"op":"style","slides":"all"|[2,3],"role":"title|text|all","size":24}: the same looks for many objects at once, any of those from font to line. Again only what the request names.
 {"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: a word or a name, wherever it occurs, keeping its formatting. A title or a whole text gets new words with set.
 {"op":"arrange","slide":3,"objects":["3","4","5"],"as":"column|row","align":"left|center|right","gap":24}: objects below or beside each other, lined up and with equal gaps. Where each one goes is worked out for you: for alignment and spacing use this, not x and y.
-{"op":"remove","slide":1,"objects":["3"]}: takes texts off a slide, which stays. For pictures, charts and tables say that a click and the Delete key do it.${line(
+{"op":"remove","slide":1,"objects":["3"]}: ${can.erase ? 'takes texts, pictures, charts and anything else off a slide, which stays.' : 'takes texts off a slide, which stays. For pictures, charts and tables say that a click and the Delete key do it.'}${line(
+    Boolean(can.write),
+    '{"op":"text","slides":"all"|[6],"text":"…","under":"2"}: puts a new text on slides, below object #2. With "place" instead of under it is a small one at an edge: top or bottom, and left or right, such as "bottom right". Also size, color, bold, align and w. {page} in it is the number of each slide, {pages} how many there are. That is plain text: it is put right when slides change here, and not when they are moved by hand, so say that.',
+  )}${line(
     can.insert,
     `{"op":"rebuild","slides":[3],"as":[SLIDE,…]}: makes slides again. The new ones take the old ones' place and the deck's look. Everything worth keeping has to be in them, every figure too; what they leave out is kept in the notes, which you see from then on. "slides":[5,6] with one SLIDE puts the two together.${can.remove ? ' "keep":true leaves the old slide there, before the new one.' : ' The old slide stays before the new one.'}
 {"op":"add","after":4,"as":[SLIDE,…]}: new slides after slide 4, at the front with 0, or at the "end".`,
@@ -206,7 +209,9 @@ export function deckMessages(question: Question): ChatMessage[] {
     ? '\n(This is a question. Answer it in say, and leave changes empty.)'
     : can.insert && asksForDeck(words)
       ? '\n(If they want a presentation of its own, beside this one, the only change is the op deck.)'
-      : '';
+      : asksForPicture(words) && !context.materials.some(({ image }) => image)
+        ? '\n(No picture can be put on a slide here, and words in its place are of no use. For that part change nothing: say that Insert > Pictures in PowerPoint does it.)'
+        : '';
   const parts = [
     `REQUEST\n${words}${hint}\n(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
     `SELECTED\n${selected}`,

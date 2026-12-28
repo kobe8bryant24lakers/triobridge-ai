@@ -118,6 +118,26 @@ export function agreement(text: string): 'yes' | 'no' | undefined {
   return AGREES.test(said) ? 'yes' : DECLINES.test(said) ? 'no' : undefined;
 }
 
+const CLOSING =
+  /谢谢|多谢|感谢|辛苦|就这些|没有?别的|没了|太[好棒]了|完美|\bthank|\bthat(?:[’']s| is) (?:all|it)\b|\bperfect\b|\bwell done\b/i;
+const TALK =
+  /谢谢[你您]?们?|多谢|感谢|辛苦了?|就这些了?|没有?(?:别的|其他的?)?了?|太[好棒]了|完美|很好|不错|好的?|可以了?|今天|先|这样|\b(?:thank you|thanks?|that[’']s|that is|all|it|perfect|great|good|nice|wonderful|well done|good job|ok(?:ay)?|for (?:now|today)|so much|a lot|very much|and)\b|[\s,，、。.!！~～]|[了吧啊哦呀啦嘛]/gi;
+/** Whether words only thank or say that it is done. A plain “OK” may agree to something. */
+export const asksNothing = (text: string): boolean =>
+  text.length <= 60 && CLOSING.test(text) && !text.replace(TALK, '');
+const PICTURE_ZH =
+  /(?:加上?|插入|配上?|贴上?|添加?|放上|放一[张个]|换上)[^，。]{0,12}(?:logo|图片|照片|配图|插图|图标|徽标)/i;
+const PICTURE_EN =
+  /\b(?:put|add|insert|place|include)\b(?:(?!\bslides?\b)[^.]){0,30}\b(?:logo|picture|photo|image|icon|illustration)s?\b/i;
+/** Whether a request wants a picture put on a slide. */
+export const asksForPicture = (text: string): boolean =>
+  PICTURE_ZH.test(text) || PICTURE_EN.test(text);
+/** Whether a request says that things stand beside or below each other. */
+export const asksForDirection = (text: string): boolean =>
+  /横|竖|纵|并[排列]|左右|上下|[一同][行列]|\b(?:side by side|beside|next to|rows?|columns?|horizontal\w*|vertical\w*|below|stack\w*)\b/i.test(
+    text,
+  );
+
 // “做一份季度汇报”, “A deck about our cafés”, but not “Make this deck shorter”.
 const OWN_DECK = new RegExp(
   [
@@ -201,7 +221,7 @@ export function asksToDropSlides(text: string): boolean {
         .slice(0, zh.index)
         .replace(/(?:都|全部?|也|再|给|请|直接|先|一起|\s)+$/, '');
       const what = (after || before).replace(/^\s*(?:请|帮我|把|将|\s)+/, '');
-      return /^$|(?:页面?|幻灯片|PPT)$|(?:它们?|这个|那个|这些|那些|重复|多余|没用)的?$/i.test(
+      return /^$|(?:页面?|幻灯片|PPT)$|(?:它们?|这个|那个|这些|那些|重复|多余|没用|其[余他它]|别的|剩下)的?$/i.test(
         what,
       );
     }
@@ -209,7 +229,10 @@ export function asksToDropSlides(text: string): boolean {
     if (!en) return false;
     const what = (en[1] ?? en[2]).trim();
     return (
-      SLIDE_EN.test(what) || /^(?:it|them|this|that|these|those|(?:the )?duplicates?)?$/i.test(what)
+      SLIDE_EN.test(what) ||
+      /^(?:it|them|this|that|these|those|(?:the )?(?:duplicates?|rest|others?)|(?:everything|all)(?: (?:after|before|else|but|except)\b.*)?)?$/i.test(
+        what,
+      )
     );
   });
 }
@@ -419,6 +442,26 @@ export function slidesWanted(text: string): { most: number; least?: number } | u
   const [, limit, zh, within, atMost, en] = found;
   const most = numberFrom(zh ?? en);
   return limit || within || atMost ? { most } : { most, least: most };
+}
+const UNDO_ALL =
+  /^(?:请|帮我)*(?:(?:全部|都)撤[销消回]|撤[销消回](?:全部|所有)(?:的)?(?:改动|修改)?)$|^undo (?:everything|all(?: of (?:it|that|them))?|all (?:the )?changes)$/i;
+const UNDO_SOME = new RegExp(
+  `^(?:请|帮我)*撤[销消回](?:前|最近|最后)?\\s*(${NUMBER_ZH})\\s*次的?(?:改动|修改|要求|操作)?$` +
+    `|^undo (?:the )?last (${ENGLISH_NUMBERS.join('|')}|\\d) (?:changes|requests|steps|edits)$`,
+  'i',
+);
+const UNDO =
+  /^(?:请|帮我|还是|先|那)*(?:撤[销消回]|改回[去来]|还原|恢复原样|退回去)(?:刚[才刚]|上一?次|这次|最后一次)?的?(?:改动|修改|操作)?$|^(?:please )?(?:undo|revert)(?: (?:that|it|this|(?:the|my|your) last (?:change|one|edit|request)))?$|^put it back$/i;
+/** How many requests to take back, when that is all that is asked for. */
+export function undoAsked(text: string): number | undefined {
+  const said = text
+    .trim()
+    .replace(/[\s。.!！]+$/, '')
+    .replace(/[吧了]$/, '');
+  if (UNDO.test(said)) return 1;
+  if (UNDO_ALL.test(said)) return Infinity;
+  const some = UNDO_SOME.exec(said);
+  return some ? numberFrom(some[1] ?? some[2]) : undefined;
 }
 /** Whether a request to take something back means more than the last change. */
 export const undoesMore = (text: string): boolean =>

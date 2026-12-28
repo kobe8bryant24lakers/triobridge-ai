@@ -46,8 +46,9 @@ export function useDeckChat(access: PresentationAccess | undefined) {
       id === last && states[id].rounds.some(({ applied }) => applied.undo.length > 0),
     /** What a turn read, for its message: 12 页 · 选中第 3 页. */
     label(id: number): string {
-      const deck = turns.current.get(id)?.state.deck;
-      if (!deck) return t('整份演示稿', 'The whole deck');
+      const { deck, phase } = turns.current.get(id)?.state ?? {};
+      // Thanks are answered without a look at the slides.
+      if (!deck) return phase === 'done' ? '' : t('整份演示稿', 'The whole deck');
       const { slides, selected, objects } = deck;
       const all = t(`${slides} 页`, englishCount(slides, 'slide'));
       if (!selected.length || selected.length === slides) return all;

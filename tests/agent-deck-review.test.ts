@@ -35,7 +35,14 @@ describe('looking at changed slides', () => {
     ]);
     expect(review([box('3', { top: 400 }), card], [box('3'), card])).toEqual([]);
     const picture = shape('5', { type: 'Image', left: 200, top: 120, width: 300, height: 200 });
-    expect(review([box('3', { top: 400 }), picture], [box('3'), picture])).toEqual([
+    const text = 'A sentence that goes on to where the picture is';
+    expect(review([box('3', { top: 400, text }), picture], [box('3', { text }), picture])).toEqual([
+      ['overlap', '3'],
+    ]);
+    // Only the empty end of a short one is under it, which nobody sees, unless the box shows.
+    expect(review([box('3', { top: 400 }), picture], [box('3'), picture])).toEqual([]);
+    const fill = '#F3F6FC';
+    expect(review([box('3', { top: 400, fill }), picture], [box('3', { fill }), picture])).toEqual([
       ['overlap', '3'],
     ]);
   });

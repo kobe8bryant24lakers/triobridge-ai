@@ -295,6 +295,12 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '这些页面已经放回，或留底已经清除。可以用 PowerPoint 的撤销。':
     'These slides are back already, or their copy is gone. Use Undo in PowerPoint.',
   '要删除的页面无效。': 'Choose slides of the open presentation to delete.',
+  '要加上的文字无效。': 'The text to add isn’t valid.',
+  '要删除的对象无效。': 'The objects to delete aren’t valid.',
+  '对象已经变化，没有删除。请再试一次。':
+    'The objects have changed, so nothing was deleted. Try again.',
+  'PowerPoint 没有加上文字，请直接在页面上插入文本框。':
+    'PowerPoint didn’t add the text. Insert a text box on the slide yourself.',
   '要复制的页面无效。': 'Choose a slide of the open presentation to copy.',
   '要读取的页面无效。': 'Choose slides of the open presentation to read.',
   '使用 PPTX 工作副本处理此页面操作。': 'Use a PPTX working copy for this slide action.',

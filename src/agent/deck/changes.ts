@@ -15,15 +15,17 @@ import type {
   Material,
   MaterialContext,
   MaterialTable,
+  NewText,
   PresentationTheme,
   ShapePatch,
-  ShapeState,
   SlideState,
 } from '../../presentation/types';
 import { arrange, type Arrangement } from './arrange';
 import { fitText } from './fit';
+import { placeText, type Spot } from './place';
 import type { DeckRead } from './map';
-import { lostFigures, slideText } from './review';
+import { newName, pageNumbers, repeatedKeys } from './repeated';
+import { lostFigures, slideText, solid } from './review';
 import { fieldsOf, saysNothing, settleSlide } from './settle';
 
 // What the model asks to have done to the deck, checked one by one against the slides as they
@@ -47,6 +49,10 @@ export type DeckChange = { id: string } & (
    * and name its objects as they are called on the slide.
    */
   | { kind: 'copy'; slideId: string; afterId?: string; patches?: ShapePatch[] }
+  /** A text box on slides. `text` is how it was given, with {page} for the number of each. */
+  | { kind: 'text'; text: string; boxes: { slideId: string; box: NewText }[] }
+  /** Objects taken off a slide: pictures, charts and what goes with them. */
+  | { kind: 'erase'; slideId: string; shapeIds: string[] }
   | { kind: 'delete'; slideIds: string[] }
   | { kind: 'move'; slideIds: string[]; afterId?: string }
   /** What so many requests before this one changed is taken back. */
@@ -98,6 +104,9 @@ export interface DeckAbilities {
   reorder: boolean;
   backgrounds: boolean;
   copy: boolean;
+  /** A text can be put on a slide, and objects can be taken off one. */
+  write?: boolean;
+  erase?: boolean;
   /** Something that was changed in this conversation can be taken back. */
   undo?: boolean;
 }
@@ -301,6 +310,8 @@ export function resolveChanges(
     looks: onlyLooks = false,
     named,
     swap,
+    clears = false,
+    turns = false,
   }: {
     context: MaterialContext;
     can: DeckAbilities;
@@ -313,6 +324,10 @@ export function resolveChanges(
     named?: number[];
     /** Two of them that are to change places. */
     swap?: number[];
+    /** It wants something on a slide to go, and not the slide. */
+    clears?: boolean;
+    /** It says whether objects are to stand beside or below each other. */
+    turns?: boolean;
   },
 ): Resolved {
   const { snapshot } = read;
@@ -320,6 +335,10 @@ export function resolveChanges(
   const patches: Patches = new Map();
   const fills = new Map<string, BackgroundFill>();
   const whole: DeckChange[] = [];
+  const erased = new Map<string, DeckChange & { kind: 'erase' }>();
+  const repeated = repeatedKeys(snapshot);
+  /** Where new texts are to go, by their change. */
+  const spots = new Map<string, Spot>();
   /** What can't be made, by its place in the list. */
   const refused: string[] = [];
   /** Moves, by their place in the list. */
@@ -375,7 +394,7 @@ export function resolveChanges(
         return `#${own} ${said ? `“${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : `(${type})`}`;
       });
       throw new Error(
-        `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object. Nothing can be put on a slide with set: make the slide again with all that is on it, or say that this can’t be done here and change nothing`,
+        `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object. Nothing can be put on a slide with set: ${can.write ? 'use text for more words, or ' : ''}make the slide again with all that is on it, or say that this can’t be done here and change nothing`,
       );
     }
     // A color given as the text is that of the text.
@@ -466,48 +485,66 @@ export function resolveChanges(
     patches.clear();
     for (const patch of own) edit(patch!, copy.on);
   }
+  /** Two slides change places: the later one goes to where the earlier one is, and the other way. */
+  function exchange(pair: string[]): DeckChange[] {
+    const order = slides.map((slide) => slide.id);
+    const [first, last] = pair.map((own) => order.indexOf(own)).sort((x, y) => x - y);
+    const move = (from: number, afterId?: string): DeckChange => ({
+      id: id(),
+      kind: 'move',
+      slideIds: [order[from]],
+      ...(afterId && { afterId }),
+    });
+    return last > first + 1
+      ? [move(last, order[first - 1]), move(first, order[last - 1])]
+      : [move(first, order[last])];
+  }
   /**
-   * Two slides change places when the request says so, or when each is to go after the other: one
-   * after the other, those moves would bring them back. And a move to where a slide is is none.
+   * The two slides that a request wants to change places do, however the model goes about it: with
+   * moves, or with copies and deletions.
+   */
+  function swapPlaces(pair: string[]) {
+    const titles = slides.filter((slide) => pair.includes(slide.id)).map(({ title }) => title);
+    const about = (one: DeckChange) =>
+      one.kind === 'copy'
+        ? pair.includes(one.slideId)
+        : one.kind === 'add'
+          ? one.made.slides.every(({ title }) => titles.includes(title))
+          : (one.kind === 'move' || one.kind === 'delete') &&
+            one.slideIds.every((own) => pair.includes(own));
+    const at = whole.findIndex(about);
+    if (at < 0) return;
+    const rest = whole.filter((one) => !about(one));
+    copies.splice(0, copies.length, ...copies.filter(({ change }) => !about(change)));
+    whole.splice(0, whole.length, ...rest.slice(0, at), ...exchange(pair), ...rest.slice(at));
+  }
+  /**
+   * Two slides that each go after the other change places, too: one after the other, those moves
+   * would bring them back. And a move to where a slide is is none.
    */
   function settleMoves() {
-    if (!moves.length || whole.length > moves.length) return;
     const order = slides.map((slide) => slide.id);
+    if (swap) return swapPlaces(swap.map((number) => order[number - 1]));
+    if (!moves.length || whole.length > moves.length) return;
     const [{ change: a, i }, two] = moves;
     const b = two?.change;
-    const wanted = swap?.map((number) => order[number - 1]);
-    const each =
-      moves.length === 2 && a.slideIds.length === 1 && b.slideIds.length === 1
-        ? [a.slideIds[0], b.slideIds[0]]
-        : [];
-    const pair = wanted
-      ? moves.every(({ change }) => change.slideIds.every((own) => wanted.includes(own))) && wanted
-      : each.length && a.afterId === each[1] && b.afterId === each[0] && each;
-    if (!pair) {
-      const { slideIds, afterId } = a;
-      const rest = order.filter((slideId) => !slideIds.includes(slideId));
-      rest.splice(afterId ? rest.indexOf(afterId) + 1 : 0, 0, ...slideIds);
-      if (moves.length > 1 || rest.join() !== order.join()) return;
-      whole.length = 0;
-      const at = order.indexOf(slideIds[0]);
-      refused[i] = `${i + 1}. move: ${
-        at && slideIds.length === 1
-          ? `slide ${at + 1} is behind slide ${at} already. "after":${at - 1} puts it before that`
-          : 'the slides are in that order already'
-      }`;
+    if (moves.length === 2 && a.slideIds.length === 1 && b.slideIds.length === 1) {
+      const pair = [a.slideIds[0], b.slideIds[0]];
+      if (a.afterId === pair[1] && b.afterId === pair[0])
+        whole.splice(0, whole.length, ...exchange(pair));
       return;
     }
-    const [first, last] = pair.map((own) => order.indexOf(own)).sort((x, y) => x - y);
-    const move = (from: number, afterId?: string) =>
-      whole.push({
-        id: id(),
-        kind: 'move',
-        slideIds: [order[from]],
-        ...(afterId && { afterId }),
-      });
+    const { slideIds, afterId } = a;
+    const rest = order.filter((slideId) => !slideIds.includes(slideId));
+    rest.splice(afterId ? rest.indexOf(afterId) + 1 : 0, 0, ...slideIds);
+    if (moves.length > 1 || rest.join() !== order.join()) return;
     whole.length = 0;
-    if (last > first + 1) move(last, order[first - 1]);
-    move(first, order[last > first + 1 ? last - 1 : last]);
+    const at = order.indexOf(slideIds[0]);
+    refused[i] = `${i + 1}. move: ${
+      at && slideIds.length === 1
+        ? `slide ${at + 1} is behind slide ${at} already. "after":${at - 1} puts it before that`
+        : 'the slides are in that order already'
+    }`;
   }
   /** Makes texts fit that would run out of their boxes. */
   function fit(on: Patches) {
@@ -668,17 +705,106 @@ export function resolveChanges(
           `${styled.length === slides.length && slides.length > 1 ? 'the deck' : `slide ${styled.map(({ index }) => index + 1).join(', ')}`} has no ${role === 'title' ? 'title' : `text${role === 'text' ? ' besides its title' : ''}`} to change; the words in charts, tables and pictures can’t be styled`,
         );
     },
-    /** There is no way back for an object that is deleted. One without its text isn't seen. */
+    text(op) {
+      if (!can.write) throw new Error('a text can’t be put on a slide here; say so');
+      const words = text(op.text, 2000, 'text');
+      const looks = asked(op, LOOKS);
+      const size = snapshot.size ?? WIDE;
+      const spot = {
+        ...(op.under !== undefined && { under: String(op.under).replace(/^#/, '') }),
+        ...(/top|bottom|left|right|cent/i.test(String(op.place ?? '')) && {
+          place: String(op.place),
+        }),
+        ...(typeof op.font === 'string' && op.font.trim() && { font: op.font.trim() }),
+        ...(Number(op.size) > 0 && { size: Number(op.size) }),
+        ...(typeof looks.fontColor === 'string' && { color: looks.fontColor }),
+        ...(op.bold !== undefined && { bold: op.bold === true }),
+        ...(looks.alignment && { align: looks.alignment as NewText['alignment'] }),
+        ...(Number(op.w) > 0 && { width: Number(op.w) }),
+      };
+      if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
+      const on = slidesOf(op.slides ?? op.slide);
+      const all = on.length > 1;
+      const made = whole.flatMap((one) => (one.kind === 'text' ? one.boxes : []));
+      const numbers = words.includes('{page}') ? pageNumbers(snapshot) : undefined;
+      const boxes = on.flatMap((slide) => {
+        const at = (anywhere: boolean, beside = slide) =>
+          placeText(beside, words, spot, { size, slides: slides.length, all: anywhere });
+        const number = numbers?.get(slide.id);
+        if (number) {
+          // A slide has one number. Another one takes its place, and a wrong one is put right.
+          const others = slide.shapes.filter((shape) => shape !== number);
+          const { text: next, left, top, width, height } = at(true, { ...slide, shapes: others });
+          edit({
+            slideId: slide.id,
+            shapeId: number.id,
+            text: next,
+            ...{ left, top, width, height },
+            ...(spot.size && { fontSize: spot.size }),
+            ...(spot.color && { fontColor: spot.color }),
+          });
+          return [];
+        }
+        const like = at(true);
+        // It is there already, or was given twice: a model may count the slides once more.
+        const near = (one: { text?: string; left: number; top: number }) =>
+          one.text === like.text &&
+          Math.abs(one.left - like.left) < 24 &&
+          // The new one would be above it.
+          Math.abs(one.top - like.top) < 48;
+        const there = [
+          ...slide.shapes,
+          ...made.flatMap((one) => (one.slideId === slide.id ? [one.box] : [])),
+        ];
+        if (there.some(near)) return [];
+        return [{ slideId: slide.id, box: { name: newName(), ...at(all) } }];
+      });
+      if (!boxes.length) return;
+      const change = { id: id(), kind: 'text' as const, text: words, boxes };
+      spots.set(change.id, spot);
+      whole.push(change);
+    },
+    /** One without its text isn't seen. Deleting objects needs a copy of the slide to undo it. */
     remove(op) {
       const slide = slideAt(op.slide ?? [op.slides].flat()[0]);
-      const named = ([op.objects ?? op.object ?? []].flat() as unknown[]).map((one) =>
-        slide.shapes.find((shape) => shape.id === String(one).replace(/^#/, '')),
+      const wanted = ([op.objects ?? op.object ?? []].flat() as unknown[]).map((one) =>
+        String(one).replace(/^#/, ''),
       );
-      if (!named.length || named.includes(undefined))
+      const named = slide.shapes.filter((shape) => wanted.includes(shape.id));
+      if (!named.length)
         throw new Error(
           `name the objects on slide ${slide.index + 1}: ${slide.shapes.map((shape) => `#${shape.id}`).join(', ')}`,
         );
-      for (const shape of named as ShapeState[]) {
+      const left = slide.shapes.filter(
+        (shape) =>
+          solid(shape) &&
+          shape.role !== 'footer' &&
+          !named.includes(shape) &&
+          !repeated.has(`${slide.id}/${shape.id}`),
+      );
+      if (!left.length && !clears) {
+        // Nobody wants an empty slide, unless what is on it is all that should go.
+        if (!can.remove)
+          throw new Error(
+            `that would leave slide ${slide.index + 1} empty, and slides can’t be deleted here`,
+          );
+        whole.push({ id: id(), kind: 'delete', slideIds: [slide.id] });
+        return;
+      }
+      const others = named.filter((shape) => !shape.text?.trim());
+      if (others.length && can.erase) {
+        const change = erased.get(slide.id) ?? {
+          id: id(),
+          kind: 'erase' as const,
+          slideId: slide.id,
+          shapeIds: [],
+        };
+        if (!erased.has(slide.id)) whole.push(change);
+        erased.set(slide.id, change);
+        change.shapeIds = [...new Set([...change.shapeIds, ...named.map((shape) => shape.id)])];
+        return;
+      }
+      for (const shape of named) {
         if (!shape.text?.trim()) continue;
         const box = (value?: string | null) => value !== undefined && value !== 'none';
         edit({
@@ -689,7 +815,6 @@ export function resolveChanges(
           ...(box(shape.line) && { lineColor: 'none' }),
         });
       }
-      const others = (named as ShapeState[]).filter((shape) => !shape.text?.trim());
       if (others.length)
         throw new Error(
           `only texts can be taken away here, and ${others.map((shape) => `#${shape.id}`).join(', ')} is none. Say that the person can click it and press Delete`,
@@ -708,9 +833,11 @@ export function resolveChanges(
           : texts.map((shape) => shape.id);
       const { as, align, gap } = op;
       const how: Arrangement = {
-        ...(as !== undefined && {
-          as: /row|horiz|beside|across/i.test(String(as)) ? 'row' : 'column',
-        }),
+        // Without a word on it they stay as they are: three lines aren't put in a row.
+        ...(as !== undefined &&
+          turns && {
+            as: /row|horiz|beside|across/i.test(String(as)) ? 'row' : 'column',
+          }),
         align: String(align ?? 'left')
           .toLowerCase()
           .replace('centre', 'center') as Arrangement['align'],
@@ -755,8 +882,8 @@ export function resolveChanges(
           // An earlier change of the same answer may have done it.
           if (shape.text && replaced(shape.text, find, next) !== shape.text) found = true;
           if (retitled && !same(now)) continue;
-          const changed = now && replaced(now, find, next);
-          if (!changed || changed === now) continue;
+          const changed = now ? replaced(now, find, next) : undefined;
+          if (changed === undefined || changed === now) continue;
           found = true;
           edit({ slideId: slide.id, shapeId: shape.id, text: changed });
         }
@@ -782,7 +909,11 @@ export function resolveChanges(
     },
     rebuild(op) {
       if (!can.insert) throw new Error('this PowerPoint can’t insert slides');
-      const old = slidesOf(op.slides ?? op.slide);
+      // The number of a slide isn't what it says: the new one gets its own.
+      const old = slidesOf(op.slides ?? op.slide).map((slide) => ({
+        ...slide,
+        shapes: slide.shapes.filter(({ id: own }) => !repeated.has(`${slide.id}/${own}`)),
+      }));
       if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
       const twice = old.find((slide) => remade().has(slide.id));
       if (twice)
@@ -948,6 +1079,7 @@ export function resolveChanges(
 
   // A slide goes once: one that is made again, or was named before, has gone by then.
   const gone = remade();
+  const made = new Set(gone);
   const once = whole.flatMap((one): DeckChange[] => {
     if (one.kind !== 'delete') return [one];
     const slideIds = one.slideIds.filter((slideId) => !gone.has(slideId));
@@ -966,11 +1098,33 @@ export function resolveChanges(
     ...[...fills]
       .filter(([slideId]) => !gone.has(slideId))
       .map(([slideId, fill]): DeckChange => ({ id: id(), kind: 'background', slideId, fill })),
-    ...once,
+    ...once.flatMap((one): DeckChange[] => {
+      if (one.kind !== 'text') return [one];
+      const boxes = one.boxes.flatMap(({ slideId, box }) => {
+        if (!gone.has(slideId)) return [{ slideId, box }];
+        if (!made.has(slideId)) return [];
+        // The slide that is made in its place has other objects: only its edges are known.
+        const { under: _under, place: edge = 'bottom left', ...spot } = spots.get(one.id)!;
+        const bare = { ...slides.find((slide) => slide.id === slideId)!, shapes: [] };
+        const size = snapshot.size ?? WIDE;
+        const placed = placeText(
+          bare,
+          one.text,
+          { ...spot, place: edge },
+          { size, slides: slides.length },
+        );
+        return [{ slideId, box: { ...placed, name: box.name } }];
+      });
+      return boxes.length ? [{ ...one, boxes }] : [];
+    }),
   ];
   const within = (one: DeckChange) =>
     !only ||
     one.kind === 'undo' ||
+    (one.kind === 'text' && one.boxes.every(({ slideId }) => slideId === only.slideId)) ||
+    (one.kind === 'erase' &&
+      one.slideId === only.slideId &&
+      one.shapeIds.every((shapeId) => only.shapeIds.includes(shapeId))) ||
     (one.kind === 'edit' &&
       one.patch.slideId === only.slideId &&
       only.shapeIds.includes(one.patch.shapeId));

@@ -133,6 +133,41 @@ export function fakeDeck(
       renumber();
       log.push(`copy ${slideId} ${afterSlideId ? `after ${afterSlideId}` : 'first'}`);
     },
+    async write(boxes) {
+      for (const { slideId, box } of boxes) {
+        const {
+          fontName,
+          fontSize,
+          fontColor,
+          bold = false,
+          alignment,
+          name,
+          text,
+          ...place
+        } = box;
+        const slide = deck.now.slides.find(({ id }) => id === slideId)!;
+        slide.shapes.push(
+          shape(String(900 + ++last), {
+            ...place,
+            name,
+            text,
+            type: 'TextBox',
+            font: { name: fontName ?? 'Arial', size: fontSize, color: fontColor, bold },
+            alignment,
+          }),
+        );
+      }
+      log.push(`write ${boxes.map(({ slideId }) => slideId).join(' ')}`);
+    },
+    async erase(objects) {
+      for (const { slideId, shapeId, name } of objects) {
+        const slide = deck.now.slides.find(({ id }) => id === slideId)!;
+        const at = slide.shapes.findIndex((one) => one.id === shapeId && one.name === name);
+        if (at < 0) throw new Error('No such object.');
+        slide.shapes.splice(at, 1);
+      }
+      log.push(`erase ${objects.map(({ slideId, shapeId }) => `${slideId}/${shapeId}`).join(' ')}`);
+    },
     async remove(ids) {
       const before = [...deck.now.slideIds];
       const gone = deck.now.slides.filter(({ id }) => ids.includes(id));

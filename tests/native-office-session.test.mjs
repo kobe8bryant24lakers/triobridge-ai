@@ -951,6 +951,67 @@ test('a slide is copied in the presentation that was read, by the IDs slides hav
   assert.equal((await session.invoke('duplicate', { documentId, id: '1', after: null })).ok, false);
 });
 
+test('texts are put on slides, and objects deleted, only as they were checked', async () => {
+  const { calls, guards, session } = removing();
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const gone = (await session.invoke('remove', { documentId, ids: ['2'] })).value;
+  await session.invoke('restore', gone);
+  const box = {
+    name: 'TrioBridge ab12cd34',
+    text: '电话 010-5555\r上午九点起',
+    left: 40,
+    top: 480.5,
+    width: 300,
+    height: 24,
+    fontName: 'Arial',
+    fontSize: 12,
+    fontColor: '#333333',
+    bold: true,
+    alignment: 'Right',
+  };
+  const boxes = Array.from({ length: 45 }, () => ({ slideId: '2', box }));
+  assert.equal((await session.invoke('writeTexts', { documentId, boxes })).ok, true);
+  // Twenty at a time, by the IDs the slides have now, and nothing that wasn't asked about.
+  const written = calls.filter(({ op }) => op === 'writeTexts');
+  assert.deepEqual(
+    written.map((one) => one.boxes.length),
+    [20, 20, 5],
+  );
+  assert.deepEqual(written[0].boxes[0], { slideId: '101', box });
+  assert.deepEqual(written[0].guard, { doc: 'deck.pptx' });
+  for (const wrong of [
+    { slideId: 'x', box },
+    { slideId: '1', box: { ...box, name: 'Logo' } },
+    { slideId: '1', box: { ...box, text: 'a\u0000b' } },
+    { slideId: '1', box: { ...box, text: '' } },
+    { slideId: '1', box: { ...box, left: Infinity } },
+    { slideId: '1', box: { ...box, fontColor: 'red' } },
+    { slideId: '1', box: { ...box, alignment: 'Justify' } },
+    { slideId: '1' },
+  ])
+    assert.equal(
+      (await session.invoke('writeTexts', { documentId, boxes: [wrong] })).message,
+      '要加上的文字无效。',
+    );
+  const objects = [{ slideId: '2', shapeId: '7', name: 'Logo' }];
+  assert.equal((await session.invoke('eraseShapes', { documentId, objects })).ok, true);
+  assert.deepEqual(calls.slice(-1)[0], {
+    host: 'powerpoint',
+    op: 'eraseShapes',
+    guard: { doc: 'deck.pptx' },
+    objects: [{ slideId: '101', shapeId: '7', name: 'Logo' }],
+  });
+  for (const wrong of [
+    { documentId, objects: [] },
+    { documentId, objects: [{ slideId: '1', shapeId: '7' }] },
+    { documentId, objects: [{ slideId: '1', shapeId: {}, name: 'Logo' }] },
+    { documentId: 'other', objects },
+  ])
+    assert.equal((await session.invoke('eraseShapes', wrong)).message, '要删除的对象无效。');
+  guards.front = 'other.pptx';
+  assert.equal((await session.invoke('eraseShapes', { documentId, objects })).ok, false);
+});
+
 test('slides go to the front when they are to', async () => {
   const calls = [];
   const session = createOfficeSession('powerpoint', '.', {
