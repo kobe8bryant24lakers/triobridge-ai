@@ -69,6 +69,7 @@ The first version was tested with scripted answers. Then conversations went thro
 - **A swap is one change.** "2 after 3" and "3 after 2", one after the other, leave everything where it was.
 - **Slides are counted.** One slide of two came out as a copy beside the first, a split as a copy and a third slide, "five slides" as four, and a phone number for the last slide as a second last slide. What the request says of slides, how many and which, is held against what would come out, once.
 - **Undo is one request back.** "Undo that" had taken back two. More only goes when the words say so.
+- **No markup on slides.** "Make the 25% stand out" put `<b><font color="#D70000">25%</font></b>` into the sentence. Markup is taken out of every text, and marks around a few words are no new text.
 - **What can't be done has to be said.** Asked for page numbers, the model found no way and right-aligned every text of the deck instead. It is told what no operation does.
 - **Yes** to a proposal had gone to the model, which proposed again. It is taken for a click now.
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.

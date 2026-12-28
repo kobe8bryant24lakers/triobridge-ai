@@ -113,6 +113,47 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('never writes markup onto a slide', () => {
+    // “Make the 25% stand out” put <b><font color="#D70000">25%</font></b> into the sentence.
+    const marked = 'The client paid. Client visits rose <b><font color="#D70000">12%</font></b>.';
+    expect(resolve([{ op: 'set', slide: 1, object: '3', text: marked }])).toMatchObject({
+      changes: [],
+      refused: [expect.stringMatching(/^1\. set: a few words of a text can’t get looks/)],
+    });
+    // With another change it is that one, and new words come without their marks.
+    const { changes } = resolve([
+      { op: 'set', slide: 1, object: '3', text: marked, color: '#C00000' },
+      { op: 'set', slide: 2, object: '3', text: 'Open **two** stores<br>in <i>May</i>' },
+      {
+        op: 'add',
+        after: 3,
+        as: [
+          {
+            title: '<b>Risks</b>',
+            layout: 'bullets',
+            bullets: ['**Rents** may rise', 'a < b > c'],
+          },
+        ],
+      },
+    ]);
+    expect(only('edit', changes).map(({ patch }) => patch)).toEqual([
+      { slideId: 's1', shapeId: '3', fontColor: '#C00000' },
+      { slideId: 's2', shapeId: '3', text: 'Open two stores\nin May' },
+    ]);
+    expect(only('add', changes)[0].made.slides[0]).toMatchObject({
+      title: 'Risks',
+      bullets: ['Rents may rise', 'a < b > c'],
+    });
+    // A deck that is about markup keeps it.
+    const about = readOf([[title('HTML'), shape('3', { text: 'Use <b> for bold' })]]);
+    expect(
+      only(
+        'edit',
+        resolve([{ op: 'set', slide: 1, object: '3', text: 'Use <b> or <strong>' }], about).changes,
+      )[0].patch.text,
+    ).toBe('Use <b> or <strong>');
+  });
+
   it('takes a text away, with the box around it', () => {
     const from = readOf([
       [

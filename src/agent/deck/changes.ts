@@ -181,6 +181,21 @@ function asked(op: Op, names: Record<string, keyof ShapePatch>): Partial<ShapePa
   );
 }
 
+const MARKUP =
+  /<\/?(?:b|i|u|s|strong|em|font|span|mark|big|small|sub|sup|del|ins|p|div|ul|ol|li|color)(?:\s[^<>]*)?>/gi;
+/** Texts, wherever they are in an answer, without the markup that would be seen on a slide. */
+function withoutMarkup(value: unknown): unknown {
+  if (typeof value === 'string')
+    return value
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(MARKUP, '')
+      .replace(/\*\*(?=\S)([^*\n]+?)\*\*/g, '$1');
+  if (Array.isArray(value)) return value.map(withoutMarkup);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(
+    Object.entries(value).map(([key, one]) => [key, withoutMarkup(one)] as const),
+  );
+}
 /** Texts that differ in their spaces only: models write a plain one for any. */
 const spaced = (text: string) => text.replace(/\s+/g, ' ');
 /** `find` replaced throughout. Where its first letter is written the other way, so is that of `next`. */
@@ -309,8 +324,9 @@ export function resolveChanges(
   const refused: string[] = [];
   /** Moves, by their place in the list. */
   const moves: { change: DeckChange & { kind: 'move' }; i: number }[] = [];
-  /** The one that is looked at. */
+  /** The one that is looked at, and as it was given. */
   let place = 0;
+  let given: Op = {};
   /** Copies, and what is set on each. */
   const copies: { change: DeckChange & { kind: 'copy' }; from: SlideState; on: Patches }[] = [];
   let deck: Resolved['deck'];
@@ -364,7 +380,13 @@ export function resolveChanges(
     }
     // A color given as the text is that of the text.
     const ink = typeof op.text === 'string' && /^#(?:[0-9a-f]{3}){1,2}$/i.test(op.text.trim());
-    const words = ink || onlyLooks || op.text === null ? undefined : op.text;
+    // Marks around a few of the words that are there: that is no new text.
+    const marked =
+      typeof op.text === 'string' &&
+      op.text !== given.text &&
+      typeof given.text === 'string' &&
+      spaced(op.text) === spaced(shape.text ?? '');
+    const words = ink || onlyLooks || marked || op.text === null ? undefined : op.text;
     const patch = {
       slideId: slide.id,
       shapeId: shape.id,
@@ -374,6 +396,10 @@ export function resolveChanges(
       ...asked(op, PLACES),
     };
     if (Object.keys(patch).length > 2) return patch;
+    if (marked)
+      throw new Error(
+        'a few words of a text can’t get looks of their own here, and markup would be seen on the slide. Give the whole text the look, or say that it can’t be done',
+      );
     throw new Error(
       op.chart || op.table || op.layout || op.type || op.chartType
         ? `a chart, a table or a layout isn’t set on an object: make slide ${slide.index + 1} again with rebuild, with all that is on it`
@@ -875,6 +901,8 @@ export function resolveChanges(
   const wanted = value === undefined || value === null ? [] : value;
   if (!Array.isArray(wanted))
     return { changes: [], refused: ['"changes" must be a list'], beyond: [], held, saved };
+  // A deck about markup shows some.
+  const tagged = slides.some((slide) => slideText(slide).search(MARKUP) >= 0);
   const later = (one: unknown) => {
     const { op, slide } = fieldsOf(one);
     return op === 'set' && Number(slide) > slides.length;
@@ -888,7 +916,8 @@ export function resolveChanges(
     let name = 'change';
     place = i;
     try {
-      const op = object(one, 'a change');
+      given = object(one, 'a change');
+      const op = tagged ? given : (withoutMarkup(given) as Op);
       name = String(op.op ?? '?');
       const make = Object.prototype.hasOwnProperty.call(ops, name) ? ops[name] : undefined;
       if (!make) throw new Error('there is no such op');
