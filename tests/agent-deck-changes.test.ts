@@ -284,6 +284,19 @@ describe('changes to what is there', () => {
     expect(resolve([{ op: 'text', slide: 2, text: ' ' }], read(), can).refused).toHaveLength(1);
   });
 
+  it('leaves out a slide of the deck that comes along with the one made again', () => {
+    // Two slides were to be one, and the last one of the deck came after it once more.
+    const slide = (name: string) => ({ title: name, layout: 'statement', subtitle: 'In May' });
+    const titles = (as: object[], slides = [1, 2]) =>
+      only(
+        'rebuild',
+        resolve([{ op: 'rebuild', slides, keep: true, as }]).changes,
+      )[0].made.slides.map(({ title: name }) => name);
+    expect(titles([slide('Quarter and plan'), slide('thanks ')])).toEqual(['Quarter and plan']);
+    expect(titles([slide('Quarter three'), slide('Plan')])).toEqual(['Quarter three', 'Plan']);
+    expect(titles([slide('Thanks')])).toEqual(['Thanks']);
+  });
+
   it('makes a slide again without the objects that are to go from it', () => {
     const can = { ...ALL, erase: true };
     const as = [{ title: 'Plan', layout: 'bullets', bullets: ['Open a store'] }];

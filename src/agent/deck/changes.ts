@@ -932,7 +932,20 @@ export function resolveChanges(
       // A chart that was made here can be made again: its figures are known.
       const ours = old.filter((slide) => read.known?.get(slide.id)?.chart).length;
       const look = joiningLook(old, DEFAULT_THEME, read.details?.colors, snapshot.size);
-      const made = newSlides(op.as, look, source);
+      // A slide that stays may come along after the ones made again. It is there already.
+      const name = (title: unknown) =>
+        String(title ?? '')
+          .trim()
+          .toLowerCase();
+      const others = new Set(
+        slides
+          .filter(({ id: own }) => !old.some((one) => one.id === own))
+          .map((one) => name(one.title)),
+      );
+      others.delete('');
+      const written = [op.as ?? []].flat() as unknown[];
+      const own = written.filter((one) => !others.has(name(fieldsOf(one).title)));
+      const made = newSlides(own.length ? own : op.as, look, source);
       // A slide that makes one point drops figures. They don't go: they are in the notes.
       const before = { ...snapshot, slides: old };
       if (lostFigures(before, { ...snapshot, slides: [] }, wordsOf(made)).length) {
