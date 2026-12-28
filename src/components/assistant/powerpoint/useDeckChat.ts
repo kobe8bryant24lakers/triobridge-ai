@@ -34,6 +34,13 @@ export function useDeckChat(access: PresentationAccess | undefined) {
       setStates((all) => ({ ...all, [id]: turn.state }));
       return turn;
     },
+    /** Once a turn has changes, those that an earlier one only proposed are out of date. */
+    replaced(id: number) {
+      const { rounds, proposal } = turns.current.get(id)!.state;
+      if (!rounds.length && !proposal) return;
+      for (const [other, turn] of turns.current)
+        if (other < id && turn.state.proposal) turn.discard();
+    },
     /** Whether the changes of a turn can be taken back now. */
     undoable: (id: number) =>
       id === last && states[id].rounds.some(({ applied }) => applied.undo.length > 0),

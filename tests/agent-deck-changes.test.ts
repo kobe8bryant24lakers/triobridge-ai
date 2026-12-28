@@ -113,6 +113,72 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('takes a text away, with the box around it', () => {
+    const from = readOf([
+      [
+        title('Cover'),
+        shape('3', { text: 'October 2026' }),
+        shape('4', { text: 'Draft', fill: '#FFF2CC', line: '#C00000' }),
+        shape('5', { type: 'Image', name: 'Logo' }),
+      ],
+    ]);
+    const { changes, refused } = resolve(
+      [
+        { op: 'remove', slide: 1, object: '3' },
+        { op: 'remove', slide: 1, objects: ['#4', '5'] },
+      ],
+      from,
+    );
+    expect(only('edit', changes).map(({ patch }) => patch)).toEqual([
+      { slideId: 's1', shapeId: '3', text: '' },
+      { slideId: 's1', shapeId: '4', text: '', fillColor: 'none', lineColor: 'none' },
+    ]);
+    expect(refused).toEqual([
+      expect.stringMatching(/^2\. remove: only texts can be taken away here, and #5 is none/),
+    ]);
+  });
+
+  it('works out the places of objects that are to be arranged', () => {
+    const three = () =>
+      readOf([
+        [
+          title('Quarters'),
+          ...['3', '4', '5'].map((id, i) => shape(id, { text: `Q${id}`, top: 100 + 60 * i })),
+        ],
+      ]);
+    const places = (op: object) =>
+      only('edit', resolve([{ op: 'arrange', slide: 1, ...op }], three()).changes).map(
+        ({ patch: { shapeId, left, top } }) => [shapeId, left, top],
+      );
+    expect(places({ objects: ['3', '4', '5'], gap: 20 })).toEqual([
+      ['4', undefined, 180],
+      ['5', undefined, 260],
+    ]);
+    // Without a list it is about the texts, or about what is selected.
+    expect(places({ gap: 20 })).toHaveLength(2);
+    const { changes } = resolveChanges([{ op: 'arrange', slide: 1, gap: 20 }], three(), {
+      context: NONE,
+      can: ALL,
+      only: { slideId: 's1', shapeIds: ['4', '5'] },
+    });
+    expect(only('edit', changes).map(({ patch }) => [patch.shapeId, patch.top])).toEqual([
+      ['5', 240],
+    ]);
+    // What was set before counts: a box that is made higher takes more room.
+    const { changes: higher } = resolve(
+      [
+        { op: 'set', slide: 1, object: '3', h: 90 },
+        { op: 'arrange', slide: 1, objects: ['3', '4', '5'], gap: 20 },
+      ],
+      three(),
+    );
+    expect(only('edit', higher).map(({ patch }) => [patch.shapeId, patch.top])).toEqual([
+      ['3', undefined],
+      ['4', 210],
+      ['5', 290],
+    ]);
+  });
+
   it('replaces words wherever they are, in the case they are written in', () => {
     const { changes, refused } = resolve([
       { op: 'replace', slides: 'all', find: 'client', with: 'customer' },
@@ -468,8 +534,9 @@ describe('slides', () => {
     ]);
     expect(changes.map((one) => 'afterId' in one && one.afterId)).toEqual(['s3', 's3', 's3']);
     // The last slide is at the end already: the others go before it.
-    expect(resolve([{ op: 'move', slides: [3], after: 'end' }]).changes).toMatchObject([
-      { kind: 'move', slideIds: ['s3'], afterId: 's2' },
+    expect(resolve([{ op: 'move', slides: [2, 3], after: 'end' }]).refused).toHaveLength(1);
+    expect(resolve([{ op: 'move', slides: [1, 3], after: 'end' }]).changes).toMatchObject([
+      { kind: 'move', slideIds: ['s1', 's3'], afterId: 's2' },
     ]);
   });
 
@@ -551,6 +618,38 @@ describe('slides', () => {
     expect(empty.refused).toEqual([]);
     const seven = readOf(Array.from({ length: 7 }, (_, i) => [title(`T${i}`)]));
     expect(resolve([{ op: 'rebuild', slides: 'all', as: [risks] }], seven).refused).toEqual([]);
+  });
+
+  it('takes two slides that go after each other for a swap', () => {
+    const five = readOf(['A', 'B', 'C', 'D', 'E'].map((name) => [title(name)]));
+    const moves = (...given: object[]) =>
+      only(
+        'move',
+        resolve(
+          given.map((one) => ({ op: 'move', ...one })),
+          five,
+        ).changes,
+      ).map(({ slideIds, afterId }) => `${slideIds} after ${afterId ?? '-'}`);
+    // One after the other they would end where they were.
+    expect(moves({ slides: [2], after: 3 }, { slides: [3], after: 2 })).toEqual(['s2 after s3']);
+    expect(moves({ slides: [3], after: 2 }, { slides: [2], after: 3 })).toEqual(['s2 after s3']);
+    // And here the fifth would stand before the third.
+    expect(moves({ slides: [2], after: 5 }, { slides: [5], after: 2 })).toEqual([
+      's5 after s1',
+      's2 after s4',
+    ]);
+    expect(moves({ slides: [1], after: 4 }, { slides: [4], after: 1 })).toEqual([
+      's4 after -',
+      's1 after s3',
+    ]);
+  });
+
+  it('says so when moves end where they began', () => {
+    const { changes, refused } = resolve([{ op: 'move', slides: [2], after: 1 }]);
+    expect(changes).toEqual([]);
+    expect(refused).toEqual(['1. move: the slides are in that order already']);
+    // With others it can’t be told so easily, and counts as it is.
+    expect(resolve([{ op: 'move', slides: [3], after: 1 }]).changes).toHaveLength(1);
   });
 
   it('deletes and moves slides', () => {

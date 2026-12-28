@@ -215,6 +215,45 @@ describe('a turn', () => {
     expect(deck.now.slides[1].shapes[2].top).toBe(240);
   });
 
+  it('points to the op that places objects when they would overlap', async () => {
+    const lower = { say: 'More room.', changes: [{ op: 'set', slide: 2, object: '2', y: 100 }] };
+    const spaced = {
+      say: 'More room.',
+      changes: [{ op: 'arrange', slide: 2, objects: ['2', '3'], gap: 40 }],
+    };
+    const { said, deck, state } = await run('More room between them', [lower, spaced]);
+    expect(said(1)).toMatch(/slide 2 #2 lies over #3; the op arrange works out places/);
+    expect(deck.now.slides[1].shapes.map(({ top }) => top)).toEqual([20, 120]);
+    expect(state.issues).toEqual([]);
+  });
+
+  it('takes back what was to put it right and made it worse', async () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    deck.now.slides[1].shapes.push(shape('4', { text: 'Next steps', top: 180 }));
+    deck.now.slides[1].shapes.push(shape('5', { text: 'Who does it', top: 300 }));
+    deck.adjust = (patch) =>
+      patch.shapeId === '3' && patch.text ? { ...patch, height: 120 } : patch;
+    const { state, asked } = await run(
+      'More detail',
+      [
+        { say: 'I added detail.', changes: [set(2, 'Costs fell in every store')] },
+        {
+          say: 'I also moved the box below.',
+          changes: [
+            { op: 'set', slide: 2, object: '4', y: 290 },
+            { op: 'set', slide: 2, object: '3', y: 250, h: 120 },
+          ],
+        },
+      ],
+      { deck },
+    );
+    expect(asked).toHaveLength(2);
+    expect(deck.now.slides[1].shapes.map(({ top }) => top)).toEqual([20, 100, 180, 300]);
+    expect(state.rounds).toHaveLength(1);
+    expect(state.issues).toHaveLength(1);
+    expect(state.phase).toBe('done');
+  });
+
   it('names what is still wrong when it can’t be put right', async () => {
     const long = 'Costs fell in every store we have. '.repeat(20);
     const { state } = await run('Much longer', [
@@ -643,10 +682,63 @@ describe('a turn', () => {
       done: ['slide 1 #3: text (was “Revenue rose 12%”)'],
       slides: ['s1'],
       left: 'the rest',
+      stopped: true,
     });
     await turn.undo();
     expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
     expect(turn.past().undone).toBe(true);
+    expect(turn.past().stopped).toBeUndefined();
+  });
+
+  it('tells the next request that the one before came to nothing', async () => {
+    const { asked } = await run('No, keep them apart', [{ say: 'They are.', changes: [] }], {
+      turns: [{ words: 'Put slides 1 and 2 on one', say: '', done: [], stopped: true }],
+    });
+    expect(asked[0][2].content).toBe(
+      '[No changes were made to the deck.]\n[It was stopped, or failed, before it was done.]',
+    );
+  });
+});
+
+describe('what a later request knows of changes that were only proposed', () => {
+  const both = { say: 'Shorter now.', changes: [set(1, 'Up 12%'), set(2, 'Costs down')] };
+
+  it('is all of them, until they are applied', async () => {
+    const { turn } = await run('Shorten slides 1 and 2', [both], { automatic: false });
+    expect(turn.past()).toEqual({
+      words: 'Shorten slides 1 and 2',
+      say: 'Shorter now.',
+      done: [],
+      slides: [],
+      proposed: JSON.stringify(both.changes),
+    });
+    const { changes } = turn.state.proposal!;
+    turn.leave([changes[1].id]);
+    expect(turn.chosen).toEqual([changes[0].id]);
+    await turn.apply(turn.chosen, new AbortController().signal);
+    expect(turn.past()).toEqual({
+      words: 'Shorten slides 1 and 2',
+      say: 'Shorter now.',
+      done: [
+        'slide 1 #3: text (was “Revenue rose 12%”)',
+        'left out by the person: slide 2 #3: text (was “Costs fell”)',
+      ],
+      slides: ['s1'],
+    });
+  });
+
+  it('is there after they were turned down, too', async () => {
+    const { turn } = await run('Shorten slides 1 and 2', [both], { automatic: false });
+    turn.discard();
+    expect(turn.past().proposed).toBe(JSON.stringify(both.changes));
+  });
+
+  it('is in short when it is long', async () => {
+    const long = Array.from({ length: 200 }, () => set(2, 'Costs down'));
+    const { turn } = await run('Shorten slide 2', [{ say: 'Shorter.', changes: long }], {
+      automatic: false,
+    });
+    expect(turn.past().proposed).toBe('slide 2 #3: text (was “Costs fell”)');
   });
 });
 
@@ -1699,12 +1791,31 @@ describe('slides that would go without being asked to', () => {
     ])
       expect((await run(words, [gone, copied])).asked).toHaveLength(2);
     // These are.
-    for (const words of [
-      'Merge what slide 1 says into slide 2',
-      '总结成一页',
-      'Put it all on one slide',
-    ])
+    for (const words of ['精简一下这份稿子', '总结成一页', 'Make it one slide shorter'])
       expect((await run(words, [gone])).asked).toHaveLength(1);
+  });
+
+  it('stay until the person says so, when only something on them was to go', async () => {
+    const whole = { say: 'The subtitle is gone.', changes: [{ op: 'delete', slides: [1] }] };
+    const text = {
+      say: 'The text is gone.',
+      changes: [{ op: 'remove', slide: 1, objects: ['3'] }],
+    };
+    const right = await run('第 1 页的副标题删掉', [whole, text]);
+    expect(right.said(1)).toContain('Nobody asked to delete slide 1');
+    expect(right.said(1)).toContain('the op remove');
+    expect(right.deck.log).toEqual(['edit 1']);
+    expect(right.deck.now.slides[0].shapes[1].text).toBe('');
+    // What it said is gone as well, as was asked for.
+    expect(right.asked).toHaveLength(2);
+    expect(right.state.omitted).toEqual([]);
+
+    const wrong = await run('Delete the text on slide 1', [whole, whole]);
+    expect(wrong.deck.log).toEqual([]);
+    expect(wrong.state).toMatchObject({ phase: 'waiting', gone: [1] });
+    await wrong.turn.apply(wrong.turn.chosen, new AbortController().signal);
+    expect(wrong.deck.now.slides).toHaveLength(2);
+    expect(wrong.turn.state.gone).toBeUndefined();
   });
 
   it('aren’t asked about when the request or the talk before it is about that', async () => {
@@ -1718,6 +1829,49 @@ describe('slides that would go without being asked to', () => {
       expect((await run(words, [drop])).asked).toHaveLength(1);
     const turns = [{ words: 'What is weak?', say: 'I would delete slide 3. Shall I?', done: [] }];
     expect((await run('Yes, please', [drop], { turns })).asked).toHaveLength(1);
+  });
+});
+
+describe('slides that are to be put together', () => {
+  const beside = {
+    say: 'Slides 1 and 2 are one now.',
+    changes: [
+      { op: 'duplicate', slide: 1, after: 1, title: 'One and two' },
+      { op: 'delete', slides: [2] },
+    ],
+  };
+  const one = {
+    say: 'Slides 1 and 2 are one now.',
+    changes: [
+      {
+        op: 'rebuild',
+        slides: [1, 2],
+        as: [
+          {
+            title: 'One and two',
+            layout: 'twoColumn',
+            columns: [
+              { heading: 'One', bullets: ['Revenue rose 12%'] },
+              { heading: 'Two', bullets: ['Costs fell'] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+
+  it('are fewer afterwards, or the model hears of it', async () => {
+    const { asked, said, deck } = await run('Put slides 1 and 2 on one slide', [beside, one]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('The deck would still have 3 slides');
+    expect(deck.log).toEqual(['insert 1 after s2', 'remove s1 s2']);
+    expect((await run('把第 1 页和第 2 页合成一页', [beside, one])).asked).toHaveLength(2);
+    // It is only asked once, and not about texts that are put together.
+    expect((await run('合并第 1、2 页', [beside, beside])).asked).toHaveLength(2);
+    expect(
+      (await run('把第 1 页的两句合并成一句', [{ say: 'Done.', changes: [set(1, 'Up 12%')] }]))
+        .asked,
+    ).toHaveLength(1);
   });
 });
 

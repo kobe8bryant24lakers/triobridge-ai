@@ -19,7 +19,8 @@ The same evening they added a fourth: "Presenting the thought process".
 7. The 13 PowerPoint requests of the comparison do what they say, or say in one sentence why they can't. They are a test in CI.
 8. It works in the pane and in the separate window, on Mac and Windows, with any chat model, without tool calling.
 9. The thought process shows as it goes on: what was read, how the model decided and why, what went back to it, what a look at the result found. Afterwards it is one line that opens.
-10. A question changes nothing, in Auto-edit either, and neither does a request to check something. Changes that would leave less than half of the slides wait for a click when nobody asked for fewer.
+10. A question changes nothing, in Auto-edit either, and neither does a request to check something. Changes that would delete slides nobody asked to delete, or leave less than half of them, wait for a click.
+11. What waits for a click can be answered in words as well. A yes applies what is ticked, a no lets it go, and "yes, but in blue" is a new request that knows what was proposed.
 
 ## A turn
 
@@ -40,9 +41,11 @@ Slides are named by number and objects by the short id in the map.
 | `set` | One object's text, font, size, color, bold, alignment, fill, outline, place |
 | `style` | The same looks for all titles or body text on some slides or all |
 | `replace` | Words, everywhere they occur, keeping their formatting |
+| `arrange` | Objects below or beside each other, lined up and with equal gaps. The places are worked out here (`arrange.ts`), within the room there is |
+| `remove` | A text off its slide: it is emptied, with the box around it, so that Undo can bring it back. Not pictures, charts and tables |
 | `rebuild` | Slides made again from their content with a layout of ours, in the deck's own look, in place of the old ones. Refused where pictures, charts, media or notes would be lost |
 | `add` | New slides after a number, in the deck's look |
-| `delete`, `move` | Slides |
+| `delete`, `move` | Slides. Two that each go after the other change places |
 | `duplicate` | An exact copy of a slide, with its pictures, animations and notes, made before the other changes of the same answer. What is to be different on the copy is in its `set`, by the ids of the slide it is from |
 | `background` | Of some slides or all, or none, which shows the master's again |
 | `undo` | Takes back what the last request changed, or the last few, exactly as Undo does. It comes alone; the rest of the request follows with the deck as it is then |
@@ -61,6 +64,11 @@ The first version was tested with scripted answers. Then conversations went thro
 - **The best answer counts.** A correction can make things worse; then the one before it is used. It can also bring only the part that was wrong, though all is asked for: what was right before stays. Three rebuilt slides had been lost over the color of a subtitle.
 - **Half done isn't done.** Asked for the whole deck in English, the model translated one title and said it was finished. What is still in the other script is given back to it as left to do.
 - **Readable by itself.** `fill` was taken for the color of a text, three times in a row. A text that can't be read on its new fill turns black or white without asking.
+- **Sums are done here.** Asked to line up three texts with more room between them, the model put them over each other, five times. Which objects and how is for the model to say; where each one goes is arithmetic. What was to put a slide right and makes it worse is taken back.
+- **A subtitle isn't a slide.** "Delete the subtitle on slide 1" deleted slide 1, since there was nothing smaller to delete. Texts can be taken off a slide now, and a slide only goes at once when the request is for that.
+- **A swap is one change.** "2 after 3" and "3 after 2", one after the other, leave everything where it was.
+- **One slide of two** came out as a copy beside the first. The count is looked at when slides are to be put together.
+- **Yes** to a proposal had gone to the model, which proposed again. It is taken for a click now.
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
 - **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.
 - **Copies are changed as they are made.** The model gave the copy's number before there was one, and the title went to another slide.
@@ -107,4 +115,4 @@ Where a connection can't do something, the rules for the model leave it out.
 
 ## Left out for now
 
-The thinking word by word while the model writes it, which needs streaming in the four places that talk to a model. Deleting single objects. Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.
+The thinking word by word while the model writes it, which needs streaming in the four places that talk to a model. Deleting pictures, charts and other objects without text, and adding text boxes. Pictures sent to the model to look at a slide, animations, pictures and icons made by a model, edits inside charts and tables, notes and comments.

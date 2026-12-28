@@ -12,10 +12,14 @@ export interface PastTurn {
   say: string;
   /** What was done, a line each. */
   done: string[];
+  /** What was proposed and hasn't been applied. */
+  proposed?: string;
   /** The slides it changed or made, by ID. */
   slides?: string[];
   /** What the model said is left when it was stopped. */
   left?: string;
+  /** The person stopped it, or it failed. */
+  stopped?: boolean;
   undone?: boolean;
 }
 
@@ -36,10 +40,10 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - A question about the deck: answer it from the deck, naming slide numbers. Change nothing.
 - Wording, tone, translation, sizes, colors, alignment, consistency: change what is there with set, style and replace. Touch only what the request is about.
 - A slide that is crowded, plain or hard to follow, and requests to improve, redesign or beautify: ${can.insert ? 'rebuild it with the layout that shows its content best. Figures that compare or develop become a chart or metrics, both together a dashboard; steps become a process; options a comparison; a single strong thought a statement. Give every slide one message and put it in the title. Slides with pictures, charts or drawings are rearranged with set instead' : 'rearrange it with set'}.
-- Something is missing: ${can.insert ? 'add slides where they belong' : 'say what to add'}.
+- Something is missing: ${can.insert ? 'add slides where they belong. One more line on a slide goes into a text that is there with set; for a chart, a table or cards make the slide again with all that is on it' : 'say what to add'}.
 - The whole deck: first think about who it is for and what they should take away. Then go through it: one message a slide, titles that state it, no repetition, a clear order, the same sizes and colors for the same things.${line(can.insert, '- A presentation of its own, or more than six new slides at once: use deck.')}${line(Boolean(can.undo), '- "Undo that", "put it back", "no, keep them apart": undo takes back what your last changes did. To put back only a part, set what it was before.')}
 Change only what the request is about. A request about one slide leaves the others as they are, and one about looks leaves the words as they are.
-"This", "it" and "these" are what is selected. With something selected and nothing else named, work on that; with nothing selected, on the deck. A short follow-up such as "bigger", "shorter" or "as a bar chart" goes on with the slides under LAST CHANGED, whatever is selected.
+"This", "it" and "these" are what is selected. With something selected and nothing else named, work on that; with nothing selected, on the deck. A short follow-up such as "bigger", "shorter" or "as a bar chart" goes on with the slides under LAST CHANGED, whatever is selected. What you proposed and wasn't applied is still to be done: when they agree to it, to a part of it or with a change, give those operations again as they want them.
 Decide and act; say what you assumed. Ask a question only when the answers would lead to very different results, and then change nothing yet.
 
 CONTENT
@@ -58,11 +62,13 @@ OPERATIONS
 Slides are named by their number, objects by the id after #. Positions and sizes are in points from the top left corner.
 {"op":"set","slide":3,"object":"4","text":"…"}: one object. Besides text or instead of it: "font", "size":20, "color":"#RRGGBB" of the text, "bold":true, "align":"left|center|right", "fill":"#RRGGBB|none" of the box behind the text, "line":"#RRGGBB|none" around it, and "x", "y", "w", "h". Give only what the request changes, and nothing for the rest. A text is given whole, with \\n between paragraphs. Objects listed without text can only be moved and sized; a chart you made can get another form with "type":"column|bar|line|pie|doughnut". For other figures in it, make its slide again with rebuild.
 {"op":"style","slides":"all"|[2,3],"role":"title|text|all","size":24}: the same looks for many objects at once, any of those from font to line. Again only what the request names.
-{"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: a word or a name, wherever it occurs, keeping its formatting. A title or a whole text gets new words with set.${line(
+{"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: a word or a name, wherever it occurs, keeping its formatting. A title or a whole text gets new words with set.
+{"op":"arrange","slide":3,"objects":["3","4","5"],"as":"column|row","align":"left|center|right","gap":24}: objects below or beside each other, lined up and with equal gaps. Where each one goes is worked out for you: for alignment and spacing use this, not x and y.
+{"op":"remove","slide":1,"objects":["3"]}: takes texts off a slide, which stays. For pictures, charts and tables say that a click and the Delete key do it.${line(
     can.insert,
-    `{"op":"rebuild","slides":[3],"as":[SLIDE,…]}: makes slides again. The new ones take the old ones' place and the deck's look. Everything worth keeping has to be in them, every figure too; what they leave out is kept in the notes, which you see from then on.${can.remove ? ' "keep":true leaves the old slide there, before the new one.' : ' The old slide stays before the new one.'}
+    `{"op":"rebuild","slides":[3],"as":[SLIDE,…]}: makes slides again. The new ones take the old ones' place and the deck's look. Everything worth keeping has to be in them, every figure too; what they leave out is kept in the notes, which you see from then on. "slides":[5,6] with one SLIDE puts the two together.${can.remove ? ' "keep":true leaves the old slide there, before the new one.' : ' The old slide stays before the new one.'}
 {"op":"add","after":4,"as":[SLIDE,…]}: new slides after slide 4, at the front with 0, or at the "end".`,
-  )}${line(can.copy, '{"op":"duplicate","slide":3,"after":3,"set":[{"object":"2","text":"…"}]}: an exact copy of slide 3, here right after it. What is to be different on the copy goes in its set, with the ids of the objects on slide 3. Slide 3 stays as it is.')}${line(can.remove, '{"op":"delete","slides":[7]}: only slides that the request wants gone.')}${line(can.reorder, '{"op":"move","slides":[6],"after":2}: after slide 2, to the front with 0, or to the "end".')}${line(can.backgrounds, '{"op":"background","slides":"all"|[1],"fill":{"kind":"solid","color":"#RRGGBB"}|{"kind":"gradient","from":"#RRGGBB","to":"#RRGGBB"}|"none"}: none takes it away again.')}${line(Boolean(can.undo), '{"op":"undo"}: takes back all that the last request changed, exactly as it was; {"op":"undo","requests":2} what the last two did. What else is wanted goes in more: you will be shown the deck as it is then.')}${line(can.insert, '{"op":"deck","pages":10,"brief":"…"}: hands a whole new presentation of up to 20 slides to the deck builder. The brief holds everything it needs to know from this conversation. It is the only change then.')}
+  )}${line(can.copy, '{"op":"duplicate","slide":3,"after":3,"set":[{"object":"2","text":"…"}]}: an exact copy of slide 3, here right after it. What is to be different on the copy goes in its set, with the ids of the objects on slide 3. Slide 3 stays as it is.')}${line(can.remove, '{"op":"delete","slides":[7]}: whole slides, and only those that the request wants gone.')}${line(can.reorder, '{"op":"move","slides":[6],"after":2}: after slide 2, to the front with 0, or to the "end".')}${line(can.backgrounds, '{"op":"background","slides":"all"|[1],"fill":{"kind":"solid","color":"#RRGGBB"}|{"kind":"gradient","from":"#RRGGBB","to":"#RRGGBB"}|"none"}: what is behind everything on a slide. “A grey background for slide 4” is this, and not the fill of a box. none takes it away again.')}${line(Boolean(can.undo), '{"op":"undo"}: takes back all that the last request changed, exactly as it was; {"op":"undo","requests":2} what the last two did. What else is wanted goes in more: you will be shown the deck as it is then.')}${line(can.insert, '{"op":"deck","pages":10,"brief":"…"}: hands a whole new presentation of up to 20 slides to the deck builder. The brief holds everything it needs to know from this conversation. It is the only change then.')}
 All numbers mean the deck as it is shown, before any of these changes.${
     can.insert
       ? `
@@ -107,12 +113,19 @@ If you are asked how it works: it is an add-in that uses the person's own AI mod
 function past(turns: PastTurn[]): ChatMessage[] {
   const messages: ChatMessage[] = [];
   let room = PAST_ROOM;
-  for (const { words, say, done, left, undone } of turns.slice(-PAST_TURNS).reverse()) {
-    const made = done.length
-      ? `\n[${undone ? 'Changes made, then taken back' : 'Changes made'}: ${done.join('; ')}]`
-      : '\n[No changes were made to the deck.]';
-    const open = left ? `\n[Not done yet: ${left}]` : '';
-    const answer = `${say}${made}${open}`.trim();
+  for (const turn of turns.slice(-PAST_TURNS).reverse()) {
+    const { words, say, done, proposed, left, stopped, undone } = turn;
+    const answer = [
+      say,
+      done.length
+        ? `[${undone ? 'Changes made, then taken back' : 'Changes made'}: ${done.join('; ')}]`
+        : !proposed && '[No changes were made to the deck.]',
+      proposed && `[Proposed, not applied: ${proposed}]`,
+      left && `[Not done yet: ${left}]`,
+      stopped && '[It was stopped, or failed, before it was done.]',
+    ]
+      .filter(Boolean)
+      .join('\n');
     room -= words.length + answer.length;
     if (room < 0) break;
     messages.unshift({ role: 'user', content: words }, { role: 'assistant', content: answer });

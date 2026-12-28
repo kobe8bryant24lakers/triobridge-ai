@@ -229,6 +229,7 @@ export function stepText(step: Step): string {
           '另做了一份，而不是改这一份',
           'it made another deck instead of improving this one',
         ),
+        together: t('这几页还没有合在一起', 'the slides weren’t put together'),
         other: t('可能改错了页', 'it may have been the wrong slide'),
       };
       const why = step.why.map((one) => reasons[one]).join(t('；', '; '));

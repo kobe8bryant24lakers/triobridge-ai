@@ -5,6 +5,7 @@ import {
   asksForTitle,
   asksForWholeSlide,
   asksOnly,
+  asksToDropSlides,
   namesLanguage,
   slideScope,
   translationInto,
@@ -54,6 +55,7 @@ import {
   tellIssue,
   unheardOf,
   unknownFigures,
+  type Issue,
 } from './review';
 
 /** How often the model is asked for one request at most. */
@@ -69,6 +71,8 @@ const MOST_PROMISES = 2;
 export interface Proposal {
   changes: DeckChange[];
   before: PresentationSnapshot;
+  /** Those that aren't ticked, by ID. */
+  left?: string[];
 }
 /** Changes that were made in one go. */
 export interface Round {
@@ -79,11 +83,20 @@ export interface Round {
 /**
  * Why an answer goes back: something can't be done, it goes beyond the selected objects, something
  * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
- * go that nobody asked to delete, it makes another deck instead of changing this one, or it may
- * change another slide than the one that is meant.
+ * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
+ * slides apart that were to be one, or it may change another slide than the one that is meant.
  */
 export type Why =
-  'cannot' | 'beyond' | 'looks' | 'lost' | 'unknown' | 'empty' | 'fewer' | 'apart' | 'other';
+  | 'cannot'
+  | 'beyond'
+  | 'looks'
+  | 'lost'
+  | 'unknown'
+  | 'empty'
+  | 'fewer'
+  | 'apart'
+  | 'together'
+  | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
   why: Why;
@@ -127,6 +140,8 @@ export interface TurnState {
   question?: boolean;
   /** So are changes that leave less than half of the slides, though nobody asked for fewer. */
   fewer?: { from: number; to: number };
+  /** Or that delete these slides, by number, though nobody asked for it. */
+  gone?: number[];
   /** And, in Auto-edit, a chart or a table with these figures, which are from nowhere. */
   unsure?: string[];
   /** In Ask first: a deck of its own, whose plan the person sees in the deck builder. */
@@ -218,11 +233,15 @@ const DONE =
 const ABOUT_FORM =
   /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|style|replace|rebuild|add|duplicate|delete|move|background|deck|undo|op)['"’”`]|\b(?:set|style|replace|rebuild|duplicate) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|style|replace|rebuild|duplicate|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
 const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.say);
-/** Words that ask for slides to go, or to be fewer. */
+/** Words that ask for something to go, or for fewer slides. */
 const GONE =
   /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)|\btake\b.{0,20}\b(?:out|away)\b/i;
 const FEWER =
   /精简|压缩|合并|浓缩|缩短|缩减|只留|只保留|简短|[成到为只剩共用][^，。]{0,3}[一二两三四五1-5]\s*页|condense|shorten|shorter|merge|combine|fewer|cut (?:it )?down|summar|\b(?:to|into|in|on|only|just) (?:a single|one|two|three|four|five|[1-5]) slides?\b/i;
+
+/** Words that want slides to become one. */
+const TOGETHER =
+  /(?:合并|合成|合到|并到|并成|并入|放[在到进])[^，。]{0,6}(?:一页|一张)|合并[^，。]{0,4}[第这][^，。]{0,16}页|\b(?:merge|combine|join)\b[^.]{0,30}\bslides?\b|\b(?:put|bring|fit)\b[^.]{0,40}\b(?:on|onto|into|in) (?:one|a single|the same) slide\b/i;
 
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
 const NAMED =
@@ -240,8 +259,9 @@ function selectionFor(read: DeckRead, words: string): Only | undefined {
   return { slideId: selectedSlides[0], shapeIds: selectedObjects };
 }
 
-/** As much of a text as goes along to say what it was. */
+/** As much of a text as goes along to say what it was, and of what was proposed. */
 const MOST_WAS = 200;
+const MOST_OFFERED = 6000;
 /** A change in a few words for the model, which reads them in later requests. */
 function noted(change: DeckChange, snapshot: PresentationSnapshot): string {
   const { slides } = snapshot;
@@ -335,6 +355,8 @@ export class DeckTurn {
   private selection?: Only;
   /** What the person left out of a proposal. */
   private leftOut: string[] = [];
+  /** What is proposed and not applied, as later requests know it. */
+  private offered?: string;
   private more?: string;
   /** What is still to be taken back, once Undo was pressed. */
   private back?: { steps: Applied['undo']; left: number };
@@ -472,10 +494,8 @@ export class DeckTurn {
         const { unknown } = take;
         if (unknown.length) this.note(() => pleaseCheck(unknown));
         const { changes: proposed } = take.resolved;
-        if (proposed.length && !take.problems.length) {
-          const proposal = { changes: proposed, before: this.read!.snapshot };
-          return this.set({ phase: 'waiting', question, proposal });
-        }
+        if (proposed.length && !take.problems.length)
+          return this.propose(take.answer, proposed, { question });
         if (DONE.test(take.answer.say))
           this.note(() =>
             t('这次只是回答，没有改动演示稿。', 'This is only an answer: the deck wasn’t changed.'),
@@ -565,6 +585,7 @@ export class DeckTurn {
     this.wanted = answer.read;
     const { automatic } = this.options;
     const shrunk = this.shrinks(changes);
+    const gone = this.unasked(changes);
     const { data } = this.fromNowhere(changes);
     const unsure = automatic && data.length ? data : undefined;
     this.tell(resolved, {
@@ -573,14 +594,28 @@ export class DeckTurn {
       asked: unsure,
     });
     if (!changes.length) return false;
-    if (automatic && !shrunk && !unsure) {
+    if (automatic && !shrunk && !gone.length && !unsure) {
       await this.carryOut(changes, signal);
       return false;
     }
-    const fewer = shrunk && { from: shrunk.from, to: shrunk.to };
-    const proposal = { changes, before: this.read!.snapshot };
-    this.set({ phase: 'waiting', fewer, unsure, proposal });
+    this.propose(answer, changes, {
+      fewer: shrunk && { from: shrunk.from, to: shrunk.to },
+      gone: gone.length ? gone : undefined,
+      unsure,
+    });
     return true;
+  }
+
+  /** Changes wait for the person, and why they do. */
+  private propose({ changes: given }: Answer, changes: DeckChange[], why: Partial<TurnState>) {
+    const { snapshot: before } = this.read!;
+    // “Yes, but in blue” is made of the same operations.
+    const operations = JSON.stringify(given);
+    this.offered =
+      operations.length > MOST_OFFERED
+        ? changes.map((one) => noted(one, before)).join('; ')
+        : operations;
+    this.set({ phase: 'waiting', ...why, proposal: { changes, before } });
   }
 
   /**
@@ -629,7 +664,7 @@ export class DeckTurn {
   private hasMore(changed: boolean): boolean {
     const { snapshot } = this.read!;
     const issues = changed ? this.seen() : [];
-    this.problems = issues.map((issue) => tellIssue(issue, snapshot).model);
+    this.problems = issues.map((issue) => told(issue, snapshot));
     this.open = new Set(issues.map(({ slideId }) => slideId));
     const repair = this.problems.length > 0 && this.repairs < MOST_REPAIRS;
     this.repairing = repair && !this.more;
@@ -673,7 +708,7 @@ export class DeckTurn {
       ...this.state.rounds.flatMap(({ changes, before }) =>
         changes.map((change) => noted(change, before)),
       ),
-      ...this.leftOut.map((one) => `left out by the person: ${one}`),
+      ...this.leftOut.map(leftOut),
     ];
     const { more: next, problems } = this;
     return done.length || next || problems.length || this.wanted.length
@@ -869,7 +904,6 @@ export class DeckTurn {
     const only = this.selection;
     const { snapshot } = this.read!;
     const number = (id: string) => snapshot.slides.findIndex((slide) => slide.id === id) + 1;
-    const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
     const next = afterChanges(snapshot, changes);
     // A copy is held against the slide it is from.
     const copies = changes.filter((one) => one.kind === 'copy' && one.patches);
@@ -892,7 +926,7 @@ export class DeckTurn {
       ...reviewDeck(start, next, [...edited(changes), ...onCopies]).map((issue): Problem => ({
         why: 'looks',
         about: `${issue.slideId}/${issue.shapeId}`,
-        text: `${onCopies.includes(issue.slideId) ? 'on the copy: ' : ''}${tellIssue(issue, next).model}`,
+        text: `${onCopies.includes(issue.slideId) ? 'on the copy: ' : ''}${told(issue, next)}`,
       })),
     ];
     const lost = this.lost(changes);
@@ -917,11 +951,20 @@ export class DeckTurn {
         why: 'fewer',
         text: `The ${shrunk.from} slides would become ${shrunk.to}, though nobody asked for fewer. Keep a slide for each message: ${shrunk.titles.slice(0, 20).join(', ')}.`,
       });
-    if (!question && !shrunk && gone.size && !this.mayGo.some && this.firstTime('gone'))
+    const gone = question || shrunk ? [] : this.unasked(changes);
+    if (gone.length && this.firstTime('gone'))
       problems.push({
         once: true,
         why: 'fewer',
-        text: `Nobody asked to delete slide ${[...gone].map(number).join(', ')}. Leave ${gone.size > 1 ? 'them' : 'it'} in the deck, unless the request means it.`,
+        text: `Nobody asked to delete slide ${gone.join(', ')}. Leave ${gone.length > 1 ? 'them' : 'it'} in the deck, unless the request means it. Something on a slide is taken away with the op remove.`,
+      });
+    const { length } = this.after(changes);
+    const apart = changes.length && length >= snapshot.slides.length;
+    if (!question && apart && TOGETHER.test(this.options.words) && this.firstTime('together'))
+      problems.push({
+        once: true,
+        why: 'together',
+        text: `The deck would still have ${length} slides, though some are to be put together. That is one rebuild: "slides" names all of them, and "as" holds the one slide that takes their place.`,
       });
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
@@ -953,24 +996,23 @@ export class DeckTurn {
     const read = this.read!;
     return !read.snapshot.slides.length || isBlank(read) || asksForDeck(this.meant);
   }
-  /** Whether slides may go, or even most of them. */
-  private get mayGo(): { some: boolean; most: boolean } {
-    const said = this.meant.replace(NAMED, '…');
-    const [fewer, gone] = [FEWER.test(said), GONE.test(said)];
-    return {
-      some: fewer || gone,
-      most: fewer || (gone && /…|页|幻灯片|\b(?:slides?|pages?)\b/i.test(said)),
-    };
+  /** Whether slides may go. */
+  private get mayGo(): boolean {
+    return asksToDropSlides(this.meant) || FEWER.test(this.meant.replace(NAMED, '…'));
+  }
+  /** The slides, by number, that would be deleted though nobody asked for it. */
+  private unasked(changes: DeckChange[]): number[] {
+    const gone = changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : []));
+    if (!gone.length || this.mayGo) return [];
+    return this.read!.snapshot.slides.flatMap(({ id, index }) =>
+      gone.includes(id) ? [index + 1] : [],
+    );
   }
 
-  /** What would become of the deck when less than half of it stayed, and nobody asked for that. */
-  private shrinks(
-    changes: DeckChange[],
-  ): { from: number; to: number; titles: string[] } | undefined {
-    const { slides } = this.read!.snapshot;
+  /** How many slides there would be, and which ones would go or become fewer. */
+  private after(changes: DeckChange[]): { length: number; gone: Set<string> } {
     const gone = new Set<string>();
-    const { length: from } = slides;
-    let to = from;
+    let to = this.read!.snapshot.slides.length;
     for (const one of changes) {
       if (one.kind === 'add') to += one.made.slides.length;
       if (one.kind === 'copy') to++;
@@ -985,21 +1027,40 @@ export class DeckTurn {
       to += made - slideIds.length;
       if (made < slideIds.length) slideIds.forEach((id) => gone.add(id));
     }
-    if (!gone.size || from - to < 4 || to >= from / 2 || this.mayGo.most) return undefined;
+    return { length: to, gone };
+  }
+  /** What would become of the deck when less than half of it stayed, and nobody asked for that. */
+  private shrinks(
+    changes: DeckChange[],
+  ): { from: number; to: number; titles: string[] } | undefined {
+    const { slides } = this.read!.snapshot;
+    const { length: from } = slides;
+    const { length: to, gone } = this.after(changes);
+    if (!gone.size || from - to < 4 || to >= from / 2 || this.mayGo) return undefined;
     const titles = slides.filter(({ id }) => gone.has(id)).map(({ title }) => `“${title}”`);
     return { from, to, titles };
   }
 
-  /** Figures that would be gone from the deck. A slide that is asked to go takes its own with it. */
+  /** Figures that would be gone from the deck. What is asked to go takes its own with it. */
   private lost(changes: DeckChange[]): string[] {
     const { snapshot } = this.read!;
+    const emptied = GONE.test(this.options.words)
+      ? changes.flatMap((one) =>
+          one.kind === 'edit' && one.patch.text === '' ? [objectOf(one.patch)] : [],
+        )
+      : [];
     const gone = new Set(changes.flatMap((one) => (one.kind === 'delete' ? one.slideIds : [])));
     const replaced = new Set(
       changes.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])),
     );
     const without = (deck: PresentationSnapshot, ids: Set<string>) => ({
       ...deck,
-      slides: deck.slides.filter(({ id }) => !ids.has(id)),
+      slides: deck.slides
+        .filter(({ id }) => !ids.has(id))
+        .map((slide) => ({
+          ...slide,
+          shapes: slide.shapes.filter(({ id }) => !emptied.includes(`${slide.id}/${id}`)),
+        })),
     });
     const written = changes.flatMap((one) =>
       one.kind === 'add' || one.kind === 'rebuild' ? [wordsOf(one.made)] : [],
@@ -1118,12 +1179,21 @@ export class DeckTurn {
   private async carryOut(changes: DeckChange[], signal: AbortSignal) {
     for (const one of changes) if (one.kind === 'undo') return this.takeBack(one);
     const before = this.read!;
+    const { access, editor } = this.options;
     this.set({ phase: 'changing', change: undefined });
-    const applied = await this.options.editor.apply(before, changes, {
+    const applied = await editor.apply(before, changes, {
       signal,
       progress: (_kind, change) => this.set({ phase: 'changing', change }),
     });
-    this.read = { ...applied.read, known: this.options.editor.known };
+    this.read = { ...applied.read, known: editor.known };
+    const whole = applied.failed === undefined && !applied.stopped;
+    if (this.repairing && whole && this.seen().length > this.state.issues.length) {
+      // It was to put something right, and there is more to see now: better as it was.
+      await editor.undo(applied.undo);
+      this.read = { ...(await readDeck(access)), known: editor.known };
+      this.repairs = MOST_REPAIRS;
+      return;
+    }
     // Only what was done is shown, and told to the model when it goes on.
     const done = changes.filter(({ id }) => !applied.skipped.includes(id));
     const { snapshot: was } = before;
@@ -1171,6 +1241,17 @@ export class DeckTurn {
     made.forEach((id) => this.made.add(id));
   }
 
+  /** Notes which changes of a proposal aren't ticked. */
+  leave(left: string[]) {
+    const { proposal } = this.state;
+    if (proposal) this.set({ proposal: { ...proposal, left } });
+  }
+  /** Those that are. */
+  get chosen(): string[] {
+    const { changes = [], left } = this.state.proposal ?? {};
+    return changes.map(({ id }) => id).filter((id) => !left?.includes(id));
+  }
+
   /** Applies what the person chose of a proposal, and goes on with what is left. */
   async apply(ids: string[], signal: AbortSignal): Promise<void> {
     const { proposal } = this.state;
@@ -1187,7 +1268,7 @@ export class DeckTurn {
       await this.carryOut(chosen, signal);
     } finally {
       // When nothing could be done, the proposal stays there to be applied again.
-      if (this.state.rounds.length > length) this.set(NO_PROPOSAL);
+      if (this.state.rounds.length > length) this.settled();
     }
     if (this.hasMore(true)) await this.goOn(signal);
     else this.set({ phase: 'done' });
@@ -1220,9 +1301,22 @@ export class DeckTurn {
     this.options.automatic = true;
   }
 
-  /** Lets a proposal go. */
+  /** Nothing waits for the person any more. */
+  private settled(next?: Partial<TurnState>) {
+    this.offered = undefined;
+    this.set({
+      proposal: undefined,
+      fewer: undefined,
+      gone: undefined,
+      unsure: undefined,
+      ...next,
+    });
+  }
+  /** Lets a proposal go. A later request may come back to it. */
   discard() {
-    this.set({ ...NO_PROPOSAL, phase: 'done', discarded: true });
+    const { offered } = this;
+    this.settled({ phase: 'done', discarded: true });
+    this.offered = offered;
   }
 
   /** Takes back all that this request changed. */
@@ -1238,28 +1332,34 @@ export class DeckTurn {
       back.steps.shift();
     }
     // What was still proposed was about the deck with those changes.
-    this.set({ ...NO_PROPOSAL, phase: 'done', undone: { left: back.left } });
+    this.settled({ phase: 'done', undone: { left: back.left } });
   }
 
   /** This request as later ones know it. */
   past(): PastTurn {
-    const { say, rounds, undone, builder } = this.state;
+    const { say, rounds, undone, builder, phase } = this.state;
     return {
       words: this.options.words,
       say,
       done: [
         ...rounds.flatMap(({ changes, before }) => changes.map((change) => noted(change, before))),
+        ...this.leftOut.map(leftOut),
         ...(builder ? [`a deck of ${builder.pages} slides went to the deck builder`] : []),
       ],
+      ...(this.offered && { proposed: this.offered }),
       ...(!undone && { slides: [...this.edited, ...this.made, ...this.copies] }),
       ...(this.more && !undone && { left: this.more }),
+      ...(phase !== 'done' && phase !== 'waiting' && { stopped: true }),
       ...(undone && { undone: true }),
     };
   }
 }
 
-/** Nothing waits for the person any more. */
-const NO_PROPOSAL = { proposal: undefined, fewer: undefined, unsure: undefined };
+const leftOut = (change: string) => `left out by the person: ${change}`;
+/** What is seen on a slide, for the model, and what helps. */
+const told = (issue: Issue, deck: PresentationSnapshot) =>
+  tellIssue(issue, deck).model +
+  (issue.kind === 'overlap' ? '; the op arrange works out places that don’t overlap' : '');
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
   `These figures are in none of the slides, files and messages: ${figures.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`;

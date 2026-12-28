@@ -89,6 +89,35 @@ export function asksOnly(text: string): boolean {
   return isQuestion(text) || (CHECK.test(said) && !CHANGE.test(said.replace(NOT_YET, '')));
 }
 
+// An answer to “Change it like this?”, without its spaces, signs and courtesies.
+const COURTESY =
+  /谢谢你?|多谢|麻烦你?|请|\b(?:please|thanks?(?: you)?|then|just|and)\b|[\s,，、。.!！~～]|[吧啊哦呀啦嘛]/gi;
+const AGREES = new RegExp(
+  `^(?:${[
+    '[是对好行]的?|嗯|要|可以的?|没问题|同意|确[定认]|继续|这样',
+    '(?:就|都|全部|要|按|照|这个|这样|你说的|那)*(?:改|做|来|应用|执行|采用)(?:了|它们?|这些|全部|改动)*',
+    'yes|yep|yeah|sure|okay|ok|fine|great|good|perfect|goahead|goon|continue|do(?:it|that|them|so)',
+    'apply(?:it|that|them|these|all|everything|the|changes)*|make(?:the|these|those)changes|changeit',
+    "(?:looks?|sounds?|that[’']?s)(?:good|great|fine|right|okay|ok)",
+  ].join('|')})+$`,
+  'i',
+);
+const DECLINES = new RegExp(
+  `^(?:${[
+    '先?[不别](?:用|要|行|必|需要|改|动|应用|同意)*了?|算了|取消|放弃|(?:保持|维持|还是)原样',
+    'nope|nah|notnow|nevermind|no|forgetit|(?:cancel|skip|discard)(?:it|that|them|all|the|changes)*',
+    "don[’']?t(?:do|apply|change)?(?:it|that|them|anything)?",
+    '(?:leave|keep)(?:it|that|them)(?:asitis|astheyare|alone)?',
+  ].join('|')})+$`,
+  'i',
+);
+/** Whether words only agree to what was proposed, or only turn it down. Both say nothing else. */
+export function agreement(text: string): 'yes' | 'no' | undefined {
+  if (text.length > 40) return undefined;
+  const said = text.replace(COURTESY, '');
+  return AGREES.test(said) ? 'yes' : DECLINES.test(said) ? 'no' : undefined;
+}
+
 // “做一份季度汇报”, “A deck about our cafés”, but not “Make this deck shorter”.
 const OWN_DECK = new RegExp(
   [
@@ -148,6 +177,42 @@ const WORDS =
   /写|文案|措辞|语气|内容|结论|精简|缩短|简短|短一|长一|删|去掉|加上|加一|补充|总结|概括|改成[“"「]|替换|改名|叫|译|清楚|重点|重做|重新|优化|改进|好看|美|图表|表格|流程|\b(?:writ\w+|rewrit\w+|word\w*|short\w*|tight\w*|long\w*|translat\w*|content|summar\w*|conclusion|say\w*|delete|remove|add|replace|rename|call|clear\w*|point|improve|better|redesign|chart|table|process|into)\b/i;
 /** Whether a request is about looks and nothing else: the words are to stay as they are. */
 export const asksForLooks = (text: string): boolean => LOOKS.test(text) && !WORDS.test(text);
+// What is to go stands after the verb, or before it: 删掉第 3 页, 把第 3 页删掉. Its last word says
+// what it is: 第 3 页的图片 is a picture. In English that is the first one: the title on slide 3.
+const DROP_ZH =
+  /删除?掉?|去掉|去除|移除|拿掉|撤掉|砍掉|不要|不需要|清除|清理掉?|剔除|替换掉?|代替|换掉/;
+const DROP_EN =
+  /\b(?:delete|remove|drop|discard|get rid of|leave out|cut(?: out)?|take out|replace)\b\s*(.*)|\btake\s+(.+?)\s+(?:out|away)\b/i;
+const SLIDE_EN = new RegExp(
+  '^(?:(?:the|this|that|these|those|all|any|both|my|our|every|last|first|second|third|next|' +
+    'previous|empty|blank|extra|duplicated?|redundant|unnecessary|old|new|other|two|three|four|' +
+    "five|\\d+|of)\\s+)*(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|numbers?|notes?|footers?|" +
+    'headers?|backgrounds?|texts?|layouts?)\\b)',
+  'i',
+);
+/** Whether a request wants slides gone, and not only something that is on one. */
+export function asksToDropSlides(text: string): boolean {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  return said.split(/[，。；！？,;.!?\n]+/).some((clause) => {
+    const zh = DROP_ZH.exec(clause);
+    if (zh) {
+      const after = clause.slice(zh.index + zh[0].length).replace(/[\s吧了掉呀啊]+$/, '');
+      const before = clause
+        .slice(0, zh.index)
+        .replace(/(?:都|全部?|也|再|给|请|直接|先|一起|\s)+$/, '');
+      const what = (after || before).replace(/^\s*(?:请|帮我|把|将|\s)+/, '');
+      return /^$|(?:页面?|幻灯片|PPT)$|(?:它们?|这个|那个|这些|那些|重复|多余|没用)的?$/i.test(
+        what,
+      );
+    }
+    const en = DROP_EN.exec(clause);
+    if (!en) return false;
+    const what = (en[1] ?? en[2]).trim();
+    return (
+      SLIDE_EN.test(what) || /^(?:it|them|this|that|these|those|(?:the )?duplicates?)?$/i.test(what)
+    );
+  });
+}
 /** Whether a request speaks of titles. */
 export const asksForTitle = (text: string): boolean =>
   /标题|题目|\b(?:titles?|headings?|headlines?)\b/i.test(text);

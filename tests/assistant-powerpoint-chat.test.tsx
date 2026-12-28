@@ -103,6 +103,72 @@ describe('a change in Ask first', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('is applied by a yes in words, as it is ticked', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快'), title(2, '挑战')] });
+    const { apply, textOf, user } = renderPpt();
+    say('标题短一点');
+    const proposal = await screen.findByRole('group', { name: '准备这样改' });
+    expect(box()).toHaveAttribute('placeholder', '回复“好”就应用，也可以说要改哪里');
+    await user.click(within(proposal).getAllByRole('checkbox')[1]);
+    say('好的，就这样改');
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+    await idle();
+    expect(await textOf(2)).toBe('增长与挑战');
+    expect(apply).toHaveBeenCalledTimes(1);
+    // The model isn't asked again, and the answer is the same one, below both messages.
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(answers()).toHaveLength(1);
+    expect(screen.getByText('好的，就这样改')).toBeInTheDocument();
+    expect(box()).toHaveValue('');
+    expect(box()).not.toHaveAttribute('placeholder', '回复“好”就应用，也可以说要改哪里');
+  });
+
+  it('is let go by a no in words', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    const { apply } = renderPpt();
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    say('算了，不改了');
+    expect(await within(latest()).findByText('没有应用这些改动。')).toBeInTheDocument();
+    expect(screen.getByText('算了，不改了')).toBeInTheDocument();
+    expect(reply).toHaveBeenCalledTimes(1);
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('is known to the model when something is to be different, and gives way to the new one', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '标题以增长开头。', changes: [title(1, '增长更快')] });
+    const { textOf, user } = renderPpt();
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    say('好，不过要说增长');
+    await screen.findByText('标题以增长开头。');
+    await idle();
+    const [, , before] = asked(1);
+    expect(before.content).toContain('[Proposed, not applied: [{"op":"set","slide":1');
+    expect(before.content).toContain('响应更快');
+    expect(before.content).not.toContain('No changes were made');
+    // Only the new changes wait.
+    expect(screen.getAllByRole('group', { name: '准备这样改' })).toHaveLength(1);
+    expect(within(answers()[0]).getByText('没有应用这些改动。')).toBeInTheDocument();
+    await user.click(button('应用 1 项改动')!);
+    await waitFor(async () => expect(await textOf(1)).toBe('增长更快'));
+  });
+
+  it('still waits after a question about it', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '因为第 1 页讲的是响应速度。', changes: [] });
+    const { textOf, user } = renderPpt();
+    say('标题短一点');
+    await screen.findByRole('group', { name: '准备这样改' });
+    say('为什么这样改？');
+    await screen.findByText('因为第 1 页讲的是响应速度。');
+    await idle();
+    const [first] = answers();
+    await user.click(within(first).getByRole('button', { name: '应用 1 项改动' }));
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+  });
+
   it('can be the last one that asks', async () => {
     answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
     answer({ say: '又短了一点。', changes: [title(1, '更快')] });
@@ -200,6 +266,23 @@ describe('Auto-edit', () => {
     await user.click(button('应用 1 项改动')!);
     await waitFor(async () => expect((await access.read('all')).slides).toHaveLength(1));
     expect(within(latest()).queryByText(/会只剩/)).toBeNull();
+  });
+
+  it('asks first when a slide would go that nobody asked to delete', async () => {
+    const all = { say: '副标题删掉了。', changes: [{ op: 'delete', slides: [1] }] };
+    [all, all].forEach(answer);
+    const { access } = renderPpt({ auto: true });
+    say('第 1 页的副标题删掉');
+    const proposal = await screen.findByRole('group', { name: '要这样改吗？' });
+    expect(
+      within(proposal).getByText(
+        '这样会删掉第 1 页，而你没有这样要求，所以还没有改。确定要删就点“应用”。',
+      ),
+    ).toBeInTheDocument();
+    expect((await access.read('all')).slides).toHaveLength(3);
+    say('不用');
+    expect(await within(latest()).findByText('没有应用这些改动。')).toBeInTheDocument();
+    expect(within(latest()).queryByText(/这样会删掉/)).toBeNull();
   });
 
   it('makes the changes without a click, and takes them back with one', async () => {

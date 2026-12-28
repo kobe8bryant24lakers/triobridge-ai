@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agreement,
   chooseTask,
   asksForDeck,
   asksForLooks,
   asksOnly,
+  asksToDropSlides,
   isQuestion,
   redesignCount,
   slideCount,
@@ -215,6 +217,90 @@ describe('asksOnly', () => {
     ['Review slide 3 and fix the typos', false],
     ['Summarize this deck on one slide', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('agreement', () => {
+  it.each([
+    ['好', 'yes'],
+    ['好的', 'yes'],
+    ['好的，就这样改吧。', 'yes'],
+    ['可以', 'yes'],
+    ['嗯，改吧', 'yes'],
+    ['应用', 'yes'],
+    ['全部应用', 'yes'],
+    ['请应用这些改动，谢谢！', 'yes'],
+    ['没问题，按这个来', 'yes'],
+    ['确定要改', 'yes'],
+    ['改', 'yes'],
+    ['继续', 'yes'],
+    ['Yes', 'yes'],
+    ['yes, please!', 'yes'],
+    ['OK, go ahead', 'yes'],
+    ['Apply them all', 'yes'],
+    ['Looks good, do it', 'yes'],
+    ['不用了', 'no'],
+    ['算了，不改了', 'no'],
+    ['先不改', 'no'],
+    ['取消', 'no'],
+    ['No', 'no'],
+    ['no, thanks', 'no'],
+    ['Never mind', 'no'],
+    ['Leave it as it is', 'no'],
+    // More is wanted, or something else.
+    ['好的，标题再改成蓝色', undefined],
+    ['可以换成图表吗？', undefined],
+    ['好看一点', undefined],
+    ['谢谢', undefined],
+    ['行距大一点', undefined],
+    ['应用第一项', undefined],
+    ['只应用第 2 页', undefined],
+    ['不要蓝色', undefined],
+    ['不对，还是分开吧', undefined],
+    ['Yes, but in blue', undefined],
+    ['Apply the first one', undefined],
+    ['No, make it red', undefined],
+    ['OK?', undefined],
+    ['', undefined],
+  ])('%s → %s', (text, expected) => expect(agreement(text)).toBe(expected));
+});
+
+describe('asksToDropSlides', () => {
+  it.each([
+    ['删掉第 3 页', true],
+    ['把最后一页删掉', true],
+    ['把第 2 页和第 5 页都删了吧', true],
+    ['第 3 页太空了，删掉吧', true],
+    ['不要第 4 页', true],
+    ['删掉刚加的那页', true],
+    ['把没有内容的页去掉', true],
+    ['去掉多余的幻灯片', true],
+    ['用一页新的替换第 3 页', true],
+    ['把它删掉', true],
+    ['Delete slide 4', true],
+    ['Drop slides 2-4', true],
+    ['Remove the last slide', true],
+    ['Delete the slide you just added', true],
+    ['Get rid of the empty slides', true],
+    ['Delete it', true],
+    ['Replace slide 3 with a chart', true],
+    // It is about something on a slide.
+    ['第 1 页的副标题删掉', false],
+    ['删掉第 2 页的图片', false],
+    ['删除第 3 页最后一句话', false],
+    ['去掉标题里的句号', false],
+    ['把 logo 去掉', false],
+    ['第 3 页不要蓝色', false],
+    ['删掉重复的内容', false],
+    ['Delete the subtitle on slide 1', false],
+    ['Remove the picture from this slide', false],
+    ['Drop the last sentence on slide 3', false],
+    ['Delete the slide titles', false],
+    ['Remove the slide’s background', false],
+    ['Replace the title on slide 3', false],
+    // Nothing is to go.
+    ['优化第 3 页', false],
+    ['Improve this deck', false],
+  ])('%s → %s', (text, expected) => expect(asksToDropSlides(text)).toBe(expected));
 });
 
 describe('asksForLooks', () => {

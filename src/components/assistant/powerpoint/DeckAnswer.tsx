@@ -115,18 +115,16 @@ function Line({
 function ProposalList({
   state,
   busy,
+  onLeave,
   onApply,
   onDiscard,
   onAlways,
 }: {
   state: TurnState;
   busy: boolean;
-  onApply: (ids: string[]) => void;
-  onDiscard: () => void;
-  onAlways: () => void;
-}) {
+} & Required<Pick<DeckAnswerProps, 'onLeave' | 'onApply' | 'onDiscard' | 'onAlways'>>) {
   const id = useId();
-  const { question, fewer, unsure } = state;
+  const { question, fewer, gone, unsure } = state;
   const figures = unsure?.slice(0, 5).join(t('、', ', '));
   // Why it asks, where it otherwise wouldn't.
   const why = question
@@ -139,21 +137,24 @@ function ProposalList({
           `这样改后，${fewer.from} 页会只剩 ${fewer.to} 页，所以还没有改。确定要改就点“应用”。`,
           `This would leave ${fewer.to} of ${fewer.from} slides, so nothing was changed yet. Apply it if you want that.`,
         )
-      : figures &&
-        t(
-          `图表或表格里的 ${figures} 在演示稿、资料和对话里都找不到，所以还没有改。核对后再点“应用”。`,
-          `${figures} in the chart or table ${unsure!.length > 1 ? 'are' : 'is'} in none of the slides, files and messages, so nothing was changed yet. Check before you apply it.`,
-        );
-  const { changes, before } = state.proposal!;
+      : gone
+        ? t(
+            `这样会删掉第 ${gone.join('、')} 页，而你没有这样要求，所以还没有改。确定要删就点“应用”。`,
+            `This would delete slide${gone.length > 1 ? 's' : ''} ${gone.join(', ')}, which you didn’t ask for, so nothing was changed yet. Apply it if you want that.`,
+          )
+        : figures &&
+          t(
+            `图表或表格里的 ${figures} 在演示稿、资料和对话里都找不到，所以还没有改。核对后再点“应用”。`,
+            `${figures} in the chart or table ${unsure!.length > 1 ? 'are' : 'is'} in none of the slides, files and messages, so nothing was changed yet. Check before you apply it.`,
+          );
+  const { changes, before, left = [] } = state.proposal!;
   const lines = changeLines(changes, before);
-  const [left, setLeft] = useState<ReadonlySet<string>>(new Set());
-  const chosen = lines.filter(({ ids }) => !left.has(ids[0]));
-  const toggle = (key: string) =>
-    setLeft((now) => {
-      const next = new Set(now);
-      if (!next.delete(key)) next.add(key);
-      return next;
-    });
+  const ticked = ({ ids }: ChangeLine) => !left.includes(ids[0]);
+  const chosen = lines.filter(ticked);
+  const toggle = (line: ChangeLine) =>
+    onLeave(
+      ticked(line) ? [...left, ...line.ids] : left.filter((change) => !line.ids.includes(change)),
+    );
   return (
     <div role="group" aria-labelledby={`${id}-title`} className="deck-answer__proposal">
       <h3 id={`${id}-title`}>
@@ -170,9 +171,9 @@ function ProposalList({
               <label className="checkbox-label">
                 <input
                   type="checkbox"
-                  checked={!left.has(line.ids[0])}
+                  checked={ticked(line)}
                   disabled={busy}
-                  onChange={() => toggle(line.ids[0])}
+                  onChange={() => toggle(line)}
                 />
                 {line.text}
               </label>
@@ -181,11 +182,7 @@ function ProposalList({
         ))}
       </ul>
       <div className="deck-answer__actions">
-        <Button
-          variant="primary"
-          disabled={busy || !chosen.length}
-          onClick={() => onApply(chosen.flatMap(({ ids }) => ids))}
-        >
+        <Button variant="primary" disabled={busy || !chosen.length} onClick={onApply}>
           {t(
             `应用 ${chosen.length} 项改动`,
             chosen.length === 1 ? 'Apply 1 change' : `Apply ${chosen.length} changes`,
@@ -196,7 +193,7 @@ function ProposalList({
             disabled={busy || !chosen.length}
             onClick={() => {
               onAlways();
-              onApply(chosen.flatMap(({ ids }) => ids));
+              onApply();
             }}
           >
             {t('应用，以后不再问', 'Apply, and don’t ask again')}
@@ -218,7 +215,9 @@ export interface DeckAnswerProps {
   /** This turn is under way. */
   waiting?: WaitingInfo;
   failure?: FailureNoteProps;
-  onApply?: (ids: string[]) => void;
+  /** Says which of the proposed changes aren't ticked, and applies the others. */
+  onLeave?: (ids: string[]) => void;
+  onApply?: () => void;
   onDiscard?: () => void;
   /** Switches to Auto-edit for the changes to come. */
   onAlways?: () => void;
@@ -234,6 +233,7 @@ export function DeckAnswer({
   busy,
   waiting,
   failure,
+  onLeave,
   onApply,
   onDiscard,
   onAlways,
@@ -297,10 +297,11 @@ export function DeckAnswer({
           ))}
         </ul>
       )}
-      {proposal && !waiting && onApply && onDiscard && onAlways && (
+      {proposal && !waiting && onLeave && onApply && onDiscard && onAlways && (
         <ProposalList
           state={state}
           busy={busy}
+          onLeave={onLeave}
           onApply={onApply}
           onDiscard={onDiscard}
           onAlways={onAlways}

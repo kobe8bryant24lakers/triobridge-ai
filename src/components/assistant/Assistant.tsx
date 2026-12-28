@@ -10,7 +10,13 @@ import {
 } from '../../core/editing-conversation';
 import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../core/conversation';
 import { checkFigures } from '../../core/figures';
-import { TRANSLATION_LANGUAGES, chooseTask, slideCount, targetLanguage } from '../../core/intent';
+import {
+  TRANSLATION_LANGUAGES,
+  agreement,
+  chooseTask,
+  slideCount,
+  targetLanguage,
+} from '../../core/intent';
 import { markupOf, mergeMarkup } from '../../core/markup';
 import { complete, ModelError } from '../../core/model-client';
 import { customFormatSuffix } from '../../core/model-presets';
@@ -457,16 +463,20 @@ export function Assistant({
       : actionId;
   const action = actions.find((choice) => choice.id === actionChoice) ?? actions[0];
   const pinnedTask = tasks.find((item) => item.id === action.id);
+  /** PowerPoint's assistant has changes ready, and a yes in words applies them too. */
+  const proposed = live?.card?.kind === 'assist' && Boolean(chat.states[live.id]?.proposal);
   const placeholder =
     busy === 'generating'
       ? t('可以先输入下一条要求', 'You can type your next request')
-      : action.id === 'refine'
-        ? refineExample(live?.card?.kind ?? task?.output)
-        : action.id === 'followup'
-          ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
-          : action.id === 'auto' && (liveWritten || (host === 'powerpoint' && conversation))
-            ? nextPlaceholder(host)
-            : taskPlaceholder(action.id, host);
+      : proposed && action.id === 'auto'
+        ? t('回复“好”就应用，也可以说要改哪里', 'Reply “yes” to apply, or say what to change')
+        : action.id === 'refine'
+          ? refineExample(live?.card?.kind ?? task?.output)
+          : action.id === 'followup'
+            ? t('继续提问，例如：举个例子', 'Ask a follow-up question')
+            : action.id === 'auto' && (liveWritten || (host === 'powerpoint' && conversation))
+              ? nextPlaceholder(host)
+              : taskPlaceholder(action.id, host);
   const pasteTooLong = pasted.length > MAX_SOURCE_LENGTH;
   // Auto, Refine and Follow up need words; a pinned task runs without them unless it needs them.
   const canSend =
@@ -1564,10 +1574,21 @@ export function Assistant({
   async function startAssist(words: string, typed: boolean) {
     if (!words || (typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
     const paste = pasted.trim() ? pasted : '';
+    const id = ++ids.current;
+    const agreed = proposed && !paste && agreement(words);
+    if (live && agreed) {
+      setLive({
+        ...live,
+        messages: [...live.messages, { id, kind: 'refine', text: words, tag: () => '' }],
+      });
+      if (typed) setText('');
+      if (agreed === 'yes') await applyProposal(live.id);
+      else chat.turn(live.id)?.discard();
+      return;
+    }
     const context = paste
       ? { ...files, materials: [...files.materials, pastedSource(paste)] }
       : files;
-    const id = ++ids.current;
     freezeLive();
     clearResult();
     const turn = chat.open(id, {
@@ -1611,6 +1632,7 @@ export function Assistant({
     setFilesError('');
     if (!turn) return;
     await ppt.runtime.run(t('处理要求', 'Working on it'), (signal) => turn.run(signal), true);
+    chat.replaced(id);
     planDeck(id);
   }
 
@@ -1635,13 +1657,14 @@ export function Assistant({
     );
   }
 
-  async function applyProposal(id: number, changes: string[]) {
+  /** Applies the changes that are ticked. */
+  async function applyProposal(id: number) {
     const turn = chat.turn(id);
     if (!turn) return;
     await ppt.runtime.run(
       t('应用改动', 'Applying'),
       // 重试 after it failed halfway goes on from what is done.
-      (signal) => (turn.state.proposal ? turn.apply(changes, signal) : turn.run(signal)),
+      (signal) => (turn.state.proposal ? turn.apply(turn.chosen, signal) : turn.run(signal)),
       true,
     );
   }
@@ -2225,7 +2248,8 @@ export function Assistant({
         failure={
           now && ppt.state.error ? stuck(ppt.state.error.failure, ppt.state.error.retry) : undefined
         }
-        onApply={(ids) => void applyProposal(id, ids)}
+        onLeave={(ids) => chat.turn(id)?.leave(ids)}
+        onApply={() => void applyProposal(id)}
         onDiscard={() => chat.turn(id)?.discard()}
         onAlways={() => {
           setEditMode('auto');
