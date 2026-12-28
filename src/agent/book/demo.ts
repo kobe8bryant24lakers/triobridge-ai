@@ -5,15 +5,20 @@ const fixed = () =>
 
 /**
  * What the browser demo's model answers, without a model: a fixed change of the sample workbook
- * for a request, and an answer for a question.
+ * for a request, and an answer for a question. The workbook stays in the language it was opened
+ * in, so its names are those that the model was shown.
  */
-export function demoBookAnswer(words: string, complex = false): string {
+export function demoBookAnswer(words: string, shown = ''): string {
+  const has = (...names: string[]) => names.some((name) => shown.includes(name));
+  const complex = has('区域运营演示', 'Regional Operations Demo');
+  const english = has('Sales Summary', 'Regional Operations Demo');
+  const named = (zh: string, en: string) => (english ? en : zh);
   const question =
     /[?？]|吗|什么|哪|为什么|怎么|检查|分析|\b(?:what|why|how|which|where|who|check|analy\w*)\b/i.test(
       words,
     );
   if (complex) {
-    const sheet = t('区域运营演示', 'Regional Operations Demo');
+    const sheet = named('区域运营演示', 'Regional Operations Demo');
     if (question)
       return JSON.stringify({
         think: t(
@@ -27,7 +32,6 @@ export function demoBookAnswer(words: string, complex = false): string {
           ) + fixed(),
         changes: [],
       });
-    const [region, revenue] = [t('区域', 'Region'), t('收入', 'Revenue')];
     const to = t('按区域汇总', 'By region');
     return JSON.stringify({
       think: t(
@@ -40,12 +44,15 @@ export function demoBookAnswer(words: string, complex = false): string {
           `I summed up the revenue by region on a new sheet, “${to}”, with a column chart beside it. The table is as it was.`,
         ) + fixed(),
       changes: [
-        { op: 'summarize', from: sheet, by: region, show: `sum ${revenue}`, to },
+        {
+          ...{ op: 'summarize', from: sheet, by: named('区域', 'Region') },
+          ...{ show: `sum ${named('收入', 'Revenue')}`, to },
+        },
         { op: 'chart', type: 'column', data: to, title: t('各区域收入', 'Revenue by region') },
       ],
     });
   }
-  const sheet = t('销售汇总', 'Sales Summary');
+  const sheet = named('销售汇总', 'Sales Summary');
   const own = /\s/.test(sheet) ? `'${sheet}'` : sheet;
   if (question)
     return JSON.stringify({
@@ -74,7 +81,7 @@ export function demoBookAnswer(words: string, complex = false): string {
     changes: [
       { op: 'column', table: sheet, name: total, formula: '=SUM(B2:D2)' },
       {
-        ...{ op: 'chart', type: 'column', data: sheet, labels: t('月份', 'Month') },
+        ...{ op: 'chart', type: 'column', data: sheet, labels: named('月份', 'Month') },
         ...{ values: [total], title: t('各月合计', 'Total by month') },
       },
     ],

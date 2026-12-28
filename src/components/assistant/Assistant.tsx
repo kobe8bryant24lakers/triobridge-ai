@@ -1626,15 +1626,18 @@ export function Assistant({
     clearResult();
     const common = { words, automatic: editMode === 'auto', context };
     const asking =
-      (demo: () => string): BookRequest & DeckRequest =>
-      (messages, signal, purpose) =>
-        ppt.runtime.request(messages, signal, demo(), purpose ?? 'presentation-deck');
+      (demo: (shown: string) => string): BookRequest & DeckRequest =>
+      (messages, signal, purpose) => {
+        const { content } = messages[messages.length - 1];
+        const shown = typeof content === 'string' ? content : JSON.stringify(content);
+        return ppt.runtime.request(messages, signal, demo(shown), purpose ?? 'presentation-deck');
+      };
     const turn =
       host === 'excel'
         ? bookChat.open(id, {
             ...common,
             onlySelected,
-            request: asking(() => demoBookAnswer(words, demoScenario === 'complex')),
+            request: asking((shown) => demoBookAnswer(words, shown)),
           })
         : deckChat.open(id, {
             ...common,

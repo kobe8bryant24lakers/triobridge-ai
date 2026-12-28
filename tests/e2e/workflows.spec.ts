@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
-  chooseAction,
+  askFormula,
   chooseService,
   openAdvanced,
   openPage,
@@ -66,21 +66,17 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
 }) => {
   await page.goto('/?demo-host=excel');
   await send(page, '哪个区域增长最快？');
-  await expect(page.getByRole('region', { name: '回答', exact: true })).toContainText(
-    '华东季度合计 468',
-  );
-  // Typing after an answer asks a follow-up; 写公式 makes it a new request.
-  await chooseAction(page, '写公式');
-  await send(page, '计算 B2:B4 合计');
+  const answer = page.getByRole('region', { name: '回答', exact: true });
+  await expect(answer).toContainText('华东的季度合计最高：468');
+  // Typing goes on with the conversation; 写公式 has a card of its own.
+  await askFormula(page, '计算 B2:B4 合计');
   const formula = page.getByRole('region', { name: '公式', exact: true });
   await expect(formula.locator('.formula-text')).toHaveText('=SUM(B2:B4)');
   await formula.getByRole('button', { name: '写入 销售汇总!B6' }).click();
   await expect(formula.getByText('已写入 销售汇总!B6', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   // The earlier answer stays open in the thread.
-  await expect(page.getByRole('group', { name: '回答', exact: true })).toContainText(
-    '华东季度合计 468',
-  );
+  await expect(answer).toContainText('华东的季度合计最高：468');
 });
 
 test('a stopped request and a model HTTP error both stay recoverable', async ({ page }) => {
