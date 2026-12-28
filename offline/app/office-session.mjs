@@ -104,6 +104,7 @@ async function clearLeftBehind() {
   }
 }
 const isSlideId = (one) => typeof one === 'string' && /^\d{1,12}$/.test(one);
+const isColor = (value) => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 const TEXTS = 20;
 /** Whether a text box is what the window makes: nothing else reaches PowerPoint. */
 function isNewText({ slideId, box } = {}) {
@@ -119,12 +120,17 @@ function isNewText({ slideId, box } = {}) {
     !/[\u0000-\u0008\u000a-\u000c\u000e-\u001f]/.test(text) &&
     ['left', 'top', 'width', 'height'].every((key) => within(box[key], 10_000)) &&
     within(fontSize, 400) &&
-    /^#[0-9a-f]{6}$/i.test(fontColor) &&
+    isColor(fontColor) &&
     (fontName === undefined || (typeof fontName === 'string' && fontName.length <= 80)) &&
     (bold === undefined || typeof bold === 'boolean') &&
     ['Left', 'Center', 'Right'].includes(alignment)
   );
 }
+/** What can be behind a slide: one or two colors, or nothing of its own. */
+const isBackground = (fill) =>
+  fill === null ||
+  (fill?.kind === 'solid' && isColor(fill.color)) ||
+  (fill?.kind === 'gradient' && isColor(fill.from) && isColor(fill.to));
 // What a helper says when every change it was given is for words edited since.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 
@@ -133,6 +139,12 @@ export function createOfficeSession(
   root,
   { run = runOffice, saveDeck, openDeck, importDirectory } = {},
 ) {
+  // PowerPoint can open its own temporary directory without an interactive macOS file grant.
+  const importRoot = () =>
+    importDirectory ??
+    (process.platform === 'darwin'
+      ? join(homedir(), 'Library/Containers/com.microsoft.Powerpoint/Data/tmp')
+      : tmpdir());
   const targets = new Map();
   const kept = new Map();
   // Slides that were put back, by the ID they had: the one they have now.
@@ -319,6 +331,11 @@ export function createOfficeSession(
         const from = presentations.find((one) => one.id === data.documentId);
         if (!from || !Array.isArray(ids) || !ids.length || !ids.every(isSlideId))
           throw Error('要删除的页面无效。');
+        // What was made here needn't come back.
+        if (data.keep === false) {
+          await office('remove', { guard: from.guard, ids });
+          return;
+        }
         await clearLeftBehind();
         const folder = await mkdtemp(join(tmpdir(), KEPT));
         try {
@@ -350,15 +367,29 @@ export function createOfficeSession(
         if (!entry) throw Error('这些页面已经放回，或留底已经清除。可以用 PowerPoint 的撤销。');
         const { guard, folder, slides } = entry;
         const own = new Set(slides.map(({ id }) => id));
-        const { ids } = await office('restore', {
-          guard,
-          folder,
-          slides: slides.map((slide) => ({
+        const again = [];
+        for (const { file: copy, like, ...slide } of slides) {
+          const after = slide.after.map((id) => (own.has(id) ? id : latest(id)));
+          let file;
+          if (copy) {
+            // On a Mac each slide is a presentation of its own, which PowerPoint opens.
+            temp ??= await mkdtemp(join(importRoot(), 'triobridge-deck-'));
+            file = join(temp, `TrioBridge-${randomUUID()}.pptm`);
+            await copyFile(join(folder, copy), file);
+          }
+          again.push({
             ...slide,
-            after: slide.after.map((id) => (own.has(id) ? id : latest(id))),
-          })),
-        });
-        for (const [old, id] of Object.entries(ids)) renamed.set(old, id);
+            after,
+            ...(file && { file }),
+            ...(like && { like: latest(like) }),
+          });
+        }
+        const { ids } = await office('restore', { guard, folder, slides: again });
+        for (const [old, id] of Object.entries(ids)) {
+          renamed.set(old, id);
+          // It may be the one it had, or had before that: no name leads away from it any more.
+          renamed.delete(id);
+        }
         kept.delete(data.token);
         await rm(folder, { recursive: true, force: true });
         return { ids };
@@ -528,6 +559,15 @@ export function createOfficeSession(
       ) {
         if (action === 'append' && (!Number.isSafeInteger(data.count) || data.count < 1))
           throw Error('待插入页数无效。');
+        // What each slide has behind it: PowerPoint may drop that.
+        const { backgrounds } = data;
+        if (
+          backgrounds !== undefined &&
+          (!Array.isArray(backgrounds) ||
+            backgrounds.length !== data.count ||
+            !backgrounds.every(isBackground))
+        )
+          throw Error('新页的背景无效。');
         const anchor =
           action === 'append' ? (entry.target.afterSlideId ?? data.afterSlideId) : undefined;
         if (
@@ -542,14 +582,10 @@ export function createOfficeSession(
         const bytes = Buffer.from(data.base64, 'base64');
         if (bytes.length < 22 || bytes.readUInt32LE(0) !== 0x04034b50)
           throw Error('演示稿格式无效。');
-        // PowerPoint can open its own temporary directory without an interactive macOS file grant.
         const macImport = action === 'append' && process.platform === 'darwin';
-        const importRoot =
-          importDirectory ??
-          (macImport
-            ? join(homedir(), 'Library/Containers/com.microsoft.Powerpoint/Data/tmp')
-            : tmpdir());
-        temp = await mkdtemp(join(importRoot, 'triobridge-deck-'));
+        temp = await mkdtemp(
+          join(macImport ? importRoot() : (importDirectory ?? tmpdir()), 'triobridge-deck-'),
+        );
         const file = join(temp, macImport ? 'TrioBridge-' + randomUUID() + '.pptx' : 'deck.pptx');
         await writeFile(file, bytes, { mode: 0o600 });
         if (action === 'create') {
@@ -575,6 +611,7 @@ export function createOfficeSession(
           guard: entry.guard,
           target: entry.target,
           count: data.count,
+          ...(backgrounds && { backgrounds }),
           ...(anchor !== undefined && { afterSlideId: anchor }),
         });
         targets.delete(data.token);

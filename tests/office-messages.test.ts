@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TASKS, buildMessages } from '../src/core/tasks';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { FIXED_SLIDE } from '../src/offline/office';
 import { officeUiMessages } from '../src/office/ui-messages';
 import { assertSnapshotUnchanged } from '../src/presentation/editing';
 import type { PresentationSnapshot } from '../src/presentation/types';
@@ -203,11 +204,33 @@ const SLIDES = [
   },
 ];
 
+// What a window says of a slide that Undo couldn't bring back. The page goes on with the others.
+// On Windows the pane inside PowerPoint works the same way, so it is no way out there.
+const FIXED = [
+  {
+    files: ['offline/mac/office-mac.js'],
+    zh: '这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。',
+    en: 'This window can’t bring this slide’s background or master back as it is, so the slide wasn’t deleted or copied. Use the pane inside PowerPoint, or do it in PowerPoint yourself.',
+  },
+  {
+    files: ['offline/windows/Office.cs'],
+    zh: '没法原样恢复这一页的背景，所以没有删除它。请直接在 PowerPoint 中操作。',
+    en: 'This slide’s background can’t be brought back as it is, so the slide wasn’t deleted. Do it in PowerPoint yourself.',
+  },
+];
+
 describe("PowerPoint's Apply refusals", () => {
-  it.each(SLIDES)('$zh is thrown on every platform, with its English', ({ files, zh, en }) => {
+  it.each([...SLIDES, ...FIXED])('$zh is thrown on every platform, with its English', (one) => {
+    const { files, zh, en } = one;
     for (const file of files) expect(source(file), file).toContain(zh);
     expect(officeUiMessages[zh]).toBe(en);
     expect(zh + en).not.toMatch(/选区|selection/i);
+  });
+
+  it('a slide that has to stay is known by what the window says of it', () => {
+    for (const { zh } of FIXED) expect(zh).toMatch(FIXED_SLIDE);
+    for (const text of Object.keys(officeUiMessages).filter((one) => FIXED_SLIDE.test(one)))
+      expect(FIXED.map(({ zh }) => zh)).toContain(text);
   });
 
   it('a changed slide gives the same refusal in the task pane, in both languages', () => {

@@ -532,6 +532,51 @@ function withClipboard(work) {
     }
   }
 }
+// What a slide is designed with: the objects of its master, and the fonts and colors of its theme.
+// PowerPoint has no name or number for a design here.
+function pptDesign(slide) {
+  const { shapes, theme } = { shapes: slide.slideMaster.shapes, theme: slide.slideMaster.theme };
+  return JSON.stringify([
+    shapes.name(),
+    optional(() => shapes.leftPosition(), null),
+    optional(() => shapes.top(), null),
+    optional(() => theme.themeFontScheme.majorThemeFonts.name(), null),
+    optional(() => theme.themeFontScheme.minorThemeFonts.name(), null),
+    optional(() => theme.themeColorScheme.themeColors.RGB(), null),
+  ]);
+}
+// A pasted slide gets the first design of a presentation. Whether this one has another.
+const pptOtherDesign = (doc, slide) => pptDesign(slide) !== pptDesign(doc);
+const SLIDE_LOOKS =
+  '这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。';
+// Copies a slide to the end, and gives it what PowerPoint leaves out: its own background, whether it
+// shows the drawings of its master, and its layout when that belongs to another design (measured in
+// 16.115). Backgrounds can only be set again when they are of one or two colors.
+function pptPasteSlide(app, dest, expected, clipboard, slide, { layoutOf, exact = true } = {}) {
+  const background = pptBackground(slide),
+    drawings = optional(() => slide.displayMasterShapes(), true);
+  if (exact && background.kind === 'other') fail(SLIDE_LOOKS);
+  clipboard.check();
+  app.copyObject(slide);
+  clipboard.mine();
+  const id = pptPaste(app, dest, expected),
+    made = dest.slides[expected.length];
+  try {
+    // As a reference: PowerPoint doesn't understand the layout itself here.
+    if (layoutOf) made.customLayout = layoutOf.customLayout;
+    if (/^(solid|gradient)$/.test(background.kind)) {
+      pptSetBackground(app, made, background);
+      if (exact) same(background, pptBackground(made), SLIDE_LOOKS);
+    }
+    if (drawings === false) made.displayMasterShapes = false;
+  } catch (e) {
+    if (exact) {
+      app.delete(made);
+      throw e;
+    }
+  }
+  return id;
+}
 // PowerPoint pastes entire slides at the end. Says which ID the new one has.
 function pptPaste(app, dest, expected) {
   app.pasteObject(dest);
@@ -569,29 +614,21 @@ function pastePowerPointSlides(app, q) {
   // Bind the original document before opening the temporary source presentation.
   const dest = app.presentations.byName(now.guard[0]),
     ids = () => pptSlideIds(dest);
-  const path = $(q.file).stringByResolvingSymlinksInPath.js,
-    name = $(q.file).lastPathComponent.js;
   const added = [];
-  let source,
-    changed = false;
+  let changed = false;
   withClipboard((clipboard) => {
     try {
-      app.open(Path(q.file));
-      const opened = app.presentations.byName(name);
-      if ($(String(opened.fullName())).stringByResolvingSymlinksInPath.js !== path)
-        fail('无法确认生成页的来源。');
-      source = opened;
-      if (source.slides.length !== q.count) fail('导入页数与预览不一致。');
-      for (let i = 0; i < q.count; i++) {
-        same(now.guard, documentKey(dest));
-        const expected = before.concat(added);
-        same(expected, ids());
-        clipboard.check();
-        app.copyObject(source.slides[i]);
-        clipboard.mine();
-        changed = true;
-        added.push(pptPaste(app, dest, expected));
-      }
+      pptOpened(app, q.file, q.count, (source) => {
+        for (let i = 0; i < q.count; i++) {
+          same(now.guard, documentKey(dest));
+          const expected = before.concat(added);
+          same(expected, ids());
+          changed = true;
+          added.push(
+            pptPasteSlide(app, dest, expected, clipboard, source.slides[i], { exact: false }),
+          );
+        }
+      });
       const wanted = before.slice(0, position).concat(added, before.slice(position));
       pptOrder(dest, now.guard[0], wanted);
       same(wanted, ids());
@@ -609,10 +646,25 @@ function pastePowerPointSlides(app, q) {
         }
       }
       throw e;
-    } finally {
-      if (source) optional(() => app.close(source, { saving: 'no' }), null);
     }
   });
+}
+// A presentation of ours, opened from its file for `work` and closed again without saving.
+function pptOpened(app, file, count, work) {
+  const path = $(file).stringByResolvingSymlinksInPath.js,
+    name = $(file).lastPathComponent.js;
+  let source;
+  try {
+    app.open(Path(file));
+    const opened = app.presentations.byName(name);
+    if ($(String(opened.fullName())).stringByResolvingSymlinksInPath.js !== path)
+      fail('无法确认生成页的来源。');
+    source = opened;
+    if (source.slides.length !== count) fail('导入页数与预览不一致。');
+    work(source);
+  } finally {
+    if (source) optional(() => app.close(source, { saving: 'no' }), null);
+  }
 }
 // An exact copy of a slide, pasted at the end as new slides are, then moved after the slide q.after,
 // or to the front without one.
@@ -621,11 +673,10 @@ function pptCopy(app, q) {
     order = pptSlideIds(dest),
     at = q.after === null ? 0 : order.indexOf(q.after) + 1;
   if (!order.includes(q.id) || (q.after !== null && !at)) fail(SLIDE_DELETED);
+  const slide = dest.slides[order.indexOf(q.id)],
+    layoutOf = pptOtherDesign(dest, slide) ? slide : undefined;
   withClipboard((clipboard) => {
-    clipboard.check();
-    app.copyObject(dest.slides[order.indexOf(q.id)]);
-    clipboard.mine();
-    const made = pptPaste(app, dest, order);
+    const made = pptPasteSlide(app, dest, order, clipboard, slide, { layoutOf });
     try {
       pptOrder(dest, q.guard[0], order.slice(0, at).concat(made, order.slice(at)));
     } catch (e) {
@@ -636,8 +687,8 @@ function pptCopy(app, q) {
     }
   });
 }
-// A copied slide is on the clipboard as a package too, which can be pasted later on. PowerPoint's
-// other types are pictures, or handles that stop working. Says which type it has.
+// A copied slide is on the clipboard as a package too, a presentation of its own that can be opened
+// later on. PowerPoint's other types are pictures, or handles that stop working.
 function pptKeepCopy(board, path) {
   const items = board.pasteboardItems;
   for (let i = 0; i < items.count; i++) {
@@ -649,27 +700,56 @@ function pptKeepCopy(board, path) {
       if (!data || data.isNil() || Number(data.length) < 100) continue;
       const start = data.subdataWithRange($.NSMakeRange(0, 4)).base64EncodedStringWithOptions(0).js;
       // A ZIP package begins with PK\x03\x04.
-      if (start === 'UEsDBA==' && data.writeToFileAtomically(path, true)) return type.js;
+      if (start === 'UEsDBA==' && data.writeToFileAtomically(path, true)) return;
     }
   }
   fail(NO_COPY);
 }
 const NO_COPY = 'PowerPoint 没有交出可以留底的页面，没有删除。';
+// Which slides those that go get their layouts from when they come back, by their IDs. A pasted
+// slide has the first design. The layouts of another can only be had from a slide that stays, and
+// PowerPoint doesn't tell those of a template apart. A design goes with the last slide that has it.
+function pptLikes(doc, order, going) {
+  const at = (id) => doc.slides[order.indexOf(id)],
+    first = pptDesign(doc),
+    known = {},
+    design = (id) => (known[id] = known[id] || pptDesign(at(id))),
+    stay = order.filter((id) => !going.includes(id));
+  return going.map((id) => {
+    const same = (one) => design(one) === design(id),
+      kind = String(at(id).layout());
+    if (pptBackground(at(id)).kind === 'other') fail(SLIDE_LOOKS);
+    if (design(id) === first && (!stay.length || stay.some(same))) return undefined;
+    const like =
+      design(id) !== first &&
+      kind !== 'slide layout custom' &&
+      stay.find((one) => String(at(one).layout()) === kind && same(one));
+    return like || fail(SLIDE_LOOKS);
+  });
+}
+// A copy of each slide in a folder, and what it takes to put it back.
+function pptKeep(app, doc, order, ids, folder) {
+  const like = pptLikes(doc, order, ids);
+  return withClipboard((clipboard) =>
+    ids.map((id, i) => {
+      clipboard.check();
+      app.copyObject(doc.slides[order.indexOf(id)]);
+      clipboard.mine();
+      // It says of itself that it may hold macros, and opens as nothing else.
+      const file = i + '.pptm';
+      pptKeepCopy(clipboard.board, folder + '/' + file);
+      return Object.assign({ id, file }, like[i] && { like: like[i] });
+    }),
+  );
+}
 // Takes slides out. First a copy of each is kept, so that Undo can bring it back: without one,
-// nothing is deleted.
+// nothing is deleted. Those that were made here needn't come back, and there is no folder.
 function pptRemove(app, q) {
   const dest = pptNamed(app, q.guard),
     order = pptSlideIds(dest);
   if (q.ids.some((id) => !order.includes(id))) fail(SLIDE_DELETED);
   const ids = order.filter((id) => q.ids.includes(id)),
-    kept = withClipboard((clipboard) =>
-      ids.map((id, i) => {
-        clipboard.check();
-        app.copyObject(dest.slides[order.indexOf(id)]);
-        clipboard.mine();
-        return { id, type: pptKeepCopy(clipboard.board, q.folder + '/' + i + '.pptx') };
-      }),
-    ),
+    kept = q.folder && pptKeep(app, dest, order, ids, q.folder),
     rest = order.slice();
   same(order, pptSlideIds(dest));
   for (const id of ids.slice().reverse()) {
@@ -678,30 +758,35 @@ function pptRemove(app, q) {
     rest.splice(index, 1);
     same(rest, pptSlideIds(dest), '没有删除全部页面。请在 PowerPoint 中撤销后再试。');
   }
-  return { order, kept };
+  return kept ? { order, kept } : null;
 }
-// Puts them back, each after the nearest slide before it that is still there. Says which IDs
-// they have now.
+// Puts them back, each after the nearest slide before it that is still there: all of them or none,
+// so that it can be tried again. Says which IDs they have now. PowerPoint pastes no package that
+// somebody else puts on the clipboard, so each is opened from its file and copied from there.
 function pptRestore(app, q) {
   const dest = pptNamed(app, q.guard),
     ids = {};
-  withClipboard((clipboard) =>
-    q.slides.forEach(({ id, type, after }, i) => {
-      const order = pptSlideIds(dest),
-        anchor = after.map((one) => ids[one] || one).find((one) => order.includes(one)),
-        data = $.NSData.dataWithContentsOfFile(q.folder + '/' + i + '.pptx'),
-        item = $.NSPasteboardItem.alloc.init;
-      if (!data || data.isNil() || !item.setDataForType(data, type))
-        fail('无法读取留底的页面。可以用 PowerPoint 的撤销。');
-      clipboard.check();
-      clipboard.board.clearContents;
-      clipboard.board.writeObjects($.NSArray.arrayWithObject(item));
-      clipboard.mine();
-      ids[id] = pptPaste(app, dest, order);
-      order.splice(anchor ? order.indexOf(anchor) + 1 : 0, 0, ids[id]);
-      pptOrder(dest, q.guard[0], order);
-    }),
-  );
+  try {
+    withClipboard((clipboard) =>
+      q.slides.forEach(({ id, file, after, like }) => {
+        same(q.guard, documentKey(dest));
+        const order = pptSlideIds(dest),
+          anchor = after.map((one) => ids[one] || one).find((one) => order.includes(one)),
+          layoutOf = like && dest.slides[order.indexOf(ids[like] || like)];
+        pptOpened(app, file, 1, (source) => {
+          ids[id] = pptPasteSlide(app, dest, order, clipboard, source.slides[0], { layoutOf });
+        });
+        order.splice(anchor ? order.indexOf(anchor) + 1 : 0, 0, ids[id]);
+        pptOrder(dest, q.guard[0], order);
+      }),
+    );
+  } catch (e) {
+    for (const made of Object.values(ids)) {
+      const index = pptSlideIds(dest).indexOf(made);
+      if (index >= 0) app.delete(dest.slides[index]);
+    }
+    throw e;
+  }
   return { ids };
 }
 // The colour of a text: what its runs say, since the whole range counts its last paragraph mark,
@@ -1063,7 +1148,12 @@ function pptWriteTexts(app, q) {
     const slide = doc.slides[order.indexOf(slideId)],
       count = slide.shapes.length,
       { name, left, top, width, height, ...look } = box;
-    slide.textBoxes.push(app.TextBox({ leftPosition: left, top, width, height }));
+    // Added to the slide's list, as other apps have it, it is a “Parameter error” (16.115).
+    app.make({
+      new: 'textBox',
+      at: slide,
+      withProperties: { leftPosition: left, top, width, height },
+    });
     if (slide.shapes.length !== count + 1) fail('PowerPoint 没有加上文字，请直接在页面上插入文本框。');
     const shape = slide.shapes[count],
       frame = shape.textFrame;

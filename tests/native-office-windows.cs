@@ -13,6 +13,8 @@ public class TestSlide
     public int SlideID { get; set; }
     public string Text { get; set; }
     public int FollowMasterBackground { get; set; }
+    // PowerPoint shows the drawings of the master, unless a slide hides them.
+    public int DisplayMasterShapes = -1;
     public TestBackground Background = new TestBackground();
     public int SlideIndex { get { return Owner.Items.IndexOf(this) + 1; } }
     public TestSlides Owner { get; set; }
@@ -23,7 +25,13 @@ public class TestSlide
     public TestNotesPage NotesPage;
     public TestColorScheme ThemeColorScheme;
     public TestDesign Design;
-    public TestLayout CustomLayout;
+    TestLayout layout;
+    // A layout brings the design that it belongs to.
+    public TestLayout CustomLayout
+    {
+        get { return layout; }
+        set { layout = value; if (value != null && value.Design != null) Design = value.Design; }
+    }
     public object Shapes { get { if (Objects != null) return Objects; if (ThemeShapes == null) throw new Exception("Insertion must not read slide objects."); return ThemeShapes; } }
     public void Delete() { Owner.Items.Remove(this); }
     public TestSlide Duplicate() { return Owner.Copy(this); }
@@ -60,11 +68,11 @@ public class TestNotesBox
     public TestNotesBox TextFrame { get { if (Text == null) throw new Exception("No text frame."); return this; } }
     public TestNotesBox TextRange { get { return this; } }
 }
-public class TestLayout { public int Index; }
+public class TestLayout { public int Index; public TestDesign Design; }
 public class TestMaster { public TestLayout[] Layouts; public TestLayouts CustomLayouts { get { return new TestLayouts { Items = Layouts }; } } }
 public class TestLayouts { public TestLayout[] Items; public TestLayout this[int index] { get { return Items[index - 1]; } } }
-public class TestDesign { public int Index; public TestMaster SlideMaster; }
-public class TestDesigns { public TestDesign[] Items; public TestDesign this[int index] { get { return Items[index - 1]; } } }
+public class TestDesign { public int Index, Preserved; public string Name; public TestMaster SlideMaster; }
+public class TestDesigns : IEnumerable { public TestDesign[] Items; public IEnumerator GetEnumerator() { return Items.GetEnumerator(); } }
 public class TestColor
 {
     public bool Locked;
@@ -160,6 +168,8 @@ public class TestSlides : IEnumerable
     public readonly List<TestSlide> Items = new List<TestSlide>();
     public int ImportCalls;
     public int ImportIndex;
+    // Whether slides from a file bring along what is behind them.
+    public bool KeepsBackgrounds;
     public int Count { get { return Items.Count; } }
     public TestSlide this[int index] { get { return Items[index - 1]; } }
     public IEnumerator GetEnumerator() { return Items.GetEnumerator(); }
@@ -170,12 +180,13 @@ public class TestSlides : IEnumerable
         if (file != "generated.pptx") throw new Exception("Unexpected input file.");
         ImportCalls++;
         ImportIndex = index;
-        Items.Insert(index,new TestSlide {SlideID=900,Owner=this});
-        Items.Insert(index+1,new TestSlide {SlideID=901,Owner=this});
+        // PowerPoint gives them what this presentation has behind its slides.
+        Items.Insert(index,new TestSlide {SlideID=900,Owner=this,FollowMasterBackground=-1});
+        Items.Insert(index+1,new TestSlide {SlideID=901,Owner=this,FollowMasterBackground=-1});
         return 2;
     }
-    // Copies of the presentation by file, and slides from them: PowerPoint gives one a new ID and
-    // the design of the slide it goes after.
+    // Copies of the presentation by file, and slides from them: PowerPoint gives one a new ID, the
+    // design of the slide it goes after, and what that has behind it.
     public readonly Dictionary<string, TestSlide[]> Files = new Dictionary<string, TestSlide[]>();
     public int LastId = 500;
     public int InsertFromFile(string file, int index, int first, int last)
@@ -185,6 +196,8 @@ public class TestSlides : IEnumerable
         {
             TestSlide from = Files[file][n - 1], beside = Items.Count == 0 ? from : Items[Math.Max(0, index - 1)];
             Items.Insert(index + n - first, new TestSlide { SlideID = ++LastId, Owner = this, Text = from.Text,
+                                                            FollowMasterBackground = KeepsBackgrounds ? from.FollowMasterBackground : -1,
+                                                            Background = KeepsBackgrounds ? from.Background : new TestBackground(),
                                                             Design = beside.Design, CustomLayout = beside.CustomLayout });
         }
         return last - first + 1;
@@ -1085,17 +1098,17 @@ internal class WindowsOfficeTests
     {
         Func<TestApplication> deck = () => {
             var made = App();
-            var layouts = new[] { new TestLayout { Index = 1 }, new TestLayout { Index = 2 } };
-            var designs = new[] { 1, 2 }.Select(index => new TestDesign {
-                Index = index, SlideMaster = new TestMaster { Layouts = layouts } }).ToArray();
+            var designs = new[] { 1, 2 }.Select(index => new TestDesign { Index = index, Name = "Design " + index }).ToArray();
+            foreach (var design in designs)
+                design.SlideMaster = new TestMaster { Layouts = new[] { 1, 2 }.Select(index => new TestLayout { Index = index, Design = design }).ToArray() };
             made.ActivePresentation.Designs = new TestDesigns { Items = designs };
             made.ActivePresentation.Slides.Add(258);
             made.ActivePresentation.Slides.Add(259);
             foreach (TestSlide slide in made.ActivePresentation.Slides.Items)
             {
                 slide.Text = "Slide " + slide.SlideID;
-                slide.Design = designs[slide.SlideID == 257 ? 1 : 0];
-                slide.CustomLayout = layouts[slide.SlideID == 257 ? 1 : 0];
+                int which = slide.SlideID == 257 ? 1 : 0;
+                slide.CustomLayout = designs[which].SlideMaster.Layouts[which];
             }
             return made;
         };
@@ -1151,7 +1164,90 @@ internal class WindowsOfficeTests
         }
         finally { Directory.Delete(folder, true); }
         Console.WriteLine("Windows PowerPoint removal: 6 scenarios passed.");
+        BehindScenarios(deck, order);
         CopyScenarios(deck, order);
+    }
+    // What slides have behind them comes back with them, or they stay.
+    static void BehindScenarios(Func<TestApplication> deck, Func<TestApplication, string> order)
+    {
+        var guard = Json.DeserializeObject("{\"name\":\"Synthetic.pptx\",\"window\":\"Synthetic.pptx\"}");
+        string folder = Path.Combine(Path.GetTempPath(), "triobridge-test-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            Func<TestApplication, string, string, object, Dictionary<string, object>> call = (a, op, key, value) =>
+                (Dictionary<string, object>)Json.DeserializeObject(Json.Serialize(Call(a, op, new Dictionary<string, object> {
+                    { "guard", guard }, { "folder", folder }, { key, value } })));
+            var app = deck();
+            var slides = app.ActivePresentation.Slides.Items;
+            slides[0].FollowMasterBackground = -1;
+            slides[1].Background.Fill.ForeColor.RGB = 0x2D2618;
+            slides[1].DisplayMasterShapes = 0;
+            slides[2].Background.Fill.TwoColorGradient(2, 1);
+            slides[2].Background.Fill.ForeColor.RGB = 0x2D2618;
+            slides[2].Background.Fill.BackColor.RGB = 0xA84724;
+            var kept = ((object[])call(app, "remove", "ids", new object[] { "256", "257", "258" })["kept"])
+                           .Cast<Dictionary<string, object>>().ToArray();
+            // The last slide of a design takes that with it, unless it is told to stay until the slide is back.
+            Func<string> held = () => string.Join(" ", app.ActivePresentation.Designs.Items.Select(one => one.Preserved));
+            Check(held() == "0 -1", "A design that would go has to stay, and no other: " + held());
+            for (int i = 0; i < kept.Length; i++)
+                kept[i]["after"] = kept.Take(i).Select(one => one["id"]).Reverse().ToArray();
+            call(app, "restore", "slides", kept);
+            Check(order(app) == "256 257 258 259", "The slides must be back: " + order(app));
+            Check(slides[1].Design.Name == "Design 2" && held() == "0 0", "In its own design, which is as it was: " + held());
+            Check(slides[0].FollowMasterBackground == -1 && slides[0].DisplayMasterShapes == -1, "A slide like its master stays so.");
+            Check(slides[1].FollowMasterBackground == 0 && slides[1].Background.Fill.ForeColor.RGB == 0x2D2618
+                  && slides[1].DisplayMasterShapes == 0, "A slide must have its color again, and its master's drawings hidden.");
+            Check(slides[2].Background.Fill.Type == 3 && slides[2].Background.Fill.BackColor.RGB == 0xA84724, "And its gradient.");
+
+            // A picture can't be put back here, so nothing goes.
+            slides[3].Background.Fill.Type = 6;
+            string error = null;
+            try { call(app, "remove", "ids", new object[] { slides[0].SlideID.ToString(), "259" }); }
+            catch (InvalidOperationException e) { error = e.Message; }
+            Check(error != null && error == "没法原样恢复这一页的背景，所以没有删除它。请直接在 PowerPoint 中操作。" && slides.Count == 4, "That must be said: " + error);
+
+            Check(order(app) == "256 257 258 259", "And what was tried is gone: " + order(app));
+            // It does go where PowerPoint brings the picture along by itself.
+            app.ActivePresentation.Slides.KeepsBackgrounds = true;
+            kept = ((object[])call(app, "remove", "ids", new object[] { "259" })["kept"]).Cast<Dictionary<string, object>>().ToArray();
+            Check(order(app) == "256 257 258", "The slide must be gone: " + order(app));
+            kept[0]["after"] = new object[] { slides[2].SlideID.ToString() };
+            var back = call(app, "restore", "slides", kept);
+            Check(order(app) == "256 257 258 259" && slides[3].Background.Fill.Type == 6, "And come back with its picture.");
+            app.ActivePresentation.Slides.KeepsBackgrounds = false;
+            // But for a slide that was made here and needn't come back.
+            Call(app, "remove", new Dictionary<string, object> { { "guard", guard }, { "ids", new object[] { slides[3].SlideID.ToString() } } });
+            Check(order(app) == "256 257 258", "That one goes, whatever it looks like.");
+
+            // All of them come back or none, so that it can be tried again.
+            kept = ((object[])call(app, "remove", "ids", new object[] { slides[0].SlideID.ToString(), slides[1].SlideID.ToString() })["kept"])
+                       .Cast<Dictionary<string, object>>().ToArray();
+            kept[0]["after"] = new object[0]; kept[1]["after"] = new object[] { kept[0]["id"] };
+            object number = kept[1]["number"];
+            kept[1]["number"] = 99;
+            error = null;
+            try { call(app, "restore", "slides", kept); }
+            catch (Exception e) { error = e.Message; }
+            Check(error != null && order(app) == "258", "What came back before an error must go again: " + order(app));
+            kept[1]["number"] = number;
+            call(app, "restore", "slides", kept);
+            Check(order(app) == "256 257 258", "It must work the next time: " + order(app));
+        }
+        finally { Directory.Delete(folder, true); }
+
+        // New slides get what their file says, unless PowerPoint left them their own.
+        var target = App();
+        var prepared = Prepare(target);
+        Call(target, "append", new Dictionary<string, object> {
+            { "guard", prepared["guard"] }, { "target", prepared["target"] }, { "file", "generated.pptx" }, { "count", 2 },
+            { "backgrounds", Json.DeserializeObject("[{\"kind\":\"gradient\",\"from\":\"#18262D\",\"to\":\"#2447A8\"},null]") } });
+        var made = target.ActivePresentation.Slides.Items;
+        Check(made[2].Background.Fill.Type == 3 && made[2].Background.Fill.ForeColor.RGB == 0x2D2618
+              && made[2].Background.Fill.BackColor.RGB == 0xA84724, "A new slide must have its own background.");
+        Check(made[3].FollowMasterBackground == -1, "One without is like its master.");
+        Console.WriteLine("Windows PowerPoint backgrounds of slides: 11 scenarios passed.");
     }
     static void CopyScenarios(Func<TestApplication> deck, Func<TestApplication, string> order)
     {

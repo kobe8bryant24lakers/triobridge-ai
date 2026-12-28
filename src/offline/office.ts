@@ -4,8 +4,9 @@ import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { inBreaksOf, nothingTaken, outcome, shapeOf } from '../presentation/apply-check';
+import { forWindow } from '../presentation/package-background';
 import { bytes64 } from '../presentation/package-xml';
-import { validateEdit } from '../presentation/editing';
+import { FixedSlideError, validateEdit } from '../presentation/editing';
 import type {
   LeftChange,
   PresentationInsertTarget,
@@ -40,6 +41,9 @@ interface Target {
   warning?: string;
 }
 
+/** What the helpers say of a slide that Undo couldn't bring back as it is. */
+export const FIXED_SLIDE = /没法原样恢复这一页/;
+
 // How the helpers send an empty cell: macOS joins its value and formula as text ('', or the
 // formula after "公式" when the value is missing), and Windows serializes Value2 and Formula as
 // JSON (null and ""). Anything else is a cell a formula would overwrite.
@@ -65,7 +69,11 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const insertTokens = new WeakMap<PresentationInsertTarget, BoundPlace>();
   async function call<T>(action: string, data?: unknown): Promise<T> {
     const result = await native.office(action, data);
-    if (!result.ok) throw new Error(result.message || 'Office 未完成操作，请检查当前文档。');
+    if (!result.ok) {
+      const { message = '' } = result;
+      if (FIXED_SLIDE.test(message)) throw new FixedSlideError(message);
+      throw new Error(message || 'Office 未完成操作，请检查当前文档。');
+    }
     return result.value as T;
   }
   async function release(token: string) {
@@ -242,11 +250,14 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             insertTokens.set(result.target, result);
             return result.target;
           },
-          async insert(base64, count, target, afterSlideId) {
+          async insert(file, count, target, afterSlideId) {
+            // Here PowerPoint drops what the slides have behind them.
+            const { base64, backgrounds } = forWindow(file);
             await call('append', {
               token: insertTokens.get(target)?.token,
               base64,
               count,
+              backgrounds,
               ...(afterSlideId !== undefined && { afterSlideId }),
             });
           },
@@ -276,6 +287,10 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             });
             return async () =>
               (await call<{ ids: Record<string, string> }>('restore', { token })).ids;
+          },
+          async discard(ids, read) {
+            const { documentId } = slideTokens.get(read) ?? {};
+            await call('remove', { documentId, ids, keep: false });
           },
           async create(base64) {
             await call('create', { base64 });

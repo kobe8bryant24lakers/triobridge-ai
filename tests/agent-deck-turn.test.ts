@@ -1,9 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChatMessage } from '../src/core/types';
 import { ModelError } from '../src/core/model-client';
 import { createDeckEditor } from '../src/agent/deck/apply';
 import { DeckTurn, type TurnState } from '../src/agent/deck/turn';
 import type { PastTurn } from '../src/agent/deck/prompt';
+import { setUiLanguage } from '../src/i18n';
+import { FixedSlideError } from '../src/presentation/editing';
 import { deckOf, shape, title } from './helpers/deck';
 import { fakeDeck, type FakeDeck } from './helpers/deck-access';
 
@@ -11,6 +13,8 @@ vi.mock('../src/presentation/render', async (original) => ({
   ...(await original<typeof import('../src/presentation/render')>()),
   renderDeck: async () => 'base64',
 }));
+
+afterEach(() => setUiLanguage('zh-CN'));
 
 const slides = () => [
   [title('One'), shape('3', { text: 'Revenue rose 12%' })],
@@ -1085,6 +1089,49 @@ describe('when something goes wrong halfway', () => {
     expect(deck.now.slideIds).toEqual(['s1', 's2', 'new-1', 's3']);
     expect(turn.state.omitted.map((note) => note())).toEqual([
       '第 2 页在读取后改过，所以原页保留，新页在它后面。',
+    ]);
+  });
+
+  it('says which slides had to stay in this window, and what to do about them', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    deck.remove = async () => {
+      throw new FixedSlideError(
+        '这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。',
+      );
+    };
+    const { turn, signal } = halfway(
+      deck,
+      [
+        {
+          say: 'Done.',
+          changes: [
+            { op: 'rebuild', slides: [1], as: [{ ...next, notes: 'Revenue rose 12%' }] },
+            { op: 'delete', slide: 3 },
+          ],
+        },
+      ],
+      false,
+    );
+    await turn.run(signal);
+    await turn.apply(
+      turn.state.proposal!.changes.map(({ id }) => id),
+      signal,
+    );
+    expect(deck.now.slideIds).toEqual(['s1', 'new-1', 's2', 's3']);
+    // What wasn't done isn't shown as done.
+    expect(turn.state.rounds.map(({ changes }) => changes.map(({ kind }) => kind))).toEqual([
+      ['rebuild'],
+    ]);
+    const notes = () =>
+      turn.state.omitted.map((note) => note()).filter((one) => /窗口|window/.test(one));
+    expect(notes()).toEqual([
+      '第 1 页的原页还在，新页在它后面。这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。',
+      '第 3 页：这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。',
+    ]);
+    setUiLanguage('en');
+    expect(notes()).toEqual([
+      'Slide 1 is still there, before the new one. This window can’t bring this slide’s background or master back as it is, so the slide wasn’t deleted or copied. Use the pane inside PowerPoint, or do it in PowerPoint yourself.',
+      'Slide 3: This window can’t bring this slide’s background or master back as it is, so the slide wasn’t deleted or copied. Use the pane inside PowerPoint, or do it in PowerPoint yourself.',
     ]);
   });
 });

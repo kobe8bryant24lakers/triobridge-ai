@@ -1,7 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { createOfficeSession } from '../offline/app/office-session.mjs';
 import { reportRtf } from '../offline/app/report.mjs';
@@ -271,6 +273,11 @@ test('native slide insertion uses a separate document target without reading a s
   const calls = [];
   const guard = { name: '合成演示稿.pptx', window: '123' };
   const target = { slideIds: ['256', '257'], size: { width: 960, height: 540 } };
+  const backgrounds = [
+    { kind: 'solid', color: '#FAFBFE' },
+    null,
+    { kind: 'gradient', from: '#18262D', to: '#2447A8' },
+  ];
   let importedFile;
   const session = createOfficeSession('powerpoint', '.', {
     importDirectory: tmpdir(),
@@ -282,6 +289,7 @@ test('native slide insertion uses a separate document target without reading a s
       assert.deepEqual(q.target, target);
       assert.equal(q.snapshot, undefined);
       assert.equal(q.count, 3);
+      assert.deepEqual(q.backgrounds, backgrounds);
       importedFile = q.file;
       assert.deepEqual(readFileSync(q.file), deckBytes());
     },
@@ -294,7 +302,24 @@ test('native slide insertion uses a separate document target without reading a s
     (await session.invoke('edit', { token: prepared.value.token, proposal: {} })).ok,
     false,
   );
-  const append = { token: prepared.value.token, base64: deckBytes().toString('base64'), count: 3 };
+  const append = {
+    ...{ token: prepared.value.token, base64: deckBytes().toString('base64') },
+    ...{ count: 3, backgrounds },
+  };
+  // One for each slide, and only what a slide can be given again.
+  const [page] = backgrounds;
+  for (const wrong of [
+    [page],
+    [page, page, { kind: 'solid', color: 'red' }],
+    [page, page, { kind: 'gradient', from: '#18262D' }],
+    [page, page, { kind: 'image', imageId: '1' }],
+    [page, page, undefined],
+    { length: 3 },
+  ])
+    assert.equal(
+      (await session.invoke('append', { ...append, backgrounds: wrong })).message,
+      '新页的背景无效。',
+    );
   assert.equal((await session.invoke('append', append)).ok, true);
   assert.deepEqual(
     calls.map((q) => q.op),
@@ -848,11 +873,12 @@ function removing({ fail } = {}) {
     if (q.guard && q.guard.doc !== guard.doc) throw Error('文档、选区或内容已变化，请重新读取。');
     if (fail?.(q)) throw Error(fail(q));
     if (q.op === 'remove') {
-      folders.push(q.folder);
-      assert.equal(existsSync(q.folder), true);
       const order = ids;
       ids = ids.filter((id) => !q.ids.includes(id));
-      return { order, kept: q.ids.map((id) => ({ id, type: 'slides' })) };
+      if (!q.folder) return null;
+      folders.push(q.folder);
+      assert.equal(existsSync(q.folder), true);
+      return { order, kept: q.ids.map((id) => ({ id, number: 2 })) };
     }
     if (q.op === 'duplicate') return null;
     if (q.op === 'restore') {
@@ -886,8 +912,8 @@ test('slides taken out are kept, and come back where they were', async () => {
     ids: { 2: '102', 3: '103' },
   });
   assert.deepEqual(calls.filter(({ op }) => op === 'restore')[1].slides, [
-    { id: '2', after: ['101'], type: 'slides' },
-    { id: '3', after: ['2', '101'], type: 'slides' },
+    { id: '2', after: ['101'], number: 2 },
+    { id: '3', after: ['2', '101'], number: 2 },
   ]);
   assert.deepEqual(now(), ['101', '102', '103', '4']);
   assert.ok(folders.every((folder) => !existsSync(folder)));
@@ -895,6 +921,44 @@ test('slides taken out are kept, and come back where they were', async () => {
     (await session.invoke('restore', first)).message,
     '这些页面已经放回，或留底已经清除。可以用 PowerPoint 的撤销。',
   );
+});
+
+test('on a Mac a kept slide is opened from where PowerPoint may read, and nothing stays there', async (t) => {
+  const importDirectory = await mkdtemp(join(tmpdir(), 'triobridge-test-'));
+  t.after(() => rm(importDirectory, { recursive: true, force: true }));
+  const seen = [];
+  const run = async (_root, q) => {
+    if (q.op === 'remove') {
+      const kept = q.ids.map((id, i) => ({ id, file: `${i}.pptm` }));
+      for (const { id, file } of kept) await writeFile(join(q.folder, file), `slide ${id}`);
+      return { order: ['1', '2', '3'], kept };
+    }
+    if (q.op === 'restore') {
+      for (const { file } of q.slides) seen.push([file, await readFile(file, 'utf8')]);
+      if (seen.length === 2) throw Error('PowerPoint is busy.');
+      return { ids: Object.fromEntries(q.slides.map(({ id }) => [id, `9${id}`])) };
+    }
+    const slides = ['1', '2', '3'].map((id) => ({ id, shapes: [] }));
+    return { guard: {}, snapshot: { scope: 'all', slideIds: ['1', '2', '3'], slides } };
+  };
+  const session = createOfficeSession('powerpoint', '.', { run, importDirectory });
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const gone = (await session.invoke('remove', { documentId, ids: ['2', '3'] })).value;
+  // What fails can be tried again.
+  assert.equal((await session.invoke('restore', gone)).ok, false);
+  assert.deepEqual((await session.invoke('restore', gone)).value, { ids: { 2: '92', 3: '93' } });
+  assert.deepEqual(
+    seen.map(([, words]) => words),
+    ['slide 2', 'slide 3', 'slide 2', 'slide 3'],
+  );
+  for (const [file] of seen) {
+    assert.ok(file.startsWith(importDirectory));
+    // PowerPoint knows presentations by their names, so each has one of its own.
+    assert.match(file, /TrioBridge-[0-9a-f-]{36}\.pptm$/);
+  }
+  assert.equal(new Set(seen.map(([file]) => file)).size, 4);
+  assert.deepEqual(await readdir(importDirectory), []);
+  session.close();
 });
 
 test('nothing is kept of slides that stay, of another presentation, or of a closed window', async () => {
@@ -949,6 +1013,72 @@ test('a slide is copied in the presentation that was read, by the IDs slides hav
     assert.equal((await session.invoke('duplicate', data)).message, '要复制的页面无效。');
   guards.front = 'other.pptx';
   assert.equal((await session.invoke('duplicate', { documentId, id: '1', after: null })).ok, false);
+});
+
+test('a slide that comes back under its own ID, or one it had before, is still found', async () => {
+  const back = [{ 2: '2' }, { 2: '9' }, { 9: '2' }];
+  const asked = [];
+  const run = async (_root, q) => {
+    asked.push(q);
+    if (q.op === 'remove') return { order: ['1', '2'], kept: q.ids.map((id) => ({ id })) };
+    if (q.op === 'restore') return { ids: back.shift() };
+    if (q.op === 'duplicate') return null;
+    return { guard: {}, snapshot: { scope: 'all', slideIds: ['1', '2'], slides: [] } };
+  };
+  const session = createOfficeSession('powerpoint', '.', { run });
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  for (const [id, now] of [
+    ['2', '2'],
+    ['2', '9'],
+    ['9', '2'],
+  ]) {
+    const gone = (await session.invoke('remove', { documentId, ids: [id] })).value;
+    assert.equal((await session.invoke('restore', gone)).ok, true);
+    assert.equal((await session.invoke('duplicate', { documentId, id, after: id })).ok, true);
+    const { id: from, after } = asked[asked.length - 1];
+    assert.deepEqual([from, after], [now, now]);
+  }
+  session.close();
+});
+
+test('slides that were made here go without a copy', async () => {
+  const { calls, folders, session, now } = removing();
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const data = { documentId, ids: ['2'], keep: false };
+  assert.deepEqual(await session.invoke('remove', data), { ok: true, value: undefined });
+  assert.deepEqual(calls.at(-1), {
+    host: 'powerpoint',
+    op: 'remove',
+    guard: { doc: 'deck.pptx' },
+    ids: ['2'],
+  });
+  assert.deepEqual(now(), ['1', '3', '4']);
+  assert.deepEqual(folders, []);
+  session.close();
+});
+
+test('the slide that a kept one gets its layout from is named by the ID it has now', async () => {
+  const asked = [];
+  const run = async (_root, q) => {
+    asked.push(q);
+    if (q.op === 'remove')
+      return {
+        order: ['1', '2', '3'],
+        kept: q.ids.map((id) => ({ id, ...(id === '3' && { like: '2' }) })),
+      };
+    if (q.op === 'restore') return { ids: { [q.slides[0].id]: `9${q.slides[0].id}` } };
+    return { guard: {}, snapshot: { scope: 'all', slideIds: ['1', '2', '3'], slides: [] } };
+  };
+  const session = createOfficeSession('powerpoint', '.', { run });
+  const { documentId } = (await session.invoke('presentation', { scope: 'all' })).value;
+  const third = (await session.invoke('remove', { documentId, ids: ['3'] })).value;
+  const second = (await session.invoke('remove', { documentId, ids: ['2'] })).value;
+  await session.invoke('restore', second);
+  await session.invoke('restore', third);
+  const [one, other] = asked.filter(({ op }) => op === 'restore').map(({ slides }) => slides[0]);
+  assert.equal('like' in one, false);
+  assert.equal(other.like, '92');
+  session.close();
 });
 
 test('texts are put on slides, and objects deleted, only as they were checked', async () => {

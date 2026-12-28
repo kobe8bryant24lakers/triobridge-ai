@@ -1,12 +1,25 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createNativeBridge } from '../src/offline/office';
 import type { NativeWorkbench } from '../src/offline/transport';
-import { UnsupportedEditError } from '../src/presentation/editing';
+import { DEFAULT_THEME } from '../src/presentation/design-themes';
+import { FixedSlideError, UnsupportedEditError } from '../src/presentation/editing';
+import { renderDeck } from '../src/presentation/render';
 import type {
   PresentationInsertTarget,
   PresentationSnapshot,
   ShapeState,
 } from '../src/presentation/types';
+
+const NIGHT = { kind: 'gradient' as const, from: '#18262D', to: '#2447A8' };
+const PAGE = { kind: 'solid', color: '#FAFBFE' };
+/** The file of a new deck, whose last slide is dark. */
+const deck = (...titles: string[]) => {
+  const slides = titles.map((title, n) => ({
+    ...{ title, layout: 'closing' as const, notes: '', sources: [] },
+    ...(n && n === titles.length - 1 && { background: NIGHT }),
+  }));
+  return renderDeck({ title: 'T', slides }, { materials: [], includeImages: false }, DEFAULT_THEME);
+};
 
 describe('native PowerPoint insertion targets', () => {
   it('binds each prepared target to its own append token without reading the selection', async () => {
@@ -34,13 +47,15 @@ describe('native PowerPoint insertion targets', () => {
     const second = await access.prepareInsert();
     expect(first).toBe(targets[0]);
     expect(second).toBe(targets[1]);
-    await access.insert('deck-one', 8, first);
-    await access.insert('chart-two', 1, second);
+    const [one, two] = [await deck('A', 'B'), await deck('C')];
+    await access.insert(one, 2, first);
+    await access.insert(two, 1, second);
     expect(vi.mocked(native.office).mock.calls).toEqual([
       ['presentationTarget', undefined],
       ['presentationTarget', undefined],
-      ['append', { token: 'insert-0', base64: 'deck-one', count: 8 }],
-      ['append', { token: 'insert-1', base64: 'chart-two', count: 1 }],
+      // What the slides have behind them is told, since PowerPoint drops it here.
+      ['append', { token: 'insert-0', base64: one, count: 2, backgrounds: [PAGE, NIGHT] }],
+      ['append', { token: 'insert-1', base64: two, count: 1, backgrounds: [PAGE] }],
     ]);
   });
 
@@ -166,7 +181,8 @@ describe('native PowerPoint insertion targets', () => {
       refresh: true,
       proposal: { summary: '下一轮', changes: [] },
     });
-    await access.insert('new-slides', 2, insertion);
+    const slides = await deck('A', 'B');
+    await access.insert(slides, 2, insertion);
     expect(native.office).toHaveBeenCalledWith('edit', {
       token: 'edit-token',
       refresh: true,
@@ -174,8 +190,9 @@ describe('native PowerPoint insertion targets', () => {
     });
     expect(native.office).toHaveBeenLastCalledWith('append', {
       token: 'append-token',
-      base64: 'new-slides',
+      base64: slides,
       count: 2,
+      backgrounds: [PAGE, NIGHT],
     });
   });
 
@@ -368,6 +385,35 @@ describe('the assistant’s work on a whole deck in the window', () => {
     expect(await restore()).toEqual({ 2: '301' });
     expect(office).toHaveBeenLastCalledWith('restore', { token: 'kept' });
     expect(access.capabilities.reorder).toBe(true);
+    await access.discard!(['2'], read);
+    expect(office).toHaveBeenLastCalledWith('remove', {
+      ...{ documentId: 'deck', ids: ['2'], keep: false },
+    });
+  });
+
+  it('tells a slide that has to stay from any other refusal', async () => {
+    const says = (message: string) => {
+      const { access, office } = windowed({});
+      office.mockImplementation(async () => ({ ok: false, message }));
+      const read = quick();
+      return Promise.all(
+        [access.remove!(['2'], read), access.copy!('2', '2', read)].map((one) =>
+          one.then(
+            () => undefined,
+            (error: Error) => error,
+          ),
+        ),
+      );
+    };
+    const LOOKS = '没法原样恢复这一页的背景，所以没有删除它。请直接在 PowerPoint 中操作。';
+    for (const error of await says(LOOKS)) {
+      expect(error).toBeInstanceOf(FixedSlideError);
+      expect(error!.message).toBe(LOOKS);
+    }
+    for (const error of await says('目标页面已经删除，请重新读取。')) {
+      expect(error).toBeInstanceOf(Error);
+      expect(error).not.toBeInstanceOf(FixedSlideError);
+    }
   });
 
   it('copies a slide of the presentation that was read', async () => {
@@ -397,11 +443,13 @@ describe('the assistant’s work on a whole deck in the window', () => {
       presentationTarget: { token: 'at', target },
       append: null,
     });
-    await access.insert('deck', 1, await access.prepareInsert(), null);
+    const slides = await deck('A');
+    await access.insert(slides, 1, await access.prepareInsert(), null);
     expect(office).toHaveBeenLastCalledWith('append', {
       token: 'at',
-      base64: 'deck',
+      base64: slides,
       count: 1,
+      backgrounds: [PAGE],
       afterSlideId: null,
     });
   });

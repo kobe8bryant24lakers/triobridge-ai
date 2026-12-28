@@ -14,6 +14,8 @@ export interface FakeDeck extends PresentationAccess {
   log: string[];
   /** The speaker notes of slides, by ID. */
   spoken: Record<string, string>;
+  /** The ID of a slide that comes back. PowerPoint gives it the old one when that is free. */
+  backAs?: (id: string) => string;
   /** Patches PowerPoint takes differently, such as text it shrinks to fit. */
   adjust?: (patch: ShapePatch) => ShapePatch;
 }
@@ -183,7 +185,7 @@ export function fakeDeck(
           const anchor = ahead
             .map((id) => renamed[id] ?? id)
             .find((id) => deck.now.slideIds.includes(id));
-          const id = `back-${++last}`;
+          const id = deck.backAs?.(slide.id) ?? `back-${++last}`;
           renamed[slide.id] = id;
           deck.now.slides.splice(anchor ? deck.now.slideIds.indexOf(anchor) + 1 : 0, 0, {
             ...slide,
@@ -194,6 +196,12 @@ export function fakeDeck(
         log.push(`restore ${gone.length}`);
         return renamed;
       };
+    },
+    async discard(ids) {
+      if (!ids.every((id) => deck.now.slideIds.includes(id))) throw new Error('No such slide.');
+      deck.now.slides = deck.now.slides.filter(({ id }) => !ids.includes(id));
+      renumber();
+      log.push(`discard ${ids.join(' ')}`);
     },
     create: async () => {},
     thumbnail: async () => '',

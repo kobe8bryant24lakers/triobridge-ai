@@ -1,4 +1,5 @@
 import { t } from '../../i18n';
+import { uiMessage } from '../../i18n-errors';
 import {
   asksForDeck,
   asksForDirection,
@@ -1617,7 +1618,8 @@ export class DeckTurn {
     // What comes after it is held against the deck as it is now.
     this.read = this.first = read;
     const requests = turns.length;
-    const applied = { read, left: [], differs: [], made: {}, skipped: [], kept: [], undo: [] };
+    const nothing = { left: [], differs: [], skipped: [], kept: [], fixed: [], undo: [] };
+    const applied = { read, made: {}, ...nothing };
     this.set({
       phase: 'checking',
       change: undefined,
@@ -1668,8 +1670,24 @@ export class DeckTurn {
         rounds: [...this.state.rounds, { changes: done, before: was, applied }],
       }),
     });
+    const at = (id: string) => was.slides.findIndex((slide) => slide.id === id) + 1;
+    for (const { slideId, why } of applied.fixed) {
+      const number = at(slideId);
+      // The slide that was to take its place is there, or it is as it was.
+      const beside = done.some(
+        (one) => 'slideIds' in one && applied.made[one.id] && one.slideIds.includes(slideId),
+      );
+      this.note(() =>
+        beside
+          ? t(
+              `第 ${number} 页的原页还在，新页在它后面。${uiMessage(why)}`,
+              `Slide ${number} is still there, before the new one. ${uiMessage(why)}`,
+            )
+          : t(`第 ${number} 页：${uiMessage(why)}`, `Slide ${number}: ${uiMessage(why)}`),
+      );
+    }
     for (const id of applied.kept) {
-      const number = was.slides.findIndex((slide) => slide.id === id) + 1;
+      const number = at(id);
       this.note(() =>
         t(
           `第 ${number} 页在读取后改过，所以原页保留，新页在它后面。`,

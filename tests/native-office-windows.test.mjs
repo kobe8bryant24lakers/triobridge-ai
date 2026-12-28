@@ -37,6 +37,7 @@ test(
       assert.match(output, /Windows PowerPoint insertion: 9 scenarios passed/);
       assert.match(output, /Windows PowerPoint removal: 6 scenarios passed/);
       assert.match(output, /Windows PowerPoint copies: 5 scenarios passed/);
+      assert.match(output, /Windows PowerPoint backgrounds of slides: 11 scenarios passed/);
       assert.match(output, /Windows PowerPoint insertion at the front passed/);
       assert.match(output, /Windows PowerPoint selected insertion: 4 scenarios passed/);
       assert.match(output, /Windows PowerPoint existing-slide theme passed/);

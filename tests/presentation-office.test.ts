@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPresentationAccess } from '../src/office/presentation';
-import { box, run, slideFile } from './helpers/slide-file';
+import { box, PNG, run, slideFile, slideWith } from './helpers/slide-file';
 
 function office() {
   let boxes = 0;
@@ -74,7 +74,9 @@ function office() {
     },
     exportAsBase64() {
       if (id === unexportable) throw new Error('Simulated slide that cannot be exported');
-      return { value: `file of ${id}` };
+      const value = files.get(id) ?? slideFile(id);
+      named.set(value, `file of ${id}`);
+      return { value };
     },
     delete() {
       writes.push(`delete ${id}`);
@@ -94,6 +96,9 @@ function office() {
     load,
     getItem: (id: string) => slides.find((s) => s.id === id)!,
   };
+  /** The files of slides that have more to them, and which slide each file is of. */
+  const files = new Map<string, string>(),
+    named = new Map<string, string>();
   let partial = false,
     insertCount = 1,
     unexportable = '',
@@ -109,8 +114,8 @@ function office() {
         options: { targetSlideId?: string; formatting?: string },
       ) => {
         writes.push(
-          bytes.startsWith('file of')
-            ? `insert ${bytes}${options.formatting === 'UseDestinationTheme' ? ', in the design there' : ''}`
+          named.has(bytes)
+            ? `insert ${named.get(bytes)}${options.formatting === 'UseDestinationTheme' ? ', in the design there' : ''}`
             : 'insert',
         );
         const at = options.targetSlideId
@@ -119,10 +124,24 @@ function office() {
         slides.splice(
           at,
           0,
-          ...Array.from({ length: insertCount }, () => ({
-            ...slides[0],
-            id: `inserted${inserted++}`,
-          })),
+          ...Array.from({ length: insertCount }, () => {
+            const id = `inserted${inserted++}`;
+            const fill = {
+              setSolidFill: ({ color }: { color: string }) => writes.push(`${id}: ${color}`),
+              setPictureOrTextureFill: (one: { imageBase64: string; transparency: number }) =>
+                writes.push(`${id}: picture ${one.imageBase64 === PNG} ${one.transparency}`),
+            };
+            const background = {
+              fill,
+              set isMasterBackgroundFollowed(value: boolean) {
+                writes.push(`${id}: ${value ? 'its master’s' : 'its own'} background`);
+              },
+              set areBackgroundGraphicsHidden(value: boolean) {
+                writes.push(`${id}: ${value ? 'without' : 'with'} drawings`);
+              },
+            };
+            return { ...slides[0], id, background };
+          }),
         );
       },
     },
@@ -154,6 +173,7 @@ function office() {
     unexportable: (id: string) => {
       unexportable = id;
     },
+    files,
   };
 }
 afterEach(() => vi.unstubAllGlobals());
@@ -532,6 +552,36 @@ describe('native PowerPoint bridge transaction boundaries', () => {
     // In the design of the slide before it, it would look different.
     expect(host.writes).toEqual(['delete b', 'insert file of b']);
   });
+  it('gives slides what is behind them again, which PowerPoint drops in the design there', async () => {
+    const host = office();
+    const { files, writes } = host;
+    const color = '<a:solidFill><a:srgbClr val="FFF4D6"/></a:solidFill>';
+    const picture =
+      '<a:blipFill><a:blip r:embed="rId2"><a:alphaModFix amt="70000"/></a:blip><a:stretch><a:fillRect/></a:stretch></a:blipFill>';
+    files.set('a', slideFile('a', slideWith(color, ' showMasterSp="0"')));
+    files.set('b', slideFile('b', slideWith(picture), PNG));
+    const read = await host.access.read('all');
+    await host.access.copy!('a', 'a', read);
+    expect(writes.splice(0)).toEqual([
+      'insert file of a, in the design there',
+      ...['inserted0: its own background', 'inserted0: #FFF4D6', 'inserted0: without drawings'],
+    ]);
+    const restore = await host.access.remove!(['b'], read);
+    writes.length = 0;
+    await restore();
+    expect(writes).toEqual([
+      'insert file of b, in the design there',
+      ...['inserted1: its own background', 'inserted1: picture true 0.3'],
+    ]);
+  });
+  it('brings the design along where what is behind a slide can’t be set again', async () => {
+    const host = office();
+    const gradient =
+      '<a:gradFill><a:gsLst><a:gs pos="0"/><a:gs pos="100000"/></a:gsLst></a:gradFill>';
+    host.files.set('a', slideFile('a', slideWith(gradient)));
+    await host.access.copy!('a', 'a', await host.access.read('all'));
+    expect(host.writes).toEqual(['insert file of a']);
+  });
   it('copies a slide exactly, to a place of its own', async () => {
     const host = office();
     const read = await host.access.read('all');
@@ -587,8 +637,12 @@ describe('native PowerPoint bridge transaction boundaries', () => {
   it('takes nothing out that it couldn’t put back', async () => {
     const host = office();
     host.unexportable('b');
-    await expect(host.access.remove!(['a', 'b'], await host.access.read('all'))).rejects.toThrow();
+    const read = await host.access.read('all');
+    await expect(host.access.remove!(['a', 'b'], read)).rejects.toThrow();
     expect(host.slides.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    // What was made here needn't come back.
+    await host.access.discard!(['a', 'b'], read);
+    expect(host.slides.map((s) => s.id)).toEqual(['c']);
   });
   it('reorders the whole deck and verifies IDs independently of the old indexes', async () => {
     const f = office(),

@@ -52,29 +52,29 @@ const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
     'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
       'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
     'ppt/notesSlides/notesSlide1.xml':
-      'sha256:22ba277b9f873d1d4e7541fe9638ea08ef160e6f458a9debea725ea29effc5eb 1639',
+      'sha256:2c9d15779aa8e7841773fb5a19c43f086ea5b23f1115468bc9bb9c1e028a8491 1729',
     'ppt/notesSlides/notesSlide2.xml':
-      'sha256:0193342e474bf3aa7048d384e2b3a4c652930b56b2211c3042cb9b21cc076f4f 1634',
+      'sha256:7218ccb20e472d2d386915e6f620db4db5996ac9b39f97c22ad2e5eefadd518a 1630',
     'ppt/notesSlides/notesSlide3.xml':
-      'sha256:037debae40ce5e7c77ad401db273bfd399edaf00f127b06f3a86fb52563240e3 1637',
+      'sha256:17e468d3e1cdea7d570e8445c9cc1c37869e13a0ce774004568649f5de254623 1633',
     'ppt/notesSlides/notesSlide4.xml':
-      'sha256:7f405019af1ef0048f4cd6c1ef47ab86b5b89fa85ad8b622e46fe85e22b19b26 1637',
+      'sha256:cf42df3cbd93d63f98681fb564eb932438949f8d67a45b8d3b45079cafec625c 1633',
     'ppt/notesSlides/notesSlide5.xml':
-      'sha256:1fe8e3572519a52836e4211dcacbb59b47196f6e5327a3d0f429b55f13b2ed4a 1637',
+      'sha256:a6eeb55442d2b9073eb96d716c8ef46a840ee074210d7deeb029b0cd4e276860 1633',
     'ppt/notesSlides/notesSlide6.xml':
-      'sha256:aac7c0dc916a5374c74b78b35b4b2b4d712a78dfb3328a51958a63939721d910 1637',
+      'sha256:62d41bd4382ca156c6775a7c4f06bea5befafc18d4a0e6625c70ec846e7b3a6e 1633',
     'ppt/notesSlides/notesSlide7.xml':
-      'sha256:41963cc659a84710b3180942957cf5b0a635865bdd5fffc4acedab8cb9576a8d 1637',
+      'sha256:f485490f2867364ea187c3ce02cd8821e6b3fa3e4bea2b7008630b307a773999 1633',
     'ppt/notesSlides/notesSlide8.xml':
-      'sha256:0e2a8bc212151b437f316993e6718797f2b60e0a5f32afd534457ae25b1eee32 1634',
+      'sha256:396f17dbf0daf4694ed17c101fc590d0985d02167b9e03123c2b082427bed632 1630',
     'ppt/notesSlides/notesSlide9.xml':
-      'sha256:b3e41ad19c4bff8ad76d3949fc091292d99cbee68d292732dcc5aed1d959a2be 1633',
+      'sha256:7ee7862e8ad83391ebb9f9020eac320aee81ee86eff0e9a19426df4f8da824cd 1629',
     'ppt/notesSlides/notesSlide10.xml':
-      'sha256:61a4e8c74fb1eae4408bc6032d3b91fe0dbe8ed3e106712a7ead1491e718eec2 1635',
+      'sha256:efab89f2bb7c072f47f82ab661f027e7fe38c44e30796fbcf2d0cbfd76c70ae3 1631',
     'ppt/notesSlides/notesSlide11.xml':
-      'sha256:e3ced2875214e054314502e8411fe5540e54d2605dbea9a5982e76475868cda0 1634',
+      'sha256:83548d7bbb2017411c02e0751b831092280a51f128396f2149d1bae2f888bf18 1630',
     'ppt/notesSlides/notesSlide12.xml':
-      'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
+      'sha256:e5ac85aaf77a8a236d3f36d0eff10acdd79b052e027d1bf2941fe6827f1ef935 1634',
     'ppt/slides/slide8.xml':
       'sha256:5f718b3a8ccbd4668535a3eaf0a71427fc2f4e8eb781f72a3adeaffcb122012c 4968',
     'ppt/slides/slide10.xml':
@@ -88,29 +88,29 @@ const FROZEN: Record<keyof typeof renderConfigs, Record<string, string>> = {
     'ppt/embeddings/Microsoft_Excel_Worksheet#.xlsx!sheet1':
       'sha256:1c006c685f11d741569f283e63d4094ac2b4ede54f401eca3a42e19df54f20b2 1079',
     'ppt/notesSlides/notesSlide1.xml':
-      'sha256:22ba277b9f873d1d4e7541fe9638ea08ef160e6f458a9debea725ea29effc5eb 1639',
+      'sha256:2c9d15779aa8e7841773fb5a19c43f086ea5b23f1115468bc9bb9c1e028a8491 1729',
     'ppt/notesSlides/notesSlide2.xml':
-      'sha256:0193342e474bf3aa7048d384e2b3a4c652930b56b2211c3042cb9b21cc076f4f 1634',
+      'sha256:7218ccb20e472d2d386915e6f620db4db5996ac9b39f97c22ad2e5eefadd518a 1630',
     'ppt/notesSlides/notesSlide3.xml':
-      'sha256:037debae40ce5e7c77ad401db273bfd399edaf00f127b06f3a86fb52563240e3 1637',
+      'sha256:17e468d3e1cdea7d570e8445c9cc1c37869e13a0ce774004568649f5de254623 1633',
     'ppt/notesSlides/notesSlide4.xml':
-      'sha256:7f405019af1ef0048f4cd6c1ef47ab86b5b89fa85ad8b622e46fe85e22b19b26 1637',
+      'sha256:cf42df3cbd93d63f98681fb564eb932438949f8d67a45b8d3b45079cafec625c 1633',
     'ppt/notesSlides/notesSlide5.xml':
-      'sha256:1fe8e3572519a52836e4211dcacbb59b47196f6e5327a3d0f429b55f13b2ed4a 1637',
+      'sha256:a6eeb55442d2b9073eb96d716c8ef46a840ee074210d7deeb029b0cd4e276860 1633',
     'ppt/notesSlides/notesSlide6.xml':
-      'sha256:aac7c0dc916a5374c74b78b35b4b2b4d712a78dfb3328a51958a63939721d910 1637',
+      'sha256:62d41bd4382ca156c6775a7c4f06bea5befafc18d4a0e6625c70ec846e7b3a6e 1633',
     'ppt/notesSlides/notesSlide7.xml':
-      'sha256:41963cc659a84710b3180942957cf5b0a635865bdd5fffc4acedab8cb9576a8d 1637',
+      'sha256:f485490f2867364ea187c3ce02cd8821e6b3fa3e4bea2b7008630b307a773999 1633',
     'ppt/notesSlides/notesSlide8.xml':
-      'sha256:0e2a8bc212151b437f316993e6718797f2b60e0a5f32afd534457ae25b1eee32 1634',
+      'sha256:396f17dbf0daf4694ed17c101fc590d0985d02167b9e03123c2b082427bed632 1630',
     'ppt/notesSlides/notesSlide9.xml':
-      'sha256:b3e41ad19c4bff8ad76d3949fc091292d99cbee68d292732dcc5aed1d959a2be 1633',
+      'sha256:7ee7862e8ad83391ebb9f9020eac320aee81ee86eff0e9a19426df4f8da824cd 1629',
     'ppt/notesSlides/notesSlide10.xml':
-      'sha256:61a4e8c74fb1eae4408bc6032d3b91fe0dbe8ed3e106712a7ead1491e718eec2 1635',
+      'sha256:efab89f2bb7c072f47f82ab661f027e7fe38c44e30796fbcf2d0cbfd76c70ae3 1631',
     'ppt/notesSlides/notesSlide11.xml':
-      'sha256:e3ced2875214e054314502e8411fe5540e54d2605dbea9a5982e76475868cda0 1634',
+      'sha256:83548d7bbb2017411c02e0751b831092280a51f128396f2149d1bae2f888bf18 1630',
     'ppt/notesSlides/notesSlide12.xml':
-      'sha256:3f3a78fbfe27ebabbbe6e1c7ad21c674e9631598356847df760cbc823e98f297 1638',
+      'sha256:e5ac85aaf77a8a236d3f36d0eff10acdd79b052e027d1bf2941fe6827f1ef935 1634',
     'ppt/slides/slide8.xml':
       'sha256:b23c7dc02cb58b43726f0647a9624c17ff47c6571412c70364bdfe2ff8b6a1f6 4696',
     'ppt/slides/slide10.xml':

@@ -188,6 +188,10 @@ ${JSON.stringify(plan, null, 2)}`,
         slide.shapes = slide.shapes.filter(({ id }) => id !== shapeId);
       }
     },
+    discard: async (ids) => {
+      current().slides = current().slides.filter(({ id }) => !ids.includes(id));
+      renumber();
+    },
     remove: async (ids) => {
       const before = [...current().slides];
       current().slides = before.filter(({ id }) => !ids.includes(id));

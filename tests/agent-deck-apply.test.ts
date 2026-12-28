@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDeckEditor } from '../src/agent/deck/apply';
 import { resolveChanges } from '../src/agent/deck/changes';
 import { readDeck } from '../src/agent/deck/map';
+import { FixedSlideError } from '../src/presentation/editing';
 import { renderDeck } from '../src/presentation/render';
 import { deckOf, shape, title } from './helpers/deck';
 import { fakeDeck } from './helpers/deck-access';
@@ -373,6 +374,20 @@ describe('doing and undoing', () => {
     expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
   });
 
+  it('undo goes on when the person has deleted a new slide already', async () => {
+    const deck = start();
+    const { editor, applied } = await make(deck, [
+      { op: 'set', slide: 1, object: '3', text: 'Up' },
+      { op: 'add', after: 1, as: [risks, { ...risks, title: 'More risks' }] },
+      { op: 'add', after: 3, as: [{ ...risks, title: 'Even more' }] },
+    ]);
+    await deck.discard!(['new-1', 'new-3'], deck.now);
+    deck.log.length = 0;
+    expect(await editor.undo(applied.undo)).toEqual({ left: 0 });
+    expect(deck.log).toEqual(['discard new-2', 'edit 1']);
+    expect(texts(deck)).toEqual(['One | Revenue rose', 'Two | Costs fell', 'Three | Open a store']);
+  });
+
   it('can take back a new slide whose old one PowerPoint wouldn’t give up', async () => {
     const deck = start();
     const remove = deck.remove!;
@@ -387,6 +402,71 @@ describe('doing and undoing', () => {
     expect(deck.now.slideIds).toEqual(['s1', 's2', 'new-1', 's3']);
     await editor.undo(applied.undo);
     expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+  });
+
+  describe('where a slide couldn’t be brought back as it was', () => {
+    // In the separate window: one with a picture behind it, for instance.
+    const stuck = (fixed: string[], deck = start()) => {
+      const { remove, copy } = deck;
+      const check = (ids: string[]) => {
+        if (ids.some((id) => fixed.includes(id))) throw new FixedSlideError('It stays.');
+      };
+      deck.remove = async (ids, read) => (check(ids), remove!(ids, read));
+      deck.copy = async (id, after, read) => (check([id]), copy!(id, after, read));
+      return deck;
+    };
+
+    it('that one stays, and the others go', async () => {
+      const deck = stuck(['s1']);
+      const { editor, applied } = await make(deck, [{ op: 'delete', slides: [1, 2, 3] }]);
+      expect(deck.now.slideIds).toEqual(['s1']);
+      expect(applied).toMatchObject({ fixed: [{ slideId: 's1', why: 'It stays.' }], skipped: [] });
+      expect(applied.failed).toBeUndefined();
+      expect(await editor.undo(applied.undo)).toEqual({ left: 0 });
+      expect(texts(deck).map((one) => one.split(' ')[0])).toEqual(['One', 'Two', 'Three']);
+    });
+
+    it('a new one comes after it, and the rest is done', async () => {
+      const deck = stuck(['s1']);
+      const { editor, applied } = await make(deck, [
+        { op: 'rebuild', slides: [1], as: [{ ...risks, notes: 'Revenue rose' }] },
+        { op: 'add', after: 1, as: [{ ...risks, title: 'More risks' }] },
+        { op: 'delete', slide: 3 },
+      ]);
+      expect(deck.now.slideIds).toEqual(['s1', 'new-1', 'new-2', 's2']);
+      expect(applied).toMatchObject({ fixed: [{ slideId: 's1' }], kept: [], skipped: [] });
+      await editor.undo(applied.undo);
+      expect(texts(deck).map((one) => one.split(' ')[0])).toEqual(['One', 'Two', 'Three']);
+    });
+
+    it('its objects stay too, and it isn’t copied', async () => {
+      const logo = shape('3', { type: 'Image', name: 'Logo', text: undefined });
+      const deck = stuck(
+        ['s1'],
+        fakeDeck(deckOf([[title('One'), logo], [title('Two'), logo], [title('Three')]])),
+      );
+      const { changes, applied } = await make(deck, [
+        { op: 'remove', slide: 1, object: '3' },
+        { op: 'remove', slide: 2, object: '3' },
+        { op: 'duplicate', slide: 1 },
+        { op: 'duplicate', slide: 3 },
+      ]);
+      expect(deck.now.slides.map(({ title: name, shapes }) => [name, shapes.length])).toEqual([
+        ...[
+          ['One', 2],
+          ['Two', 1],
+          ['Three', 1],
+          ['Three', 1],
+        ],
+      ]);
+      expect(applied.fixed.map(({ slideId }) => slideId)).toEqual(['s1', 's1']);
+      const about = changes.filter((one) => 'slideId' in one && one.slideId === 's1');
+      expect(applied.skipped.sort()).toEqual(about.map(({ id }) => id).sort());
+    });
+
+    it('it says why when there is nothing else', async () => {
+      await expect(make(stuck(['s2']), [{ op: 'delete', slide: 2 }])).rejects.toThrow('It stays.');
+    });
   });
 
   it('a slide made again takes the old one’s place, and undo brings that back', async () => {
@@ -551,6 +631,30 @@ describe('doing and undoing', () => {
     await editor.undo(second);
     expect(await editor.undo(first)).toEqual({ left: 0 });
     expect(texts(deck)[1]).toBe('Two | Costs fell');
+  });
+
+  it('knows slides that come back under the IDs they had, or had once', async () => {
+    const deck = start();
+    const editor = createDeckEditor(deck);
+    const turn = async (ops: unknown[]) => {
+      const read = await readDeck(deck);
+      const { changes, refused } = resolveChanges(ops, read, { context: NONE, can: CAN });
+      expect(refused).toEqual([]);
+      return (await editor.apply(read, changes)).undo;
+    };
+    deck.backAs = (id) => id;
+    const first = await turn([{ op: 'set', slide: 2, object: '3', text: 'Costs fell by 5%' }]);
+    await editor.undo(await turn([{ op: 'delete', slides: [2] }]));
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
+    // Another one in between, and then the first one again.
+    deck.backAs = () => 's9';
+    await editor.undo(await turn([{ op: 'delete', slides: [2] }]));
+    expect(deck.now.slideIds).toEqual(['s1', 's9', 's3']);
+    deck.backAs = () => 's2';
+    await editor.undo(await turn([{ op: 'delete', slides: [2] }]));
+    expect(await editor.undo(first)).toEqual({ left: 0 });
+    await turn([{ op: 'duplicate', slide: 2 }]);
+    expect(texts(deck).slice(1, 3)).toEqual(['Two | Costs fell', 'Two | Costs fell']);
   });
 
   it('says what PowerPoint didn’t take, and goes on with the rest', async () => {

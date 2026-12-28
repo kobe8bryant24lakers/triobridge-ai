@@ -325,6 +325,8 @@ export interface PresentationAccess {
     slideIds: string[],
     read: PresentationSnapshot,
   ) => Promise<() => Promise<Record<string, string>>>;
+  /** Takes out slides that were made here, for good. */
+  discard?: (slideIds: string[], read: PresentationSnapshot) => Promise<void>;
   /** Puts text boxes on slides, above everything else. */
   write?: (boxes: { slideId: string; box: NewText }[], read: PresentationSnapshot) => Promise<void>;
   /** Deletes objects for good. Each is named twice, so that it isn't another one that goes. */

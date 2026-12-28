@@ -132,6 +132,7 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '写入内容无效或过大。': 'The content is invalid or too large to write.',
   '幻灯片改动无效。': 'The proposed slide changes are invalid.',
   '待插入页数无效。': 'The number of slides to insert is invalid.',
+  '新页的背景无效。': 'The background of a new slide isn’t valid.',
   '当前演示稿没有页面。可选择「插入当前演示稿末尾」。':
     'This presentation is empty. Choose Append to current deck.',
   '请在 PowerPoint 的缩略图中只选中一页，再插入。':
@@ -286,6 +287,10 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
     'Office did not finish the operation. Check the document, selection and editing permissions.',
   'PowerPoint 没有交出可以留底的页面，没有删除。':
     'PowerPoint gave no copy of the slides to keep, so none were deleted.',
+  '这个窗口没法原样恢复这一页的背景或母版，所以没有删除或复制它。请用 PowerPoint 里的窗格来做，或直接在 PowerPoint 中操作。':
+    'This window can’t bring this slide’s background or master back as it is, so the slide wasn’t deleted or copied. Use the pane inside PowerPoint, or do it in PowerPoint yourself.',
+  '没法原样恢复这一页的背景，所以没有删除它。请直接在 PowerPoint 中操作。':
+    'This slide’s background can’t be brought back as it is, so the slide wasn’t deleted. Do it in PowerPoint yourself.',
   '没有删除全部页面。请在 PowerPoint 中撤销后再试。':
     'Not all slides were deleted. Undo in PowerPoint and try again.',
   '无法读取留底的页面。可以用 PowerPoint 的撤销。':

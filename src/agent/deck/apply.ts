@@ -1,5 +1,5 @@
 import { t } from '../../i18n';
-import { originalValue, UnsupportedEditError } from '../../presentation/editing';
+import { FixedSlideError, originalValue, UnsupportedEditError } from '../../presentation/editing';
 import { askedOf, sameValue, shapeOf } from '../../presentation/apply-check';
 import { renderDeck, WIDE } from '../../presentation/render';
 import type {
@@ -43,6 +43,8 @@ export interface Applied {
   skipped: string[];
   /** Slides that were to be replaced, and stay because someone changed them since. */
   kept: string[];
+  /** Slides that had to stay as they are, since Undo couldn't bring them back here, and why. */
+  fixed: { slideId: string; why: string }[];
   /** What was done, last first. */
   undo: Undo[];
   /** It was stopped before all of it was done. */
@@ -92,6 +94,11 @@ export function createDeckEditor(access: PresentationAccess) {
   const renamed = new Map<string, string>();
   const known = new Map<string, KnownSlide>();
   const now = (id: string): string => (renamed.has(id) ? now(renamed.get(id)!) : id);
+  /** The ID that a slide has now. PowerPoint may give it the one it had, or had before that. */
+  function rename(old: string, id: string) {
+    renamed.set(old, id);
+    renamed.delete(id);
+  }
 
   /** A window can have several presentations open: what is done stays in the one that was read. */
   function sameAs(
@@ -176,20 +183,54 @@ export function createDeckEditor(access: PresentationAccess) {
     read: PresentationSnapshot,
   ) {
     const { slideIds: there } = await access.prepareInsert();
-    await access.copy!(now(id), after(there), read);
+    try {
+      await access.copy!(now(id), after(there), read);
+    } catch (error) {
+      if (error instanceof FixedSlideError) error.slideIds = [id];
+      throw error;
+    }
     const { slideIds } = await access.prepareInsert();
     return slideIds.filter((one) => !there.includes(one));
   }
-  async function takeOut(ids: string[], read: PresentationSnapshot): Promise<Undo> {
-    const restore = await access.remove!(ids.map(now), read);
-    return async () => {
-      for (const [old, id] of Object.entries(await restore())) renamed.set(old, id);
-      return 0;
-    };
+  /** Takes slides out: all that can go, when one of them has to stay. The error says which do. */
+  async function takeOut(
+    ids: string[],
+    read: PresentationSnapshot,
+    done: (step: Undo) => void,
+  ): Promise<void> {
+    try {
+      const restore = await access.remove!(ids.map(now), read);
+      done(async () => {
+        for (const [old, id] of Object.entries(await restore())) rename(old, id);
+        return 0;
+      });
+    } catch (error) {
+      if (!(error instanceof FixedSlideError)) throw error;
+      error.slideIds = ids.length === 1 ? ids : [];
+      if (ids.length > 1)
+        for (const id of ids)
+          await takeOut([id], read, done).catch((other) => {
+            if (!(other instanceof FixedSlideError)) throw other;
+            error.slideIds.push(id);
+          });
+      throw error;
+    }
   }
-  /** New slides out again. Where slides can't be taken out, PowerPoint's own undo is left. */
+  /**
+   * New slides out again, but for those that the person has deleted by now. Where slides can't be
+   * taken out, PowerPoint's own undo is left.
+   */
   const withoutNew = (ids: string[], read: PresentationSnapshot): Undo[] =>
-    access.remove ? [async () => (await access.remove!(ids.map(now), read), 0)] : [];
+    access.discard
+      ? [
+          async () => {
+            const { slideIds } = await access.prepareInsert();
+            const own = ids.map(now).filter((id) => slideIds.includes(id));
+            if (own.length) await access.discard!(own, read);
+            return 0;
+          },
+        ]
+      : [];
 
   /** Which of these slides have other words by now than when they were read. */
   async function changedSince(read: PresentationSnapshot, slideIds: string[]) {
@@ -344,7 +385,7 @@ export function createDeckEditor(access: PresentationAccess) {
         read,
       );
     } catch (error) {
-      await access.remove!([id], read);
+      await access.discard!([id], read);
       throw error;
     }
     const was = known.get(from);
@@ -394,10 +435,12 @@ export function createDeckEditor(access: PresentationAccess) {
       { signal, progress = () => {} }: ApplyOptions = {},
     ): Promise<Applied> {
       const undo: Undo[] = [];
+      const done = (step: Undo) => void undo.unshift(step);
       const left: LeftChange[] = [];
       const differs: DifferentValue[] = [];
       const made: Record<string, string[]> = {};
       const kept: string[] = [];
+      const fixed: Applied['fixed'] = [];
       const patches = changes.flatMap((one) => (one.kind === 'edit' ? [one.patch] : []));
       const fills = changes.flatMap((one): PageEdit[] =>
         one.kind === 'background'
@@ -504,7 +547,7 @@ export function createDeckEditor(access: PresentationAccess) {
             undo.unshift(...withoutNew([id], snapshot));
             if (!behind.has(one.slideId)) put(one.slideId, [id]);
             again.set(one.slideId, [id]);
-            undo.unshift(await takeOut([one.slideId], snapshot));
+            await takeOut([one.slideId], snapshot, done);
           });
       for (const one of changes)
         if (one.kind === 'add' || one.kind === 'rebuild')
@@ -533,7 +576,7 @@ export function createDeckEditor(access: PresentationAccess) {
             kept.push(...changed);
             const gone = one.slideIds.filter((id) => !changed.includes(id));
             for (const id of gone) again.set(id, ids);
-            if (gone.length) undo.unshift(await takeOut(gone, snapshot));
+            if (gone.length) await takeOut(gone, snapshot, done);
           });
       for (const one of changes)
         if (one.kind === 'text')
@@ -558,7 +601,7 @@ export function createDeckEditor(access: PresentationAccess) {
         if (one.kind === 'delete')
           step([one.id], async () => {
             progress('delete', one);
-            undo.unshift(await takeOut(one.slideIds, snapshot));
+            await takeOut(one.slideIds, snapshot, done);
           });
       for (const one of changes)
         if (one.kind === 'move')
@@ -592,11 +635,10 @@ export function createDeckEditor(access: PresentationAccess) {
       }
       const moves = ['copy', 'add', 'rebuild', 'erase', 'delete', 'move'];
       if (repeated.length && changes.some(({ kind }) => moves.includes(kind)))
-        step([], () =>
-          putRight(repeated, was, instead, snapshot, (back) => void undo.unshift(back)),
-        );
+        step([], () => putRight(repeated, was, instead, snapshot, done));
       let stopped = false;
       let failed: unknown;
+      let refused: FixedSlideError | undefined;
       const skipped = new Set(steps.flatMap(({ ids }) => ids));
       for (const { ids, run } of steps) {
         if (signal?.aborted) {
@@ -610,12 +652,20 @@ export function createDeckEditor(access: PresentationAccess) {
         } catch (error) {
           // It did a part of this one: a new slide is there, and the old one too.
           if (undo.length > length) ids.forEach((id) => skipped.delete(id));
+          // The other slides aren't kept from anything by that.
+          if (error instanceof FixedSlideError) {
+            const { message: why } = error;
+            fixed.push(...error.slideIds.map((slideId) => ({ slideId, why })));
+            refused = error;
+            continue;
+          }
           // With nothing done there is nothing to show or to take back.
           if (!undo.length) throw error;
           failed = error;
           break;
         }
       }
+      if (refused && !undo.length) throw refused;
       return {
         read:
           after?.scope === 'all' && steps.length === 1
@@ -625,6 +675,7 @@ export function createDeckEditor(access: PresentationAccess) {
         differs,
         made,
         kept,
+        fixed,
         skipped: [...skipped],
         undo,
         ...(stopped && { stopped }),

@@ -15,6 +15,7 @@ import { parseFill } from './page-edits';
 import { preserveChartData } from './chart-workbooks';
 import { chartPalette, DEFAULT_THEME } from './design-themes';
 import { chartLines, hasCjk, layoutSlide, sectionNumber, type SceneElement } from './slide-scene';
+import { breakNotes } from './speaker-notes';
 import { buildInTemplate } from './template-build';
 import type { TemplateArt } from './template-art';
 
@@ -261,6 +262,8 @@ export async function renderDeck(
   pptx.theme = { headFontFace: theme.headingFont || theme.font, bodyFontFace: theme.font };
   const chartSources: ChartData[] = [];
   const bulletColors = new Map<number, string>();
+  /** The slides whose notes have several lines. */
+  const spoken: number[] = [];
   for (const [index, page] of deck.slides.entries()) {
     // The scene is shared with the workbench preview; the export refuses what it reports.
     const scene = layoutSlide(
@@ -281,6 +284,7 @@ export async function renderDeck(
       if (element.kind === 'text' && element.list) bulletColors.set(index, element.list.color);
     }
     s.addNotes(scene.notes);
+    if (/[\r\n]/.test(scene.notes)) spoken.push(index);
   }
   const rendered = preserveChartData(
     (await pptx.write({ outputType: 'base64', compression: true })) as string,
@@ -299,9 +303,10 @@ export async function renderDeck(
   const finish = (output: string) => (art ? buildInTemplate(output, art, layoutOf) : output);
   // A template brings its own master background; only per-slide backgrounds are written.
   const deckFill = art ? undefined : theme.fill;
-  if (!deckFill && !deck.slides.some((page) => page.background) && !bulletColors.size)
-    return finish(rendered);
+  const filled = deckFill || deck.slides.some((page) => page.background);
+  if (!filled && !bulletColors.size && !spoken.length) return finish(rendered);
   const pkg = new OfficePackage(unpack(bytes64(rendered)));
+  for (const index of spoken) breakNotes(pkg, `ppt/notesSlides/notesSlide${index + 1}.xml`);
   for (const [index, fill] of bulletColors)
     colorBullets(pkg, `ppt/slides/slide${index + 1}.xml`, fill);
   const images = Object.fromEntries(

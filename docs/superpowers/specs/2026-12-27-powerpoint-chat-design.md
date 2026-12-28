@@ -101,16 +101,28 @@ Each step notes how to go back: the old values of what was set, the new slides t
 | | Pane (Office.js) | Window on Windows | Window on a Mac |
 | --- | --- | --- | --- |
 | Delete slides | `delete`, 1.2 | `Slide.Delete` | `delete` |
-| Copy a slide | `exportAsBase64` and back in, 1.8 | `Duplicate`, then `MoveTo` | copied and pasted at the end, then moved |
-| Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package on the clipboard, which gets its old content back |
+| Copy a slide | `exportAsBase64` and back in, 1.8 | `Duplicate`, then `MoveTo` | copied and pasted at the end, given its looks again, then moved |
+| Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package from the clipboard, which gets its old content back |
 | Add a text box | `addTextBox`, 1.4 | `AddTextbox` | a new `text box` |
 | Delete objects | `shape.delete`, 1.4 | `Shape.Delete` | `delete`, the highest number first |
-| Put them back | `insertSlidesFromBase64`, in the deck's own design | `InsertFromFile`, then its layout | pasted, then moved |
+| Put them back | `insertSlidesFromBase64`, in the deck's own design, then its looks | `InsertFromFile`, then its layout and looks | the package opened as a presentation, its slide copied from there and pasted, given its looks again, then moved |
 | Speaker notes, for a slide made again | in the file from `exportAsBase64`, 1.8 | `NotesPage` | the notes page's text box |
 | Move | `moveTo`, 1.8 | `MoveTo` | AppleScript `move … to before …`, only upwards |
 | Read a whole deck | seconds | seconds | quickly first: all texts and places at a sixtieth of a second each; fonts and colors for the selected slides and those a change is about |
 
-Nothing is deleted without a copy at hand. Copies are kept until the window closes. A window can have several presentations open, so every step checks that the one in front is still the one that was read.
+Nothing of the person's is deleted without a copy at hand; new slides that Undo takes out again need none. Copies are kept until the window closes. A window can have several presentations open, so every step checks that the one in front is still the one that was read.
+
+### What real PowerPoint does
+
+Measured in PowerPoint 16.115 for Mac on 2026-12-28, through the separate window's own path:
+
+- **It takes no slide from anyone else's clipboard.** Undo put the kept package there, and PowerPoint answered "Parameter error". The package is a presentation that says it may hold macros: opened as `.pptm`, its slide can be copied from there.
+- **A pasted slide loses its looks**, even within one presentation: its own background, whether it hides the drawings of its master, and any design but the first. It keeps its objects, notes, animations, transition and timing. So what can be set again is: backgrounds of one or two colors, the drawings, and the layout of a slide that has the same one. New slides had lost the color of their pages this way since the window could insert them; a picture behind a new slide becomes an object at its back.
+- **What can't be set again stays.** That is a slide with a picture, a pattern or more colors behind it, and on a Mac the last slide of a design, which goes with it. The window doesn't delete, copy or replace such a slide: a new one comes beside it, the rest of the request goes on, and the answer says which slide it is and what to do. The pane on a Mac brings the design along instead.
+- **On Windows**, which hasn't been measured, the connector finds out by itself: it tries whether PowerPoint brings such a background along before it deletes anything, and tells a design that would go to stay until the slide is back.
+- **A slide that comes back has the ID it had before**, so names for it may not lead in circles.
+- **Line feeds within a text of speaker notes are dropped.** Each line is a paragraph now.
+- Undo goes on when the person has deleted a new slide already.
 
 Where a connection can't do something, the rules for the model leave it out.
 
@@ -126,7 +138,7 @@ Where a connection can't do something, the rules for the model leave it out.
 
 - `src/agent/deck/`: `map.ts` (the deck as the model sees it), `answer.ts` (reading what the model answers), `changes.ts` with `settle.ts` and `fit.ts` (checking its changes and making them fit), `prompt.ts`, `apply.ts` (doing and undoing), `review.ts` (looking at the result), `turn.ts` (the loop).
 - `src/components/assistant/powerpoint/`: the turn's view and the mode.
-- `PresentationAccess` gets `remove`, which returns the way back, `copy`, `notes`, and `overview` and `complete` for a deck that is slow to read.
+- `PresentationAccess` gets `remove`, which returns the way back, `discard` for slides made here, `copy`, `notes`, and `overview` and `complete` for a deck that is slow to read.
 
 ## Left out for now
 
