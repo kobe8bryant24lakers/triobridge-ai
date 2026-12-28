@@ -325,7 +325,8 @@ function goesOn(grid: Grid, above: Area, below: Area): boolean {
     compared++;
     if (typeof one === typeof other) same++;
   }
-  return compared > 0 && same === compared && (compared > 1 || above.right === above.left);
+  // An amount may be a text among numbers: that is one of the things to tidy.
+  return same > 0 && same >= compared * 0.6 && (compared > 1 || above.right === above.left);
 }
 
 /** The blocks on a sheet, from top to bottom. */

@@ -330,6 +330,7 @@ export function column(desk: Desk, op: Fields): Made {
       : nearby);
   const formats: Step[] = [];
   const below: Entry[] = Array.from({ length: count }, (_, i) => {
+    if (block.emptyRows.includes(body.top + i)) return null;
     if (formula) return shifted(formula, i, 0);
     const place = cellAt(sheet, body.top + i, at);
     const { entry, format } = entryOf(desk, values[i], place, { format: code });

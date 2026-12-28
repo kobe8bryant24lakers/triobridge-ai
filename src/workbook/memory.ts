@@ -132,6 +132,10 @@ function typed(entry: string, look: Look): Pick<Stored, 'value' | 'formula'> & {
   return { value: entry };
 }
 
+/** What of an object is there. */
+const given = <T extends object>(all: T): Partial<T> =>
+  Object.fromEntries(Object.entries(all).filter(([, one]) => one !== undefined)) as Partial<T>;
+
 const empty = (name: string): Sheet => ({
   ...{ name, cells: new Map(), widths: new Map(), known: Infinity, version: 0 },
   ...{ tables: [], charts: [], rules: [], options: [] },
@@ -604,10 +608,21 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
         const { rows, columns } = extentOf(sheet);
         const bottom = Math.min(area!.bottom, Math.max(rows, area!.top + 10_000));
         const right = Math.min(area!.right, Math.max(columns, area!.left + 100));
+        const { lines, ...look } = step.look;
         for (let row = area!.top; row <= bottom; row++)
           for (let column = area!.left; column <= right; column++) {
             const cell = cellOf(sheet, row, column);
-            cell.look = { ...cell.look, ...step.look };
+            cell.look = { ...cell.look, ...look };
+            if (!lines) continue;
+            // The lines of a range are those around it and between its cells.
+            const own = {
+              top: row === area!.top ? lines.top : lines.rows,
+              bottom: row === area!.bottom ? lines.bottom : lines.rows,
+              left: column === area!.left ? lines.left : lines.columns,
+              right: column === area!.right ? lines.right : lines.columns,
+            };
+            const next = Object.entries({ ...cell.look.lines, ...given(own) });
+            cell.look.lines = Object.fromEntries(next.filter(([, line]) => line !== 'none'));
           }
         sheet.version++;
         return {};
@@ -822,8 +837,6 @@ export function memoryWorkbook(start: MemorySheet[]): MemoryWorkbook {
   const sheets = start.map(({ name, cells, hidden, locked, formats = {} }): Sheet => {
     const sheet: Sheet = { ...empty(name), hidden };
     const book = bookOf([sheet], { ...BASE, active: name }, false);
-    for (const [range, number] of Object.entries(formats))
-      book.carryOut([{ do: 'style', sheet: name, range, look: { number } }]);
     // What stands there already is what it is: a text stays one.
     const entries = cells.map((row) =>
       row.map((entry) =>
@@ -839,6 +852,8 @@ export function memoryWorkbook(start: MemorySheet[]): MemoryWorkbook {
       );
       book.carryOut([{ do: 'write', sheet: name, range, cells: filled }]);
     }
+    for (const [range, number] of Object.entries(formats))
+      book.carryOut([{ do: 'style', sheet: name, range, look: { number } }]);
     return { ...sheet, locked, version: 0 };
   });
   return bookOf(sheets, { ...BASE, active: start[0].name }, false);

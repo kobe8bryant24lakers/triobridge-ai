@@ -54,3 +54,31 @@ export async function change(
   for (const { steps } of resolved.changes) book.carryOut(steps);
   return resolved;
 }
+
+/** All there is to a workbook, to hold one state against another. */
+export function stateOf(book: MemoryWorkbook) {
+  return book.sheets.map((sheet) => ({
+    name: sheet.name,
+    // A cell that was touched and has nothing in it is like one that never was.
+    cells: [...sheet.cells]
+      .map(([at, { value, formula, look }]) => {
+        const { lines, ...rest } = look;
+        const own = Object.entries({ ...rest, ...(Object.keys(lines ?? {}).length && { lines }) });
+        const looks = own.filter(([key, one]) => PLAIN[key] !== one).sort();
+        return [at, formula ?? value, looks] as const;
+      })
+      .filter(([, entry, looks]) => entry !== null || looks.length)
+      .sort(([one], [other]) => one - other),
+    tables: sheet.tables.map(({ name, area }) => [name, area]),
+    charts: sheet.charts.map(({ name }) => name),
+    rules: sheet.rules.map(({ range, rule }) => [range, rule]),
+    options: sheet.options,
+    widths: [...sheet.widths].filter(([, width]) => width !== 8).sort(([a], [b]) => a - b),
+    frozen: sheet.frozen,
+    filter: sheet.filter?.range,
+  }));
+}
+const PLAIN: Record<string, unknown> = {
+  ...{ number: 'General', bold: false, italic: false, underline: false, color: '#000000' },
+  ...{ fill: 'none', size: 11, font: 'Aptos Narrow', align: 'general', wrap: false },
+};
