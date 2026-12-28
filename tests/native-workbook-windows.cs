@@ -23,6 +23,7 @@ public class XlCell
 public class XlApp
 {
     public XlBook ActiveWorkbook;
+    public List<XlBook> Workbooks = new List<XlBook>();
     public XlWindow ActiveWindow = new XlWindow();
     public bool ScreenUpdating = true, DisplayAlerts = true;
     public int Calculation = -4105, HWND = 7;
@@ -437,6 +438,8 @@ public static class WindowsWorkbookTests
         shops.Log.Clear();
         shops.Range["B2:B3"].NumberFormat = "#,##0";
         var app = new XlApp { ActiveWorkbook = book, ActiveCell = shops.Range["B9"] };
+        app.Workbooks.Add(book);
+        app.Workbooks.Add(new XlBook { FullName = "C:\\Other.xlsx" });
         app.ActiveWindow.RangeSelection = shops.Range["A1:B2"];
         return app;
     }
@@ -476,6 +479,8 @@ public static class WindowsWorkbookTests
            "{'name':'Shop.xlsx','sheets':[{'name':'Shops','used':'A1:C3','tables':[{'name':'Table1','range':'A1:C3','totals':false}],'charts':[],'frozen':{'rows':1,'columns':0}}," +
            "{'name':'My notes','locked':true,'tables':[],'charts':[]}],'active':'Shops','selected':['A1:B2'],'names':[],'manual':false,'since1904':false}",
            "The overview tells what is in the workbook.");
+
+        Is(Ask(app, new { host = "excel", op = "workbook" })["open"], "['C:\\\\Shop.xlsx','C:\\\\Other.xlsx']", "And which others are open.");
 
         app = App();
         shops = app.ActiveWorkbook.Worksheets.Items[0];
@@ -572,6 +577,7 @@ public static class WindowsWorkbookTests
         Check(app.ActiveWorkbook.Worksheets.Count == 2 && app.DisplayAlerts, "A sheet goes without a question.");
 
         shops.Log.Clear();
+        object[] steps;
         object guard = GuardOf(app);
         var part = Ask(app, new { host = "excel", op = "workbookRun", guard, steps = new object[] {
             new { @do = "write", sheet = "Shops", range = "D1", cells = new[] { new[] { 1 } } },
@@ -579,6 +585,12 @@ public static class WindowsWorkbookTests
             new { @do = "write", sheet = "Shops", range = "D3", cells = new[] { new[] { 1 } } } } });
         Check(((object[])part["replies"]).Length == 1 && (string)part["failed"] == "Excel 没有接受这项改动。" && shops.Log.Count == 1 && app.ScreenUpdating,
               "It stops at what Excel refuses.");
+        shops.Grid[1, 1].Value = new string('字', 600000);
+        steps = Enumerable.Repeat((object)new { @do = "cells", sheet = "Shops", range = "A1" }, 3).ToArray();
+        part = Ask(app, new { host = "excel", op = "workbookRun", guard, steps });
+        Check(((object[])part["replies"]).Length == 1 && part["failed"] == null, "It says no more than fits, and is asked for the rest.");
+        shops.Grid[1, 1].Value = new string('字', 1400000);
+        Is(Ask(app, new { host = "excel", op = "workbookRun", guard, steps })["replies"], "[{'long':true}]", "One that is too long is asked for in parts.");
         app.ActiveWorkbook.FullName = "C:\\Other.xlsx";
         try
         {

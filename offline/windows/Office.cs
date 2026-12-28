@@ -235,8 +235,6 @@ internal partial class Office
     }
     static object Excel(dynamic app, Dictionary<string, object> q, string op, string kind)
     {
-        if (op == "workbook" || op == "workbookRun")
-            return Workbook(app, q, op);
         dynamic book = app.ActiveWorkbook, sheet = app.ActiveSheet;
         object key = Guard(book, app);
         if (kind == "table")
@@ -1155,8 +1153,9 @@ internal partial class Office
         string op = S(Get(q, "op")), kind = S(Get(q, "kind"));
         dynamic app = application;
         return host == "word" ? Word(app, q, op, kind)
-               : host == "excel" ? Excel(app, q, op, kind)
-               : PowerPoint(app, q, op, kind);
+               : host != "excel" ? PowerPoint(app, q, op, kind)
+               : op == "workbook" || op == "workbookRun" ? Workbook(app, q, op, window != null)
+               : Excel(app, q, op, kind);
     }
     [STAThread]
     static void Main()

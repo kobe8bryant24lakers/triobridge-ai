@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 
 namespace TrioBridge
 {
@@ -25,27 +27,56 @@ internal partial class Office
         { 2045, "#SPILL!" }, { 2049, "#FIELD!" }, { 2050, "#CALC!" }
     };
 
-    static object Workbook(dynamic app, Dictionary<string, object> q, string op)
+    // A helper outside Excel has 95 seconds and may say six million characters, and nothing in the
+    // window can be pressed while the pane is at work. So it stops in time, and is asked for the rest.
+    const int SecondsOutside = 40, SecondsInside = 2, MostSaid = 1500000, MostOfOne = 4000000;
+
+    static object Workbook(dynamic app, Dictionary<string, object> q, string op, bool inside)
     {
-        dynamic book = app.ActiveWorkbook;
-        Check((object)book != null, "请先在 Excel 中打开一个工作簿。");
-        object key = Guard(book, app);
-        if (op == "workbook")
-            return new { guard = key, info = BookInfo(app, book) };
-        Same(q["guard"], key, OtherBook);
-        var steps = A(q["steps"]).Select(D).ToList();
+        try
+        {
+            dynamic book = app.ActiveWorkbook;
+            Check((object)book != null, "请先在 Excel 中打开一个工作簿。");
+            string key = S(book.FullName);
+            if (op == "workbook")
+            {
+                var open = new List<string>();
+                foreach (dynamic one in app.Workbooks) open.Add(S(one.FullName));
+                return new { guard = key, open, info = BookInfo(app, book) };
+            }
+            Same(q["guard"], key, OtherBook);
+            return CarryOut(app, book, A(q["steps"]).Select(D).ToList(), inside ? SecondsInside : SecondsOutside);
+        }
+        catch (COMException error)
+        {
+            throw new InvalidOperationException(Refusal(error));
+        }
+    }
+    static object CarryOut(dynamic app, dynamic book, List<Dictionary<string, object>> steps, int seconds)
+    {
         Check(steps.All(step => Reads.Contains(S(step["do"]))) || !(bool)book.ReadOnly, "工作簿为只读。");
         var replies = new List<object>();
         string failed = null;
+        int said = 0;
+        var clock = Stopwatch.StartNew();
         bool updating = app.ScreenUpdating;
         app.ScreenUpdating = false;
         try
         {
             foreach (var step in steps)
             {
+                if (replies.Count > 0 && (clock.Elapsed.TotalSeconds > seconds || said > MostSaid)) break;
                 try
                 {
-                    replies.Add(Carry(app, book, step));
+                    object reply = Carry(app, book, step);
+                    int length = Reads.Contains(S(step["do"])) ? Encoding.UTF8.GetByteCount(Json.Serialize(reply)) : 0;
+                    if (length > MostOfOne)
+                    {
+                        replies.Add(new Dictionary<string, object> { { "long", true } });
+                        break;
+                    }
+                    said += length;
+                    replies.Add(reply);
                 }
                 catch (Exception error)
                 {
