@@ -299,11 +299,14 @@ interface Asked {
 }
 /** The operations in the order they are made. */
 function arranged(given: unknown[], { info }: BookRead): Asked[] {
-  const asked = given.map((one, i): Asked => {
+  const asked = given.flatMap((one, i): Asked[] => {
+    // What is left out keeps its place, so that the others keep theirs.
+    if (one === undefined || one === null) return [];
     const op = fieldsOf(one);
     const name = String(op.op ?? '');
-    const drops = name === 'delete' && op.sheet !== undefined && !op.rows && !op.columns;
-    return { op, i, rank: drops && op.where === undefined ? 9 : (RANK[name] ?? 0) };
+    const lines = op.rows ?? op.columns ?? op.where;
+    const drops = name === 'delete' && lines === undefined && op.range === undefined;
+    return [{ op, i, rank: drops ? 9 : (RANK[name] ?? 0) }];
   });
   // Values for rows that this answer puts in go with them.
   const own = asked.filter((one) => {

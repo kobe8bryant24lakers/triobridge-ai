@@ -1,0 +1,1062 @@
+import { t } from '../../i18n';
+import { asksNothing, asksOnly, undoAsked, undoesMore } from '../../core/intent';
+import { ModelError } from '../../core/model-client';
+import type { ChatMessage, CompletionPurpose } from '../../core/types';
+import type { MaterialContext } from '../../presentation/types';
+import { addressOf, sizeOf, type Area, type Shift } from '../../workbook/refs';
+import type { WorkbookAccess } from '../../workbook/types';
+import { readGiven, type GivenAnswer } from '../shared/answer';
+import {
+  correction,
+  misread,
+  TOO_LONG,
+  type PastTurn,
+  type Progress,
+} from '../shared/conversation';
+import { partsOf } from '../shared/figures';
+import { check, secondsSince } from '../shared/time';
+import { ASKS, DONE, YES } from '../shared/words';
+import { applyChanges, followed, takeBack, type Back } from './apply';
+import {
+  fieldsOf,
+  resolveChanges,
+  type BookAbilities,
+  type BookChange,
+  type Resolved,
+} from './changes';
+import { unfounded, unheardNumbers } from './figures';
+import { lookUp, onlySeen, sheetsNeeded } from './look';
+import { bookListing } from './map';
+import { noted, placeOf } from './noted';
+import { changeText } from './wording';
+import { bookMessages } from './prompt';
+import { completeSheets, readBook, type BookRead } from './read';
+import { brokenCells, drift, tellBroken, type Broken } from './review';
+
+/** How often the model is asked for one request at most. */
+const MOST_ROUNDS = 12;
+/** How often it may ask to see something before it answers. */
+const MOST_LOOKS = 5;
+/** How often an answer goes back to be corrected before what can be made of it is made. */
+const MOST_CORRECTIONS = 2;
+/** How often the result is put right after a look at it. */
+const MOST_REPAIRS = 2;
+/** How often the model may promise more without a change. */
+const MOST_PROMISES = 2;
+
+/** Changes the person decides on. */
+export interface Proposal {
+  changes: BookChange[];
+  /** Those that aren't ticked, by ID. */
+  left?: string[];
+}
+/** Changes that were made in one go. */
+export interface Round {
+  changes: BookChange[];
+  undo: Back[];
+}
+/**
+ * Why an answer goes back: something can't be done, it goes beyond the selected cells, there would
+ * be new errors, formulas would become values, numbers have no source, there are no changes, or
+ * something would be deleted that nobody asked for.
+ */
+export type Why = 'cannot' | 'beyond' | 'errors' | 'values' | 'unknown' | 'empty' | 'gone';
+/** Why changes wait for the person, in Auto-edit too. */
+export type Asks =
+  /** The request is a question. */
+  | { kind: 'question' }
+  /** It would delete what nobody asked to delete. */
+  | { kind: 'gone' }
+  /** It can't be taken back: a sheet or a chart that goes. */
+  | { kind: 'final'; names: string[] }
+  | { kind: 'values'; count: number }
+  /** Numbers are from nowhere. */
+  | { kind: 'unknown'; figures: string[] };
+
+/** What is wrong with an answer, in the model's terms. */
+interface Problem {
+  why: Why;
+  text: string;
+  figures?: string[];
+  /** It is only asked about once, however often the answer went back before. */
+  once?: boolean;
+  /** The changes it is about, by the place of their operation. */
+  about?: number[];
+}
+/** A step of the thought process: what was read, looked up, thought, checked and made. */
+export type Step =
+  | { kind: 'read'; sheets: number; cells: number; selected?: string; only?: boolean }
+  /** Figures and cells that the model asked for. */
+  | { kind: 'looked'; count: number }
+  /** What the model says of how it decides, and how long it took. */
+  | { kind: 'thought'; text: string; seconds: number }
+  /** Its changes went back to it, and why. */
+  | { kind: 'returned'; why: Why[]; figures?: string[] }
+  /** Its answer couldn't be read. */
+  | { kind: 'misread' }
+  /** Changes were made, and so many things don't look right after them. */
+  | { kind: 'made'; changes: number; issues: number }
+  /** What earlier requests changed was taken back. */
+  | { kind: 'undone'; requests: number };
+
+export interface TurnState {
+  phase: 'reading' | 'thinking' | 'looking' | 'changing' | 'checking' | 'waiting' | 'done';
+  /** While changing: how many of the changes are made. */
+  progress?: { done: number; all: number };
+  /** What was read. */
+  book?: { sheets: number; cells: number; selected?: string; only?: boolean };
+  steps: Step[];
+  /** The model's words: the latest, and those of the parts before it. */
+  say: string;
+  earlier: string[];
+  rounds: Round[];
+  proposal?: Proposal;
+  asks?: Asks;
+  /** What doesn't look right after the changes. */
+  issues: Broken[];
+  /** Changes the model asked for that weren't made, and the like, in words. */
+  omitted: (() => string)[];
+  /** The person turned the changes down. */
+  discarded?: boolean;
+  /** The turn's changes were taken back, but for cells changed since and what has to stay. */
+  undone?: { left: number; stays: string[] };
+}
+export interface TurnOptions {
+  words: string;
+  /** Changes are made without asking. */
+  automatic: boolean;
+  turns: PastTurn[];
+  /** The same turns, to take back what they changed. */
+  earlier?: BookTurn[];
+  access: WorkbookAccess;
+  context: MaterialContext;
+  /** Nothing but these cells may be seen and changed. */
+  only?: Area[];
+  request: (
+    messages: ChatMessage[],
+    signal: AbortSignal,
+    purpose?: CompletionPurpose,
+  ) => Promise<string>;
+  onChange: (state: TurnState) => void;
+}
+
+/** An answer, what is to be done after it, and what is wrong with that. */
+interface Attempt {
+  answer: GivenAnswer;
+  /** Its operations, as they were worked out. */
+  operations: unknown[];
+  resolved: Resolved;
+  problems: Problem[];
+}
+/** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
+function worse(one: Attempt, other: Attempt): boolean {
+  const refused = ({ resolved }: Attempt) => resolved.refused.length + resolved.beyond.length;
+  if (refused(one) !== refused(other)) return refused(one) > refused(other);
+  if (!one.resolved.changes.length && other.resolved.changes.length) return true;
+  return one.problems.length > other.problems.length;
+}
+/** What is wrong with a part of an answer only: the rest of it is right as it is. */
+const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'values', 'unknown'];
+/** What an operation is about, to tell whether another one is meant to take its place. */
+const targetOf = (operation: unknown) => {
+  const { op, range, cell, name, to, table, data, title, sheet, from } = fieldsOf(operation);
+  return JSON.stringify([op, name ?? to ?? range ?? cell ?? title ?? table ?? data ?? from, sheet]);
+};
+/**
+ * The operations of an answer with what was right in the one before, which had to be corrected in
+ * a part. A model often gives that part only, though it is asked for all.
+ */
+function completed(next: unknown[], before?: Attempt): unknown[] {
+  if (!before || !next.length) return next;
+  const { problems, resolved, operations } = before;
+  if (problems.some(({ why }) => !PARTIAL.includes(why))) return next;
+  const wrong = new Set([
+    ...problems.flatMap(({ about = [] }) => about),
+    ...resolved.beyond.map(({ op }) => op),
+  ]);
+  const again = new Set(next.map(targetOf));
+  const kept = resolved.changes
+    .map(({ op }) => op)
+    .filter((op, i, all) => all.indexOf(op) === i && !wrong.has(op))
+    .map((op) => operations[op])
+    .filter((one) => !again.has(targetOf(one)));
+  return kept.length && next.length < operations.length ? [...kept, ...next] : next;
+}
+
+/** Words that ask for something to go, or that say it is too much. */
+const GONE =
+  /删|去掉|去除|去重|移除|拿掉|撤掉|不要|不需要|清除|清理|整理|清洗|剔除|多余|重复|空行|空白行|只留|只保留|合并|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|duplicates?|dedup\w*|clean|tidy|empty rows?|blank rows?|keep only|only keep)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
+/** Words that want what formulas give instead of them. */
+const AS_VALUES =
+  /[转变换改][成为换]?(?:固定|静态)?(?:数值|值|常量)|只[留保][留存]?(?:数值|结果|值)|去掉公式|不要公式|(?:粘贴|贴)[^，。]{0,3}值|\b(?:plain|static|fixed|hard.?coded) (?:values?|numbers?)\b|\b(?:as|into|to|only) values?\b|\bvalues only\b|\bhard.?code\b/i;
+/** Thoughts about an answer that went back, not about the workbook. */
+const ABOUT_FORM =
+  /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|column|append|clean|compute|dedupe|summarize|undo|op)['"’”`]|\b(?:set|column|append|clean|summarize) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|column|summarize|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
+const OPERATION = `['"‘“]?(?:set|column|append|clean|replace|compute|sort|dedupe|delete|insert|format|highlight|options|table|view|summarize|chart|sheet|rename|undo)['"’”]?`;
+/** “使用 set 操作”, “using the column operation”: ways to name an operation, to be left out. */
+const NAMES = [
+  `(?:使用|通过|利用|采用|用)\\s*${OPERATION}\\s*(?:操作|指令|命令)(?:来|，)?\\s*`,
+  `\\s*\\b(?:using|with|via|through) (?:the |an? )?${OPERATION}(?: and (?:the )?${OPERATION})? operations?\\b`,
+  `\\b(?:use )?the ${OPERATION} operations? to `,
+].map((name) => new RegExp(name, 'gi'));
+const plainly = (text: string) => NAMES.reduce((words, name) => words.replace(name, ''), text);
+
+const operationsOf = ({ changes }: GivenAnswer): unknown[] =>
+  Array.isArray(changes) ? changes : [];
+/** Whether an answer meant to change something. */
+const asksForChanges = (answer: GivenAnswer) =>
+  answer.broken.length > 0 || operationsOf(answer).length > 0;
+const claims = (answer: GivenAnswer) => !asksForChanges(answer) && DONE.test(answer.say);
+const undoes = (changes: BookChange[]) => changes.some(({ kind }) => kind === 'undo');
+const leftOut = (change: string) => `left out by the person: ${change}`;
+
+/** The sign that amounts of money have in this workbook, or where nothing tells, that of the language. */
+function currencyOf(read: BookRead, words: string): string {
+  const counts = new Map<string, number>();
+  for (const blocks of read.blocks.values())
+    for (const { columns } of blocks)
+      for (const { formats } of columns)
+        for (const [code, count] of formats) {
+          const sign = /[¥￥$€£₩₹]/.exec(code)?.[0];
+          if (sign) counts.set(sign, (counts.get(sign) ?? 0) + count);
+        }
+  const [most] = [...counts].sort((a, b) => b[1] - a[1]);
+  return most?.[0] ?? (/[\u3400-\u9fff]/.test(words) ? '¥' : '$');
+}
+
+/** As much of what was proposed as goes along for later requests. */
+const MOST_OFFERED = 6000;
+
+/**
+ * One request of the conversation, from reading the workbook to a look at the result. It asks the
+ * model as often as the task needs, and shows what it does through `onChange`.
+ */
+export class BookTurn {
+  state: TurnState = {
+    phase: 'reading',
+    steps: [],
+    say: '',
+    earlier: [],
+    rounds: [],
+    issues: [],
+    omitted: [],
+  };
+  private readonly options: TurnOptions;
+  /** The workbook when the request was sent, and as it is now. */
+  private first?: BookRead;
+  private read?: BookRead;
+  /** What has come and gone since the request was sent. */
+  private shifts: Shift[] = [];
+  /** Sheets that have to be read whole. */
+  private readonly needed = new Set<string>();
+  private asked = 0;
+  private looks = 0;
+  private corrections = 0;
+  private repairs = 0;
+  private promises = 0;
+  /** What it was asked about already: the second answer counts. */
+  private readonly askedAbout = new Set<Why>();
+  /** Of answers that went back, the best so far. */
+  private best?: Attempt;
+  /** An answer to a question that went back for its figures. */
+  private doubted?: Attempt & { unknown: string[] };
+  /** The answer that went back last. */
+  private returned?: string;
+  /** What the model thought first of this step, and what it said about the workbook. */
+  private thought = '';
+  private said = '';
+  /** What it asked to see, answered. */
+  private looked?: string;
+  /** An answer that went back, and why. It is over once something is applied. */
+  private extra: ChatMessage[] = [];
+  /** What is seen to be wrong after the changes, for the model to put right. */
+  private problems: string[] = [];
+  private repairing = false;
+  /** The operations it has carried out, as they were given. */
+  private readonly carried = new Set<string>();
+  /** The operations of the proposal, or those that are being carried out. */
+  private operations: unknown[] = [];
+  /** What the person left out of a proposal. */
+  private readonly leftOut: string[] = [];
+  /** What is proposed and not applied, as later requests know it. */
+  private offered?: string;
+  private more?: string;
+  /** What is still to be taken back, once Undo was pressed. */
+  private back?: { undo: Back[]; left: number; stays: string[] };
+
+  constructor(options: TurnOptions) {
+    this.options = options;
+  }
+
+  private set(next: Partial<TurnState>) {
+    this.state = { ...this.state, ...next };
+    this.options.onChange(this.state);
+  }
+  private step(step: Step) {
+    this.set({ steps: [...this.state.steps, step] });
+  }
+  /** Tells the person something, once. */
+  private note(...notes: (() => string)[]) {
+    const { omitted } = this.state;
+    const said = new Set(omitted.map((note) => note()));
+    this.set({ omitted: [...omitted, ...notes.filter((note) => !said.has(note()))] });
+  }
+  private speak(say: string) {
+    const { say: before, earlier, rounds } = this.state;
+    if (!say) return;
+    this.set({
+      say,
+      ...(before && before !== say && rounds.length && { earlier: [...earlier, before] }),
+    });
+  }
+
+  /** The workbook as it is now, with the sheets that are needed whole. */
+  private async look(): Promise<BookRead> {
+    const { access, words } = this.options;
+    return completeSheets(access, await readBook(access, { words }), [...this.needed]);
+  }
+  /** Reads sheets whole that were only read in part. They are as they were when it was sent. */
+  private async complete(names: string[]) {
+    names.forEach((name) => this.needed.add(name));
+    const { access } = this.options;
+    const read = await completeSheets(access, this.read!, names);
+    if (read === this.read) return;
+    this.read = read;
+    if (!this.state.rounds.length) this.first = read;
+  }
+
+  /**
+   * Reads the workbook and does what is asked, or proposes it. It rejects when it is stopped or
+   * something fails. Run again, it goes on from what is done.
+   */
+  async run(signal: AbortSignal): Promise<void> {
+    const { words, only } = this.options;
+    if (asksNothing(words)) {
+      // Nothing is asked for. A model finds something to do all the same.
+      const say = t(
+        '不客气。还要改什么，接着说就行。',
+        'You’re welcome. Just say what to change next.',
+      );
+      return this.set({ phase: 'done', say });
+    }
+    this.set({ phase: 'reading' });
+    const read = await this.look();
+    check(signal);
+    this.first ??= read;
+    this.read = read;
+    this.extra = [];
+    this.repairing = false;
+    const { info, grids } = read;
+    const seen = only ? only.map(sizeOf) : [...grids.values()].map(({ area }) => sizeOf(area));
+    const [selected] = only ?? [];
+    const own = selected ? addressOf(selected, false) : info.selected[0];
+    const book = {
+      sheets: info.sheets.filter(({ hidden }) => !hidden).length,
+      cells: seen.reduce((sum, one) => sum + one, 0),
+      ...(own && { selected: own }),
+      ...(only && { only: true }),
+    };
+    this.set({ book });
+    this.step({ kind: 'read', ...book });
+    // Nothing but Undo in words: that is what the button does, too.
+    const back = undoAsked(words);
+    const { length } = this.takeable;
+    if (back && length && !this.state.rounds.length) {
+      await this.takeBackEarlier(Math.min(back, length));
+      return this.set({ phase: 'done' });
+    }
+    await this.goOn(signal);
+  }
+
+  private async goOn(signal: AbortSignal): Promise<void> {
+    const { words } = this.options;
+    const question = asksOnly(words);
+    while (this.asked < MOST_ROUNDS) {
+      const answer = await this.ask(signal, question);
+      const given = operationsOf(answer);
+      // What was carried out isn't done once more when a model gives its whole answer again.
+      let operations = given.filter((one) => !this.carried.has(JSON.stringify(one)));
+      if (given.length && !operations.length && !answer.broken.length && !answer.read.length) {
+        this.more = undefined;
+        break;
+      }
+      if (answer.read.length && !operations.length && this.looks < MOST_LOOKS) {
+        await this.lookFor(answer.read);
+        check(signal);
+        continue;
+      }
+      operations = completed(operations, this.best);
+      await this.complete(sheetsNeeded(operations, this.read!));
+      check(signal);
+      let resolved = this.resolve(operations);
+      resolved.refused.push(...answer.broken);
+      const back = resolved.changes.find(
+        (one): one is Extract<BookChange, { kind: 'undo' }> => one.kind === 'undo',
+      );
+      if (back) {
+        if (!undoesMore(words)) back.requests = 1;
+        if (resolved.changes.length + resolved.refused.length > 1) {
+          // The rest is about cells as they are once that is taken back.
+          resolved = { ...resolved, changes: [back], refused: [], beyond: [] };
+          answer.more ??= 'the rest of the request';
+        }
+      }
+      if (this.repairing) {
+        // Only what is seen to be wrong counts, and a look at the result follows anyway.
+        Object.assign(resolved, { refused: [], beyond: [] });
+        answer.more = undefined;
+      }
+      const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
+      if (question) {
+        // It is answered at once. What the model would change waits for a click.
+        let take = { answer, operations, resolved, problems, unknown: this.unfounded(answer.say) };
+        if (take.unknown.length && this.firstTime('unknown')) {
+          const { unknown: figures } = take;
+          this.doubted = take;
+          this.sendBack(answer, [{ why: 'unknown', text: noSource(figures), figures }]);
+          continue;
+        }
+        // The second answer is no better with such figures, or when it says it did something.
+        if (this.doubted && (take.unknown.length || DONE.test(answer.say))) take = this.doubted;
+        this.speak(take.answer.say);
+        const { unknown } = take;
+        if (unknown.length) this.note(() => pleaseCheck(unknown));
+        const { changes: proposed } = take.resolved;
+        if (proposed.length && !take.problems.length)
+          return this.propose(take, proposed, { kind: 'question' });
+        if (DONE.test(take.answer.say))
+          this.note(() =>
+            t(
+              '这次只是回答，没有改动工作簿。',
+              'This is only an answer: the workbook wasn’t changed.',
+            ),
+          );
+        break;
+      }
+      // A correction can make things worse. The best answer so far is the one that counts.
+      let take: Attempt = { answer, operations, resolved, problems };
+      // Word for word the same again: asking once more brings nothing else.
+      const stuck = answer.raw === this.returned;
+      if (this.best && worse(take, this.best)) take = this.best;
+      else if (
+        problems.length &&
+        !stuck &&
+        (this.corrections < MOST_CORRECTIONS || problems.some(({ once }) => once))
+      ) {
+        this.best = take;
+        this.corrections++;
+        this.sendBack(answer, problems);
+        continue;
+      }
+      if (await this.settle(take, signal)) return;
+      const done = take.resolved.changes.length > 0;
+      this.promises = done ? 0 : this.promises + 1;
+      if (this.promises > MOST_PROMISES || !this.hasMore(done)) {
+        this.more = undefined;
+        break;
+      }
+    }
+    if (this.more)
+      this.note(() =>
+        t(
+          '这次先做到这里，还没有全部做完。说“继续”就接着做。',
+          'That is as far as this goes at once, and not everything is done. Say “go on” to continue.',
+        ),
+      );
+    this.set({ phase: 'done', progress: undefined });
+  }
+
+  private resolve(
+    operations: unknown[],
+    read = this.read!,
+    { shifts, keep }: { shifts?: Shift[]; keep?: Area[] } = {},
+  ): Resolved {
+    const { words, only } = this.options;
+    return resolveChanges(operations, read, {
+      currency: currencyOf(read, words),
+      can: this.abilities,
+      only,
+      ...(shifts && { shifts }),
+      ...(keep && { keep }),
+    });
+  }
+
+  /** Answers what the model wants to see before it goes on. */
+  private async lookFor(wanted: unknown[]) {
+    this.set({ phase: 'looking' });
+    this.looks++;
+    await this.complete(sheetsNeeded(wanted, this.read!));
+    const { only } = this.options;
+    const looked = lookUp(only ? onlySeen(this.read!, only) : this.read!, wanted);
+    this.looked = [this.looked, looked].filter(Boolean).join('\n\n');
+    this.step({ kind: 'looked', count: wanted.length });
+  }
+
+  /** An answer goes back to the model with what is wrong with it. */
+  private sendBack(answer: GivenAnswer, problems: Problem[]) {
+    const why = [...new Set(problems.map((one) => one.why))];
+    const figures = problems.flatMap((one) => one.figures ?? []);
+    this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
+    this.returned = answer.raw;
+    if (!ABOUT_FORM.test(answer.say)) this.said ||= answer.say;
+    this.extra = [
+      ...this.extra,
+      ...correction(
+        answer.raw,
+        problems.map(({ text }) => text),
+      ),
+    ];
+  }
+  /** Whether the model hasn't been asked about something yet. */
+  private firstTime(about: Why): boolean {
+    const { size } = this.askedAbout;
+    return this.askedAbout.add(about).size > size;
+  }
+
+  private async ask(signal: AbortSignal, question: boolean): Promise<GivenAnswer> {
+    const { words, context, automatic, turns, only, request } = this.options;
+    for (let misses = 0; ; misses++) {
+      check(signal);
+      this.set({ phase: 'thinking', progress: undefined });
+      this.asked++;
+      const messages = bookMessages({
+        ...{ words, context, automatic, turns, only, question },
+        read: this.read!,
+        can: this.abilities,
+        progress: this.progress,
+        looked: this.looked,
+      });
+      const started = Date.now();
+      let raw: string;
+      try {
+        raw = await request([...messages, ...this.extra], signal);
+      } catch (error) {
+        if (!(error instanceof ModelError) || error.cut === undefined || misses >= 2) throw error;
+        this.extra = [
+          ...this.extra,
+          { role: 'assistant', content: '…' },
+          { role: 'user', content: TOO_LONG },
+        ];
+        continue;
+      }
+      check(signal);
+      const answer = readGiven(raw, { plainly });
+      if (answer) {
+        const { think } = answer;
+        // Asked again, a model may think the same, or of the form it was told to keep.
+        const again = this.thought && think.startsWith(this.thought.slice(0, 24));
+        const text = this.extra.length && (again || ABOUT_FORM.test(think)) ? '' : think;
+        this.thought ||= think;
+        this.step({ kind: 'thought', text, seconds: secondsSince(started) });
+        return answer;
+      }
+      this.step({ kind: 'misread' });
+      if (misses >= 2)
+        throw new Error(
+          t(
+            '模型的回答无法使用。请重试，或换一个模型。',
+            'The model’s answer can’t be used. Try again, or choose another model.',
+          ),
+        );
+      this.extra = [...this.extra, ...misread(raw)];
+    }
+  }
+
+  /** What is wrong with changes before any of them is made. */
+  private foreseen(
+    { changes, refused, beyond, after, shifts }: Resolved,
+    answer: GivenAnswer,
+    question: boolean,
+  ): Problem[] {
+    const { only } = this.options;
+    const problems: Problem[] = refused.map((text) => ({
+      ...{ why: 'cannot', text },
+      about: [parseInt(text, 10) - 1],
+    }));
+    if (only && beyond.length)
+      problems.push({
+        why: 'beyond',
+        text: `Only the selected cells may change (${only.map((area) => addressOf(area)).join(', ')}), but these go further: ${beyond.map(noted).join('; ')}. Leave them out.`,
+      });
+    if (undoes(changes)) return problems;
+    const broken = brokenCells(this.read!, after, shifts);
+    if (broken.length) {
+      const cause = (one: Broken) =>
+        changes.filter(
+          ({ at }) =>
+            at?.sheet === one.at.sheet &&
+            at.left <= one.at.left &&
+            at.right >= one.at.left &&
+            at.top <= one.at.top &&
+            at.bottom >= one.at.top,
+        );
+      problems.push({
+        why: 'errors',
+        about: broken.flatMap((one) => cause(one).map(({ op }) => op)),
+        text: `There would be errors in cells: ${broken.slice(0, 8).map(tellBroken).join('; ')}. Put the formulas right, with IF or IFERROR where a cell can be empty or 0.`,
+      });
+    }
+    const { rounds } = this.state;
+    if (!rounds.length && claims(answer) && this.firstTime('empty'))
+      problems.push({
+        once: true,
+        why: 'empty',
+        text: 'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
+      });
+    if (question) return problems;
+    const lost = this.lostFormulas(changes);
+    if (lost.length && this.firstTime('values'))
+      problems.push({
+        ...{ once: true, why: 'values', about: lost.map(({ op }) => op) },
+        text: `Values would be written over formulas: ${lost.map(({ area, lost: count }) => `${count} in ${addressOf(area)}`).join(', ')}. Give formulas there or leave those cells out, unless the person wants values instead of formulas.`,
+      });
+    const gone = this.unasked(changes);
+    if (gone.length && this.firstTime('gone'))
+      problems.push({
+        ...{ once: true, why: 'gone', about: gone.map(({ op }) => op) },
+        text: `Nobody asked to delete this: ${gone.map(noted).join('; ')}. Leave it in the workbook, unless the request means it.`,
+      });
+    const unknown = this.fromNowhere(changes);
+    if (unknown.length && this.firstTime('unknown'))
+      problems.push({
+        ...{ once: true, why: 'unknown', figures: unknown },
+        text: `These numbers are in no cell, file or message: ${unknown.slice(0, 20).join(', ')}. What can be worked out goes in as a formula, not as its result. What the person hasn’t given is left empty, and say so. Keep them only if they asked you for numbers of your own.`,
+      });
+    return problems;
+  }
+
+  /** Does what an answer says and tells the person, or proposes it, and then waits. */
+  private async settle(take: Attempt, signal: AbortSignal): Promise<boolean> {
+    const { answer, resolved } = take;
+    const { changes, refused, beyond } = resolved;
+    // How an answer was put right is nothing for the person: what it said before is.
+    const say = (ABOUT_FORM.test(answer.say) && this.said) || answer.say;
+    this.extra = [];
+    this.thought = this.said = '';
+    this.corrections = 0;
+    this.best = undefined;
+    // Nothing is done, whatever the answer says.
+    const nothing = !changes.length && !this.state.rounds.length;
+    // What the person has to say first is no work that is left.
+    this.more = nothing && ASKS.test(answer.say) ? undefined : answer.more;
+    const failed =
+      nothing &&
+      !this.more &&
+      (refused.length > 0 || beyond.length > 0 || (DONE.test(answer.say) && claims(answer)));
+    // What is put right afterwards is seen in the thought process. The answer stays the answer.
+    if (!this.repairing)
+      this.speak(failed ? t('这次没有改动工作簿。', 'Nothing was changed in the workbook.') : say);
+    const asks = this.asksFirst(changes);
+    this.tell(resolved, {
+      nothing: nothing && !this.more && (failed || asksForChanges(answer)),
+      claimed: claims(answer),
+      asked: asks?.kind === 'unknown',
+    });
+    if (!changes.length) return false;
+    this.operations = take.operations;
+    if (this.options.automatic && !asks) {
+      try {
+        await this.carryOut(changes, signal);
+      } catch (error) {
+        // What it says was done isn't.
+        if (!this.state.rounds.length) this.set({ say: '' });
+        throw error;
+      }
+      return false;
+    }
+    this.propose(take, changes, asks);
+    return true;
+  }
+  /** Why changes wait for a click, whatever the mode is. */
+  private asksFirst(changes: BookChange[]): Asks | undefined {
+    const gone = this.unasked(changes);
+    if (gone.length) return { kind: 'gone' };
+    const names = changes.flatMap((one) =>
+      one.kind === 'drop' || one.kind === 'unchart' ? [one.name] : [],
+    );
+    if (names.length) return { kind: 'final', names };
+    if (this.repairing) return undefined;
+    const count = this.lostFormulas(changes).reduce((sum, { lost = 0 }) => sum + lost, 0);
+    if (count) return { kind: 'values', count };
+    const figures = this.fromNowhere(changes);
+    return figures.length && this.options.automatic ? { kind: 'unknown', figures } : undefined;
+  }
+
+  /** Changes wait for the person, and why they do. */
+  private propose({ operations }: Attempt, changes: BookChange[], asks?: Asks) {
+    this.operations = operations;
+    // “Yes, but in blue” is made of the same operations.
+    const all = JSON.stringify(operations);
+    this.offered = all.length > MOST_OFFERED ? changes.map(noted).join('; ') : all;
+    this.set({ phase: 'waiting', asks, proposal: { changes } });
+  }
+
+  /** Tells the person what became of changes the model asked for, where it isn't as they read. */
+  private tell(
+    { changes, refused, beyond }: Resolved,
+    { nothing = false, claimed = false, asked = false } = {},
+  ) {
+    const notes: (() => string)[] = [];
+    if (beyond.length)
+      notes.push(() =>
+        t(
+          `只改选中的单元格，没有采用对其他内容的 ${beyond.length} 项改动。`,
+          `Only the selected cells. ${beyond.length} change${beyond.length > 1 ? 's' : ''} to anything else ${beyond.length > 1 ? 'were' : 'was'} left out.`,
+        ),
+      );
+    const n = refused.length;
+    if (n)
+      notes.push(() =>
+        nothing
+          ? t(
+              '模型给出的改动做不到。换个说法再试一次，或者换一个模型。',
+              'The model’s changes can’t be made. Put it another way, or try another model.',
+            )
+          : t(
+              `有 ${n} 项改动做不到，已略过。`,
+              `${n} change${n > 1 ? 's' : ''} couldn’t be made and ${n > 1 ? 'were' : 'was'} left out.`,
+            ),
+      );
+    if (nothing && !n && !beyond.length)
+      notes.push(() =>
+        claimed
+          ? t(
+              '模型说做好了，却没有给出改动。再试一次，或者换一个模型。',
+              'The model says it is done, but gave no changes. Try again, or try another model.',
+            )
+          : t(
+              '已经是这样，没有需要改的地方。',
+              'It is like that already: there was nothing to change.',
+            ),
+      );
+    const unclear = changes.flatMap((one) => (one.kind === 'clean' ? one.unclear : []));
+    if (unclear.length)
+      notes.push(() => {
+        const some = unclear.slice(0, 5).map((area) => addressOf(area, false));
+        const more = unclear.length - some.length;
+        return t(
+          `${some.join('、')}${more > 0 ? ` 等 ${unclear.length} 格` : ''} 的日期分不清日和月，保持原样。`,
+          `The day and the month can’t be told apart in ${some.join(', ')}${more > 0 ? ` and ${more} more` : ''}, so ${unclear.length > 1 ? 'they stay' : 'it stays'} as ${unclear.length > 1 ? 'they are' : 'it is'}.`,
+        );
+      });
+    const unknown = asked ? [] : this.fromNowhere(changes);
+    if (unknown.length) notes.push(() => pleaseCheck(unknown));
+    if (notes.length) this.note(...notes);
+  }
+
+  /** Values that would take the place of formulas, though nobody asked for that. */
+  private lostFormulas(changes: BookChange[]) {
+    if (AS_VALUES.test(this.meant)) return [];
+    return changes.flatMap((one) => (one.kind === 'set' && one.lost ? [one] : []));
+  }
+  /** What would be deleted though nobody asked for something to go. */
+  private unasked(changes: BookChange[]): BookChange[] {
+    if (GONE.test(this.meant)) return [];
+    return changes.filter(({ kind }) => kind === 'delete' || kind === 'drop' || kind === 'unchart');
+  }
+  /** All that a number can be from, besides the cells: the messages and the files. */
+  private get sources(): string[] | undefined {
+    const { words, turns, context } = this.options;
+    // What the model reads in a picture can't be looked up here.
+    if (context.includeImages && context.materials.some(({ image }) => image)) return undefined;
+    return [
+      words,
+      ...turns.flatMap((turn) => [turn.words, turn.say]),
+      ...partsOf(context.materials),
+      ...(this.looked ? [this.looked] : []),
+    ];
+  }
+  /** Numbers in new cells that nothing the model was shown accounts for. */
+  private fromNowhere(changes: BookChange[]): string[] {
+    const { sources } = this;
+    return sources ? unheardNumbers(changes, sources, this.read!) : [];
+  }
+  /** The same in an answer to a question. */
+  private unfounded(say: string): string[] {
+    const { sources } = this;
+    if (!sources) return [];
+    return unfounded(say, [...sources, bookListing(this.read!)], this.read!);
+  }
+  /** The request, and with a yes what it agrees to. */
+  private get meant(): string {
+    const { words, turns } = this.options;
+    const last = turns[turns.length - 1];
+    return YES.test(words) && last ? `${words}\n${last.words}\n${last.say}` : words;
+  }
+
+  /** Whether to ask again. */
+  private hasMore(changed: boolean): boolean {
+    const issues = changed ? this.state.issues : [];
+    this.problems = issues.map(tellBroken);
+    const repair = this.problems.length > 0 && this.repairs < MOST_REPAIRS;
+    this.repairing = repair && !this.more;
+    if (this.repairing) this.repairs++;
+    return Boolean(this.more) || repair;
+  }
+  /** What has become of the request so far, once there is something to say. */
+  private get progress(): Progress | undefined {
+    const done = [
+      ...this.state.rounds.flatMap(({ changes }) => changes.map(noted)),
+      ...this.leftOut.map(leftOut),
+    ];
+    const { more: next, problems } = this;
+    return done.length || next || problems.length ? { done, next, problems } : undefined;
+  }
+
+  /** What this Excel can do, and whether there is something to take back. */
+  private get abilities(): BookAbilities {
+    return { undo: this.takeable.length > 0 };
+  }
+  /** Earlier requests whose changes are still there, the latest first. */
+  private get takeable(): BookTurn[] {
+    return [...(this.options.earlier ?? [])].reverse().filter((turn) => turn.canUndo);
+  }
+  /** Whether what this request changed is still there and can be taken back. */
+  get canUndo(): boolean {
+    const { rounds, undone } = this.state;
+    return !undone && rounds.some(({ undo }) => undo.length > 0);
+  }
+  private async takeBackEarlier(requests: number) {
+    this.set({ phase: 'changing', progress: undefined });
+    const turns = this.takeable.slice(0, requests);
+    for (const turn of turns) await turn.undo();
+    // What comes after it is held against the workbook as it is now.
+    this.read = this.first = await this.look();
+    this.shifts = [];
+    const { length } = turns;
+    const change: BookChange = { id: 'u1', op: 0, kind: 'undo', requests: length, steps: [] };
+    this.set({
+      phase: 'checking',
+      rounds: [...this.state.rounds, { changes: [change], undo: [] }],
+    });
+    this.step({ kind: 'undone', requests: length });
+    const all = turns.map(({ state }) => state.undone ?? { left: 0, stays: [] });
+    const left = all.reduce((sum, one) => sum + one.left, 0);
+    const stays = all.flatMap((one) => one.stays);
+    // The model hasn't seen what came back, and it may say anything of it.
+    if (!this.more)
+      this.set({
+        say:
+          left || stays.length
+            ? ''
+            : t('工作簿和那之前一样。', 'The workbook is as it was before that.'),
+      });
+    if (left || stays.length) this.note(() => whatStays({ left, stays }));
+  }
+
+  /** Makes changes on the workbook as it is now, and looks at the result. */
+  private async carryOut(changes: BookChange[], signal: AbortSignal) {
+    for (const one of changes) if (one.kind === 'undo') return this.takeBackEarlier(one.requests);
+    this.set({ phase: 'changing', progress: { done: 0, all: changes.length } });
+    const { access } = this.options;
+    const { info } = this.read!;
+    const wanted = new Set(changes.map(({ op }) => op));
+    const only = (some: Set<number>) =>
+      this.operations.map((one, i) => (some.has(i) ? one : undefined));
+    // The person may have gone on working while the model thought.
+    let read = await this.look();
+    check(signal);
+    if (read.info.id !== info.id) throw new Error(otherBook());
+    const since = drift(this.read!, read);
+    if (!since) throw new Error(tooDifferent());
+    let shifts = since.shifts;
+    const same = !shifts.length && !since.edited.length;
+    const all = wanted.size === this.operations.filter((one) => one !== undefined).length;
+    let next =
+      same && all
+        ? changes
+        : this.resolve(only(wanted), read, { shifts, keep: since.edited }).changes;
+    const made: BookChange[] = [];
+    const undo: Back[] = [];
+    let stopped = false;
+    const missed: { change: BookChange; why?: string }[] = [];
+    for (;;) {
+      const before = made.length;
+      const applied = await applyChanges(access, next, read, {
+        signal,
+        progress: (done) => this.set({ progress: { done: before + done, all: changes.length } }),
+      });
+      made.push(...applied.done);
+      undo.unshift(...applied.undo);
+      shifts = [...shifts, ...applied.shifts];
+      stopped = Boolean(applied.stopped);
+      if (!applied.refused) break;
+      missed.push(applied.refused);
+      if (!applied.left.length) break;
+      // Those after it, where their cells are now.
+      read = await this.look();
+      const left = new Set(applied.left.map(({ op }) => op));
+      next = this.resolve(only(left), read, { shifts }).changes;
+    }
+    const ids = new Set(made.map(({ op }) => op));
+    this.operations.forEach((one, i) => {
+      if (ids.has(i)) this.carried.add(JSON.stringify(one));
+    });
+    this.read = await this.look();
+    this.shifts = [...this.shifts, ...shifts];
+    if (made.length)
+      this.set({
+        phase: 'checking',
+        progress: undefined,
+        rounds: [...this.state.rounds, { changes: made, undo }],
+      });
+    if (missed.length)
+      this.note(
+        ...missed.map(
+          ({ change, why }) =>
+            () =>
+              notMade(changeText(change), why),
+        ),
+      );
+    const kept = made.reduce((sum, one) => sum + ((one.kind === 'set' && one.kept) || 0), 0);
+    if (kept)
+      this.note(() =>
+        t(
+          `有 ${kept} 格你刚才改过，保持你写的内容。`,
+          `${kept === 1 ? '1 cell' : `${kept} cells`} you changed in the meantime ${kept === 1 ? 'stays' : 'stay'} as you left ${kept === 1 ? 'it' : 'them'}.`,
+        ),
+      );
+    const issues = brokenCells(this.first!, this.read, this.shifts);
+    this.set({ issues });
+    if (made.length) this.step({ kind: 'made', changes: made.length, issues: issues.length });
+    // A new sheet is what the person wants to see next.
+    const [sheet] = made.flatMap((one) =>
+      one.kind === 'sheet' ? [one.name] : one.kind === 'summary' && one.onNew ? [one.onNew] : [],
+    );
+    if (sheet) await access.run([{ do: 'select', sheet, range: 'A1' }], info.id);
+    if (stopped) check(signal);
+    if (!made.length && missed.length) throw new Error(notMade('', missed[0].why));
+  }
+
+  /** Notes which changes of a proposal aren't ticked. */
+  leave(left: string[]) {
+    const { proposal } = this.state;
+    if (proposal) this.set({ proposal: { ...proposal, left } });
+  }
+  /** Those that are. */
+  get chosen(): string[] {
+    const { changes = [], left } = this.state.proposal ?? {};
+    return changes.map(({ id }) => id).filter((id) => !left?.includes(id));
+  }
+
+  /** Applies what the person chose of a proposal, and goes on with what is left. */
+  async apply(ids: string[], signal: AbortSignal): Promise<void> {
+    const { proposal } = this.state;
+    if (!proposal) return;
+    const chosen = proposal.changes.filter(({ id }) => ids.includes(id));
+    if (!chosen.length) return this.discard();
+    this.leftOut.push(
+      ...proposal.changes.filter((one) => !chosen.includes(one)).map((one) => noted(one)),
+    );
+    const { length } = this.state.rounds;
+    try {
+      await this.carryOut(chosen, signal);
+    } finally {
+      // When nothing could be done, the proposal stays there to be applied again.
+      if (this.state.rounds.length > length) this.settled();
+    }
+    if (this.hasMore(true)) await this.goOn(signal);
+    else this.set({ phase: 'done' });
+  }
+
+  /** Makes what is still to come without asking. */
+  dontAsk() {
+    this.options.automatic = true;
+  }
+  /** Nothing waits for the person any more. */
+  private settled(next?: Partial<TurnState>) {
+    this.offered = undefined;
+    this.set({ proposal: undefined, asks: undefined, ...next });
+  }
+  /** Lets a proposal go. A later request may come back to it. */
+  discard() {
+    const { offered } = this;
+    this.settled({ phase: 'done', discarded: true });
+    this.offered = offered;
+  }
+
+  /** Takes back all that this request changed. */
+  async undo(): Promise<void> {
+    const { access } = this.options;
+    const { id } = this.read!.info;
+    if (!this.back) {
+      const undo = [...this.state.rounds].reverse().flatMap((round) => round.undo);
+      // Rows may have come and gone since.
+      const since = drift(this.read!, await this.look());
+      this.back = { ...followed(undo, since?.shifts ?? []), stays: [] };
+    }
+    const { back } = this;
+    const { left, stays } = await takeBack(access, id, back.undo);
+    back.left += left;
+    back.stays.push(...stays);
+    // What was still proposed was about the workbook with those changes.
+    this.settled({ phase: 'done', undone: { left: back.left, stays: back.stays } });
+  }
+
+  /** Shows the cells of a change. */
+  async show(area: Area): Promise<void> {
+    const { failed } = await this.options.access.run(
+      [{ do: 'select', sheet: area.sheet, range: addressOf(area, false) }],
+      this.read!.info.id,
+    );
+    if (failed) throw new Error(failed);
+  }
+
+  /** This request as later ones know it. */
+  past(): PastTurn {
+    const { say, rounds, undone, phase } = this.state;
+    const changes = rounds.flatMap((round) => round.changes);
+    const places = [...new Set(changes.map(placeOf).filter(Boolean))];
+    return {
+      words: this.options.words,
+      say,
+      done: [...changes.map(noted), ...this.leftOut.map(leftOut)],
+      ...(this.offered && { proposed: this.offered }),
+      ...(!undone && places.length && { places }),
+      ...(this.more && !undone && { left: this.more }),
+      ...(phase !== 'done' && phase !== 'waiting' && { stopped: true }),
+      ...(undone && { undone: true }),
+    };
+  }
+}
+
+/** Figures without a source, for the model and for the person. */
+const noSource = (figures: string[]) =>
+  `These figures are in no cell, file or message: ${figures.join(', ')}. Don’t work figures out in your head: ask for them in read, such as {"from":"Sales","by":"Region","show":"sum Revenue"}, and answer once you have them. Or leave them out.`;
+function pleaseCheck(figures: string[]): string {
+  const [some, more] = [figures.slice(0, 5).join(t('、', ', ')), figures.length - 5];
+  return t(
+    `请核对：${some}${more > 0 ? ` 等 ${figures.length} 个数字` : ''} 在工作簿、资料和对话里都找不到。`,
+    `Please check: ${some}${more > 0 ? ` and ${more} more` : ''} ${figures.length > 1 ? 'are' : 'is'} in none of the cells, files and messages.`,
+  );
+}
+/** What wasn't taken back. */
+export function whatStays({ left, stays }: { left: number; stays: string[] }): string {
+  const cells = left
+    ? t(
+        `有 ${left} 格后来改过，保持原样。`,
+        `${left === 1 ? '1 cell was' : `${left} cells were`} changed since and stay${left === 1 ? 's' : ''}.`,
+      )
+    : '';
+  const lines = stays.length
+    ? t(
+        `${stays.join('、')} 里有后来写的内容，所以保留。`,
+        `${stays.join(', ')} ${stays.length > 1 ? 'have' : 'has'} something in it that was written since, and stay${stays.length > 1 ? '' : 's'}.`,
+      )
+    : '';
+  return [cells, lines].filter(Boolean).join(t('', ' '));
+}
+const notMade = (place: string, why = ''): string =>
+  place
+    ? t(`没有改成：${place}。${why}`, `Not done: ${place}. ${why}`).trim()
+    : why || t('Excel 没有接受这些改动。', 'Excel didn’t accept these changes.');
+const otherBook = () =>
+  t(
+    '当前是另一个工作簿，没有改动。请回到原来的工作簿再试。',
+    'Another workbook is in front, so nothing was changed. Go back to the first one and try again.',
+  );
+const tooDifferent = () =>
+  t(
+    '工作簿在这期间变化较大，没有改动。请重新发送。',
+    'The workbook has changed a lot in the meantime, so nothing was changed. Send it again.',
+  );

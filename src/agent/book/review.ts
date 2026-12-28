@@ -172,7 +172,7 @@ export function drift(before: BookRead, now: BookRead): Drift | undefined {
         if (!same) edited.push(cellAt(sheet, row, column));
       }
     // A few cells were written into. More than that is another sheet by now.
-    if (edited.length > Math.max(20, cells / 4)) return undefined;
+    if (edited.length > Math.max(6, cells / 4)) return undefined;
     found.edited.push(...edited);
   }
   return found;

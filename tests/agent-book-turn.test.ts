@@ -1,0 +1,530 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { BookTurn, type TurnOptions, type TurnState } from '../src/agent/book/turn';
+import { ModelError } from '../src/core/model-client';
+import type { ChatMessage } from '../src/core/types';
+import { setUiLanguage } from '../src/i18n';
+import type { MemoryWorkbook } from '../src/workbook/memory';
+import { parseArea } from '../src/workbook/refs';
+import { bookWith, rows, shown, stateOf, written, type SheetsGiven } from './helpers/book';
+
+beforeEach(() => setUiLanguage('en'));
+afterEach(() => setUiLanguage('zh-CN'));
+
+const shops = (): SheetsGiven => ({
+  Shops: [
+    ['Shop', 'Revenue', 'Cost', 'Visits'],
+    ['Mitte', 1200, 900, 300],
+    ['Nord', 800, 700, 0],
+    ['West', 500, 450, 100],
+  ],
+  Notes: [['All', '=SUM(Shops!B2:B4)']],
+});
+type Answer = object | string | Error | ((messages: ChatMessage[]) => object | string);
+
+/** Runs a turn against answers given one after the other. */
+async function run(
+  words: string,
+  answers: Answer[],
+  {
+    automatic = true,
+    book = bookWith(shops()),
+    before = [],
+    meanwhile,
+    ...more
+  }: Partial<TurnOptions> & {
+    book?: MemoryWorkbook;
+    before?: BookTurn[];
+    meanwhile?: (book: MemoryWorkbook) => void;
+  } = {},
+) {
+  const asked: ChatMessage[][] = [];
+  const states: TurnState[] = [];
+  const queue = [...answers];
+  const stop = new AbortController();
+  const turn = new BookTurn({
+    ...{ words, automatic, access: book, turns: before.map((one) => one.past()), earlier: before },
+    context: { materials: [], includeImages: false },
+    request: async (messages) => {
+      asked.push(structuredClone(messages));
+      const next = queue.shift();
+      if (!next) throw new Error('The model was asked once too often.');
+      if (next instanceof Error) throw next;
+      const answer = typeof next === 'function' ? next(messages) : next;
+      meanwhile?.(book);
+      return typeof answer === 'string' ? answer : JSON.stringify(answer);
+    },
+    onChange: (state) => states.push(state),
+    ...more,
+  });
+  await turn.run(stop.signal);
+  const said = (i: number) => String(asked[i].slice(-1)[0].content);
+  const notes = () => turn.state.omitted.map((note) => note());
+  return { turn, book, asked, said, states, state: turn.state, notes, left: queue.length };
+}
+const signal = () => new AbortController().signal;
+const margin = {
+  ...{ op: 'column', table: 'Shops', name: 'Margin', format: 'percent' },
+  formula: '=(B2-C2)/B2',
+};
+
+describe('a question about the workbook', () => {
+  it('is answered from the cells, and nothing is changed', async () => {
+    const { state, asked, said, book } = await run('Which shop sells most?', [
+      { think: 'You want one name.', say: 'Mitte, with 1,200 (Shops!B2).', changes: [] },
+    ]);
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200 (Shops!B2).' });
+    expect(state.steps).toMatchObject([
+      { kind: 'read', sheets: 2, cells: 18, selected: 'A1' },
+      { kind: 'thought', text: 'You want one name.' },
+    ]);
+    expect(asked[0][0].content).toContain('inside Excel');
+    expect(said(0)).toContain('REQUEST\nWhich shop sells most?');
+    expect(said(0)).toContain('2 | Mitte | 1200 | 900 | 300');
+    expect(said(0)).toContain('SELECTED\nShops!A1, in the table Shops!A1:D4');
+    expect(book.log).toEqual([]);
+  });
+
+  it('can need figures that are worked out here first', async () => {
+    const { state, said } = await run('What do the shops with visits sell together?', [
+      {
+        ...{ think: 'I add them up.', say: '', changes: [] },
+        read: [
+          { from: 'Shops', show: 'sum Revenue', where: { column: 'Visits', above: 0 } },
+          'Notes!A1:B1',
+        ],
+      },
+      { think: 'There it is.', say: 'They sell 1,700.', changes: [] },
+    ]);
+    expect(said(1)).toContain('YOU ASKED TO SEE\n{"from":"Shops"');
+    expect(said(1)).toContain('sum Revenue\n1700');
+    expect(said(1)).toContain('Notes!A1:B1\n1 | All | 2500');
+    expect(state.steps.map(({ kind }) => kind)).toEqual(['read', 'thought', 'looked', 'thought']);
+    expect(state.say).toBe('They sell 1,700.');
+  });
+
+  it('goes back when a figure is from nowhere', async () => {
+    const { state, said, notes } = await run('What is the average revenue?', [
+      { say: 'It is 912.', changes: [] },
+      { say: 'It is 833.33.', changes: [], read: [] },
+    ]);
+    expect(said(1)).toContain('in no cell, file or message: 912');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['unknown'] }, {}]);
+    // Neither is any better: the first one counts, with a word of warning.
+    expect(state.say).toBe('It is 912.');
+    expect(notes()).toEqual(['Please check: 912 is in none of the cells, files and messages.']);
+  });
+
+  it('may bring up a change, which waits for a click', async () => {
+    const { turn, state, book } = await run('Is there a margin column?', [
+      { say: 'No. I can add one.', changes: [margin] },
+    ]);
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'question' } });
+    expect(book.log).toEqual([]);
+    await turn.apply(turn.chosen, signal());
+    expect(shown(book, 'E1:E2')).toEqual([['Margin'], [0.25]]);
+  });
+});
+
+describe('changes to the workbook', () => {
+  it('are made at once in Auto-edit, and taken back exactly', async () => {
+    const book = bookWith(shops());
+    const before = stateOf(book);
+    const { turn, state } = await run(
+      'Add the margin and show it',
+      [
+        {
+          say: 'Each shop has its margin now.',
+          changes: [
+            margin,
+            { op: 'chart', data: 'Shops', labels: 'Shop', values: ['Margin'], title: 'Margin' },
+          ],
+        },
+      ],
+      { book },
+    );
+    expect(state).toMatchObject({ phase: 'done', say: 'Each shop has its margin now.' });
+    expect(state.rounds).toMatchObject([{ changes: [{ kind: 'column' }, { kind: 'chart' }] }]);
+    expect(state.steps[state.steps.length - 1]).toEqual({ kind: 'made', changes: 2, issues: 0 });
+    expect(book.info().sheets[0].charts).toMatchObject([{ title: 'Margin' }]);
+    expect(turn.canUndo).toBe(true);
+    await turn.undo();
+    expect(turn.state.undone).toEqual({ left: 0, stays: [] });
+    expect(stateOf(book)).toEqual(before);
+    expect(turn.canUndo).toBe(false);
+  });
+
+  it('wait in Ask first, and only those are made that are ticked', async () => {
+    const { turn, book, said } = await run(
+      'Tidy this up',
+      [
+        {
+          say: 'I would do three things.',
+          changes: [
+            { op: 'format', range: 'Shops!A1:D1', bold: true },
+            { op: 'column', name: 'Profit', formula: '=B2-C2' },
+            { op: 'sort', table: 'Shops', by: 'Profit descending' },
+          ],
+          more: 'the other sheet',
+        },
+        { say: 'The notes, too.', changes: [{ op: 'format', range: 'Notes!A1', bold: true }] },
+      ],
+      { automatic: false },
+    );
+    expect(turn.state).toMatchObject({ phase: 'waiting', asks: undefined });
+    expect(book.log).toEqual([]);
+    turn.leave(['c1', 'c3']);
+    expect(turn.chosen).toEqual(['c2']);
+    await turn.apply(turn.chosen, signal());
+    expect(shown(book, 'A2:E2')).toEqual([['Mitte', 1200, 900, 300, 300]]);
+    expect(turn.state).toMatchObject({ phase: 'waiting', say: 'The notes, too.' });
+    expect(said(1)).toContain('DONE SO FAR FOR THIS REQUEST\nnew column “Profit” in Shops!E1:E4');
+    expect(said(1)).toContain('left out by the person: looks of Shops!A1:D1: bold');
+    expect(said(1)).toContain('STILL TO DO\nthe other sheet');
+    turn.discard();
+    expect(turn.state).toMatchObject({ phase: 'done', discarded: true });
+    expect(turn.past()).toMatchObject({
+      places: ['the column “Profit”, Shops!E1:E4'],
+      proposed: expect.stringContaining('Notes!A1'),
+    });
+  });
+
+  it('go back when they would give errors, and keep what was right', async () => {
+    const { state, said, book } = await run('Add revenue per visit and a chart', [
+      {
+        say: 'Done.',
+        changes: [
+          { op: 'column', table: 'Shops', name: 'Per visit', formula: '=B2/D2' },
+          { op: 'chart', data: 'Shops', values: ['Revenue'], title: 'Revenue' },
+        ],
+      },
+      {
+        say: 'Each shop has its revenue per visit.',
+        changes: [
+          { op: 'column', table: 'Shops', name: 'Per visit', formula: '=IF(D2=0,"",B2/D2)' },
+        ],
+      },
+    ]);
+    expect(said(1)).toContain('Shops!E3 =B3/D3 gives #DIV/0!; B3 is 800; D3 is 0');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['errors'] }, {}, {}]);
+    expect(shown(book, 'E1:E4')).toEqual([['Per visit'], [4], [''], [5]]);
+    expect(book.info().sheets[0].charts).toHaveLength(1);
+    expect(state.issues).toEqual([]);
+  });
+
+  it('are put right when the result has errors nobody could foresee', async () => {
+    const { state, said, book } = await run('Rank the shops', [
+      { say: 'Ranked.', changes: [{ op: 'column', name: 'Rank', formula: '=RANKED(B2)' }] },
+      {
+        say: 'Ranked with RANK.',
+        changes: [{ op: 'set', range: 'Shops!E2:E4', formula: '=RANK(B2,$B$2:$B$4)' }],
+      },
+    ]);
+    expect(said(1)).toContain('SEEN AFTER YOUR CHANGES\nShops!E2 =RANKED(B2) gives #NAME?');
+    expect(shown(book, 'E2:E4')).toEqual([[1], [2], [3]]);
+    // How it got there is nothing for the answer.
+    expect(state).toMatchObject({ phase: 'done', say: 'Ranked.', issues: [] });
+    expect(state.rounds).toHaveLength(2);
+  });
+
+  it('say what can’t be made, once the model had another try', async () => {
+    const wrong = { op: 'set', range: 'Costs!A1', value: 1 };
+    const right = { op: 'set', range: 'Shops!A2', value: 'Center' };
+    const { book, notes, state } = await run('Mitte is called Center now', [
+      { say: 'Renamed.', changes: [right, wrong] },
+      { say: 'Renamed.', changes: [right, { ...wrong, range: 'Costs!A2' }] },
+      { say: 'Renamed.', changes: [right, { ...wrong, range: 'Costs!A3' }] },
+    ]);
+    expect(shown(book, 'A2')).toEqual([['Center']]);
+    expect(state.phase).toBe('done');
+    expect(notes()).toEqual(['1 change couldn’t be made and was left out.']);
+  });
+
+  it('are none when the model only says so', async () => {
+    const { state, notes, book } = await run('Make the header bold', [
+      { say: 'I made the header bold.', changes: [] },
+      { say: 'I made the header bold!', changes: [] },
+    ]);
+    expect(book.log).toEqual([]);
+    expect(state.say).toBe('Nothing was changed in the workbook.');
+    expect(notes()[0]).toContain('gave no changes');
+  });
+});
+
+describe('changes that wait for a click in Auto-edit, too', () => {
+  it('delete what nobody asked to delete', async () => {
+    const answer = {
+      say: 'Sorted, without Nord.',
+      changes: [{ op: 'delete', table: 'Shops', where: { column: 'Shop', is: 'Nord' } }],
+    };
+    const { turn, state, said, book } = await run('Sort the shops by revenue', [answer, answer]);
+    expect(said(1)).toContain('Nobody asked to delete this: deleted 1 rows: Shops!3:3');
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'gone' } });
+    expect(book.log).toEqual([]);
+    await turn.apply(turn.chosen, signal());
+    expect(shown(book, 'A2:A4')).toEqual([['Mitte'], ['West'], [null]]);
+    // Asked for, it is done.
+    const other = await run('Remove Nord', [answer]);
+    expect(other.state.phase).toBe('done');
+  });
+
+  it('can’t be taken back', async () => {
+    const { turn, state, book } = await run('Delete the notes', [
+      { say: 'The sheet is gone.', changes: [{ op: 'delete', sheet: 'Notes' }] },
+    ]);
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'final', names: ['Notes'] } });
+    await turn.apply(turn.chosen, signal());
+    expect(book.info().sheets).toHaveLength(1);
+    expect(turn.canUndo).toBe(false);
+  });
+
+  it('write values over formulas', async () => {
+    const answer = {
+      say: 'Updated.',
+      changes: [{ op: 'set', range: 'Notes!B1', value: 2500 }],
+    };
+    const { state, said } = await run('Update the sum', [answer, answer]);
+    expect(said(1)).toContain('Values would be written over formulas: 1 in Notes!B1');
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'values', count: 1 } });
+    const asked = await run('Turn the sum into a plain value', [answer]);
+    expect(asked.state.phase).toBe('done');
+  });
+
+  it('fill in numbers from nowhere', async () => {
+    const people = { op: 'column', table: 'Shops', name: 'Staff', values: [14, 23, 31] };
+    const { state, said } = await run('Add the staff of each shop', [
+      { say: 'Added.', changes: [people] },
+      { say: 'Added.', changes: [people] },
+    ]);
+    expect(said(1)).toContain('in no cell, file or message: 14, 23, 31');
+    expect(state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'unknown', figures: ['14', '23', '31'] },
+    });
+    const told = await run('Add the staff: Mitte 14, Nord 23, West 31', [
+      { say: 'Added.', changes: [people] },
+    ]);
+    expect(told.state.phase).toBe('done');
+  });
+});
+
+describe('a conversation', () => {
+  it('goes on with what was changed before', async () => {
+    const book = bookWith(shops());
+    const chart = { op: 'chart', data: 'Shops', values: ['Revenue'], title: 'Revenue' };
+    const first = await run('Show the revenue', [{ say: 'Here it is.', changes: [chart] }], {
+      book,
+    });
+    const { asked, said, state } = await run(
+      'As a line chart',
+      [{ say: 'A line now.', changes: [{ op: 'chart', name: 'Revenue', type: 'line' }] }],
+      { book, before: [first.turn] },
+    );
+    expect(asked[0].slice(1, 3)).toEqual([
+      { role: 'user', content: 'Show the revenue' },
+      {
+        role: 'assistant',
+        content: 'Here it is.\n[Changes made: column chart “Revenue” at Shops!F1 of Shops!B2:B4]',
+      },
+    ]);
+    expect(said(0)).toContain('LAST CHANGED\nthe chart “Revenue” on Shops');
+    expect(book.info().sheets[0].charts).toMatchObject([{ type: 'line' }]);
+    expect(state.phase).toBe('done');
+  });
+
+  it('takes back what a request changed, in words or by an operation', async () => {
+    const book = bookWith(shops());
+    const first = await run('Add the margin', [{ say: 'Added.', changes: [margin] }], { book });
+    const { state, asked } = await run('Undo that', [], { book, before: [first.turn] });
+    expect(asked).toEqual([]);
+    expect(state).toMatchObject({ phase: 'done', say: 'The workbook is as it was before that.' });
+    expect(shown(book, 'E1')).toEqual([[null]]);
+
+    const summary = {
+      ...{ op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'By shop' },
+    };
+    const second = await run('Sum up by shop', [{ say: 'Done.', changes: [summary] }], { book });
+    const third = await run(
+      'Only for the shops with visits',
+      [
+        { say: 'I make it anew.', changes: [{ op: 'undo' }], more: 'the same with visits only' },
+        {
+          say: 'Only Mitte and West now.',
+          changes: [{ ...summary, where: { column: 'Visits', above: 0 } }],
+        },
+      ],
+      { book, before: [second.turn] },
+    );
+    expect(third.said(1)).toContain('took back what the request before changed');
+    expect(shown(book, 'By shop!A2:B4')).toEqual([
+      ['Mitte', 1200],
+      ['West', 500],
+      ['Total', 1700],
+    ]);
+    expect(third.state.say).toBe('Only Mitte and West now.');
+    expect(third.turn.canUndo).toBe(true);
+  });
+
+  it('says how much there was to do when it ends early', async () => {
+    const part = (i: number) => ({
+      say: `Part ${i}.`,
+      changes: [{ op: 'set', range: `Shops!H${i}`, value: `Part ${i}` }],
+      more: 'more parts',
+    });
+    const { notes, asked } = await run(
+      'Go on and on',
+      rows(12, (i) => [i + 1]).map(([i]) => part(Number(i))),
+    );
+    expect(asked).toHaveLength(12);
+    expect(notes()[0]).toContain('Say “go on” to continue');
+  });
+
+  it('asks nothing of the model when nothing is asked of it', async () => {
+    const { asked, state } = await run('Thanks!', []);
+    expect(asked).toEqual([]);
+    expect(state.say).toContain('welcome');
+  });
+});
+
+describe('what goes on while the model thinks', () => {
+  it('is no reason to write into other rows, or over what was typed', async () => {
+    const { book, notes } = await run(
+      'Rename Nord to North, and West to Wedding',
+      [
+        {
+          say: 'Renamed.',
+          changes: [
+            { op: 'set', range: 'Shops!A3', value: 'North' },
+            { op: 'set', range: 'Shops!A4', value: 'Wedding' },
+          ],
+        },
+      ],
+      {
+        meanwhile: (own) =>
+          own.carryOut([{ do: 'insert', sheet: 'Shops', range: '2:2', move: 'down' }]),
+      },
+    );
+    expect(shown(book, 'A1:A5').flat()).toEqual(['Shop', null, 'Mitte', 'North', 'Wedding']);
+    expect(notes()).toEqual([]);
+
+    const typed = await run(
+      'Rename Nord to North, and West to Wedding',
+      [
+        {
+          say: 'Renamed.',
+          changes: [{ op: 'set', range: 'Shops!A3:A4', values: ['North', 'Wedding'] }],
+        },
+      ],
+      { meanwhile: (own) => own.type('Shops!A4', 'Westend') },
+    );
+    expect(shown(typed.book, 'A2:A4').flat()).toEqual(['Mitte', 'North', 'Westend']);
+    expect(typed.notes()).toEqual(['1 cell you changed in the meantime stays as you left it.']);
+  });
+
+  it('can be another workbook, and then nothing is changed', async () => {
+    const book = bookWith(shops());
+    const other = Array.from({ length: 4 }, () => ['x', 'y', 'z', 'q']);
+    await expect(
+      run('Add the margin', [{ say: 'Added.', changes: [margin] }], {
+        book,
+        meanwhile: (own) =>
+          own.carryOut([{ do: 'write', sheet: 'Shops', range: 'A1:D4', cells: other }]),
+      }),
+    ).rejects.toThrow('changed a lot');
+    expect(shown(book, 'E1')).toEqual([[null]]);
+  });
+
+  it('doesn’t get in the way of Undo later on', async () => {
+    const book = bookWith(shops());
+    const { turn } = await run('Add the margin', [{ say: 'Added.', changes: [margin] }], { book });
+    book.carryOut([{ do: 'insert', sheet: 'Shops', range: '1:1', move: 'down' }]);
+    book.type('Shops!A1', 'My shops');
+    await turn.undo();
+    expect(turn.state.undone).toEqual({ left: 0, stays: [] });
+    expect(written(book, 'A1:E3')).toEqual([
+      ['My shops', null, null, null, null],
+      ['Shop', 'Revenue', 'Cost', 'Visits', null],
+      ['Mitte', 1200, 900, 300, null],
+    ]);
+  });
+});
+
+describe('a request about the selected cells only', () => {
+  const only = [parseArea('Shops!A1:B3', '')!];
+  it('shows the model nothing else, and changes nothing else', async () => {
+    const { said, book, state, notes } = await run(
+      'Make the names upper case',
+      [
+        {
+          say: 'All in capitals.',
+          changes: [
+            { op: 'clean', range: 'A2:A3', do: ['upper'] },
+            { op: 'set', range: 'A4', value: 'WEST' },
+          ],
+        },
+        { say: 'All in capitals.', changes: [{ op: 'clean', range: 'A2:A3', do: ['upper'] }] },
+      ],
+      { only },
+    );
+    expect(said(0)).toContain('Shops!A1:B3. Only these cells may be seen and changed');
+    expect(said(0)).toContain('2 | Mitte | 1200');
+    expect(said(0)).not.toMatch(/West|900|Notes/);
+    expect(said(1)).toContain('Only the selected cells may change (Shops!A1:B3)');
+    expect(shown(book, 'A2:A4').flat()).toEqual(['MITTE', 'NORD', 'West']);
+    expect(state.steps[0]).toMatchObject({ selected: 'A1:B3', only: true, cells: 6 });
+    expect(notes()).toEqual([]);
+  });
+});
+
+describe('when something goes wrong', () => {
+  it('makes the other changes when Excel refuses one, where they belong by then', async () => {
+    const book = bookWith(shops());
+    book.refuse = (step) => (step.do === 'addRule' ? 'Excel can’t do that here.' : undefined);
+    const { state, notes } = await run(
+      'Do it all',
+      [
+        {
+          say: 'Done.',
+          changes: [
+            { op: 'highlight', range: 'B2:B4', when: '> 1000' },
+            { op: 'insert', rows: '2:2' },
+            { op: 'set', range: 'D4', value: 9 },
+          ],
+        },
+      ],
+      { book },
+    );
+    expect(state.rounds[0].changes.map(({ kind }) => kind)).toEqual(['set', 'insert']);
+    expect(shown(book, 'D5')).toEqual([[9]]);
+    expect(notes()).toEqual([
+      'Not done: Shops!B3:B5: cells above 1000 get a color. Excel can’t do that here.',
+    ]);
+  });
+
+  it('stops when it is told to, with what is done', async () => {
+    const stop = new AbortController();
+    const book = bookWith(shops());
+    const turn = new BookTurn({
+      ...{ words: 'x', automatic: true, turns: [], access: book },
+      context: { materials: [], includeImages: false },
+      request: async () => {
+        stop.abort();
+        return JSON.stringify({ say: '', changes: [margin] });
+      },
+      onChange: () => undefined,
+    });
+    await expect(turn.run(stop.signal)).rejects.toThrow('Stopped');
+    expect(book.log).toEqual([]);
+    expect(turn.past().stopped).toBe(true);
+  });
+
+  it('has the model write again what was cut off or can’t be read', async () => {
+    const { asked, state } = await run('Add the margin', [
+      new ModelError('Too long', 'response', undefined, false, '{"think":"'),
+      '{"say":',
+      { say: 'Added.', changes: [margin] },
+    ]);
+    expect(String(asked[1].slice(-1)[0].content)).toContain('cut off');
+    expect(String(asked[2].slice(-1)[0].content)).toContain('not the JSON');
+    expect(state).toMatchObject({ phase: 'done', say: 'Added.' });
+  });
+});

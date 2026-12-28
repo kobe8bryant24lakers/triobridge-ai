@@ -1,6 +1,7 @@
 import { kept } from '../../workbook/numbers';
 import {
   addressOf,
+  adjusted,
   areaNow,
   contains,
   MOST_COLUMNS,
@@ -627,6 +628,40 @@ const nothingIn = (contents: Contents): Contents => ({
   entries: contents.entries.map((row) => row.map(() => null)),
 });
 
+/** What is still to be taken back, once lines have come or gone that it knows nothing of. */
+export function followed(undo: Back[], shifts: Shift[]): { undo: Back[]; left: number } {
+  let all = undo;
+  let left = 0;
+  for (const shift of shifts) {
+    if (shift.added) {
+      all = all.flatMap((one) => moved(one, shift));
+      continue;
+    }
+    // What stood in lines that are gone can’t be had back. The rest is as many lines further up.
+    const kept = all.filter((one) => !placesOf(one).some((place) => overlaps(place, shift.area)));
+    left += all.length - kept.length;
+    all = kept.flatMap((one) => moved(one, shift));
+  }
+  return { undo: all, left };
+}
+/** The cells that something is about that is to be taken back. */
+const placesOf = (one: Back): Area[] => {
+  switch (one.kind) {
+    case 'cells':
+    case 'sorted':
+    case 'added':
+      return [one.after.at];
+    case 'sheet':
+      return [];
+    case 'steps':
+      return one.steps.flatMap((step) =>
+        'range' in step && step.range ? (parseArea(step.range, step.sheet) ?? []) : [],
+      );
+    case 'deleted':
+      return one.hurt.flatMap(({ after }) => after?.at ?? []);
+  }
+};
+
 /** What is still to be taken back once lines have to stay that were to go. */
 function moved(one: Back, stay: Shift): Back[] {
   const areaOf = (area: Area) => areaNow(area, [stay])!;
@@ -651,11 +686,15 @@ function moved(one: Back, stay: Shift): Back[] {
   };
   const piece = ({ at, entries, formats }: Contents, down: boolean, from: number, to: number) => {
     const part = down ? { ...at, top: from, bottom: to } : { ...at, left: from, right: to };
+    const own = down
+      ? entries.slice(from - at.top, to - at.top + 1)
+      : entries.map((row) => row.slice(from - at.left, to - at.left + 1));
     return {
       at: areaOf(part),
-      entries: down
-        ? entries.slice(from - at.top, to - at.top + 1)
-        : entries.map((row) => row.slice(from - at.left, to - at.left + 1)),
+      // What formulas refer to has moved as well.
+      entries: own.map((row) =>
+        row.map((entry) => (isFormula(entry) ? adjusted(entry, at.sheet, stay) : entry)),
+      ),
       formats: formats.map(({ range, code }) => ({
         ...{ range: addressOf(areaOf(parseArea(range, at.sheet)!), false), code },
       })),
