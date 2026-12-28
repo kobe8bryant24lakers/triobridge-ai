@@ -252,7 +252,18 @@ export function slidesNeeded(value: unknown, read: DeckRead): number[] {
 export function resolveChanges(
   value: unknown,
   read: DeckRead,
-  { context, can, only }: { context: MaterialContext; can: DeckAbilities; only?: Only },
+  {
+    context,
+    can,
+    only,
+    titles = false,
+  }: {
+    context: MaterialContext;
+    can: DeckAbilities;
+    only?: Only;
+    /** The request speaks of titles: one that is replaced as a whole is meant alone. */
+    titles?: boolean;
+  },
 ): Resolved {
   const { snapshot } = read;
   const { slides } = snapshot;
@@ -483,7 +494,8 @@ export function resolveChanges(
           .trim()
           .toLowerCase() === spaced(find).trim().toLowerCase();
       const retitled =
-        (next.toLowerCase().includes(find.trim().toLowerCase()) ||
+        (titles ||
+          next.toLowerCase().includes(find.trim().toLowerCase()) ||
           next.length > 1.6 * find.length) &&
         slidesOf(op.slides).some(({ shapes }) => shapes.some((one) => same(one.text)));
       for (const slide of slidesOf(op.slides))

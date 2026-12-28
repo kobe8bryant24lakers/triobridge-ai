@@ -139,6 +139,13 @@ const CALCULATE = /计算|求和|合计|平均|占比|calculate|\bsum\b|total|av
 export const translationInto = (text: string, source: string): string | undefined =>
   TRANSLATE.test(text) ? targetLanguage(text, source) : undefined;
 
+/** Whether a request may bring in another language, by its name or by asking to translate. */
+export const namesLanguage = (text: string): boolean =>
+  TRANSLATE.test(text) || LANGUAGE_NAMES.some(([, name]) => text.search(name) >= 0);
+/** Whether a request speaks of titles. */
+export const asksForTitle = (text: string): boolean =>
+  /标题|题目|\b(?:titles?|headings?|headlines?)\b/i.test(text);
+
 /** The task a request runs. Rules apply in order; the first match wins. */
 export function chooseTask(host: 'word' | 'excel', text: string, context: ReadContext): TaskChoice {
   const request = text.trim();

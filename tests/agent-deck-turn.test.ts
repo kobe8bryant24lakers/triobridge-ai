@@ -1223,6 +1223,31 @@ describe('a question', () => {
   });
 });
 
+describe('a request about a title', () => {
+  it('leaves the same words in other texts alone', async () => {
+    const deck = () =>
+      fakeDeck(
+        deckOf([[title('Up 12%'), shape('3', { text: 'Revenue is up 12% in all stores' })]]),
+      );
+    const back = {
+      say: 'The title is as it was.',
+      changes: [{ op: 'replace', slides: [1], find: 'Up 12%', with: 'Overview' }],
+    };
+    const { deck: titled } = await run('Put the old title back', [back], { deck: deck() });
+    expect(titled.now.slides[0].shapes.map(({ text }) => text)).toEqual([
+      'Overview',
+      'Revenue is up 12% in all stores',
+    ]);
+    // A word that is to change everywhere does, in a title that is nothing else, too.
+    const { deck: everywhere } = await run(
+      'Say “Overview” instead of “Up 12%” everywhere',
+      [back, back],
+      { deck: deck() },
+    );
+    expect(everywhere.now.slides[0].shapes[1].text).toContain('overview');
+  });
+});
+
 describe('taking back what an earlier request did', () => {
   /** Two requests that changed something, and one more with `answers`. */
   async function after(words: string, answers: object[], automatic = true) {
@@ -1704,6 +1729,15 @@ describe('statements that come from nowhere', () => {
     expect(state.omitted.map((note) => note())).toEqual([
       '这些说法原来没有，请核对：“well below the industry average”。',
     ]);
+  });
+
+  it('aren’t looked for in a language that was asked for', async () => {
+    const german = {
+      say: 'Auf Deutsch.',
+      changes: [set(2, 'Die Ausgaben sind deutlich gesunken')],
+    };
+    for (const words of ['Translate slide 2 into German', 'Slide 2 in German, please'])
+      expect((await run(words, [german])).state.omitted).toEqual([]);
   });
 
   it('aren’t looked for in new slides, titles and translations', async () => {

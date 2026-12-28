@@ -1,8 +1,10 @@
 import { t } from '../../i18n';
 import {
   asksForDeck,
+  asksForTitle,
   asksForWholeSlide,
   asksOnly,
+  namesLanguage,
   slideScope,
   translationInto,
 } from '../../core/intent';
@@ -347,7 +349,8 @@ export class DeckTurn {
       check(signal);
       const { selection: only } = this;
       const can = this.abilities;
-      const resolved = resolveChanges(answer.changes, this.read!, { context, can, only });
+      const titles = asksForTitle(this.options.words);
+      const resolved = resolveChanges(answer.changes, this.read!, { context, can, only, titles });
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);
@@ -990,7 +993,7 @@ export class DeckTurn {
    */
   private unheard(changes: DeckChange[]): string[] {
     const { sources } = this;
-    if (!sources) return [];
+    if (!sources || namesLanguage(this.options.words)) return [];
     const { snapshot } = this.read!;
     const said = changes.flatMap((one) => {
       if (one.kind === 'rebuild') return one.made.slides.flatMap(statementsOf);
