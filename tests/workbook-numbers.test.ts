@@ -1,0 +1,135 @@
+import { describe, expect, it } from 'vitest';
+import {
+  codeFor,
+  dateIn,
+  fromParts,
+  isDateFormat,
+  isoOf,
+  numberIn,
+  partsOf,
+  shownAs,
+} from '../src/workbook/numbers';
+
+describe('dates as Excel counts them', () => {
+  it('go both ways', () => {
+    expect(fromParts(2026, 3, 5)).toBe(46086);
+    expect(partsOf(46086.5)).toMatchObject({ year: 2026, month: 3, day: 5, hour: 12 });
+    expect(isoOf(46086)).toBe('2026-03-05');
+    expect(isoOf(46086.604166667)).toBe('2026-03-05 14:30');
+    // Months carry over.
+    expect(isoOf(fromParts(2026, 14, 1))).toBe('2027-02-01');
+  });
+
+  it('are told by their format', () => {
+    for (const code of [
+      'yyyy-mm-dd',
+      'm/d/yy',
+      'd-mmm',
+      'yyyy"年"m"月"d"日"',
+      '[$-409]d-mmm-yy;@',
+      'h:mm',
+    ])
+      expect(isDateFormat(code), code).toBe(true);
+    for (const code of ['General', '0.00', '#,##0 "days"', '[Red]0', '@', '"y"0', '0.00E+00'])
+      expect(isDateFormat(code), code).toBe(false);
+  });
+
+  it('are read from texts, and told apart where day and month could be either', () => {
+    const read = (text: string) => {
+      const found = dateIn(text);
+      return (
+        found &&
+        ('value' in found ? isoOf(found.value) : [isoOf(found.dayFirst), isoOf(found.monthFirst)])
+      );
+    };
+    for (const text of [
+      '2026-03-05',
+      '2026/3/5',
+      '2026.3.5',
+      '2026年3月5日',
+      '20260305',
+      '5 Mar 2026',
+      'March 5, 2026',
+      '5-Mar-26',
+      ' 2026-03-05 ',
+    ])
+      expect(read(text), text).toBe('2026-03-05');
+    expect(read('25/3/2026')).toBe('2026-03-25');
+    expect(read('3/25/2026')).toBe('2026-03-25');
+    expect(read('3/5/2026')).toEqual(['2026-05-03', '2026-03-05']);
+    for (const text of [
+      '',
+      'March',
+      '2026',
+      '31/2/2026',
+      '2026-13-01',
+      '1.5',
+      'Q1 2026',
+      '12/2026',
+    ])
+      expect(read(text), text).toBeUndefined();
+  });
+});
+
+describe('numbers', () => {
+  it('are read from texts', () => {
+    const read = (text: string) => numberIn(text)?.value;
+    expect(
+      [
+        '1,200',
+        ' 12.5 ',
+        '-3',
+        '(45)',
+        '12%',
+        '¥1,200.50',
+        '$ 30',
+        '１２',
+        '1 200',
+        '30元',
+        '€5',
+      ].map(read),
+    ).toEqual([...[1200, 12.5, -3, -45, 0.12, 1200.5, 30, 12, 1200, 30, 5]]);
+    for (const text of [
+      '',
+      'abc',
+      '12 apples',
+      '1,20',
+      '00123',
+      '010-5555',
+      '1.2.3',
+      '13800138000',
+      '3/4',
+    ])
+      expect(read(text), text).toBeUndefined();
+  });
+
+  it('look as their format says', () => {
+    const shown = (value: number, code: string) => shownAs(value, code);
+    expect(shown(1234.5, 'General')).toBe('1234.5');
+    expect(shown(0.1 + 0.2, 'General')).toBe('0.3');
+    expect(shown(1234.5, '#,##0')).toBe('1,235');
+    expect(shown(1234.5, '#,##0.00')).toBe('1,234.50');
+    expect(shown(0.4521, '0.0%')).toBe('45.2%');
+    expect(shown(-1234, '"$"#,##0;("$"#,##0)')).toBe('($1,234)');
+    expect(shown(1200, '[$¥-804]#,##0.00')).toBe('¥1,200.00');
+    expect(shown(-5, '0;[Red]-0')).toBe('-5');
+    expect(shown(0, '#,##0;-#,##0;"-"')).toBe('-');
+    expect(shown(1234567, '#,##0,"k"')).toBe('1,235k');
+    expect(shown(7, '00')).toBe('07');
+    expect(shown(46086, 'yyyy-mm-dd')).toBe('2026-03-05');
+    expect(shown(46086, 'yyyy"年"m"月"d"日"')).toBe('2026年3月5日');
+    expect(shown(46086.604166667, 'm/d/yy h:mm')).toBe('3/5/26 14:30');
+    expect(shown(46086, 'd-mmm')).toBe('5-Mar');
+    // What isn't followed here isn't guessed.
+    expect(shown(0.5, '# ?/?')).toBeUndefined();
+  });
+
+  it('have names for the usual formats', () => {
+    expect(codeFor('percent')).toBe('0.0%');
+    expect(codeFor('date')).toBe('yyyy-mm-dd');
+    expect(codeFor('#,##0.0')).toBe('#,##0.0');
+    expect(codeFor('currency', '¥')).toBe('¥#,##0.00');
+    // Letters that are no format.
+    expect(codeFor('pretty')).toBeUndefined();
+  });
+});
