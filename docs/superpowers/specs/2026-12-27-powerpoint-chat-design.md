@@ -83,6 +83,7 @@ Each step notes how to go back: the old values of what was set, the new slides t
 | Copy a slide | `exportAsBase64` and back in, 1.8 | `Duplicate`, then `MoveTo` | copied and pasted at the end, then moved |
 | Keep a copy first | `exportAsBase64`, 1.8 | `SaveCopyAs`, the whole file | the slide's package on the clipboard, which gets its old content back |
 | Put them back | `insertSlidesFromBase64`, in the deck's own design | `InsertFromFile`, then its layout | pasted, then moved |
+| Speaker notes, for a slide made again | in the file from `exportAsBase64`, 1.8 | `NotesPage` | the notes page's text box |
 | Move | `moveTo`, 1.8 | `MoveTo` | AppleScript `move … to before …`, only upwards |
 | Read a whole deck | seconds | seconds | quickly first: all texts and places at a sixtieth of a second each; fonts and colors for the selected slides and those a change is about |
 
@@ -102,7 +103,7 @@ Where a connection can't do something, the rules for the model leave it out.
 
 - `src/agent/deck/`: `map.ts` (the deck as the model sees it), `answer.ts` (reading what the model answers), `changes.ts` with `settle.ts` and `fit.ts` (checking its changes and making them fit), `prompt.ts`, `apply.ts` (doing and undoing), `review.ts` (looking at the result), `turn.ts` (the loop).
 - `src/components/assistant/powerpoint/`: the turn's view and the mode.
-- `PresentationAccess` gets `remove`, which returns the way back, and `overview` and `complete` for a deck that is slow to read.
+- `PresentationAccess` gets `remove`, which returns the way back, `copy`, `notes`, and `overview` and `complete` for a deck that is slow to read.
 
 ## Left out for now
 
