@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   chooseTask,
   asksForDeck,
+  asksForLooks,
   asksOnly,
   isQuestion,
   redesignCount,
@@ -214,6 +215,28 @@ describe('asksOnly', () => {
     ['Review slide 3 and fix the typos', false],
     ['Summarize this deck on one slide', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('asksForLooks', () => {
+  it.each([
+    ['把这三个框改成蓝底白字', true],
+    ['字再大一点', true],
+    ['统一全部字体，用微软雅黑', true],
+    ['对齐，间距一样', true],
+    ['每页背景改成浅蓝色，标题 32 磅加粗', true],
+    ['Make these three boxes blue with white text', true],
+    ['Bigger, please', true],
+    ['Make the font the same everywhere', true],
+    // The words are to change as well, or it isn't said that they aren't.
+    ['标题改成蓝色，并写成结论', false],
+    ['字大一点，删掉最后一句', false],
+    ['把标题改成“增长 25%”，用红色', false],
+    ['第 4 页能不能做得更好看一点？', false],
+    ['这一页太挤了，讲清楚一个重点', false],
+    ['Translate the blue box into German', false],
+    ['Shorter text in a bigger font', false],
+    ['Improve this deck', false],
+  ])('%s → %s', (text, expected) => expect(asksForLooks(text)).toBe(expected));
 });
 
 describe('asksForDeck', () => {

@@ -142,6 +142,12 @@ export const translationInto = (text: string, source: string): string | undefine
 /** Whether a request may bring in another language, by its name or by asking to translate. */
 export const namesLanguage = (text: string): boolean =>
   TRANSLATE.test(text) || LANGUAGE_NAMES.some(([, name]) => text.search(name) >= 0);
+const LOOKS =
+  /颜色|[红橙黄绿青蓝紫黑白灰]色|[红橙黄绿青蓝紫黑白灰][底字框]|变色|字号|字体|磅|加粗|斜体|对齐|居中|左对|右对|间距|排齐|大一?[点些]|小一?[点些]|再大|再小|放大|缩小|边框|填充|背景|底色|\b(?:colou?rs?|fonts?|size|\d+ ?pt|bold|italic|align\w*|cent(?:er|re)d?|spac(?:e|ing)|bigger|larger|smaller|backgrounds?|fill|outline|borders?|red|orange|yellow|green|blue|purple|black|white|gr[ae]y)\b/i;
+const WORDS =
+  /写|文案|措辞|语气|内容|结论|精简|缩短|简短|短一|长一|删|去掉|加上|加一|补充|总结|概括|改成[“"「]|替换|改名|叫|译|清楚|重点|重做|重新|优化|改进|好看|美|图表|表格|流程|\b(?:writ\w+|rewrit\w+|word\w*|short\w*|tight\w*|long\w*|translat\w*|content|summar\w*|conclusion|say\w*|delete|remove|add|replace|rename|call|clear\w*|point|improve|better|redesign|chart|table|process|into)\b/i;
+/** Whether a request is about looks and nothing else: the words are to stay as they are. */
+export const asksForLooks = (text: string): boolean => LOOKS.test(text) && !WORDS.test(text);
 /** Whether a request speaks of titles. */
 export const asksForTitle = (text: string): boolean =>
   /标题|题目|\b(?:titles?|headings?|headlines?)\b/i.test(text);

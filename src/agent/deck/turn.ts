@@ -1,6 +1,7 @@
 import { t } from '../../i18n';
 import {
   asksForDeck,
+  asksForLooks,
   asksForTitle,
   asksForWholeSlide,
   asksOnly,
@@ -393,8 +394,14 @@ export class DeckTurn {
       check(signal);
       const { selection: only } = this;
       const can = this.abilities;
-      const titles = asksForTitle(this.options.words);
-      const resolved = resolveChanges(answer.changes, this.read!, { context, can, only, titles });
+      const { words: said } = this.options;
+      const resolved = resolveChanges(answer.changes, this.read!, {
+        context,
+        can,
+        only,
+        titles: asksForTitle(said),
+        looks: asksForLooks(said),
+      });
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);

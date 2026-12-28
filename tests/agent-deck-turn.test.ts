@@ -1223,6 +1223,30 @@ describe('a question', () => {
   });
 });
 
+describe('a request about looks', () => {
+  it('leaves the words alone, whatever an answer does to them', async () => {
+    const blue = (slide: number, text?: string) => ({
+      op: 'set',
+      slide,
+      object: '3',
+      fill: '#2447A8',
+      color: '#FFFFFF',
+      ...(text && { text }),
+    });
+    const { asked, deck, state } = await run('Blue boxes with white text', [
+      { say: 'Blue and white.', changes: [blue(1, 'Revenue rose'), blue(2)] },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(
+      deck.now.slides.slice(0, 2).map(({ shapes }) => [shapes[1].text, shapes[1].fill]),
+    ).toEqual([
+      ['Revenue rose 12%', '#2447A8'],
+      ['Costs fell', '#2447A8'],
+    ]);
+    expect(state.omitted).toEqual([]);
+  });
+});
+
 describe('a request about a title', () => {
   it('leaves the same words in other texts alone', async () => {
     const deck = () =>

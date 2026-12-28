@@ -281,12 +281,15 @@ export function resolveChanges(
     can,
     only,
     titles = false,
+    looks: onlyLooks = false,
   }: {
     context: MaterialContext;
     can: DeckAbilities;
     only?: Only;
     /** The request speaks of titles: one that is replaced as a whole is meant alone. */
     titles?: boolean;
+    /** It is about looks only: words stay as they are. */
+    looks?: boolean;
   },
 ): Resolved {
   const { snapshot } = read;
@@ -347,10 +350,14 @@ export function resolveChanges(
         `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object`,
       );
     }
+    // A color given as the text is that of the text.
+    const ink = typeof op.text === 'string' && /^#(?:[0-9a-f]{3}){1,2}$/i.test(op.text.trim());
+    const words = ink || onlyLooks || op.text === null ? undefined : op.text;
     const patch = {
       slideId: slide.id,
       shapeId: shape.id,
-      ...(op.text !== undefined && op.text !== null && { text: op.text as string }),
+      ...(words !== undefined && { text: words as string }),
+      ...(ink && { fontColor: colorOf(op.text) as string }),
       ...asked(op, LOOKS),
       ...asked(op, PLACES),
     };

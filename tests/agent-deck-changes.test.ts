@@ -71,6 +71,16 @@ describe('changes to what is there', () => {
     expect(resolve([{ op: 'set', slide: 2, object: '3', color: 'sky' }]).refused).toHaveLength(1);
   });
 
+  it('takes a color that is given as the text for the color of the text', () => {
+    // Three boxes said “#FFFFFF” on a slide, where they were to be white on blue.
+    const { changes } = resolve([
+      { op: 'set', slide: 2, object: '3', fill: '#0078D7', text: '#FFFFFF' },
+    ]);
+    expect(only('edit', changes).map(({ patch }) => patch)).toEqual([
+      { slideId: 's2', shapeId: '3', fillColor: '#0078D7', fontColor: '#FFFFFF' },
+    ]);
+  });
+
   it('keeps a text readable on the fill it gets', () => {
     const colors = (changes: object[]) =>
       only('edit', resolve(changes).changes).map(({ patch }) => [patch.fillColor, patch.fontColor]);
