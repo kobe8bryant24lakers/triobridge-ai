@@ -3,8 +3,10 @@ import { originalValue, UnsupportedEditError } from '../../presentation/editing'
 import { askedOf, sameValue, shapeOf } from '../../presentation/apply-check';
 import { renderDeck, WIDE } from '../../presentation/render';
 import type {
+  DeckSlide,
   DifferentValue,
   LeftChange,
+  MaterialContext,
   PageEdit,
   PresentationAccess,
   PresentationInsertTarget,
@@ -12,7 +14,7 @@ import type {
   ShapePatch,
 } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
-import { readDeck, type DeckRead } from './map';
+import { readDeck, type DeckRead, type KnownSlide } from './map';
 
 /** Goes back over one step. Returns how many values it had to leave. */
 type Undo = () => Promise<number>;
@@ -42,12 +44,22 @@ export interface ApplyOptions {
   progress?: (kind: DeckChange['kind'], change?: DeckChange) => void;
 }
 
+/** What a new slide shows that PowerPoint won't say of it later. */
+function whatIsOn({ layout, chart }: DeckSlide, { materials }: MaterialContext): KnownSlide {
+  const table = materials.flatMap(({ tables }) => tables).find(({ id }) => id === chart?.tableId);
+  if (!chart || !table) return { layout };
+  const columns = [chart.category, ...chart.series];
+  const rows = [table.headers, ...table.rows].map((row) => columns.map((at) => row[at] ?? null));
+  return { layout, chart: { type: chart.type, ...(chart.unit && { unit: chart.unit }), rows } };
+}
+
 /**
  * Makes changes and takes them back. One editor serves a whole conversation: slides that come
  * back have new IDs, and it knows them under their old ones.
  */
 export function createDeckEditor(access: PresentationAccess) {
   const renamed = new Map<string, string>();
+  const known = new Map<string, KnownSlide>();
   const now = (id: string): string => (renamed.has(id) ? now(renamed.get(id)!) : id);
 
   /** A window can have several presentations open: what is done stays in the one that was read. */
@@ -85,7 +97,9 @@ export function createDeckEditor(access: PresentationAccess) {
     const base64 = await renderDeck(deck, context, theme, target.size ?? WIDE);
     await access.insert(base64, slides.length, target, after(target.slideIds));
     const { slideIds } = await access.prepareInsert();
-    return slideIds.filter((id) => !target.slideIds.includes(id));
+    const ids = slideIds.filter((id) => !target.slideIds.includes(id));
+    ids.forEach((id, i) => slides[i] && known.set(id, whatIsOn(slides[i], context)));
+    return ids;
   }
   /** A copy of a slide as it is now, after the one that `after` finds. Returns its ID. */
   async function copyOf(
@@ -181,6 +195,8 @@ export function createDeckEditor(access: PresentationAccess) {
   }
 
   return {
+    /** The slides that were made here, by ID, and what is on them. */
+    known: known as ReadonlyMap<string, KnownSlide>,
     /**
      * Makes `changes`, in this order: copies of slides as they are, changes to what is there, new
      * and rebuilt slides, deletions, moves.

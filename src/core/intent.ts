@@ -50,7 +50,7 @@ export function targetLanguage(text: string, source: string): string {
 const REQUEST =
   /^(请|帮我|帮忙|麻烦|能不能|能否|可不可以|可以)|^(please|can you|could you|would you|will you|help me)\b/i;
 const QUESTION_START =
-  /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do|did|is|are|was|were|can|could|should|would|will)\b/i;
+  /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do (?:i|you|we|they)|did|is|are|was|were|can|could|should|would|will)\b/i;
 const ANSWER_REQUEST = /^(问|告诉我|解释|说明|讲讲|介绍)|^(tell me|explain|describe)\b/i;
 
 // Chinese questions can put the interrogative after the subject. Look for a
@@ -70,6 +70,14 @@ export function isQuestion(text: string): boolean {
   if (/[?？]$/.test(request) || QUESTION_START.test(request)) return true;
   const unquoted = request.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|「[^」]*」/g, '…');
   return FACT_QUESTION.test(unquoted) || ANSWER_FORMAT.test(unquoted);
+}
+
+// “标题能短一点吗？”, “Could slide 2 have a chart?”: a wish, however politely it is put.
+const WISH =
+  /(?:能不能|可不可以|能否|可否|要不要|能|可以)[^？?。]{0,30}(?:一点|一些|更|改|换|加|删|调|移|放|缩|拆|合并|精简|翻译|统一|突出|重做|美化|优化)|^(?:can|could)\b[^?]*\b(?:be|get|have|use|become)\b/i;
+/** A question about what there is, which changes nothing: not a wish that is put as one. */
+export function asksOnly(text: string): boolean {
+  return isQuestion(text) && !WISH.test(text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'));
 }
 
 export interface TaskChoice {

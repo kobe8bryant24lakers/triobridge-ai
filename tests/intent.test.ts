@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chooseTask,
+  asksOnly,
   isQuestion,
   redesignCount,
   slideCount,
@@ -176,6 +177,28 @@ describe('targetLanguage', () => {
     expect(targetLanguage('翻译一下', '本季度团队')).toBe('英语');
     expect(targetLanguage('translate', 'This quarter')).toBe('简体中文');
   });
+});
+
+describe('asksOnly', () => {
+  it.each([
+    ['这份稿子主要想说什么？', true],
+    ['哪几页没有讲清楚', true],
+    ['第 3 页的数字对吗？', true],
+    ['What is this deck about?', true],
+    ['Should the title be shorter?', true],
+    ['Do slides 3 and 4 say the same?', true],
+    // Wishes put as questions, and orders that begin like one.
+    ['标题能短一点吗？', false],
+    ['第 2 页可以换成图表吗？', false],
+    ['能不能把第 3 页拆成两页？', false],
+    ['Can the title be shorter?', false],
+    ['Could slide 2 have a chart?', false],
+    ['Can you make it shorter?', false],
+    ['Do the same on slide 3', false],
+    ['Do it', false],
+    ['把标题改成“为什么现在开店？”', false],
+    ['Improve this deck', false],
+  ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
 });
 
 describe('isQuestion', () => {

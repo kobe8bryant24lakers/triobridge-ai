@@ -1,8 +1,13 @@
-import { extractFigures } from '../../core/figures';
+import { extractFigures, figuresInWords } from '../../core/figures';
 import { t } from '../../i18n';
 import { contrast } from '../../presentation/design-themes';
 import { textUnits } from '../../presentation/text-width';
-import type { PresentationSnapshot, ShapeState, SlideState } from '../../presentation/types';
+import type {
+  Material,
+  PresentationSnapshot,
+  ShapeState,
+  SlideState,
+} from '../../presentation/types';
 import type { DeckChange } from './changes';
 
 // Looks at slides after a change, or as they would be after it, for what a person would see at
@@ -17,7 +22,7 @@ export interface Issue {
 }
 
 /** How high a text is in its box, in points, as nearly as can be told without drawing it. */
-function textHeight({ text, font, width }: ShapeState): number {
+export function textHeight({ text, font, width }: ShapeState): number {
   const size = font?.size;
   if (!text?.trim() || !size) return 0;
   // PowerPoint's own margins inside a text box.
@@ -28,7 +33,7 @@ function textHeight({ text, font, width }: ShapeState): number {
   return lines * size * 1.2 + 7.2;
 }
 /** By how much a text is higher than its box: 0 when it fits. */
-const overflow = (shape: ShapeState) => {
+export const overflow = (shape: ShapeState) => {
   const over = textHeight(shape) / Math.max(1, shape.height);
   return over > 1.15 ? over : 0;
 };
@@ -185,6 +190,10 @@ export function afterChanges(
   return next;
 }
 
+/** All the words on a slide. */
+export const slideText = ({ shapes }: SlideState): string =>
+  shapes.map(({ text = '' }) => text).join('\n');
+
 /** Figures that the deck had and has no more, wherever they were. */
 export function lostFigures(
   before: PresentationSnapshot,
@@ -193,8 +202,61 @@ export function lostFigures(
 ): string[] {
   const words = ({ slides }: PresentationSnapshot) =>
     slides.flatMap(({ shapes }) => shapes.map(({ text }) => text ?? '')).join('\n');
-  const there = new Set(extractFigures(`${words(after)}\n${more}`).map(({ key }) => key));
+  const now = `${words(after)}\n${more}`;
+  const there = new Set([...extractFigures(now).map(({ key }) => key), ...figuresInWords(now)]);
   return extractFigures(words(before))
     .filter(({ key }) => !there.has(key))
+    .map(({ shown }) => shown);
+}
+
+/** A table in parts whose figures belong together: its rows, and its columns. */
+export const tableParts = (rows: unknown[][]): string[] => [
+  ...rows.map((row) => row.join('\n')),
+  ...(rows[0] ?? []).map((_, at) => rows.map((row) => row[at] ?? '').join('\n')),
+];
+/** What files say, in such parts: the lines of a text, and of a table its rows and columns. */
+export const partsOf = (materials: Material[]): string[] =>
+  materials.flatMap(({ text, tables }) => [
+    ...text.split('\n'),
+    ...tables.flatMap(({ headers, rows }) => tableParts([headers, ...rows])),
+  ]);
+
+/** So many figures of one source at most are combined with each other. */
+const COMBINED = 60;
+/** 15 万 is 150,000, and 12% is 0.12. */
+const UNITS = [10, 100, 1e3, 1e4, 1e6, 1e8, 1e-2, 1e-3, 1e-4, 1e-6];
+/**
+ * Figures in new words that are in none of the `sources`, and can't be worked out from two of one
+ * source either: as a share or a rate, a sum or a difference. A source is a slide, a message or a
+ * part of a file. Small whole numbers count things on the slide. The figures of a chart or a table are
+ * `data`: they have to be given as they are.
+ */
+export function unknownFigures(words: string, sources: string[], data = false): string[] {
+  // Below ten, a number in words is mostly a place: the third quarter.
+  const numbers = (text: string) => [
+    ...extractFigures(text).map(({ key }) => Number(key)),
+    ...figuresInWords(text)
+      .map(Number)
+      .filter((one) => one >= 10),
+  ];
+  const given = numbers(sources.join('\n'));
+  const pairs = (data ? [] : sources).flatMap((source) => {
+    const some = numbers(source).slice(0, COMBINED);
+    return some.flatMap((a) => some.map((b): [number, number] => [a, b]));
+  });
+  return extractFigures(words)
+    .filter(({ key, shown }) => {
+      const value = Number(key);
+      if (given.includes(value)) return false;
+      if (given.some((a) => UNITS.some((by) => Math.abs(value - a * by) <= 1e-9 * value)))
+        return false;
+      const share = /[%％]$/.test(shown);
+      if (!data && !share && Number.isInteger(value) && value <= 10) return false;
+      const step = 0.51 / 10 ** (key.split('.')[1]?.length ?? 0);
+      const is = (exact: number) => Math.abs(value - Math.abs(exact)) <= step;
+      return !pairs.some(([a, b]) =>
+        share ? b !== 0 && (is((a / b) * 100) || is(((a - b) / b) * 100)) : is(a - b) || is(a + b),
+      );
+    })
     .map(({ shown }) => shown);
 }

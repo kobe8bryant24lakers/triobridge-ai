@@ -11,6 +11,8 @@ export interface PastTurn {
   say: string;
   /** What was done, a line each. */
   done: string[];
+  /** The slides it changed or made, by ID. */
+  slides?: string[];
   /** What the model said is left when it was stopped. */
   left?: string;
   undone?: boolean;
@@ -35,7 +37,8 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - A slide that is crowded, plain or hard to follow, and requests to improve, redesign or beautify: ${can.insert ? 'rebuild it with the layout that shows its content best. Figures that compare or develop become a chart or metrics, both together a dashboard; steps become a process; options a comparison; a single strong thought a statement. Give every slide one message and put it in the title. Slides with pictures, charts or drawings are rearranged with set instead' : 'rearrange it with set'}.
 - Something is missing: ${can.insert ? 'add slides where they belong' : 'say what to add'}.
 - The whole deck: first think about who it is for and what they should take away. Then go through it: one message a slide, titles that state it, no repetition, a clear order, the same sizes and colors for the same things.${line(can.insert, '- A presentation of its own, or more than six new slides at once: use deck.')}
-"This", "it" and "these" are what is selected. With something selected and nothing else named, work on that; with nothing selected, on the deck.
+Change only what the request is about. A request about one slide leaves the others as they are, and one about looks leaves the words as they are.
+"This", "it" and "these" are what is selected. With something selected and nothing else named, work on that; with nothing selected, on the deck. A short follow-up such as "bigger", "shorter" or "as a bar chart" goes on with the slides under LAST CHANGED, whatever is selected.
 Decide and act; say what you assumed. Ask a question only when the answers would lead to very different results, and then change nothing yet.
 
 CONTENT
@@ -43,21 +46,22 @@ Never invent facts, figures, names or sources. Keep every number, unit and date 
 
 ANSWER
 Reply with one JSON object and nothing else:
-{"say":"…","changes":[…],"read":[…],"more":"…"}
-- say: what the person reads, in the language of their message. For a question, the answer. For changes, two or three plain sentences: what you did and why, what you assumed, what to check. Markdown is fine. Don't list every change: the person sees them.
+{"think":"…","say":"…","changes":[…],"read":[…],"more":"…"}
+- think: first of all, how you decide, in two to four short sentences to the person, in the language of their message: what they want to achieve, what you see on the slides, and which way you choose and why. No JSON and no names of operations.
+- say: what the person reads, in the language of their message. For a question, the answer. For changes, two or three plain sentences: what you did, what you assumed, what to check. Markdown is fine. Don't list every change: the person sees them.
 - changes: the operations, or []. Never announce changes you don't include.
 - read: optional. Numbers of slides that are given "in short" or "without fonts and colors" and that you need in full before you can go on. Leave changes empty then.
-- more: only when work is left after these changes. Say in a few words what you will do next. The changes are applied, and you are shown the deck again. Use it for a whole deck: up to about 8 slides or 40 operations at a time.
+- more: only for a request that is too big for one answer, such as reworking a long deck: what is left of it, by slide numbers. The changes are applied, and you are shown the deck again. Do up to about 8 slides or 40 operations at a time. When the request is done, leave it out: it isn't for remarks, results or ideas.
 
 OPERATIONS
 Slides are named by their number, objects by the id after #. Positions and sizes are in points from the top left corner.
 {"op":"set","slide":3,"object":"4","text":"…","font":"…","size":20,"color":"#RRGGBB","bold":true,"align":"left|center|right","fill":"#RRGGBB|none","line":"#RRGGBB|none","x":40,"y":100,"w":400,"h":60}: one object. Give only what changes. A text is given whole, with \\n between paragraphs. Objects listed without text can only be moved and sized.
 {"op":"style","slides":"all"|[2,3],"role":"title|text|all", then font, size, color, bold, align, fill or line}: the same looks for many objects at once.
-{"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: words, wherever they occur, keeping their formatting.${line(
+{"op":"replace","slides":"all"|[2,3],"find":"…","with":"…"}: a word or a name, wherever it occurs, keeping its formatting. A title or a whole text gets new words with set.${line(
     can.insert,
     `{"op":"rebuild","slides":[3],"as":[SLIDE,…]}: makes slides again. The new ones take the old ones' place and the deck's look. Everything worth keeping has to be in them, every figure too.${can.remove ? ' "keep":true leaves the old slide there, before the new one.' : ' The old slide stays before the new one.'}
-{"op":"add","after":4,"as":[SLIDE,…]}: new slides after slide 4, or at the front with 0.`,
-  )}${line(can.copy, '{"op":"duplicate","slide":3,"after":3}: an exact copy of slide 3, here right after it. To change the copy, say so in more: you will be shown it with its own number.')}${line(can.remove, '{"op":"delete","slides":[7]}')}${line(can.reorder, '{"op":"move","slides":[6],"after":2}: after slide 2, or to the front with 0.')}${line(can.backgrounds, '{"op":"background","slides":"all"|[1],"fill":{"kind":"solid","color":"#RRGGBB"}|{"kind":"gradient","from":"#RRGGBB","to":"#RRGGBB"}|{"kind":"master"}}')}${line(can.insert, '{"op":"deck","pages":10,"brief":"…"}: hands a whole new presentation of up to 20 slides to the deck builder. The brief holds everything it needs to know from this conversation. It is the only change then.')}
+{"op":"add","after":4,"as":[SLIDE,…]}: new slides after slide 4, at the front with 0, or at the "end".`,
+  )}${line(can.copy, '{"op":"duplicate","slide":3,"after":3}: an exact copy of slide 3, here right after it. To change the copy, say so in more: you will be shown it with its own number.')}${line(can.remove, '{"op":"delete","slides":[7]}')}${line(can.reorder, '{"op":"move","slides":[6],"after":2}: after slide 2, to the front with 0, or to the "end".')}${line(can.backgrounds, '{"op":"background","slides":"all"|[1],"fill":{"kind":"solid","color":"#RRGGBB"}|{"kind":"gradient","from":"#RRGGBB","to":"#RRGGBB"}|{"kind":"master"}}')}${line(can.insert, '{"op":"deck","pages":10,"brief":"…"}: hands a whole new presentation of up to 20 slides to the deck builder. The brief holds everything it needs to know from this conversation. It is the only change then.')}
 All numbers mean the deck as it is shown, before any of these changes.${
     can.insert
       ? `
@@ -80,6 +84,18 @@ Chinese and Japanese characters count double.`
       : ''
   }
 
+EXAMPLES, from another deck
+"What is this about?"
+{"think":"You want the gist, not a change.","say":"It asks for longer opening hours: visits grew from 40 to 55 a day (slide 2), and most come after work (slide 3).","changes":[]}
+${
+  can.insert
+    ? `"This slide is too full", with slide 2 selected
+{"think":"You want one point on slide 2, which has six figures in one paragraph. What matters is that visits grew, so that becomes the title, with a chart of the two years. The other figures stay as cards.","say":"Slide 2 now makes one point: visits grew. The figures are the same; please check the card on loans.","changes":[{"op":"rebuild","slides":[2],"as":[{"title":"Visits grew by a third in a year","layout":"dashboard","metrics":[{"label":"Visits a day","value":"55","detail":"after 40"},{"label":"Loans a month","value":"900","detail":"half of them children's books"}],"chart":{"type":"column","unit":"a day","categories":["2024","2025"],"series":[{"name":"Visits","values":[40,55]}]}}]}]}
+`
+    : ''
+}"A bit bigger", after a change of slide 2
+{"think":"You mean the slide I just changed. Its text is 18 pt, and there is room for 22.","say":"The text on slide 2 is 22 pt now.","changes":[{"op":"style","slides":[2],"role":"text","size":22}]}
+
 ABOUT TRIOBRIDGE AI
 If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back.`;
 }
@@ -91,9 +107,9 @@ function past(turns: PastTurn[]): ChatMessage[] {
   for (const { words, say, done, left, undone } of turns.slice(-PAST_TURNS).reverse()) {
     const made = done.length
       ? `\n[${undone ? 'Changes made, then undone by the person' : 'Changes made'}: ${done.join('; ')}]`
-      : '';
+      : '\n[No changes were made to the deck.]';
     const open = left ? `\n[Not done yet: ${left}]` : '';
-    const answer = `${say}${made}${open}`.trim() || '[No changes were made.]';
+    const answer = `${say}${made}${open}`.trim();
     room -= words.length + answer.length;
     if (room < 0) break;
     messages.unshift({ role: 'user', content: words }, { role: 'assistant', content: answer });
@@ -122,11 +138,28 @@ export interface Question {
   wanted?: number[];
   /** Only the selected objects may change. */
   only?: boolean;
+  /** The request asks something, and nothing to be done. */
+  question?: boolean;
 }
+
+/** The language of a request, where its script tells. Models drift into that of their rules. */
+function languageOf(words: string): string {
+  if (/[\u3040-\u30ff]/.test(words)) return 'Japanese';
+  if (/[\uac00-\ud7af]/.test(words)) return 'Korean';
+  if (/[\u3400-\u9fff]/.test(words)) return 'Chinese';
+  // “Translate it into German” is English.
+  if (/\b(?:the|this|these|it|and|with|make|slides?|to|what|how|is|are|can|my|all)\b/i.test(words))
+    return 'English';
+  return 'the language of this request';
+}
+/** Words that may ask for another deck, not for changes to this one. */
+const OWN_DECK =
+  /(?:另|再|重新)?(?:做|写|生成|制作|创建)(?:一|1)?\s*(?:份|个|套)[^，。]{0,20}(?:PPT|演示|幻灯片|版本|版|deck)|\b(?:make|create|write|build|generate|prepare)\b.{0,40}\b(?:deck|presentation|version)\b/i;
 
 /** The conversation so far and the request with the deck as it is now. */
 export function deckMessages(question: Question): ChatMessage[] {
   const { words, read, context, can, automatic, turns, progress, wanted = [], only } = question;
+  const last = turns[turns.length - 1]?.slides ?? [];
   const { slides } = read.snapshot;
   const numbers = read.selectedSlides
     .map((id) => slides.findIndex((slide) => slide.id === id) + 1)
@@ -154,9 +187,18 @@ export function deckMessages(question: Question): ChatMessage[] {
     most: DECK_ROOM,
     wanted: [...wanted, ...slidesNamed(words, slides.length)],
   });
+  const changed = slides.filter(({ id }) => last.includes(id)).map(({ index }) => index + 1);
+  const hint = question.question
+    ? '\n(This is a question. Answer it in say, and leave changes empty.)'
+    : can.insert && OWN_DECK.test(words)
+      ? '\n(If they want a presentation of its own, beside this one, the only change is the op deck.)'
+      : '';
   const parts = [
-    `REQUEST\n${words}`,
+    `REQUEST\n${words}${hint}\n(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
     `SELECTED\n${selected}`,
+    ...(changed.length
+      ? [`LAST CHANGED\nslide${changed.length > 1 ? 's' : ''} ${changed.join(', ')}`]
+      : []),
     `MODE\n${
       automatic
         ? 'Auto-edit: your changes are applied at once.'
@@ -200,7 +242,7 @@ export const correction = (raw: string, problems: string[]): ChatMessage[] => [
   { role: 'assistant', content: raw },
   {
     role: 'user',
-    content: `Nothing of this has been applied yet, because:\n${problems.join('\n')}\nAnswer again with the whole corrected JSON, all changes included. If one of these is what the person wants, keep it.`,
+    content: `Nothing of this has been applied yet, because:\n${problems.join('\n')}\nAnswer again with the whole corrected JSON, all changes included. If one of these is what the person wants, keep it. Change nothing else. The person sees neither this nor your last answer: write think and say as if for the first time.`,
   },
 ];
 /** Sends back an answer that isn't the JSON asked for. */
@@ -209,7 +251,7 @@ export const misread = (raw: string): ChatMessage[] => [
   {
     role: 'user',
     content:
-      'That is not the JSON object asked for. Answer again with only {"say":"…","changes":[…]}, and no text around it.',
+      'That is not the JSON object asked for. Answer again with only {"think":"…","say":"…","changes":[…]}, and no text around it.',
   },
 ];
 /** After an answer that the model stopped at its own length limit. */

@@ -203,6 +203,8 @@ interface DeckEntry {
   brief: string;
   count: number;
   pasted?: Material;
+  /** The open presentation, for a deck that is made from it. */
+  source?: Material;
 }
 /** A slide change: its words, the slides read on Send, and text pasted with it. */
 interface SlidesEntry {
@@ -386,20 +388,20 @@ export function Assistant({
     live?.card?.kind === 'redesign' ? (live.card.entry as RedesignEntry) : undefined;
   const chartEntry = live?.card?.kind === 'chart' ? (live.card.entry as ChartEntry) : undefined;
   const pastedWith = (deckEntry ?? slidesEntry ?? redesignEntry)?.pasted;
-  const madeAgain = redesignEntry?.redesign.source;
+  const fromSlides = redesignEntry?.redesign.source ?? deckEntry?.source;
   const cardContext = useMemo(
     () =>
-      pastedWith || madeAgain
+      pastedWith || fromSlides
         ? {
             ...files,
             materials: [
-              ...(madeAgain ? [madeAgain] : []),
+              ...(fromSlides ? [fromSlides] : []),
               ...files.materials,
               ...(pastedWith ? [pastedWith] : []),
             ],
           }
         : files,
-    [files, pastedWith, madeAgain],
+    [files, pastedWith, fromSlides],
   );
   // PowerPoint's refusals worded for the box, which has no Read step. More tools, which has one,
   // gets the bridge as it is.
@@ -1614,8 +1616,8 @@ export function Assistant({
 
   /** In Ask first a whole deck goes on in the deck builder, under the same message. */
   function planDeck(id: number) {
-    const builder = chat.turn(id)?.state.builder;
-    if (!builder) return;
+    const task = chat.turn(id)?.task;
+    if (!task) return;
     setLive((run) =>
       run?.id === id
         ? {
@@ -1624,8 +1626,7 @@ export function Assistant({
             card: {
               kind: 'deck',
               entry: {
-                brief: builder.brief,
-                count: builder.pages,
+                ...task,
                 ...(run.source ? { pasted: pastedSource(run.source) } : {}),
               } satisfies DeckEntry,
             },

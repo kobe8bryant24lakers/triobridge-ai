@@ -60,6 +60,23 @@ export const LAYOUT_LABELS: Record<SlideLayout, string> = {
     return t('数据看板', 'Dashboard');
   },
 };
+/** What a slide of each layout holds, besides its title, notes, sources and background. */
+export const LAYOUT_FIELDS: Record<SlideLayout, string[]> = {
+  cover: ['subtitle'],
+  closing: ['subtitle'],
+  bullets: ['bullets'],
+  twoColumn: ['columns'],
+  metrics: ['metrics'],
+  process: ['steps'],
+  chart: ['chart'],
+  image: ['imageId', 'bullets'],
+  table: ['tableId'],
+  statement: ['subtitle'],
+  agenda: ['bullets'],
+  section: ['subtitle'],
+  comparison: ['columns', 'recommended'],
+  dashboard: ['metrics', 'chart', 'bullets'],
+};
 /**
  * How many list items a slide holds and how long each may be, in characters. Agenda items,
  * comparison headings and points, and a dashboard's takeaways must also fit a width budget
@@ -167,22 +184,6 @@ export function parseDeck(
         throw new Error(
           t(`第 ${i + 1} 页版式不支持。`, `Slide ${i + 1} uses an unsupported layout.`),
         );
-      const layoutFields: Record<SlideLayout, string[]> = {
-        cover: ['subtitle'],
-        closing: ['subtitle'],
-        bullets: ['bullets'],
-        twoColumn: ['columns'],
-        metrics: ['metrics'],
-        process: ['steps'],
-        chart: ['chart'],
-        image: ['imageId', 'bullets'],
-        table: ['tableId'],
-        statement: ['subtitle'],
-        agenda: ['bullets'],
-        section: ['subtitle'],
-        comparison: ['columns', 'recommended'],
-        dashboard: ['metrics', 'chart', 'bullets'],
-      };
       const limits = fieldLimits(s.layout as SlideLayout);
       fields(
         s,
@@ -193,7 +194,7 @@ export function parseDeck(
           'sources',
           'background',
           'arrangement',
-          ...layoutFields[s.layout as SlideLayout],
+          ...LAYOUT_FIELDS[s.layout as SlideLayout],
         ],
         t(`第 ${i + 1} 页版式`, `Slide ${i + 1} layout`),
       );
@@ -289,7 +290,7 @@ export function parseDeck(
           fields(c, ['title', 'detail'], t('步骤', 'Steps'));
           return {
             title: text(c.title, 24, t('步骤名', 'Step title')),
-            detail: text(c.detail, 80, t('步骤说明', 'Step details')),
+            detail: text(c.detail ?? '', 80, t('步骤说明', 'Step details'), true),
           };
         });
       if (s.chart !== undefined) {

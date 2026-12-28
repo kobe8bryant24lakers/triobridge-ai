@@ -1,9 +1,9 @@
-import { t } from '../../i18n';
+import { duration, t } from '../../i18n';
 import { askedOf, shapeOf } from '../../presentation/apply-check';
 import { originalValue, PATCH_LABELS } from '../../presentation/editing';
 import type { PresentationSnapshot } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
-import type { TurnState } from './turn';
+import type { Step, TurnState } from './turn';
 
 /** 1、2 和 3, or 1, 2 and 3. */
 function listed(words: (string | number)[]): string {
@@ -166,6 +166,55 @@ export function valuesOf(line: ChangeLine, before: PresentationSnapshot) {
       })),
     };
   });
+}
+
+/** A step of the thought process in a line. What the model thought goes under it. */
+export function stepText(step: Step): string {
+  const some = (n: number, noun: string) => `${n} ${noun}${n === 1 ? '' : 's'}`;
+  switch (step.kind) {
+    case 'read': {
+      const { slides, selected, objects } = step;
+      if (!slides) return t('演示稿还是空的', 'The deck is still empty');
+      const read = t(`读了 ${slides} 页`, `Read ${some(slides, 'slide')}`);
+      if (!selected.length || selected.length === slides) return read;
+      const at = pages(selected);
+      return objects
+        ? t(
+            `${read}，选中的是${at}的 ${objects} 个对象`,
+            `${read}; ${some(objects, 'object')} on ${lower(at)} ${objects === 1 ? 'is' : 'are'} selected`,
+          )
+        : t(
+            `${read}，选中的是${at}`,
+            `${read}; ${lower(at)} ${selected.length === 1 ? 'is' : 'are'} selected`,
+          );
+    }
+    case 'thought':
+      return t(`思考了 ${duration(step.seconds)}`, `Thought for ${duration(step.seconds)}`);
+    case 'returned':
+      return t(
+        `有 ${step.problems} 处不合适，请模型重新考虑`,
+        `${some(step.problems, 'thing')} ${step.problems === 1 ? 'wasn’t' : 'weren’t'} right, so the model thought again`,
+      );
+    case 'misread':
+      return t(
+        '回答读不出来，请模型重写',
+        'The answer couldn’t be read, so the model wrote it again',
+      );
+    case 'made':
+      return `${t(
+        `做了 ${step.changes} 项改动，检查结果`,
+        `Made ${some(step.changes, 'change')} and checked the result: `,
+      )}${
+        step.issues
+          ? t(`发现 ${step.issues} 处要留意`, `${some(step.issues, 'thing')} to look at`)
+          : t('没有发现问题', 'nothing wrong')
+      }`;
+    case 'deck':
+      return t(
+        `规划并写好了 ${step.slides} 页，用了 ${duration(step.seconds)}`,
+        `Planned and wrote ${some(step.slides, 'slide')} in ${duration(step.seconds)}`,
+      );
+  }
 }
 
 /** What a turn is doing right now. */

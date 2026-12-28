@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkFigures, extractFigures } from '../src/core/figures';
+import { checkFigures, extractFigures, figuresInWords } from '../src/core/figures';
 
 describe('figures', () => {
   it('extracts and normalises figures', () => {
@@ -82,4 +82,14 @@ describe('figures', () => {
     checkFigures({ source: text, result: text, reference: '', keep: true });
     expect(performance.now() - start).toBeLessThan(200);
   });
+});
+
+describe('figures written as words', () => {
+  it.each([
+    ['Fourteen new colleagues in twenty-four cities', ['14', '24']],
+    ['ninety seconds, zero waste', ['90', '0']],
+    ['someone, often, nineteenth', []],
+    ['新开两家，共十四人，三百零五单', ['2', '14', '305']],
+    ['十五万元，二十页', ['15', '20']],
+  ])('%s', (text, keys) => expect(figuresInWords(text).sort()).toEqual([...keys].sort()));
 });

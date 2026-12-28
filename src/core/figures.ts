@@ -81,3 +81,44 @@ export function checkFigures(input: {
     added: result.filter((figure) => !known.has(figure.key)).map((figure) => figure.shown),
   };
 }
+
+const ONES =
+  'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(
+    ' ',
+  );
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const IN_WORDS = new RegExp(
+  `\\b(?:(${TENS.join('|')})(?:[- ](${ONES.slice(1, 10).join('|')}))?|(${ONES.join('|')}))\\b`,
+  'gi',
+);
+const DIGITS = '零一二三四五六七八九';
+const UNITS: Record<string, number> = { 十: 10, 百: 100, 千: 1000 };
+
+/** Chinese numerals up to 9,999: 十四, 二十, 三百零五. */
+function chineseNumber(words: string): number {
+  let sum = 0;
+  let digit: number | undefined;
+  for (const one of words.replace(/[两兩]/g, '二')) {
+    if (one in UNITS) {
+      sum += (digit ?? 1) * UNITS[one];
+      digit = undefined;
+    } else digit = DIGITS.indexOf(one);
+  }
+  return sum + (digit ?? 0);
+}
+/**
+ * The keys of figures that a text writes as words: fourteen, 十四, and 15 for 十五万. It says that
+ * a figure may be there, not that these words are one.
+ */
+export function figuresInWords(text: string): string[] {
+  const english = [...text.matchAll(IN_WORDS)].map(([, tens, one, ones]) =>
+    tens
+      ? (TENS.indexOf(tens.toLowerCase()) + 2) * 10 +
+        Math.max(0, ONES.indexOf((one ?? '').toLowerCase()))
+      : ONES.indexOf(ones.toLowerCase()),
+  );
+  const chinese = [...text.matchAll(/[零一二两兩三四五六七八九十百千]+/g)].map(([words]) =>
+    chineseNumber(words),
+  );
+  return [...new Set([...english, ...chinese])].map(String);
+}

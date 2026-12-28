@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { deckListing, readDeck, slidesNamed } from '../src/agent/deck/map';
+import { deckListing, readDeck, slideListing, slidesNamed } from '../src/agent/deck/map';
 import type { PresentationAccess } from '../src/presentation/types';
-import { deckOf as deck, shape, title } from './helpers/deck';
+import { deckOf as deck, readOf, shape, title } from './helpers/deck';
 
 describe('the deck as the model sees it', () => {
   it('lists every slide with its objects, their places, looks and texts', () => {
@@ -86,6 +86,21 @@ describe('the deck as the model sees it', () => {
     expect(slidesNamed('第3页和第 7 页', 5)).toEqual([3]);
     expect(slidesNamed('add 3 slides about 2026', 12)).toEqual([]);
   });
+});
+
+it('shows the figures of a chart that was made in this conversation', () => {
+  const read = readOf([[title('Sales'), shape('9', { type: 'Chart', name: 'Chart 9' })]]);
+  const rows = [
+    ['', 'Sales'],
+    ['Q1', 10],
+  ];
+  const known = new Map([
+    ['s1', { layout: 'chart' as const, chart: { type: 'column', unit: 'million', rows } }],
+  ]);
+  const text = slideListing(read.snapshot.slides[0], { ...read, known });
+  expect(text).toContain('Slide 1, made by you with the layout chart');
+  expect(text).toContain('(Chart 9) column, in million [["","Sales"],["Q1",10]]');
+  expect(slideListing(read.snapshot.slides[0], read)).not.toContain('made by you');
 });
 
 describe('reading the deck', () => {

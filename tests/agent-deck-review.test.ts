@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { afterChanges, lostFigures, reviewDeck, tellIssue } from '../src/agent/deck/review';
+import {
+  afterChanges,
+  lostFigures,
+  partsOf,
+  reviewDeck,
+  tellIssue,
+  unknownFigures,
+} from '../src/agent/deck/review';
 import type { ShapeState } from '../src/presentation/types';
 import { deckOf, shape, title } from './helpers/deck';
 
@@ -91,5 +98,70 @@ describe('looking at changed slides', () => {
     const after = deckOf([[box('3', { text: 'Up a lot' })], [box('3', { text: '340 cups' })]]);
     expect(lostFigures(before, after)).toEqual(['12%', '2026']);
     expect(lostFigures(before, before)).toEqual([]);
+  });
+
+  it('knows a figure that is written as a word', () => {
+    const before = deckOf([
+      [box('3', { text: 'There were 14 new colleagues, 3 stores and 40 cups' })],
+    ]);
+    const after = (text: string) => deckOf([[box('3', { text })]]);
+    expect(lostFigures(before, after('Fourteen new colleagues, three stores, forty cups'))).toEqual(
+      [],
+    );
+    expect(lostFigures(before, after('十四位新同事，三家店，四十杯'))).toEqual([]);
+    expect(lostFigures(before, after('New colleagues, three stores, forty cups'))).toEqual(['14']);
+  });
+
+  it('names figures that come from nowhere, but not those worked out from others', () => {
+    // Slide by slide: figures of two slides have nothing to do with each other.
+    const known = [
+      '收入 15 万元，第二季度 12 万元',
+      '36 人，其中兼职 14 人',
+      '复购率 21%，成本 8 万元',
+    ];
+    const said = (text: string) => unknownFigures(text, known);
+    // A share, a rate, a sum or a difference of two on one slide, or another unit.
+    expect(said('收入 15 万元，增长 25%，多 3 万元')).toEqual([]);
+    expect(said('全职 22 人，共 150,000 元')).toEqual([]);
+    expect(said('客户满意度 97%，订单 8,640 单')).toEqual(['97%', '8,640']);
+    expect(said('利润 23 万元')).toEqual(['23']);
+    // Targets nobody set.
+    expect(said('破损率降到 1% 以下，复购率从 21% 提升到 35%')).toEqual(['1%', '35%']);
+    // Counting points is no figure.
+    expect(said('3 个重点，分 5 步做')).toEqual([]);
+    expect(unknownFigures('Since 2019', ['Revenue rose'])).toEqual(['2019']);
+  });
+
+  it('knows which figures of a file belong together', () => {
+    const table = {
+      id: 't',
+      name: '',
+      headers: ['City', 'Q1', 'Q2'],
+      rows: [
+        ['Berlin', 40, 50],
+        ['Hamburg', 7, 8],
+      ],
+    };
+    const file = {
+      id: 'm',
+      name: 'm.txt',
+      kind: 'text' as const,
+      text: 'Rents rise by 6%.\nWe have 30 staff.',
+      tables: [table],
+    };
+    const parts = partsOf([file]);
+    // From one quarter to the next, and one city beside the other.
+    expect(unknownFigures('Berlin grew 25%, and has 33 more than Hamburg', parts)).toEqual([]);
+    // Staff and rents have nothing to do with each other.
+    expect(unknownFigures('That is 36 or 24', parts)).toEqual(['36', '24']);
+  });
+
+  it('takes a figure of a chart or a table only as it is given', () => {
+    const known = ['第一季度 10 万元，成本 7 万元', '第二季度 12 万元', '第三季度 15 万元'];
+    expect(unknownFigures('10\n12\n15', known, true)).toEqual([]);
+    expect(unknownFigures('100,000\n0.12', known, true)).toEqual([]);
+    // The fourth quarter, made up: 8 and 10 make 18, too.
+    expect(unknownFigures('12\n15\n18', [...known, '成本 8 万元'], true)).toEqual(['18']);
+    expect(unknownFigures('3', known, true)).toEqual(['3']);
   });
 });

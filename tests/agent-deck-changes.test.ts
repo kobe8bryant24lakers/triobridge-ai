@@ -77,6 +77,33 @@ describe('changes to what is there', () => {
     );
   });
 
+  it('takes a title for a title when it is replaced by a longer one', () => {
+    // A small model gave the titles of a deck new words this way, and the texts got them, too.
+    const deck = readOf([
+      [title('Revenue'), shape('3', { text: 'Revenue was 15 million, and revenue rose' })],
+      [title('Next'), shape('3', { text: 'Rents could rise next year' })],
+    ]);
+    const { changes } = resolve(
+      [
+        { op: 'replace', slides: [1], find: 'Revenue', with: 'Revenue performance' },
+        { op: 'replace', slides: 'all', find: 'Next', with: 'Next steps' },
+      ],
+      deck,
+    );
+    expect(
+      only('edit', changes).map(({ patch }) => [patch.slideId, patch.shapeId, patch.text]),
+    ).toEqual([
+      ['s1', '2', 'Revenue performance'],
+      ['s2', '2', 'Next steps'],
+    ]);
+    // Another name for the same thing goes everywhere.
+    const renamed = resolve([{ op: 'replace', find: 'Revenue', with: 'Turnover' }], deck);
+    expect(only('edit', renamed.changes).map(({ patch }) => patch.text)).toEqual([
+      'Turnover',
+      'Turnover was 15 million, and turnover rose',
+    ]);
+  });
+
   it('keeps what can be made when something else can’t, and says why for each', () => {
     const { changes, refused } = resolve([
       { op: 'set', slide: 9, object: '3', size: 20 },
@@ -196,6 +223,65 @@ describe('slides', () => {
     expect(only('rebuild', kept.changes)[0].keep).toBe(true);
   });
 
+  it('says so when there is no text for a look to go on', () => {
+    // A slide with a title and a chart: “bigger” found nothing, and was called done.
+    const chart = readOf([[title('Sales'), shape('9', { type: 'Chart', name: 'Chart 9' })]]);
+    const { refused, changes } = resolve(
+      [{ op: 'style', slides: [1], role: 'text', size: 30 }],
+      chart,
+    );
+    expect(changes).toEqual([]);
+    expect(refused[0]).toContain('slide 1 has no text besides its title');
+    expect(resolve([{ op: 'style', slides: [1], role: 'title', size: 30 }], chart).refused).toEqual(
+      [],
+    );
+  });
+
+  it('gives the selected objects a look that is meant for the slide', () => {
+    const { changes, beyond } = resolveChanges(
+      [{ op: 'style', slides: [2], role: 'all', color: '#FFFFFF', fill: '#2447A8' }],
+      read(),
+      { context: NONE, can: ALL, only: { slideId: 's2', shapeIds: ['3'] } },
+    );
+    expect(only('edit', changes).map(({ patch }) => patch.shapeId)).toEqual(['3']);
+    expect(beyond).toEqual([]);
+  });
+
+  it('takes “end” for a place', () => {
+    const { changes } = resolve([
+      { op: 'move', slides: [1], after: 'end' },
+      { op: 'add', after: 'end', as: [risks] },
+      { op: 'duplicate', slide: 1, after: 'End' },
+    ]);
+    expect(changes.map((one) => 'afterId' in one && one.afterId)).toEqual(['s3', 's3', 's3']);
+    // The last slide is at the end already: the others go before it.
+    expect(resolve([{ op: 'move', slides: [3], after: 'end' }]).changes).toMatchObject([
+      { kind: 'move', slideIds: ['s3'], afterId: 's2' },
+    ]);
+  });
+
+  it('replaces a chart it made itself, and no other', () => {
+    const bars = {
+      title: 'Sales',
+      layout: 'chart',
+      chart: { type: 'bar', categories: ['Q1'], series: [{ name: 'Sales', values: [10] }] },
+    };
+    const from = readOf([[title('Sales'), shape('9', { type: 'Chart', name: 'Chart 9' })]]);
+    const plan = { op: 'rebuild', slides: [1], as: [bars] };
+    expect(resolve([plan], from).refused[0]).toMatch(/slide 1 has 1 chart/);
+    const known = new Map([
+      ['s1', { layout: 'chart' as const, chart: { type: 'column', rows: [] } }],
+    ]);
+    expect(resolve([plan], { ...from, known }).refused).toEqual([]);
+  });
+
+  it('makes an empty slide anew, and many at once', () => {
+    const empty = resolve([{ op: 'rebuild', slides: [1], as: [risks] }], readOf([[]]));
+    expect(empty.refused).toEqual([]);
+    const seven = readOf(Array.from({ length: 7 }, (_, i) => [title(`T${i}`)]));
+    expect(resolve([{ op: 'rebuild', slides: 'all', as: [risks] }], seven).refused).toEqual([]);
+  });
+
   it('deletes and moves slides', () => {
     const { changes } = resolve([
       { op: 'delete', slides: [2] },
@@ -214,6 +300,54 @@ describe('slides', () => {
       { ...ALL, remove: false, reorder: false },
     );
     expect(refused).toHaveLength(2);
+  });
+
+  it('makes slides as they are meant, and names the one that something is wrong with', () => {
+    const { changes, refused } = resolve([
+      {
+        op: 'add',
+        after: 1,
+        as: [
+          { title: 'Visits', layout: 'dashboard', metrics: [{ label: 'Visits', value: '+12%' }] },
+          { title: 'Plan', layout: 'process', steps: [{ title: 'Lease' }] },
+        ],
+      },
+      { op: 'add', after: 1, as: [{ title: 'Costs', layout: 'dashboard' }] },
+    ]);
+    expect(only('add', changes)[0].made.slides.map(({ layout }) => layout)).toEqual([
+      'metrics',
+      'process',
+    ]);
+    expect(refused).toHaveLength(1);
+    expect(refused[0]).toContain('slide “Costs”');
+    // “Slide 1” would be taken for the first slide of the deck.
+    expect(refused[0]).not.toMatch(/Slide 1|第 1 页/);
+  });
+
+  it('keeps in the notes what a slide made again leaves out', () => {
+    const statement = { title: 'Clients are happy', layout: 'statement', notes: 'Pause here.' };
+    const { changes, saved } = resolve([{ op: 'rebuild', slides: [1], as: [statement] }]);
+    const [{ notes }] = only('rebuild', changes)[0].made.slides;
+    expect(notes).toMatch(/^Pause here\.\n/);
+    expect(notes).toContain('The client paid. Client visits rose 12%.');
+    expect(saved).toBe(1);
+    // Nothing is lost here.
+    const whole = { title: 'Visits rose 12%', layout: 'statement' };
+    const again = resolve([{ op: 'rebuild', slides: [1], as: [whole] }]);
+    expect(only('rebuild', again.changes)[0].made.slides[0].notes).toBe('');
+    expect(again.saved).toBe(0);
+    // Words that found no place on the new slide are kept, too.
+    const full = resolve([
+      { op: 'add', as: [{ title: 'Seven', bullets: ['1', '2', '3', '4', '5', '6', '7'] }] },
+    ]);
+    expect(only('add', full.changes)[0].made.slides[0].notes).toBe('6\n7');
+  });
+
+  it('fits sizes to their boxes instead of refusing them', () => {
+    const { changes, held } = resolve([{ op: 'style', slides: 'all', role: 'all', size: 60 }]);
+    expect(held).toBeGreaterThan(0);
+    for (const { patch } of only('edit', changes))
+      expect(patch.fontSize! < 60 || patch.height! > 60).toBe(true);
   });
 
   it('takes each slide out once, whatever is said of it twice', () => {

@@ -1,9 +1,10 @@
+import { t } from '../../i18n';
 import { list, object, text } from '../../presentation/validation';
 import { parseDeck } from '../../presentation/content';
 import { DEFAULT_THEME } from '../../presentation/design-themes';
 import { validateEdit } from '../../presentation/editing';
 import { parseFill } from '../../presentation/page-edits';
-import { redesignOf } from '../../presentation/redesign';
+import { contentsOf } from '../../presentation/redesign';
 import { WIDE } from '../../presentation/render';
 import { joiningLook } from '../../presentation/slide-look';
 import { layoutSlide } from '../../presentation/slide-scene';
@@ -17,7 +18,10 @@ import type {
   ShapePatch,
   SlideState,
 } from '../../presentation/types';
+import { fitText } from './fit';
 import type { DeckRead } from './map';
+import { lostFigures } from './review';
+import { settleSlide } from './settle';
 
 // What the model asks to have done to the deck, checked one by one against the slides as they
 // were read. The reasons are for the model, which gets them back to correct itself.
@@ -40,6 +44,29 @@ export type DeckChange = { id: string } & (
   | { kind: 'delete'; slideIds: string[] }
   | { kind: 'move'; slideIds: string[]; afterId?: string }
 );
+/** All that new slides say, in their notes, charts and tables too. */
+export function wordsOf({ slides, context, theme }: NewSlides): string {
+  const texts = slides.flatMap((slide) => [
+    slide.title,
+    slide.subtitle,
+    ...(slide.bullets ?? []),
+    ...(slide.columns ?? []).flatMap(({ heading, bullets }) => [heading, ...bullets]),
+    ...(slide.metrics ?? []).flatMap(({ label, value, detail }) => [label, value, detail]),
+    ...(slide.steps ?? []).flatMap(({ title, detail }) => [title, detail]),
+    slide.notes,
+  ]);
+  return [...texts, dataOf({ slides, context, theme })].filter(Boolean).join('\n');
+}
+/** The data of their charts and tables that came with them. */
+export const dataOf = ({ context }: NewSlides): string =>
+  context.materials
+    .filter(({ id }) => id === 'given')
+    .flatMap(({ tables }) => tables.flatMap(({ headers, rows }) => [headers, ...rows].flat()))
+    .filter((one) => one !== null)
+    .join('\n');
+/** As much as the notes of a slide hold. */
+const MOST_NOTES = 2500;
+
 /** What this PowerPoint can do. */
 export interface DeckAbilities {
   insert: boolean;
@@ -55,6 +82,10 @@ export interface Only {
 }
 export interface Resolved {
   changes: DeckChange[];
+  /** Texts that got the largest size that fits, not the one that was asked for. */
+  held: number;
+  /** Slides made again whose old words are kept in the notes, since the new ones lack some. */
+  saved: number;
   /** What can't be made: its place in the list, its op and why. */
   refused: string[];
   /** Changes to more than the objects a request is about, which are not in the list. */
@@ -89,16 +120,16 @@ function asked(op: Op, names: Record<string, keyof ShapePatch>): Partial<ShapePa
   );
 }
 
-/** `find` replaced throughout; a word that starts a sentence keeps its capital. */
+/** `find` replaced throughout. Where its first letter is written the other way, so is that of `next`. */
 function replaced(value: string, find: string, next: string): string {
   const pattern = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  return value.replace(pattern, (found) =>
-    found !== find && found[0] !== find[0] && found.slice(1) === find.slice(1)
-      ? next.charAt(0).toUpperCase() + next.slice(1)
-      : found === find
-        ? next
-        : found,
-  );
+  return value.replace(pattern, (found) => {
+    if (found === find) return next;
+    if (found.slice(1) !== find.slice(1)) return found;
+    const [first] = next;
+    const as = found[0] === found[0].toUpperCase() ? first.toUpperCase() : first.toLowerCase();
+    return as + next.slice(1);
+  });
 }
 
 /**
@@ -144,7 +175,9 @@ export function slidesNeeded(value: unknown, read: DeckRead): number[] {
         )
           needed.add(n);
     if (op === 'add' || op === 'deck') {
-      const at = op === 'deck' || after === undefined ? slides.length : Number(after);
+      // “end”, or no place at all, is after the last one.
+      const at =
+        op === 'deck' || !Number.isFinite(Number(after ?? NaN)) ? slides.length : Number(after);
       for (const { index } of lookFrom(read, at - 1)) needed.add(index + 1);
     }
   }
@@ -163,6 +196,7 @@ export function resolveChanges(
   const whole: DeckChange[] = [];
   const refused: string[] = [];
   let deck: Resolved['deck'];
+  let [held, saved] = [0, 0];
   let last = 0;
   const id = () => `c${++last}`;
 
@@ -175,6 +209,12 @@ export function resolveChanges(
   /** The slides that new ones take the place of, so far. */
   const remade = () =>
     new Set(whole.flatMap((one) => (one.kind === 'rebuild' && !one.keep ? one.slideIds : [])));
+  /** The number that a place names: “end” is after the last slide that isn't on its way there. */
+  const placeOf = (after: unknown, moved: SlideState[] = []): unknown => {
+    if (typeof after !== 'string' || !/^(?:the\s+)?end$|^last$/i.test(after.trim())) return after;
+    const stay = slides.filter((slide) => !moved.includes(slide));
+    return stay.length ? stay[stay.length - 1].index + 1 : 0;
+  };
   const slidesOf = (numbers: unknown): SlideState[] => {
     if (numbers === undefined || numbers === 'all') return slides;
     const found = (Array.isArray(numbers) ? numbers : [numbers]).map(slideAt);
@@ -194,7 +234,10 @@ export function resolveChanges(
 
   /** New slides as the model writes them: a chart's or a table's figures are in the slide. */
   function newSlides(written: unknown, theme: PresentationTheme, source?: Material): NewSlides {
-    const specs = list(written, 20, 'as').map((one) => ({ ...object(one, 'a slide in "as"') }));
+    const drafts = list(Array.isArray(written) ? written : [written], 20, 'as').map((one) =>
+      settleSlide(object(one, 'a slide in "as"')),
+    );
+    const specs = drafts.map(({ slide }) => slide);
     if (!specs.length) throw new Error('"as" needs at least one slide');
     const tables: MaterialTable[] = [];
     const table = (headers: string[], rows: MaterialTable['rows'], name: unknown) => {
@@ -244,12 +287,24 @@ export function resolveChanges(
         ...(tables.length ? [given] : []),
       ],
     };
-    const parsed = parseDeck(JSON.stringify({ title: '-', slides: specs }), own);
-    const made = parsed.slides.map((slide): DeckSlide => ({ ...slide, sources: [] }));
     const size = snapshot.size ?? WIDE;
-    made.forEach((slide, i) => {
-      const [problem] = layoutSlide(slide, i, made.length, own, theme, size).problems;
-      if (problem) throw new Error(`slide “${slide.title}”: ${problem}`);
+    const made = specs.map((spec, i): DeckSlide => {
+      // One by one, and by its title: “slide 1” would be taken for the first one of the deck.
+      const wrong = (problem: string) =>
+        new Error(
+          `slide “${String(spec.title ?? '')}” in "as": ${problem.replace(/第 \d+ 页|Slide \d+/g, t('这一页', 'it'))}`,
+        );
+      let slide: DeckSlide;
+      try {
+        [slide] = parseDeck(JSON.stringify({ title: '-', slides: [spec] }), own).slides;
+      } catch (error) {
+        throw wrong((error as Error).message);
+      }
+      const notes = [slide.notes, ...drafts[i].left].filter(Boolean).join('\n');
+      const whole = { ...slide, notes: notes.slice(0, MOST_NOTES), sources: [] };
+      const [problem] = layoutSlide(whole, i, specs.length, own, theme, size).problems;
+      if (problem) throw wrong(problem);
+      return whole;
     });
     return { slides: made, context: own, theme };
   }
@@ -275,25 +330,41 @@ export function resolveChanges(
       const role = op.role ?? 'all';
       if (!['title', 'text', 'all'].includes(String(role)))
         throw new Error('role is title, text or all');
-      for (const slide of slidesOf(op.slides))
+      let found = false;
+      const styled = slidesOf(op.slides);
+      for (const slide of styled)
         for (const shape of slide.shapes) {
+          // With objects selected, a look for their slide is meant for them.
+          if (only?.slideId === slide.id && !only.shapeIds.includes(shape.id)) continue;
           const title = shape.role === 'title';
           if (!shape.text?.trim() || shape.role === 'footer') continue;
           if (role !== 'all' && title !== (role === 'title')) continue;
+          found = true;
           const own = { ...looks };
           // One without an outline or a fill to change still takes the rest.
           if (shape.fill === undefined) delete own.fillColor;
           if (shape.line === undefined) delete own.lineColor;
           edit({ slideId: slide.id, shapeId: shape.id, ...own });
         }
+      if (!found)
+        throw new Error(
+          `${styled.length === slides.length && slides.length > 1 ? 'the deck' : `slide ${styled.map(({ index }) => index + 1).join(', ')}`} has no ${role === 'title' ? 'title' : `text${role === 'text' ? ' besides its title' : ''}`} to change; the words in charts, tables and pictures can’t be styled`,
+        );
     },
     replace(op) {
       const find = text(op.find, 300, 'find');
       const next = text(op.with, 600, 'with', true);
       let found = false;
+      // A whole title that gets longer is a new title, not another word for the same thing.
+      const same = (one?: string) => one?.trim().toLowerCase() === find.trim().toLowerCase();
+      const retitled =
+        (next.toLowerCase().includes(find.trim().toLowerCase()) ||
+          next.length > 1.6 * find.length) &&
+        slidesOf(op.slides).some(({ shapes }) => shapes.some((one) => same(one.text)));
       for (const slide of slidesOf(op.slides))
         for (const shape of slide.shapes) {
           const now = patches.get(`${slide.id}/${shape.id}`)?.text ?? shape.text;
+          if (retitled && !same(now)) continue;
           const changed = now && replaced(now, find, next);
           if (!changed || changed === now) continue;
           found = true;
@@ -316,19 +387,31 @@ export function resolveChanges(
         throw new Error(
           `slide ${twice.index + 1} is made again already: give all that takes its place in one "as"`,
         );
-      const { source, left } = redesignOf(
-        { ...snapshot, slides: old },
-        '',
-        DEFAULT_THEME,
-        read.details,
-      );
+      const { source, left } = contentsOf({ ...snapshot, slides: old }, read.details);
+      // A chart that was made here can be made again: its figures are known.
+      const ours = old.filter((slide) => read.known?.get(slide.id)?.chart).length;
       const look = joiningLook(old, DEFAULT_THEME, read.details?.colors, snapshot.size);
       const made = newSlides(op.as, look, source);
+      // A slide that makes one point drops figures. They don't go: they are in the notes.
+      const before = { ...snapshot, slides: old };
+      if (lostFigures(before, { ...snapshot, slides: [] }, wordsOf(made)).length) {
+        const said = old.flatMap(({ shapes }) =>
+          shapes.filter(({ role }) => role !== 'footer').map(({ text: words }) => words?.trim()),
+        );
+        const [first, ...others] = made.slides;
+        const kept = [t('原页内容：', 'From the original slide:'), ...said]
+          .filter(Boolean)
+          .join('\n');
+        const notes = [first.notes, kept].filter(Boolean).join('\n').slice(0, MOST_NOTES);
+        made.slides = [{ ...first, notes }, ...others];
+        saved++;
+      }
       const lost = Object.entries({
         ...left,
         table: made.slides.some(({ tableId, chart }) => tableId || chart)
           ? 0
           : source.tables.length,
+        chart: Math.max(0, (left.chart ?? 0) - ours),
       })
         .filter(([, n]) => n)
         .map(([kind, n]) => count(n!, kind));
@@ -347,7 +430,8 @@ export function resolveChanges(
     },
     add(op) {
       if (!can.insert) throw new Error('this PowerPoint can’t insert slides');
-      const after = op.after === undefined || op.after === null ? slides.length : Number(op.after);
+      const at = placeOf(op.after);
+      const after = at === undefined || at === null ? slides.length : Number(at);
       const anchor = after === 0 ? undefined : slides.length ? slideAt(after) : undefined;
       whole.push({
         id: id(),
@@ -359,12 +443,9 @@ export function resolveChanges(
     duplicate(op) {
       if (!can.copy) throw new Error('slides can’t be copied here; say so');
       if (op.slides === undefined && op.slide === undefined) throw new Error('name the slides');
+      const at = placeOf(op.after);
       const anchor =
-        op.after === undefined || op.after === null
-          ? undefined
-          : Number(op.after) === 0
-            ? null
-            : slideAt(op.after);
+        at === undefined || at === null ? undefined : Number(at) === 0 ? null : slideAt(at);
       for (const slide of slidesOf(op.slides ?? op.slide))
         whole.push({
           id: id(),
@@ -382,7 +463,8 @@ export function resolveChanges(
     move(op) {
       if (!can.reorder) throw new Error('slides can’t be moved here; say so');
       const moved = slidesOf(op.slides ?? op.slide);
-      const anchor = Number(op.after) === 0 ? undefined : slideAt(op.after);
+      const at = placeOf(op.after, moved);
+      const anchor = Number(at) === 0 ? undefined : slideAt(at);
       if (anchor && moved.includes(anchor)) throw new Error('a slide can’t go after itself');
       whole.push({
         id: id(),
@@ -401,7 +483,7 @@ export function resolveChanges(
 
   const wanted = value === undefined || value === null ? [] : value;
   if (!Array.isArray(wanted))
-    return { changes: [], refused: ['"changes" must be a list'], beyond: [] };
+    return { changes: [], refused: ['"changes" must be a list'], beyond: [], held, saved };
   wanted.forEach((one, i) => {
     let name = 'change';
     try {
@@ -414,6 +496,15 @@ export function resolveChanges(
       refused.push(`${i + 1}. ${name}: ${(error as Error).message}`);
     }
   });
+
+  // Texts that would run out of their boxes are made to fit.
+  for (const [key, patch] of patches) {
+    const slide = slides.find(({ id: slideId }) => slideId === patch.slideId)!;
+    const fitted = fitText(patch, slide, snapshot.size);
+    if (fitted.held) held++;
+    if (Object.keys(fitted.patch).length > 2) patches.set(key, fitted.patch);
+    else patches.delete(key);
+  }
 
   // A slide goes once: one that is made again, or was named before, has gone by then.
   const gone = remade();
@@ -446,6 +537,8 @@ export function resolveChanges(
     changes: all.filter(within),
     refused,
     beyond: all.filter((one) => !within(one)),
+    held,
+    saved,
     ...(deck && { deck }),
   };
 }

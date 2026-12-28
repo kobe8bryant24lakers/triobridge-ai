@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DeckChange, NewSlides } from '../src/agent/deck/changes';
-import { changeLines, phaseLabel, valuesOf } from '../src/agent/deck/wording';
+import { changeLines, phaseLabel, stepText, valuesOf } from '../src/agent/deck/wording';
 import { setUiLanguage } from '../src/i18n';
 import { deckOf, shape, title } from './helpers/deck';
 
@@ -62,6 +62,46 @@ describe('changes in words', () => {
       'Slide 3: a new layout',
       'Slide 3 moved after slide 1',
       'A copy of slide 1 after slide 3',
+    ]);
+  });
+
+  it('tells each step of the thought process', () => {
+    const steps: Parameters<typeof stepText>[0][] = [
+      { kind: 'read', slides: 9, selected: [], objects: 0 },
+      { kind: 'read', slides: 9, selected: [2, 3], objects: 0 },
+      { kind: 'read', slides: 9, selected: [2], objects: 3 },
+      { kind: 'read', slides: 0, selected: [], objects: 0 },
+      { kind: 'thought', text: '…', seconds: 75 },
+      { kind: 'returned', problems: 2 },
+      { kind: 'misread' },
+      { kind: 'made', changes: 1, issues: 0 },
+      { kind: 'made', changes: 3, issues: 2 },
+      { kind: 'deck', slides: 8, seconds: 95 },
+    ];
+    expect(steps.map(stepText)).toEqual([
+      '读了 9 页',
+      '读了 9 页，选中的是第 2、3 页',
+      '读了 9 页，选中的是第 2 页的 3 个对象',
+      '演示稿还是空的',
+      '思考了 1 分 15 秒',
+      '有 2 处不合适，请模型重新考虑',
+      '回答读不出来，请模型重写',
+      '做了 1 项改动，检查结果没有发现问题',
+      '做了 3 项改动，检查结果发现 2 处要留意',
+      '规划并写好了 8 页，用了 1 分 35 秒',
+    ]);
+    setUiLanguage('en');
+    expect(steps.map(stepText)).toEqual([
+      'Read 9 slides',
+      'Read 9 slides; slides 2 and 3 are selected',
+      'Read 9 slides; 3 objects on slide 2 are selected',
+      'The deck is still empty',
+      'Thought for 1m 15s',
+      '2 things weren’t right, so the model thought again',
+      'The answer couldn’t be read, so the model wrote it again',
+      'Made 1 change and checked the result: nothing wrong',
+      'Made 3 changes and checked the result: 2 things to look at',
+      'Planned and wrote 8 slides in 1m 35s',
     ]);
   });
 

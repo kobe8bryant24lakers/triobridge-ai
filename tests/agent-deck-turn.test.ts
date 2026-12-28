@@ -301,6 +301,157 @@ describe('a turn', () => {
     ]);
   });
 
+  it('gives a deck of its own what the open one says, and what was asked', async () => {
+    const answers = [
+      {
+        say: 'A version for the staff.',
+        changes: [{ op: 'deck', pages: 1, brief: 'As it is, for staff' }],
+      },
+      {
+        title: 'For you',
+        slides: [
+          {
+            title: 'Revenue rose 12%',
+            layout: 'chart',
+            points: ['12%'],
+            tableId: 'none',
+            sources: ['?'],
+          },
+        ],
+      },
+      {
+        title: 'For you',
+        slides: [
+          {
+            title: 'Revenue rose 12%',
+            layout: 'bullets',
+            bullets: ['12%'],
+            notes: '',
+            sources: ['?', 'slides'],
+          },
+        ],
+      },
+    ];
+    const { asked, said, deck, state } = await run('做一份员工版本', answers);
+    // A source that isn't one, and a chart without data, are no reason to start again.
+    expect(asked).toHaveLength(3);
+    for (const i of [1, 2]) {
+      expect(said(i)).toContain('Revenue rose 12%');
+      expect(said(i)).toContain('做一份员工版本');
+    }
+    expect(deck.log).toEqual(['insert 1 after s3']);
+    const [change] = state.rounds[0].changes;
+    expect(change.kind === 'add' && change.made.slides[0]).toMatchObject({
+      layout: 'bullets',
+      sources: [],
+    });
+  });
+
+  it('makes a deck of what it is given, also when its form is mixed up', async () => {
+    const [plan, written] = [
+      {
+        title: '员工版',
+        notes: 'for staff',
+        slides: [
+          {
+            title: '收入增长 12%',
+            layout: 'Chart',
+            points: ['增长 12%', '成本下降'],
+            tableId: 'text-1',
+          },
+          { title: '团队风采', layout: 'image', bullets: ['感谢每一位伙伴'] },
+          { title: '谢谢大家', layout: 'closing' },
+        ],
+      },
+      {
+        title: '员工版',
+        slides: [
+          // A chart of a table that isn't one, the plan's word for bullets, a picture nobody has.
+          {
+            title: '收入增长 12%',
+            layout: 'chart',
+            chart: { type: 'line', tableId: 'slides', category: 0, series: [1] },
+          },
+          { title: '团队风采', layout: 'image', imageId: 'team_photo', points: ['感谢每一位伙伴'] },
+          { title: '谢谢大家！', layout: 'closing', subtitle: '期待下次相聚' },
+        ],
+      },
+    ];
+    const { asked, state } = await run('另做一份 3 页的员工版本', [
+      { say: '好的。', changes: [{ op: 'deck', pages: 3, brief: '员工版' }] },
+      plan,
+      written,
+    ]);
+    expect(asked).toHaveLength(3);
+    const [change] = state.rounds[0].changes;
+    expect(change.kind === 'add' && change.made.slides).toMatchObject([
+      { title: '收入增长 12%', layout: 'bullets', bullets: ['增长 12%', '成本下降'] },
+      { title: '团队风采', layout: 'bullets', bullets: ['感谢每一位伙伴'] },
+      { title: '谢谢大家！', layout: 'closing', subtitle: '期待下次相聚' },
+    ]);
+  });
+
+  it('takes a slide from the plan when it can’t be used after three tries', async () => {
+    const plan = {
+      title: 'Cafés',
+      slides: ['One', 'Two'].map((title) => ({
+        title,
+        layout: 'bullets',
+        points: [`About ${title}`],
+        sources: [],
+      })),
+    };
+    const wrong = {
+      title: 'Cafés',
+      slides: [{ title: 'x'.repeat(80), layout: 'bullets', bullets: ['a'] }],
+    };
+    const { asked, state } = await run('A deck about our cafés', [
+      cafes,
+      plan,
+      wrong,
+      wrong,
+      wrong,
+    ]);
+    expect(asked).toHaveLength(5);
+    const [change] = state.rounds[0].changes;
+    expect(change.kind === 'add' && change.made.slides).toMatchObject([
+      { title: 'One', bullets: ['About One'] },
+      { title: 'Two', bullets: ['About Two'] },
+    ]);
+  });
+
+  it('sends back a deck with figures from nowhere once, and names those that stay', async () => {
+    const plan = (point: string) => ({
+      title: 'Our cafés',
+      slides: [{ title: 'Guests are happy', layout: 'bullets', points: [point], sources: [] }],
+    });
+    const written = {
+      title: 'Our cafés',
+      slides: [
+        {
+          title: 'Guests are happy',
+          layout: 'bullets',
+          bullets: ['92% are happy'],
+          notes: '',
+          sources: [],
+        },
+      ],
+    };
+    const one = { ...cafes, changes: [{ op: 'deck', pages: 1, brief: 'Our cafés' }] };
+    const { said, state } = await run('A deck about our cafés', [
+      one,
+      plan('92% are happy'),
+      plan('They are happy'),
+      written,
+      written,
+    ]);
+    expect(said(2)).toContain('92%');
+    expect(said(4)).toContain('92%');
+    expect(state.omitted.map((note) => note())).toEqual([
+      '请核对：92% 在演示稿、资料和对话里都找不到。',
+    ]);
+  });
+
   it('a deck takes the place of the empty slide a new presentation starts with', async () => {
     const empty = fakeDeck(deckOf([[shape('2', { type: 'Placeholder', text: '' })]]), ['s1']);
     const { state, deck } = await run(
@@ -377,6 +528,7 @@ describe('a turn', () => {
       words: 'Shorten everything',
       say: 'First.',
       done: ['slide 1 #3: text'],
+      slides: ['s1'],
       left: 'the rest',
     });
     await turn.undo();
@@ -720,6 +872,378 @@ describe('when something goes wrong halfway', () => {
   });
 });
 
+describe('a model that goes on when it is done', () => {
+  const plan = {
+    title: 'Three steps',
+    layout: 'process',
+    steps: [{ title: 'Lease', detail: 'May' }],
+  };
+  const thanks = { title: 'Thank you', layout: 'closing' };
+
+  it('isn’t followed over what is finished', async () => {
+    // A small model took “more” for ideas, and made the same slide again, with an extra one.
+    const { state, deck, left } = await run('Make the plan on slide 3 a process', [
+      {
+        say: 'Slide 3 is a process now.',
+        changes: [{ op: 'rebuild', slides: [3], as: [plan] }],
+        more: 'improve the other slides, or the style',
+      },
+      {
+        say: 'I made slide 3 a process, with a last slide.',
+        changes: [{ op: 'rebuild', slides: [3], as: [plan, thanks] }],
+        more: 'improve the style',
+      },
+      { say: 'Again.', changes: [{ op: 'rebuild', slides: [3], as: [plan] }] },
+    ]);
+    expect(left).toBe(1);
+    expect(deck.now.slideIds).toEqual(['s1', 's2', 'new-1']);
+    expect(state.rounds).toHaveLength(1);
+    expect(state.say).toBe('Slide 3 is a process now.');
+    expect(state.omitted).toEqual([]);
+  });
+
+  it('is followed to slides it hasn’t come to, without the rest', async () => {
+    const { deck, state } = await run('Rework the deck', [
+      {
+        say: 'One.',
+        changes: [{ op: 'rebuild', slides: [1], as: [{ ...plan, title: 'A' }] }],
+        more: '2',
+      },
+      {
+        say: 'Two.',
+        changes: [
+          { op: 'rebuild', slides: [1], as: [{ ...plan, title: 'A' }] },
+          { op: 'rebuild', slides: [2], as: [{ ...plan, title: 'B' }] },
+          { op: 'style', slides: 'all', role: 'title', size: 26 },
+        ],
+      },
+    ]);
+    expect(state.rounds.map(({ changes }) => changes.map(({ kind }) => kind))).toEqual([
+      ['rebuild'],
+      ['edit', 'rebuild'],
+    ]);
+    expect(deck.now.slideIds).toEqual(['new-1', 'new-2', 's3']);
+  });
+
+  it('puts right only what is wrong', async () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    deck.now.slides[1].shapes.push(shape('4', { text: 'Next steps', top: 180 }));
+    deck.adjust = (patch) =>
+      patch.shapeId === '3' && patch.text ? { ...patch, height: 120 } : patch;
+    await run(
+      'More detail on slide 2',
+      [
+        { say: 'I added detail.', changes: [set(2, 'Costs fell in every store')] },
+        {
+          say: 'I moved the box below, and gave slide 1 more, too.',
+          changes: [{ op: 'set', slide: 2, object: '4', y: 240 }, set(1, 'Revenue rose a lot')],
+        },
+      ],
+      { deck },
+    );
+    expect(deck.now.slides[1].shapes[2].top).toBe(240);
+    expect(deck.now.slides[0].shapes[1].text).toBe('Revenue rose 12%');
+  });
+});
+
+describe('a question', () => {
+  const answer = {
+    say: 'It says that revenue rose. I would delete slide 3.',
+    changes: [{ op: 'delete', slides: [3] }],
+    more: 'slide 2',
+  };
+
+  it('is answered, and changes nothing by itself, in Auto-edit either', async () => {
+    const { state, deck, said, asked, turn } = await run('What is this deck about?', [answer]);
+    expect(said(0)).toContain('This is a question');
+    expect(asked).toHaveLength(1);
+    expect(deck.log).toEqual([]);
+    expect(state).toMatchObject({ phase: 'waiting', question: true });
+    // It is there to be applied, all the same.
+    await turn.apply(
+      state.proposal!.changes.map(({ id }) => id),
+      new AbortController().signal,
+    );
+    expect(deck.now.slideIds).toEqual(['s1', 's2']);
+    expect(turn.state.phase).toBe('done');
+  });
+
+  it('isn’t sent back for changes that can’t be made', async () => {
+    const wrong = { say: 'It is about revenue.', changes: [set(9, 'x')] };
+    const { state, asked } = await run('这份稿子主要想说什么？', [wrong]);
+    expect(asked).toHaveLength(1);
+    expect(state).toMatchObject({ phase: 'done', say: 'It is about revenue.' });
+    expect(state.omitted).toEqual([]);
+  });
+
+  it('is answered in its own language', async () => {
+    const ask = async (words: string) => (await run(words, [{ say: 'Ja.' }])).said(0);
+    expect(await ask('这份稿子主要想说什么？')).toContain('Write think and say in Chinese');
+    expect(await ask('このスライドは何ですか？')).toContain('Write think and say in Japanese');
+    expect(await ask('이 발표는 무엇에 관한 것입니까?')).toContain('Write think and say in Korean');
+    expect(await ask('Worum geht es?')).toContain('Write think and say in the language of this');
+    expect(await ask('What is slide 4 in German?')).toContain('Write think and say in English');
+  });
+
+  it('that asks for something is a request', async () => {
+    const { deck, said } = await run('Can you shorten slide 2?', [
+      { say: 'Done.', changes: [set(2, 'Costs down')] },
+    ]);
+    expect(said(0)).not.toContain('This is a question');
+    expect(deck.log).toEqual(['edit 1']);
+  });
+});
+
+describe('what the person is told', () => {
+  it('is the truth when nothing could be done', async () => {
+    const wrong = { say: 'I made slide 9 shorter.', changes: [set(9, 'x')] };
+    const { state, turn } = await run('Shorter', [wrong, wrong, wrong]);
+    expect(state.say).toBe('这次没有改动演示稿。');
+    expect(state.omitted.map((note) => note())).toEqual([
+      '模型给出的改动做不到。换个说法再试一次，或者换一个模型。',
+    ]);
+    expect(turn.past().say).toBe('这次没有改动演示稿。');
+  });
+
+  it('is that there was nothing to change', async () => {
+    const { state, deck } = await run('Align them', [
+      { say: 'They are aligned.', changes: [{ op: 'set', slide: 1, object: '3', x: 40 }] },
+    ]);
+    expect(deck.log).toEqual([]);
+    expect(state.omitted.map((note) => note())).toEqual(['已经是这样，没有需要改的地方。']);
+  });
+
+  it('is where sizes were held, and where words went', async () => {
+    const { state, deck } = await run('Bigger, and slide 2 again', [
+      {
+        say: 'Done.',
+        changes: [
+          { op: 'set', slide: 1, object: '2', size: 90 },
+          {
+            op: 'rebuild',
+            slides: [2],
+            as: [{ title: 'Costs', layout: 'statement', notes: 'Costs fell' }],
+          },
+        ],
+      },
+    ]);
+    expect(deck.now.slides[0].shapes[0].font!.size).toBeLessThan(60);
+    expect(state.omitted.map((note) => note())).toEqual([
+      '有 1 处放不下要求的字号，用了放得下的最大字号。',
+    ]);
+    const lost = await run('One point on slide 1', [
+      { say: 'Done.', changes: [{ op: 'rebuild', slides: [1], as: [{ title: 'We grew' }] }] },
+    ]);
+    expect(lost.asked).toHaveLength(1);
+    expect(lost.state.omitted.map((note) => note())).toEqual([
+      '原页上没有放进新页的内容，写在了新页的备注里。',
+    ]);
+  });
+});
+
+describe('an answer that only says it did something', () => {
+  const claim = { say: '已在第 2 页后新增一页风险。', changes: [] };
+  const risk = {
+    say: '已新增一页风险。',
+    changes: [{ op: 'add', after: 2, as: [{ title: '风险', layout: 'statement' }] }],
+  };
+
+  it('is asked for the change once', async () => {
+    const { asked, said, deck, state } = await run('在第 2 页后加一页风险', [claim, risk]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('changes was empty');
+    expect(deck.now.slides).toHaveLength(4);
+    expect(state.say).toBe('已新增一页风险。');
+  });
+
+  it('is put right for the person when it stays so, and for the next request', async () => {
+    const { asked, state, turn, deck } = await run('在第 2 页后加一页风险', [claim, claim]);
+    expect(asked).toHaveLength(2);
+    expect(state.say).toBe('这次没有改动演示稿。');
+    // “Delete the slide you just added” would take one of the person's own otherwise.
+    const next = await run('把刚加的那页删掉', [{ say: '没有新加的页。', changes: [] }], {
+      deck,
+      turns: [turn.past()],
+    });
+    expect(JSON.stringify(next.asked[0])).toContain('No changes were made to the deck');
+  });
+
+  it('may be nothing but words', async () => {
+    const { asked, state } = await run('Check this deck', [
+      { say: 'Slide 2 has no message of its own.', changes: [] },
+    ]);
+    expect(asked).toHaveLength(1);
+    expect(state.say).toBe('Slide 2 has no message of its own.');
+  });
+});
+
+describe('corrections that make it worse', () => {
+  it('lose to the answer that was best', async () => {
+    // Word for word what a small model did: right but for a figure, and then wrong altogether.
+    const good = {
+      say: 'Shorter.',
+      changes: [set(1, 'Revenue rose'), set(2, 'Costs are down')],
+    };
+    const worse = {
+      say: 'Shorter.',
+      changes: [{ op: 'replace', slides: [1], find: 'Revenue went up', with: 'Up 12%' }],
+    };
+    const { asked, deck, state } = await run('Make both tighter', [good, worse, worse]);
+    expect(asked).toHaveLength(2);
+    expect(deck.now.slides.map(({ shapes }) => shapes[1].text)).toEqual([
+      'Revenue rose',
+      'Costs are down',
+      'Open a store',
+    ]);
+    expect(state.omitted).toEqual([]);
+  });
+});
+
+describe('a deck that would shrink to a few slides', () => {
+  const nine = () =>
+    fakeDeck(
+      deckOf(
+        ['Cover', 'Revenue', 'Costs', 'Guests', 'Stores', 'Team', 'Risks', 'Money', 'Next'].map(
+          (name) => [title(name), shape('3', { text: `About ${name.toLowerCase()}` })],
+        ),
+      ),
+    );
+  const two = {
+    say: 'Five clear slides.',
+    changes: [
+      {
+        op: 'rebuild',
+        slides: 'all',
+        as: [
+          { title: 'Our cafés', layout: 'cover' },
+          { title: 'Highlights', layout: 'statement' },
+        ],
+      },
+    ],
+  };
+
+  it('goes back once, unless that was asked for', async () => {
+    const { asked, said } = await run('Improve this deck', [two, { say: 'As it was.' }], {
+      deck: nine(),
+    });
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('9 slides would become 2');
+    expect(said(1)).toContain('Risks');
+    const wanted = await run('Condense this deck to two slides', [two], { deck: nine() });
+    expect(wanted.asked).toHaveLength(1);
+    expect(wanted.deck.now.slides).toHaveLength(2);
+  });
+});
+
+describe('figures that come from nowhere', () => {
+  const cards = (value: string) => ({
+    op: 'rebuild',
+    slides: [1],
+    as: [
+      {
+        title: 'Revenue rose 12%',
+        layout: 'metrics',
+        metrics: [
+          { label: 'Growth', value: '12%' },
+          { label: 'Guests', value },
+        ],
+      },
+    ],
+  });
+
+  it('are asked about once, and named to the person when they stay', async () => {
+    const made = { say: 'Done.', changes: [cards('8,640')] };
+    const { asked, state, deck } = await run('Make slide 1 a dashboard', [made, made]);
+    expect(asked).toHaveLength(2);
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('8,640');
+    expect(deck.now.slides[0].id).toBe('new-1');
+    expect(state.omitted.map((note) => note())).toEqual([
+      '请核对：8,640 在演示稿、资料和对话里都找不到。',
+    ]);
+  });
+
+  it('may be in the request, an earlier one, a file or a chart made before', async () => {
+    const made = { say: 'Done.', changes: [cards('8,640')] };
+    const typed = await run('Add that we had 8640 guests to slide 1', [made]);
+    expect(typed.asked).toHaveLength(1);
+    const before = await run('Put it on slide 1', [made], {
+      turns: [{ words: 'We had 8,640 guests', say: 'Noted.', done: [] }],
+    });
+    expect(before.asked).toHaveLength(1);
+    expect(before.state.omitted).toEqual([]);
+  });
+});
+
+describe('the thought process', () => {
+  it('has each step: what was read, thought, sent back, made and seen', async () => {
+    const { state } = await run('Shorter', [
+      { think: 'Slide 2 is long.', say: 'Done.', changes: [set(9, 'x')] },
+      { think: 'I mean slide 2.', say: 'Done.', changes: [set(2, 'Costs down')] },
+    ]);
+    expect(state.steps).toEqual([
+      { kind: 'read', slides: 3, selected: [2], objects: 0 },
+      { kind: 'thought', text: 'Slide 2 is long.', seconds: expect.any(Number) },
+      { kind: 'returned', problems: 1 },
+      { kind: 'thought', text: 'I mean slide 2.', seconds: expect.any(Number) },
+      { kind: 'made', changes: 1, issues: 0 },
+    ]);
+  });
+
+  it('grows while it works', async () => {
+    const { states } = await run('What is it about?', [{ think: 'A question.', say: 'Revenue.' }]);
+    const thinking = states.find(({ phase }) => phase === 'thinking')!;
+    expect(thinking.steps.map(({ kind }) => kind)).toEqual(['read']);
+    expect(states.slice(-1)[0].steps.map(({ kind }) => kind)).toEqual(['read', 'thought']);
+  });
+});
+
+describe('a follow-up', () => {
+  it('knows the slides that the last answer changed, by their numbers now', async () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    const first = await run(
+      'Redo this slide',
+      [
+        {
+          say: 'Done.',
+          changes: [
+            { op: 'add', after: 0, as: [{ title: 'Cover', layout: 'cover' }] },
+            { op: 'rebuild', slides: [2], as: [{ title: 'Costs fell', layout: 'statement' }] },
+          ],
+        },
+      ],
+      { deck },
+    );
+    const next = await run('Bigger', [{ say: 'Done.', changes: [] }], {
+      deck,
+      turns: [first.turn.past()],
+    });
+    expect(next.said(0)).toContain('LAST CHANGED\\nslides 1, 3');
+    await first.turn.undo();
+    const undone = await run('Bigger', [{ say: 'Done.', changes: [] }], {
+      deck,
+      turns: [first.turn.past()],
+    });
+    expect(undone.said(0)).not.toContain('LAST CHANGED');
+  });
+
+  it('finds the new slide selected where the old one was', async () => {
+    const deck = fakeDeck(deckOf(slides()), ['s2']);
+    const shown: string[] = [];
+    deck.focus = async (id) => void shown.push(id);
+    await run(
+      'Redo this slide',
+      [
+        {
+          say: 'Done.',
+          changes: [{ op: 'rebuild', slides: [2], as: [{ title: 'Costs fell' }] }],
+        },
+      ],
+      { deck },
+    );
+    expect(shown).toEqual(['new-1']);
+  });
+});
+
 describe('a model that doesn’t get on', () => {
   it('isn’t asked again and again', async () => {
     const promise = { say: 'I will do it now.', changes: [], more: 'everything' };
@@ -731,12 +1255,17 @@ describe('a model that doesn’t get on', () => {
   it('is stopped after twelve steps, and the next request knows what was left', async () => {
     const step = (i: number) => ({
       say: `Step ${i}.`,
-      changes: [set(1, `Text ${i}`)],
+      changes: [set(i + 1, `Text ${i}`)],
       more: 'rest',
     });
+    const long = Array.from({ length: 14 }, (_, i) => [
+      title(`T${i}`),
+      shape('3', { text: `B${i}` }),
+    ]);
     const { turn, state, left } = await run(
       'Shorter',
       Array.from({ length: 14 }, (_, i) => step(i)),
+      { deck: fakeDeck(deckOf(long)) },
     );
     expect(left).toBe(2);
     expect(state.omitted.map((note) => note())).toEqual([

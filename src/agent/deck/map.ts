@@ -1,10 +1,19 @@
+import { kindOf } from '../../presentation/redesign';
 import type {
+  MaterialTable,
   PresentationAccess,
   PresentationSnapshot,
   ShapeState,
   SlideDetails,
+  SlideLayout,
   SlideState,
 } from '../../presentation/types';
+
+/** A slide made in this conversation. PowerPoint doesn't say what is in a chart; we know. */
+export interface KnownSlide {
+  layout: SlideLayout;
+  chart?: { type: string; unit?: string; rows: MaterialTable['rows'] };
+}
 
 /** The open presentation as it was read for a request. */
 export interface DeckRead {
@@ -16,6 +25,8 @@ export interface DeckRead {
   /** The text the cursor is in, which is no selection: it can be there from before. */
   cursorIn?: string;
   details?: SlideDetails;
+  /** Slides that were made in this conversation, by ID. */
+  known?: ReadonlyMap<string, KnownSlide>;
 }
 
 /** What PowerPoint says at most about the tables of so many slides at once. */
@@ -142,6 +153,7 @@ function objectLine(
   font: string | undefined,
   picked: boolean,
   rows?: string[][],
+  chart?: KnownSlide['chart'],
 ) {
   const { text } = shape;
   const words: string[] = [`#${shape.id}`];
@@ -166,13 +178,17 @@ function objectLine(
   if (text === undefined) words.push(`(${shape.name})`);
   else words.push(JSON.stringify(text));
   if (rows) words.push(JSON.stringify(rows));
+  if (chart) {
+    const { type, unit, rows: figures } = chart;
+    words.push(`${type}${unit ? `, in ${unit}` : ''}`, JSON.stringify(figures));
+  }
   return words.join(' ');
 }
 
 /** One slide in full: all that a change to it needs. */
 export function slideListing(
   slide: SlideState,
-  { snapshot, details, selectedSlides, selectedObjects }: DeckRead,
+  { snapshot, details, selectedSlides, selectedObjects, known }: DeckRead,
   font = commonFont(snapshot.slides),
 ): string {
   const picked = selectedSlides.includes(slide.id);
@@ -183,16 +199,18 @@ export function slideListing(
       : fill && fill.kind !== 'master'
         ? `, background ${fill.kind === 'other' ? fill.label : fill.kind}`
         : '';
+  const made = known?.get(slide.id);
   return [
-    `Slide ${slide.index + 1}${own}${picked ? ' (selected)' : ''}${
-      slide.brief ? ' (without fonts and colors)' : ''
-    }`,
+    `Slide ${slide.index + 1}${made ? `, made by you with the layout ${made.layout}` : ''}${own}${
+      picked ? ' (selected)' : ''
+    }${slide.brief ? ' (without fonts and colors)' : ''}`,
     ...slide.shapes.map((shape) =>
       objectLine(
         shape,
         font,
         picked && selectedSlides.length === 1 && selectedObjects.includes(shape.id),
         details?.tables.find((one) => one.slideId === slide.id && one.shapeId === shape.id)?.rows,
+        kindOf(shape) === 'chart' ? made?.chart : undefined,
       ),
     ),
   ].join('\n');
