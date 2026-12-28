@@ -216,6 +216,22 @@ export function lookAt(read: DeckRead, at: number): PresentationTheme {
   return joiningLook(from, DEFAULT_THEME, details?.colors, size);
 }
 
+/** A row of a table, given as a list or by the names of its columns. */
+function rowOf(row: unknown, headers: string[]): MaterialTable['rows'][number] {
+  const cells = Array.isArray(row) ? row : headers.map((name) => fieldsOf(row)[name]);
+  if (cells.length > headers.length || cells.every((cell) => cell === undefined || cell === null))
+    throw new Error(
+      'each of table.rows is a list with one cell for every header, such as ["Q1", 10, 7]',
+    );
+  return headers.map((_, i) => {
+    const cell = cells[i] as unknown;
+    return typeof cell === 'number' || typeof cell === 'boolean'
+      ? cell
+      : cell === undefined || cell === null
+        ? null
+        : String(cell);
+  });
+}
 /** What a slide can't do without and has not, by the names that the model knows. */
 function missingFrom(spec: Record<string, unknown>): string | undefined {
   if (!spec.title) return 'it has no "title"';
@@ -460,11 +476,9 @@ export function resolveChanges(
         };
       }
       if (cells) {
-        slide.tableId = table(
-          list(cells.headers, 6, 'table.headers').map(String),
-          list(cells.rows, 10, 'table.rows') as MaterialTable['rows'],
-          slide.title,
-        );
+        const headers = list(cells.headers, 6, 'table.headers').map(String);
+        const rows = list(cells.rows, 10, 'table.rows').map((row) => rowOf(row, headers));
+        slide.tableId = table(headers, rows, slide.title);
         delete slide.table;
       }
     }
@@ -724,7 +738,12 @@ export function resolveChanges(
       if (!make) throw new Error('there is no such op');
       make(op);
     } catch (error) {
-      refused[i] = `${i + 1}. ${name}: ${(error as Error).message}`;
+      // What the code stumbles over says nothing to a model.
+      const why =
+        error instanceof TypeError
+          ? 'it isn’t in the form that was asked for'
+          : (error as Error).message;
+      refused[i] = `${i + 1}. ${name}: ${why}`;
     }
   }
 

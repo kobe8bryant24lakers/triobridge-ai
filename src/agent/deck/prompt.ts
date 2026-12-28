@@ -76,7 +76,7 @@ The title states the message in at most 64 characters. Layouts and their fields:
 - process: steps, 1–5 of {"title":"≤24","detail":"≤80, optional"}
 - comparison: columns, 2–3 options of {"heading":"≤35","bullets":[1–3 of ≤50]}, optionally "recommended": the number of the best one, from 0
 - twoColumn: columns, exactly 2 of {"heading":"≤32","bullets":[1–4 of ≤100]}
-- table: table {"headers":[≤6],"rows":[≤10 rows]}
+- table: table {"headers":["Quarter","Revenue","Costs"],"rows":[["Q1",10,7],["Q2",12,8]]}. At most 6 columns and 10 rows
 - statement: one strong sentence as the title, optionally a subtitle (≤180)
 - bullets: up to 5 of ≤130 characters; only when no other layout fits
 - image: imageId of an attached picture, optionally bullets

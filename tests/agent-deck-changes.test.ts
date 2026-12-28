@@ -322,6 +322,42 @@ describe('slides', () => {
     expect(named(chart('营收', '成本'))).toBe('营收、成本');
   });
 
+  it('takes the rows of a table as lists or by their headers', () => {
+    const headers = ['Quarter', 'Revenue', 'Costs'];
+    const table = (rows: unknown[]) =>
+      resolve([
+        {
+          op: 'add',
+          after: 1,
+          as: [{ title: 'Quarters', layout: 'table', table: { headers, rows } }],
+        },
+      ]);
+    const cells = ({ changes }: ReturnType<typeof table>) =>
+      only('add', changes)[0].made.context.materials.flatMap(({ tables }) => tables)[0].rows;
+    const rows = [
+      ['Q1', 10, 7],
+      ['Q2', 12, null],
+    ];
+    expect(
+      cells(
+        table([
+          ['Q1', 10, 7],
+          ['Q2', 12],
+        ]),
+      ),
+    ).toEqual(rows);
+    expect(
+      cells(
+        table([
+          { Quarter: 'Q1', Revenue: 10, Costs: 7 },
+          { Quarter: 'Q2', Revenue: 12 },
+        ]),
+      ),
+    ).toEqual(rows);
+    const { refused } = table([{ headers: ['Q1', 'Q2'], values: [10, 12] }]);
+    expect(refused[0]).toContain('one cell for every header, such as ["Q1", 10, 7]');
+  });
+
   it('adds a slide that is still to be filled, and says so on it', () => {
     const { changes, refused } = resolve([
       { op: 'add', after: 1, as: [{ title: 'Risks', layout: 'bullets', bullets: [] }] },
