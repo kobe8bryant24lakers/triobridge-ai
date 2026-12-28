@@ -89,7 +89,8 @@ export interface Round {
  * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
  * slides apart that were to be one, it adds a slide instead of changing one, there would be
- * another number of slides than was asked for, or it may change another slide than is meant.
+ * another number of slides than was asked for, it changes backgrounds that nobody asked about, or
+ * it may change another slide than is meant.
  */
 export type Why =
   | 'cannot'
@@ -103,6 +104,7 @@ export type Why =
   | 'together'
   | 'beside'
   | 'number'
+  | 'background'
   | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
@@ -187,6 +189,8 @@ interface Attempt {
 }
 /** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
 function worse(one: Attempt, other: Attempt): boolean {
+  // Not to do it at all is better than what nobody asked for.
+  if (other.problems.some(({ why }) => why === 'background')) return false;
   const refused = ({ resolved }: Attempt) => resolved.refused.length + resolved.beyond.length;
   if (refused(one) !== refused(other)) return refused(one) > refused(other);
   if (!one.resolved.changes.length && other.resolved.changes.length) return true;
@@ -250,6 +254,9 @@ const FEWER =
 const TOGETHER =
   /(?:合并|合成|合到|并到|并成|并入|放[在到进])[^，。]{0,6}(?:一页|一张)|合并[^，。]{0,4}[第这][^，。]{0,16}页|\b(?:merge|combine|join)\b[^.]{0,30}\bslides?\b|\b(?:put|bring|fit)\b[^.]{0,40}\b(?:on|onto|into|in) (?:one|a single|the same) slide\b/i;
 
+/** Words that are about how slides look, or want them better in any way. */
+const LOOK =
+  /背景|底[色图]|色|风格|样式|主题|设计|美化|好看|漂亮|高级|专业|优化|改进|提升|完善|统一|单调|[红橙黄绿青蓝紫黑白灰]|\b(?:back(?:ground|drop)s?|dark|light|colou?r\w*|looks?|styl\w+|theme|\w*design\w*|beautif\w*|nicer|better|polish\w*|professional\w*|improve\w*|modern|elegant|visual\w*|red|orange|yellow|green|blue|purple|black|white|gr[ae]y)\b/i;
 /** Words that ask for a new slide, or say where it goes. */
 const NEW_SLIDE =
   /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
@@ -441,6 +448,13 @@ export class DeckTurn {
         swap: asksToSwap(said) && named.length === 2 ? named : undefined,
       });
       resolved.refused.push(...answer.broken);
+      if (this.askedAbout.has('background')) {
+        // It was told, and wants it all the same.
+        const { length } = resolved.changes;
+        resolved.changes = resolved.changes.filter(({ kind }) => kind !== 'background');
+        if (resolved.changes.length < length)
+          resolved.refused.push('background: nobody asked for another one');
+      }
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);
       const back = resolved.changes.find(
@@ -613,7 +627,13 @@ export class DeckTurn {
     });
     if (!changes.length) return false;
     if (automatic && !shrunk && !gone.length && !unsure) {
-      await this.carryOut(changes, signal);
+      try {
+        await this.carryOut(changes, signal);
+      } catch (error) {
+        // What it says was done isn't.
+        if (!this.state.rounds.length) this.set({ say: '' });
+        throw error;
+      }
       return false;
     }
     this.propose(answer, changes, {
@@ -992,6 +1012,13 @@ export class DeckTurn {
         why: 'number',
         text: `The deck would have ${length} slides, and ${count.least ? '' : 'at most '}${count.most} are asked for, the cover included.`,
       });
+    const fills = !question && changes.some(({ kind }) => kind === 'background');
+    if (fills && !LOOK.test(this.meant) && this.firstTime('background'))
+      problems.push({
+        once: true,
+        why: 'background',
+        text: 'Nobody asked for another background. Leave it out. If the request can’t be done here, say so.',
+      });
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ once: true, why: 'unknown', text: noSource(unknown), figures: unknown });
@@ -1204,6 +1231,19 @@ export class DeckTurn {
     });
     this.step({ kind: 'undone', requests });
     const left = turns.reduce((sum, { state }) => sum + (state.undone?.left ?? 0), 0);
+    // The model hasn't seen what came back, and it may say anything of it.
+    if (!this.more)
+      this.set({
+        say: [
+          t(
+            `${requests > 1 ? `前 ${requests} 次` : '上一次'}要求的改动撤销了${left ? '。' : '，页面和那之前一样。'}`,
+            `What ${requests > 1 ? `the last ${requests} requests` : 'the last request'} changed is taken back.`,
+          ),
+          left ? '' : t('', 'The slides are as they were before.'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      });
     if (left)
       this.note(() =>
         t(

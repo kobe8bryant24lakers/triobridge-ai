@@ -775,7 +775,10 @@ export function resolveChanges(
             : op.fill,
       );
       if (fill.kind === 'image') throw new Error('a picture can’t be set as a background here');
-      for (const slide of slidesOf(op.slides)) fills.set(slide.id, fill);
+      // Where the background couldn't be read it can't be changed, or brought back.
+      const some = slidesOf(op.slides ?? op.slide).filter(({ background }) => background);
+      if (!some.length) throw new Error('the background of these slides can’t be changed here');
+      for (const slide of some) fills.set(slide.id, fill);
     },
     rebuild(op) {
       if (!can.insert) throw new Error('this PowerPoint can’t insert slides');

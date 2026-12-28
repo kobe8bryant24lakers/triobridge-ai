@@ -68,7 +68,8 @@ The first version was tested with scripted answers. Then conversations went thro
 - **A subtitle isn't a slide.** "Delete the subtitle on slide 1" deleted slide 1, since there was nothing smaller to delete. Texts can be taken off a slide now, and a slide only goes at once when the request is for that.
 - **A swap is one change.** "2 after 3" and "3 after 2", one after the other, leave everything where it was.
 - **Slides are counted.** One slide of two came out as a copy beside the first, a split as a copy and a third slide, "five slides" as four, and a phone number for the last slide as a second last slide. What the request says of slides, how many and which, is held against what would come out, once.
-- **Undo is one request back.** "Undo that" had taken back two. More only goes when the words say so.
+- **Undo is one request back.** "Undo that" had taken back two. More only goes when the words say so. What came back is said here: the model hasn't seen it, and had counted the slides wrong.
+- **Backgrounds** only change when the request is about how slides look. For "our logo in the top right corner" the model turned every slide grey, and called it a placeholder.
 - **No markup on slides.** "Make the 25% stand out" put `<b><font color="#D70000">25%</font></b>` into the sentence. Markup is taken out of every text, and marks around a few words are no new text.
 - **What can't be done has to be said.** Asked for page numbers, the model found no way and right-aligned every text of the deck instead. It is told what no operation does.
 - **Yes** to a proposal had gone to the model, which proposed again. It is taken for a click now.

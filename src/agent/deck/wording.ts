@@ -232,6 +232,7 @@ export function stepText(step: Step): string {
         together: t('这几页还没有合在一起', 'the slides weren’t put together'),
         beside: t('另加了一页，而不是改这一页', 'it added a slide instead of changing this one'),
         number: t('页数和要求的不一样', 'the number of slides wasn’t the one asked for'),
+        background: t('要改没有提到的背景', 'it changed backgrounds nobody asked about'),
         other: t('可能改错了页', 'it may have been the wrong slide'),
       };
       const why = step.why.map((one) => reasons[one]).join(t('；', '; '));

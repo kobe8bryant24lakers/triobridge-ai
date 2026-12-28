@@ -991,6 +991,18 @@ describe('when something goes wrong halfway', () => {
     return { turn, asked, signal: new AbortController().signal };
   }
 
+  it('doesn’t say that something was done when nothing could be', async () => {
+    const deck = fakeDeck(deckOf(slides()), []);
+    deck.apply = async () => {
+      throw new Error('PowerPoint is busy.');
+    };
+    const { turn, signal } = halfway(deck, [
+      { say: 'It is shorter now.', changes: [set(1, 'Up 12%')] },
+    ]);
+    await expect(turn.run(signal)).rejects.toThrow('PowerPoint is busy.');
+    expect(turn.state.say).toBe('');
+  });
+
   it('knows what is done when it is tried again, and shows only that', async () => {
     const deck = fakeDeck(deckOf(slides()), []);
     const insert = deck.insert;
@@ -1424,7 +1436,11 @@ describe('taking back what an earlier request did', () => {
     expect(texts()).toEqual(['Up 12%', 'Costs fell', 'Open a store']);
     expect(turns[1].state.undone).toEqual({ left: 0 });
     expect(turns[0].state.undone).toBeUndefined();
-    expect(turn.state).toMatchObject({ phase: 'done', say: 'They are two slides again.' });
+    // What it brought back is said here: the model hasn't seen it, and gets numbers wrong.
+    expect(turn.state).toMatchObject({
+      phase: 'done',
+      say: '上一次要求的改动撤销了，页面和那之前一样。',
+    });
     expect(turn.state.rounds[0].changes).toEqual([
       { id: expect.any(String), kind: 'undo', requests: 1 },
     ]);
@@ -1903,6 +1919,41 @@ describe('a slide that gets something more', () => {
   it('isn’t meant where a new one is asked for', async () => {
     for (const words of ['第 2 页后面加一页电话 555', 'Add a slide with 555 after slide 2'])
       expect((await run(words, [beside])).asked).toHaveLength(1);
+  });
+});
+
+describe('a background that nobody asked about', () => {
+  // For “our logo in the top right corner” every slide was to turn grey.
+  const grey = {
+    say: 'I added a grey box for the logo.',
+    changes: [{ op: 'background', slides: 'all', fill: { kind: 'solid', color: '#808080' } }],
+  };
+  const no = { say: 'A logo can’t be added here. Use Insert > Pictures.', changes: [] };
+
+  it('stays as it is', async () => {
+    const { asked, said, deck, state } = await run('Put our logo in the top right corner', [
+      grey,
+      no,
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('Nobody asked for another background');
+    expect(state.say).toBe(no.say);
+    expect(deck.now.slides[0].background).toEqual({ kind: 'master' });
+    // Even when the model insists.
+    const again = await run('右上角放上我们的 logo', [grey, grey]);
+    expect(again.deck.now.slides[0].background).toEqual({ kind: 'master' });
+    expect(again.state.say).toBe('这次没有改动演示稿。');
+  });
+
+  it('may change with the look of the deck', async () => {
+    for (const words of [
+      '每页背景改成灰色',
+      'Give the slides a grey backdrop',
+      '换个深色风格',
+      'Make this deck look better',
+      '优化整份 PPT',
+    ])
+      expect((await run(words, [grey])).asked).toHaveLength(1);
   });
 });
 

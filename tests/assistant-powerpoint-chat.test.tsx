@@ -397,7 +397,7 @@ describe('the conversation', () => {
     await idle();
     say('改回去');
     await waitFor(async () => expect(await textOf(1)).toBe('季度业务回顾'));
-    await screen.findByText('已经恢复原来的标题。');
+    await screen.findByText('上一次要求的改动撤销了，页面和那之前一样。');
     expect(within(answers()[0]).getByText('已撤销，页面和之前一样。')).toBeInTheDocument();
     expect(within(latest()).getByText('撤销上一次要求的改动')).toBeInTheDocument();
     expect(button('撤销')).toBeNull();
