@@ -55,7 +55,7 @@ New and rebuilt slides are written as in a deck today (`DeckSlide`), so charts a
 
 ## What a small model taught
 
-The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-four with 47, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
+The first version was tested with scripted answers. Then conversations went through it with an open 9B model on a Mac, at first ten with 22 requests and in the end twenty-eight with 87, and most of what follows came from there. A model of that size follows the rules most of the time and not always; the code has to hold where it doesn't.
 
 - **Reading.** An answer that isn't quite JSON is read operation by operation (`answer.ts`): brackets closed twice or not at all, quotes and line breaks in a text. Slides that end up among the operations go back to the one before them; nine rebuilt slides had become one.
 - **Slides as they are meant** (`settle.ts`). A dashboard without a chart becomes figures on cards, a comparison with one side a list; what is over the limit goes to the notes, and so do words under names no slide has. A chart in a column, or alone after a slide, is that slide's.
@@ -67,7 +67,9 @@ The first version was tested with scripted answers. Then conversations went thro
 - **Sums are done here.** Asked to line up three texts with more room between them, the model put them over each other, five times. Which objects and how is for the model to say; where each one goes is arithmetic. What was to put a slide right and makes it worse is taken back.
 - **A subtitle isn't a slide.** "Delete the subtitle on slide 1" deleted slide 1, since there was nothing smaller to delete. Texts can be taken off a slide now, and a slide only goes at once when the request is for that.
 - **A swap is one change.** "2 after 3" and "3 after 2", one after the other, leave everything where it was.
-- **One slide of two** came out as a copy beside the first. The count is looked at when slides are to be put together.
+- **Slides are counted.** One slide of two came out as a copy beside the first, a split as a copy and a third slide, "five slides" as four, and a phone number for the last slide as a second last slide. What the request says of slides, how many and which, is held against what would come out, once.
+- **Undo is one request back.** "Undo that" had taken back two. More only goes when the words say so.
+- **What can't be done has to be said.** Asked for page numbers, the model found no way and right-aligned every text of the deck instead. It is told what no operation does.
 - **Yes** to a proposal had gone to the model, which proposed again. It is taken for a click now.
 - **Questions** are told from orders here, and their changes only proposed. "Check this deck" is one, too: it had changed a date that was right.
 - **What it wasn't asked for** goes back once: slides that would be deleted, another deck instead of a better one, a change of the slide next to a copy. What would be hard to notice waits for the person, in Auto-edit too: less than half of the slides left, or a chart with figures from nowhere.

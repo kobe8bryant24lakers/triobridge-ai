@@ -1407,6 +1407,15 @@ describe('taking back what an earlier request did', () => {
   }
   const system = (asked: ChatMessage[][]) => String(asked[0][0].content);
 
+  it('is about the last request, unless more are named', async () => {
+    const both = [{ say: 'All is back.', changes: [{ op: 'undo', requests: 2 }] }];
+    const one = await after('Undo that, one slide was too few', [...both]);
+    expect(one.texts()).toEqual(['Up 12%', 'Costs fell', 'Open a store']);
+    expect(one.turn.state.steps.slice(-1)).toEqual([{ kind: 'undone', requests: 1 }]);
+    const all = await after('Undo both', [...both]);
+    expect(all.texts()).toEqual(['Revenue rose 12%', 'Costs fell', 'Open a store']);
+  });
+
   it('brings the slides back as they were', async () => {
     const { turn, turns, texts, asked } = await after('No, keep them apart', [
       { say: 'They are two slides again.', changes: [{ op: 'undo' }] },
@@ -1825,9 +1834,9 @@ describe('slides that would go without being asked to', () => {
       '第 3 页不要了',
       'Drop the last slide',
       '精简一下整份 PPT',
-      '减到 7 页',
+      '减到 2 页',
       '控制在 8 页以内',
-      'Cut the deck to 7 slides',
+      'Cut the deck to 2 slides',
       'No more than 8 slides, please',
     ])
       expect((await run(words, [drop])).asked).toHaveLength(1);
@@ -1860,6 +1869,37 @@ describe('a slide that gets something more', () => {
     }
   });
 
+  it('is made again when it is to be split', async () => {
+    const copied = {
+      say: 'Slide 3 is two slides now.',
+      changes: [
+        { op: 'add', after: 3, as: [{ title: 'When', layout: 'statement' }] },
+        { op: 'duplicate', slide: 3 },
+      ],
+    };
+    const split = {
+      say: 'Slide 3 is two slides now.',
+      changes: [
+        {
+          op: 'rebuild',
+          slides: [3],
+          as: [
+            { title: 'What', layout: 'bullets', bullets: ['Open a store'] },
+            { title: 'When', layout: 'statement' },
+          ],
+        },
+      ],
+    };
+    const { asked, said, deck } = await run('Split the last slide into two', [copied, split]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('“as” may hold two slides');
+    expect(deck.log).toEqual(['insert 2 after s3', 'remove s3']);
+    // A copy that is asked for is none of that.
+    const copy = { say: 'Copied.', changes: [{ op: 'duplicate', slide: 3 }] };
+    expect((await run('Duplicate the last slide', [copy])).asked).toHaveLength(1);
+    expect((await run('第 3 页复制一份', [copy])).asked).toHaveLength(1);
+  });
+
   it('isn’t meant where a new one is asked for', async () => {
     for (const words of ['第 2 页后面加一页电话 555', 'Add a slide with 555 after slide 2'])
       expect((await run(words, [beside])).asked).toHaveLength(1);
@@ -1874,6 +1914,28 @@ describe('slides that are to change places', () => {
       expect(asked).toHaveLength(1);
       expect(deck.now.slides.map(({ title: name }) => name)).toEqual(['One', 'Three', 'Two']);
     }
+  });
+});
+
+describe('a deck that is to have so many slides', () => {
+  const nine = () =>
+    fakeDeck(deckOf(Array.from({ length: 9 }, (_, i) => [title(`Slide ${i + 1}`)])), []);
+  const gone = (...slides: number[]) => ({
+    say: 'The deck has five slides now.',
+    changes: [{ op: 'delete', slides }],
+  });
+
+  it('is counted before it is changed', async () => {
+    const { asked, said, deck } = await run(
+      'Cut the deck down to five slides',
+      [gone(5, 6, 7, 8, 9), gone(6, 7, 8, 9)],
+      { deck: nine() },
+    );
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('The deck would have 4 slides, and 5 are asked for');
+    expect(deck.now.slides).toHaveLength(5);
+    const most = await run('控制在 6 页以内', [gone(5, 6, 7, 8, 9)], { deck: nine() });
+    expect(most.asked).toHaveLength(1);
   });
 });
 

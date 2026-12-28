@@ -12,7 +12,9 @@ import {
   slideScope,
   slidesNamed,
   slidesToRedesign,
+  slidesWanted,
   targetLanguage,
+  undoesMore,
 } from '../src/core/intent';
 import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
@@ -323,6 +325,39 @@ describe('asksToDropSlides', () => {
     ['优化第 3 页', false],
     ['Improve this deck', false],
   ])('%s → %s', (text, expected) => expect(asksToDropSlides(text)).toBe(expected));
+});
+
+describe('slidesWanted', () => {
+  it.each([
+    ['减到 5 页', { most: 5, least: 5 }],
+    ['把整份压缩成六页', { most: 6, least: 6 }],
+    ['控制在 8 页以内', { most: 8 }],
+    ['不超过十页', { most: 10 }],
+    ['Cut the deck down to five slides', { most: 5, least: 5 }],
+    ['Shorten it to 7 slides', { most: 7, least: 7 }],
+    ['No more than 8 slides, please', { most: 8 }],
+    // It is about some of the slides, a new one, or none in particular.
+    ['把第 4 页拆成两页', undefined],
+    ['Put slides 5 to 8 on two slides', undefined],
+    ['总结成一页', undefined],
+    ['加两页', undefined],
+    ['精简一下', undefined],
+  ])('%s → %j', (text, expected) => expect(slidesWanted(text)).toEqual(expected));
+});
+
+describe('undoesMore', () => {
+  it.each([
+    ['撤销', false],
+    ['改回去', false],
+    ['Undo that, five was too few', false],
+    ['No, put it back', false],
+    ['撤销前两次', true],
+    ['全部撤销', true],
+    ['恢复到最开始的样子', true],
+    ['Undo the last two changes', true],
+    ['Undo everything', true],
+    ['Put both back', true],
+  ])('%s → %s', (text, expected) => expect(undoesMore(text)).toBe(expected));
 });
 
 describe('asksForLooks', () => {

@@ -406,6 +406,25 @@ export function slidesNamed(text: string, count: number): number[] {
   ]);
   return [...found].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
 }
+const CUT_DOWN = new RegExp(
+  `(?:减少?[到至成]|[压缩浓](?:缩|减|短)?[到至成为]|精简[到至成为]|删[到至]|只保?留|(控制[在到]|不超过|不多于|最多))\\s*(${NUMBER_ZH})\\s*[页张](以内|之内|以下)?` +
+    `|(?:\\b(?:cut|reduce|shorten|trim|condense|shrink|bring|get)\\b[^.]{0,40}?\\bto|\\b(no more than|at most|up to))\\s+(?:just\\s+|only\\s+)?(\\d{1,2}|${ENGLISH_NUMBERS.join('|')})\\s+(?:slides?|pages?)\\b`,
+  'i',
+);
+/** How many slides the deck is to be cut down to: so many, or at most that. */
+export function slidesWanted(text: string): { most: number; least?: number } | undefined {
+  const found = CUT_DOWN.exec(text);
+  if (!found || /第\s*[\d一二两三四五六七八九十]|\b(?:slides?|pages?)\s+\d/i.test(text))
+    return undefined;
+  const [, limit, zh, within, atMost, en] = found;
+  const most = numberFrom(zh ?? en);
+  return limit || within || atMost ? { most } : { most, least: most };
+}
+/** Whether a request to take something back means more than the last change. */
+export const undoesMore = (text: string): boolean =>
+  /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(
+    text,
+  );
 /** Whether a request wants two things to change places. */
 export const asksToSwap = (text: string): boolean =>
   /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);

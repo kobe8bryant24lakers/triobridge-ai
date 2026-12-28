@@ -10,7 +10,9 @@ import {
   namesLanguage,
   slideScope,
   slidesNamed,
+  slidesWanted,
   translationInto,
+  undoesMore,
 } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
@@ -86,8 +88,8 @@ export interface Round {
  * Why an answer goes back: something can't be done, it goes beyond the selected objects, something
  * wouldn't fit, figures would get lost, others have no source, there are no changes, slides would
  * go that nobody asked to delete, it makes another deck instead of changing this one, it leaves
- * slides apart that were to be one, it adds a slide instead of changing one, or it may change
- * another slide than the one that is meant.
+ * slides apart that were to be one, it adds a slide instead of changing one, there would be
+ * another number of slides than was asked for, or it may change another slide than is meant.
  */
 export type Why =
   | 'cannot'
@@ -100,6 +102,7 @@ export type Why =
   | 'apart'
   | 'together'
   | 'beside'
+  | 'number'
   | 'other';
 /** What is wrong with an answer, in the model's terms. */
 interface Problem {
@@ -250,6 +253,8 @@ const TOGETHER =
 /** Words that ask for a new slide, or say where it goes. */
 const NEW_SLIDE =
   /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
+
+const COPY = /复制|拷贝|副本|\b(?:cop(?:y|ies)|duplicate|clone)\b/i;
 
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
 const NAMED =
@@ -438,7 +443,10 @@ export class DeckTurn {
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);
-      const back = resolved.changes.find(({ kind }) => kind === 'undo');
+      const back = resolved.changes.find(
+        (one): one is Extract<DeckChange, { kind: 'undo' }> => one.kind === 'undo',
+      );
+      if (back && !undoesMore(said)) back.requests = 1;
       if (back && resolved.changes.length + resolved.refused.length > 1) {
         // The rest is about slides as they are once that is taken back.
         Object.assign(resolved, { changes: [back], refused: [], beyond: [], held: 0, saved: 0 });
@@ -976,23 +984,28 @@ export class DeckTurn {
         why: 'together',
         text: `The deck would still have ${length} slides, though some are to be put together. That is one rebuild: "slides" names all of them, and "as" holds the one slide that takes their place.`,
       });
+    const count = question || answer.more ? undefined : slidesWanted(this.options.words);
+    const off = count && (length > count.most || length < (count.least ?? 0));
+    if (off && changes.length && this.firstTime('number'))
+      problems.push({
+        once: true,
+        why: 'number',
+        text: `The deck would have ${length} slides, and ${count.least ? '' : 'at most '}${count.most} are asked for, the cover included.`,
+      });
     const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ once: true, why: 'unknown', text: noSource(unknown), figures: unknown });
     const { words } = this.options;
     const named = slidesNamed(words, snapshot.slides.length);
-    const more = !question && !rounds.length && changes.every(({ kind }) => kind === 'add');
-    if (
-      more &&
-      changes.length &&
-      named.length &&
-      !NEW_SLIDE.test(words) &&
-      this.firstTime('beside')
-    )
+    const about = !question && !rounds.length && named.length > 0 && !NEW_SLIDE.test(words);
+    const others = changes.every(
+      ({ kind }) => kind === 'add' || (kind === 'copy' && !COPY.test(words)),
+    );
+    if (about && changes.length && others && this.firstTime('beside'))
       problems.push({
         once: true,
         why: 'beside',
-        text: `The request is about slide ${named.join(', ')} itself, and this adds another one. Change what is there with set, or make it again with rebuild and all that is on it.`,
+        text: `The request is about slide ${named.join(', ')} itself, and this only puts others beside it. Change what is there with set, or make it again with rebuild and all that is on it; “as” may hold two slides.`,
       });
     // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
     for (const one of changes) {
