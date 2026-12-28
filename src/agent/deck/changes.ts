@@ -24,7 +24,7 @@ import type {
 import { asksForPicture, speaksOfNumbers } from '../../core/intent';
 import { arrange, type Arrangement } from './arrange';
 import { fitText } from './fit';
-import { marginOf, placeText, type Spot } from './place';
+import { edgeIn, marginOf, placeText, type Spot } from './place';
 import type { DeckRead } from './map';
 import {
   filledIn,
@@ -356,6 +356,7 @@ export function resolveChanges(
     looks: onlyLooks = false,
     named,
     swap,
+    beside,
     clears = false,
     turns = false,
     said,
@@ -372,6 +373,8 @@ export function resolveChanges(
     named?: number[];
     /** Two of them that are to change places. */
     swap?: number[];
+    /** A slide that is to go right before or after another one, by number. */
+    beside?: { slide: number; to: number; before: boolean };
     /** It wants something on a slide to go, and not the slide. */
     clears?: boolean;
     /** It says whether objects are to stand beside or below each other. */
@@ -947,6 +950,7 @@ export function resolveChanges(
       // Where nothing is said of it, a number goes where the others are, and looks like them.
       const [usual] = template ? [...numbers.values()] : [];
       const spot: Spot = {
+        ...(template && { place: edgeIn(said ?? '') ?? 'bottom right' }),
         ...(usual && {
           place: `${usual.top > size.height / 2 ? 'bottom' : 'top'} ${usual.alignment ?? 'Left'}`,
           ...(usual.font?.size && { size: usual.font.size }),
@@ -1321,6 +1325,22 @@ export function resolveChanges(
     },
     move(op) {
       if (!can.reorder) throw new Error('slides can’t be moved here; say so');
+      if (beside) {
+        // The request says where: a model takes “after 5” for “to place 5”.
+        if (whole.some(({ kind }) => kind === 'move')) return;
+        const moved = slideAt(beside.slide);
+        const rest = slides.filter((slide) => slide !== moved);
+        const at = rest.indexOf(slideAt(beside.to)) - (beside.before ? 1 : 0);
+        if (at === moved.index - 1) throw new Error(`slide ${beside.slide} is there already`);
+        const afterId = rest[at]?.id;
+        whole.push({
+          id: id(),
+          kind: 'move',
+          slideIds: [moved.id],
+          ...(afterId && { afterId }),
+        });
+        return;
+      }
       const moved = slidesOf(op.slides ?? op.slide);
       const at = placeOf(op.after, moved);
       const anchor = Number(at) === 0 ? undefined : slideAt(at);

@@ -31,6 +31,22 @@ const USUAL = 18;
 const SMALLEST = 10;
 /** PowerPoint's own margins inside a text box. */
 const INSIDE = 14.4;
+/** The edge or corner of a slide that words name. */
+export function edgeIn(words: string): string | undefined {
+  // 加上页码 says nothing of the top.
+  const text = words.replace(/[加写放标带添印]上/g, '');
+  const top = /[上顶]|\b(?:top|upper|header)\b/i.test(text);
+  const bottom = /[下底]|页脚|\b(?:bottom|lower|footer)\b/i.test(text);
+  if (top === bottom) return undefined;
+  const side = /右|\bright\b/i.test(text)
+    ? ' right'
+    : /左|\bleft\b/i.test(text)
+      ? ' left'
+      : /中|\b(?:cent(?:er|re)|middle)\b/i.test(text)
+        ? ''
+        : ' right';
+  return `${top ? 'top' : 'bottom'}${side}`;
+}
 const EDGES = ['top left', 'top', 'top right', 'bottom left', 'bottom', 'bottom right'];
 
 const right = ({ left, width }: ShapeState) => left + width;

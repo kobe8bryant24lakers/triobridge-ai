@@ -9,6 +9,7 @@ import {
   asksOnly,
   asksToDropSlides,
   asksToSwap,
+  movesBeside,
   namesLanguage,
   slideScope,
   slidesAlone,
@@ -320,6 +321,17 @@ const namedIn = (words: string, { slides }: PresentationSnapshot): number[] => [
     ),
   ]),
 ];
+/** The slide that words move, and the one it is to go beside: “the risks before the stores”. */
+function besideIn(words: string, deck: PresentationSnapshot) {
+  const found = movesBeside(words);
+  const [slide, to] = [found?.what ?? '', found?.to ?? ''].map((part) => {
+    const named = [part, `the ${part.replace(/^the\s+/i, '')} slide`, `${part}那页`].map((one) =>
+      namedIn(one, deck),
+    );
+    return named.find((some) => some.length === 1)?.[0];
+  });
+  return found && slide && to && slide !== to ? { slide, to, before: found.before } : undefined;
+}
 /** What a request may change when objects are selected, unless its words name more. */
 function selectionFor(read: DeckRead, words: string): Only | undefined {
   const { selectedSlides, selectedObjects, snapshot } = read;
@@ -531,6 +543,7 @@ export class DeckTurn {
         looks: asksForLooks(said),
         named,
         swap: asksToSwap(said) && named.length === 2 ? named : undefined,
+        beside: this.state.rounds.length ? undefined : besideIn(said, this.read!.snapshot),
         clears: GONE.test(said) && !asksToDropSlides(said),
         turns: asksForDirection(said),
         said,
@@ -1543,11 +1556,16 @@ export class DeckTurn {
         return one.made.slides.flatMap((slide) => [slide.title, ...statementsOf(slide)]);
       return patchesOf(one).map(({ text }) => text ?? '');
     });
+    // With no words given, all that is new was made up, whatever it sounds like.
+    const given = /[“"「『‘][^”"」』’]{4,}[”"」』’]|[:：]\s*\S{4,}/.test(this.options.words);
+    const lines = said
+      .flatMap((text) => text.split(/\r\n?|[\n\v]/))
+      .filter((line) => {
+        const long = /[\u3400-\u9fff]/.test(line) ? line.length >= 8 : line.split(/\s+/).length > 4;
+        return long && !OPEN.test(line);
+      });
     if (
-      unheardOf(
-        said.filter((text) => !OPEN.test(text)),
-        sources,
-      ).length
+      given ? unheardOf(lines, sources).length : lines.some((line) => !known.includes(plain(line)))
     )
       return true;
     return said.some((text) =>

@@ -9,6 +9,7 @@ import {
   asksOnly,
   asksToDropSlides,
   isQuestion,
+  movesBeside,
   redesignCount,
   slideCount,
   slidesAlone,
@@ -415,6 +416,24 @@ describe('asksToDropSlides', () => {
     ['优化第 3 页', false],
     ['Improve this deck', false],
   ])('%s → %s', (text, expected) => expect(asksToDropSlides(text)).toBe(expected));
+});
+
+describe('movesBeside', () => {
+  it.each([
+    ['Move the risks slide before the stores', ['the risks slide', 'the stores', true]],
+    ['Put slide 6 right after slide 2.', ['slide 6', 'slide 2', false]],
+    ['Bring the team slide in front of the cover', ['the team slide', 'the cover', true]],
+    ['把风险那页移到门店前面', ['风险那页', '门店', true]],
+    ['把第 6 页放到第 2 页后面', ['第 6 页', '第 2 页', false]],
+    ['第 5 页挪到第 3 页之前', ['第 5 页', '第 3 页', true]],
+    ['Move slide 6 to the end', undefined],
+    ['在第 2 页后面加一页', undefined],
+    ['Put a page number after the title', ['a page number', 'the title', false]],
+    ['Shorten slide 3 before the meeting', undefined],
+  ])('%s → %s', (text, expected) => {
+    const found = movesBeside(text);
+    expect(found && [found.what, found.to, found.before]).toEqual(expected);
+  });
 });
 
 describe('slidesAlone', () => {

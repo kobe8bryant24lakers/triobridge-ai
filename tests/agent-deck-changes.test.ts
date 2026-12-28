@@ -956,6 +956,35 @@ describe('slides', () => {
     ]);
   });
 
+  it('moves a slide to where the request says, whatever the model counts', () => {
+    const from = readOf(['One', 'Two', 'Three', 'Four', 'Five'].map((name) => [title(name)]));
+    const moved = (beside: { slide: number; to: number; before: boolean }, ...given: object[]) => {
+      const { changes, refused } = resolveChanges(
+        given.map((one) => ({ op: 'move', ...one })),
+        from,
+        { context: NONE, can: ALL, beside },
+      );
+      return refused.length
+        ? refused
+        : only('move', changes).map(
+            ({ slideIds, afterId }) => `${slideIds.join(' ')} after ${afterId ?? 'nothing'}`,
+          );
+    };
+    // “After 3” was meant for “at position 3”, and changed nothing.
+    const before = { slide: 4, to: 3, before: true };
+    expect(moved(before, { slides: [4], after: 3 })).toEqual(['s4 after s2']);
+    expect(moved(before, { slides: [4], after: 4 })).toEqual(['s4 after s2']);
+    expect(moved(before, { slides: [4], after: 2 })).toEqual(['s4 after s2']);
+    expect(moved({ ...before, to: 1 }, { slides: [4], after: 1 })).toEqual(['s4 after nothing']);
+    const after = { slide: 2, to: 4, before: false };
+    expect(moved(after, { slides: [2], after: 3 }, { slides: [3], after: 1 })).toEqual([
+      's2 after s4',
+    ]);
+    expect(moved({ ...after, to: 1 }, { slides: [2], after: 1 })).toEqual([
+      '1. move: slide 2 is there already',
+    ]);
+  });
+
   it('swaps the two slides a request names, however the model moves them', () => {
     const five = readOf(['A', 'B', 'C', 'D', 'E'].map((name) => [title(name)]));
     const swapped = (swap: [number, number], ...given: object[]) =>

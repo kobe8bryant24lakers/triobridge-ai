@@ -532,6 +532,20 @@ export const undoesMore = (text: string): boolean =>
 export const asksToSwap = (text: string): boolean =>
   /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);
 
+const BESIDE_ZH =
+  /^\s*(?:请|帮我)?\s*[把将]?\s*(.{1,30}?)\s*(?:移动?|挪|放|调|搬)\s*[到在至]\s*(.{1,30}?)\s*的?\s*(前|后|之前|之后)[面边]?[去来]?[\s。.!！]*$/;
+const BESIDE_EN =
+  /\b(?:move|put|place|bring)\s+(.{2,60}?)\s+(?:right |directly |immediately |just )?(before|after|behind|in front of)\s+(.{2,60}?)[\s.!]*$/i;
+/** What a request moves, and before or after what, as they are named there. */
+export function movesBeside(
+  text: string,
+): { what: string; to: string; before: boolean } | undefined {
+  const zh = BESIDE_ZH.exec(text);
+  if (zh) return { what: zh[1], to: zh[2], before: zh[3].endsWith('前') };
+  const en = BESIDE_EN.exec(text);
+  return en ? { what: en[1], to: en[3], before: /before|front/i.test(en[2]) } : undefined;
+}
+
 const COUNT_WORDS_EN = `(a\\s+single|${ENGLISH_NUMBERS.slice(1, 11).join('|')}|\\d{1,2})`;
 const REDESIGN_COUNT = [
   new RegExp(`[拆分做改变并缩计排理]\\s*(?:成|为|到|开成)\\s*(${NUMBER_ZH})\\s*[页张]`, 'i'),

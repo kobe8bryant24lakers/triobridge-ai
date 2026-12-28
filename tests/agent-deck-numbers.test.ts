@@ -284,6 +284,30 @@ describe('page numbers that were put on slides', () => {
     }
   });
 
+  it('go to an edge, also where nothing is said of their place', () => {
+    const from = readOf([
+      [title('Cover')],
+      [title('Full'), shape('3', { text: 'A lot', height: 420 })],
+    ]);
+    const op = { op: 'text', slides: 'all', text: '{page}', under: '2' };
+    const place = (said?: string) => {
+      const { changes, refused } = resolve([op], said, from);
+      expect(refused).toEqual([]);
+      return put(changes).map(({ box }) => [box.alignment, box.top > 270]);
+    };
+    expect(place('Add page numbers')).toEqual([
+      ['Right', true],
+      ['Right', true],
+    ]);
+    expect(place('每页左上角加上页码')).toEqual([
+      ['Left', false],
+      ['Left', false],
+    ]);
+    expect(place('每页左下角加上页码')[0]).toEqual(['Left', true]);
+    expect(place('Number the slides at the bottom left')[0]).toEqual(['Left', true]);
+    expect(place('在每页底部居中加页码')[0]).toEqual(['Center', true]);
+  });
+
   it('need no room below anything to get another form', () => {
     const from = deck();
     from.snapshot.slides[1].shapes[1].height = 420;

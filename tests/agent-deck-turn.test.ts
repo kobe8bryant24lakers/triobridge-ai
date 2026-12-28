@@ -2345,6 +2345,26 @@ describe('a text that is put on slides', () => {
     expect(again.state).toMatchObject({ phase: 'waiting', doubt: 'quote' });
   });
 
+  it('takes new words that only sound like the slide for made up, too', async () => {
+    const line = 'Revenue rose 12%\n\nCEO: This rise in revenue is great for our stores.';
+    const { state, deck } = await run('Add a quote from our CEO on slide 1', [
+      { say: 'Added.', changes: [set(1, line)] },
+      { say: 'Added.', changes: [{ ...set(1, line), size: 16 }] },
+    ]);
+    expect(state).toMatchObject({ phase: 'waiting', doubt: 'quote' });
+    expect(deck.log).toEqual([]);
+    // What another slide says can be quoted, and a place can be kept for the words.
+    for (const text of [
+      'Revenue rose 12%\n“Costs fell”',
+      'Revenue rose 12%\n[Quote to be added]',
+    ]) {
+      const { state: done } = await run('Add a quote from slide 2 on slide 1', [
+        { say: 'Added.', changes: [set(1, text)] },
+      ]);
+      expect(done.phase).toBe('done');
+    }
+  });
+
   it('says so when only a few words were to look different', async () => {
     const marked = { op: 'replace', slides: [1], find: '12%', with: '<b>12%</b>' };
     const { state } = await run('Make the 12% stand out', [
@@ -2469,6 +2489,24 @@ describe('one slide that would become two', () => {
       '第 1 页拆成两页',
     ])
       expect((await run(words, [made('Revenue', 'Costs')])).asked).toHaveLength(1);
+  });
+});
+
+describe('a slide that is to go beside another one', () => {
+  it('goes there, by number or by title', async () => {
+    for (const words of [
+      'Move the risks slide before the stores',
+      'Put slide 3 in front of slide 2',
+      '把第 3 页移到第 2 页前面',
+    ]) {
+      const deck = fakeDeck(
+        deckOf(['Revenue', 'Stores and team', 'Risks'].map((name) => [title(name)])),
+      );
+      const moved = { say: 'Moved.', changes: [{ op: 'move', slides: [3], after: 2 }] };
+      const { asked } = await run(words, [moved], { deck });
+      expect(asked).toHaveLength(1);
+      expect(deck.log).toEqual(['order s1 s3 s2']);
+    }
   });
 });
 
