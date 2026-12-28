@@ -29,8 +29,8 @@ export function GuidePage() {
           <h2>{t('提供上下文', 'Choose the source')}</h2>
           <p>
             {t(
-              'Word / Excel 中先选中内容，点「发送」时才读取选区；也可以从「+」菜单粘贴文字，Word 还可以添加参考文件。在 PowerPoint 中，点「发送」时读取整份演示稿的文字和版面，连同你选中的内容，不用先选什么；「+」菜单可以添加参考文件或粘贴文字。文件先在本机解析，发送时才把勾选的内容交给模型；图片理解需另外开启。',
-              'In Word or Excel, select the content first: Send reads the selection. You can also paste text from the + menu, and Word can add reference files. In PowerPoint, Send reads the text and layout of the whole deck along with what you selected, so nothing has to be selected first; the + menu adds reference files or pasted text. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content.',
+              'Word 中先选中内容，点「发送」时才读取选区。在 Excel 和 PowerPoint 中不用先选什么：点「发送」时读取整个工作簿，或整份演示稿的文字和版面，连同你选中的内容。在 Excel 中只想发送几格时，用「+」菜单里的「只看选中的单元格」。「+」菜单还可以添加参考文件或粘贴文字。文件先在本机解析，发送时才把勾选的内容交给模型；图片理解需另外开启。',
+              'In Word, select the content first: Send reads the selection. In Excel and PowerPoint nothing has to be selected: Send reads the whole workbook, or the text and layout of the whole deck, along with what you selected. To send only some cells in Excel, use Selected cells only in the + menu. The + menu also adds reference files or pasted text. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content.',
             )}
           </p>
         </li>
@@ -38,8 +38,8 @@ export function GuidePage() {
           <h2>{t('提问', 'Ask questions')}</h2>
           <p>
             {t(
-              '在输入框里直接提问。选中内容后提问，回答就根据选中的内容，消息上会显示读取了什么；没有选中内容时，直接回答，也能解答插件怎么用。在 PowerPoint 中，关于演示稿的问题直接问。Word 和 Excel 中选「对话」时不读取文档。回答之后继续输入即为「追问」，会连同之前的问答一起发送。',
-              'Ask right in the box. With something selected, the answer comes from it, and your message shows what was read. With nothing selected, the box answers directly, including how to use this add-in. In PowerPoint, just ask about the deck. In Word and Excel, Chat never reads the document. Typing after an answer is a Follow up, which sends the earlier questions and answers too.',
+              '在输入框里直接提问。在 Excel 和 PowerPoint 中，关于工作簿或演示稿的问题直接问；Excel 回答里的合计在本机按全部行计算，提到的单元格可以点。在 Word 中选中内容后提问，回答就根据选中的内容；没有选中内容时直接回答，也能解答插件怎么用。Word 中选「对话」时不读取文档。回答之后继续输入，会连同之前的问答一起发送。',
+              'Ask right in the box. In Excel and PowerPoint, just ask about the workbook or the deck. Sums in an answer about a workbook are worked out on this computer from all rows, and the cells it names can be clicked. In Word, with something selected, the answer comes from it; with nothing selected, the box answers directly, including how to use this add-in, and Chat never reads the document. Typing after an answer sends the earlier questions and answers too.',
             )}
           </p>
         </li>
@@ -47,8 +47,8 @@ export function GuidePage() {
           <h2>{t('检查后写入', 'Review and write')}</h2>
           <p>
             {t(
-              'Word / Excel 点一个建议或输入要求后发送，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。公式要覆盖有内容的单元格或向下填充时，会先确认。Word 报告支持章节和表格；Excel 可写入单个公式，或创建独立的数据工作表。在 PowerPoint 中直接说要做什么，助手自己决定改文字、换版式、加页、复制、移动或删除页面，还是做一份新的演示稿，并记得前面说过的话。「思考过程」会写明它读了什么、怎么判断。「先问我」列出改动，由你挑选后应用；「自动编辑」直接修改，在「+」旁边切换。回答下方的「撤销」把这次要求的改动全部还原。选中几个对象后再说，就只改它们。「+」菜单里还有「做一份 PPT」「修改选中的页」「重做选中的页」「数据图表」和「更多工具…」。',
-              "In Word or Excel, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. A formula that would overwrite a filled cell, or fill down, asks first. Word reports can contain sections and tables. Excel can write a formula or create a worksheet. In PowerPoint, just say what the deck needs. The assistant decides by itself whether to change texts, use new layouts, add, copy, move or delete slides, or make a new deck, and it remembers what was said before. Its thought process shows what it read and how it decided. Ask first lists the changes for you to pick and apply; Auto-edit makes them at once. Switch beside +. Undo under an answer takes back everything that request did. With a few objects selected, only those change. The + menu also has Make a deck, Change selected slides, Redesign selected slides, Chart and More tools….",
+              'Word 点一个建议或输入要求后发送，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。在 Excel 和 PowerPoint 中直接说要做什么，助手自己决定怎么做，并记得前面说过的话。Excel：改单元格、加列、整理、排序、汇总、设置格式，做图表和新工作表。PowerPoint：改文字、换版式、加页、复制、移动或删除页面，或做一份新的演示稿；选中几个对象后再说，就只改它们。「思考过程」会写明它读了什么、怎么判断。「先问我」列出改动，由你挑选后应用；「自动编辑」直接修改，在「+」旁边切换。回答下方的「撤销」把这次要求的改动全部还原。「+」菜单里还有专门的工具：Excel 的「写公式…」和「新建表格…」，PowerPoint 的「做一份 PPT」「修改选中的页」「重做选中的页」「数据图表」和「更多工具…」。',
+              "In Word, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. In Excel and PowerPoint, just say what you need. The assistant decides by itself how to do it, and remembers what was said before. In Excel it changes cells, adds columns, cleans up, sorts, sums up, formats, and makes charts and new sheets. In PowerPoint it changes texts, uses new layouts, adds, copies, moves or deletes slides, or makes a new deck; with a few objects selected, only those change. Its thought process shows what it read and how it decided. Ask first lists the changes for you to pick and apply; Auto-edit makes them at once. Switch beside +. Undo under an answer takes back everything that request did. The + menu also has tools for one purpose each: Formula… and Create a table… in Excel, and Make a deck, Change selected slides, Redesign selected slides, Chart and More tools… in PowerPoint.",
             )}
           </p>
         </li>

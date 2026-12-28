@@ -43,35 +43,44 @@ describe("the general path's guidance", () => {
   });
 
   it('describes asking in the box: with a selection, without one, Chat and follow-ups', () => {
-    const zh = generalInstruction('excel', 'zh-CN');
-    for (const text of [
-      '根据选中的内容回答',
-      '「对话」不读取文档',
-      '「追问」',
-      '针对选中的数据提问',
-    ])
+    const zh = generalInstruction('word', 'zh-CN');
+    for (const text of ['根据选中的内容回答', '「对话」不读取文档', '「追问」'])
       expect(zh).toContain(text);
-    expect(zh).not.toContain('表格问答');
-    const en = generalInstruction('excel', 'en');
-    for (const text of [
-      'the answer comes from it',
-      'Chat never reads the document',
-      'Follow up',
-      'answer questions about selected data',
-    ])
+    const en = generalInstruction('word', 'en');
+    for (const text of ['the answer comes from it', 'Chat never reads the document', 'Follow up'])
       expect(en).toContain(text);
   });
 
-  it('describes the Word and Excel request box: Send reads the selection, a click writes', () => {
+  it('knows that Excel has one conversation about the whole workbook', () => {
+    const zh = generalInstruction('word', 'zh-CN');
+    for (const text of [
+      'Excel 里是关于整个工作簿的一段对话',
+      '在本机按全部行计算',
+      '「只看选中的单元格」',
+      '「写公式…」和「新建表格…」',
+      '整个工作簿',
+    ])
+      expect(zh).toContain(text);
+    const en = generalInstruction('word', 'en');
+    for (const text of [
+      'Excel has one conversation about the whole workbook',
+      'worked out on this computer from all rows',
+      'Selected cells only',
+      'Formula… and Create a table…',
+    ])
+      expect(en).toContain(text);
+    // Nothing is left of the box that needed a selection.
+    expect(zh + en).not.toMatch(/Word 和 Excel 只有一个输入框|Word and Excel have one request box/);
+  });
+
+  it('describes Word’s request box: Send reads the selection, a click writes', () => {
     const zh = generalInstruction('word', 'zh-CN');
     expect(zh).toContain('点「发送」时才读取选区');
     expect(zh).toContain('点卡片上的写入按钮即直接写入');
-    expect(zh).toContain('「填充到下方…」');
     expect(zh).not.toContain('工作台」中');
     const en = generalInstruction('word', 'en');
     expect(en).toContain('Send reads the selection');
     expect(en).toContain("the card's write button writes it at once");
-    expect(en).toContain('Fill down…');
     expect(en).not.toContain('In the Workbench');
   });
 
