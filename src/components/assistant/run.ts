@@ -54,8 +54,6 @@ export interface Run {
   messages: RunMessage[];
   /** A PowerPoint deck, slide change or chart: its card, and what the card starts from. */
   card?: { kind: CardKind; entry: unknown };
-  /** A PowerPoint text request that found slides, not text, selected: it offers a slide change. */
-  offerSlides?: boolean;
   /** A follow-up's earlier questions and answers, oldest first: the pairs this run sends. */
   history?: AskTurn[];
 }
@@ -73,6 +71,8 @@ export interface FrozenRun {
   result: string;
   /** An answer stays open in the thread, formatted, rather than folding to one line. */
   answer?: boolean;
+  /** A turn of PowerPoint's conversation stays as it was, with what it changed. */
+  assist?: boolean;
 }
 
 const count = (length: number) =>

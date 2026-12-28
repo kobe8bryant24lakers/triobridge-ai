@@ -18,7 +18,6 @@ import {
   Trending,
   type Icon,
 } from '../../ui/icons';
-import { pptActions } from './powerpoint/actions';
 
 export interface Start {
   taskId: string;
@@ -26,26 +25,66 @@ export interface Start {
   send: boolean;
   /** For a translation: the target language id. */
   language?: string;
+  /** In PowerPoint, the request itself, sent at once or put into the box to be finished. */
+  words?: string;
 }
 
 interface Starter extends Start {
   /** For a starter that says more than its action's name: which way a translation goes. */
   label?: string;
+  description?: string;
+}
+
+/** PowerPoint's are requests like any other: the assistant decides what to do. */
+function deckStarters(): Starter[] {
+  return [
+    {
+      taskId: 'improve',
+      send: true,
+      label: t('改进整份演示稿', 'Improve the whole deck'),
+      description: t('重点更清楚，版式更好看', 'Clearer points, better layouts'),
+      words: t(
+        '改进整份演示稿：让每一页讲清一个重点，重做太挤或太平淡的页，统一字号和颜色。',
+        'Improve the whole deck: one clear message a slide, better layouts where slides are crowded or plain, and the same sizes and colors throughout.',
+      ),
+    },
+    {
+      taskId: 'slide',
+      send: true,
+      label: t('改进选中的页', 'Improve the selected slide'),
+      description: t('讲清重点，换更合适的版式', 'Its message and its layout'),
+      words: t(
+        '改进选中的页：讲清重点，用更合适的版式。',
+        'Improve the selected slide: make its message clear and give it a better layout.',
+      ),
+    },
+    {
+      taskId: 'new',
+      send: false,
+      label: t('做一份新的…', 'Make a new deck…'),
+      description: t('说明主题、听众和页数', 'Say what about, for whom, how long'),
+      words: t('做一份 10 页的演示稿，主题是', 'Make a 10-slide deck about '),
+    },
+    {
+      taskId: 'check',
+      send: true,
+      label: t('检查演示稿', 'Check the deck'),
+      description: t('找出问题，先不修改', 'Finds problems, changes nothing'),
+      words: t(
+        '检查这份演示稿：哪里不清楚、前后不一致，或有错误？先不要修改。',
+        'Check this deck: what is unclear, inconsistent or wrong? Don’t change anything yet.',
+      ),
+    },
+  ];
 }
 
 function startersFor(host: HostKind, language: UiLanguage): Starter[] {
-  // 对话… comes last in every app: a question without the document.
+  if (host === 'powerpoint') return deckStarters();
+  // 对话… comes last: a question without the document.
   return [...hostStarters(host, language), { taskId: 'chat', send: false }];
 }
 
 function hostStarters(host: HostKind, language: UiLanguage): Starter[] {
-  // PowerPoint's starters pin an action and wait for words.
-  if (host === 'powerpoint')
-    return [
-      { taskId: 'deck', send: false },
-      { taskId: 'slides', send: false },
-      { taskId: 'redesign', send: false },
-    ];
   if (host === 'excel')
     return [
       { taskId: 'formula', send: false },
@@ -69,13 +108,9 @@ function hostStarters(host: HostKind, language: UiLanguage): Starter[] {
   ];
 }
 
-/**
- * A starter's words: its action's name, with … when it waits for the request to be typed.
- * 修改选中的页 and 重做选中的页 work on what is selected, so they read as whole sentences
- * without one.
- */
+/** A starter's words: its action's name, with … when it waits for the request to be typed. */
 export function starterLabel(task: TaskSpec, waits: boolean): string {
-  return waits && !['slides', 'redesign'].includes(task.id) ? `${task.label}…` : task.label;
+  return waits ? `${task.label}…` : task.label;
 }
 
 const ICONS: Record<string, Icon> = {
@@ -88,9 +123,10 @@ const ICONS: Record<string, Icon> = {
   explain: Search,
   analyze: Trending,
   table: TableAdd,
-  deck: Slides,
-  slides: SlideEdit,
-  redesign: DesignIdeas,
+  improve: DesignIdeas,
+  slide: SlideEdit,
+  new: Slides,
+  check: Search,
   chat: MessageCircle,
 };
 
@@ -98,8 +134,7 @@ const ICONS: Record<string, Icon> = {
 function heading(host: HostKind): string {
   if (host === 'excel')
     return t('选中数据，然后提问或输入要求', 'Select data, then say what you want');
-  if (host === 'powerpoint')
-    return t('选中幻灯片，或直接说要做什么', 'Select slides, or say what to make');
+  if (host === 'powerpoint') return t('要怎么改这份演示稿？', 'What should change in this deck?');
   return t('选中文字，然后输入要求', 'Select text, then say what you want');
 }
 
@@ -120,16 +155,16 @@ export function Starters({
   disabled: boolean;
 }) {
   const id = useId();
-  const tasks = host === 'powerpoint' ? pptActions() : assistantTasks(host);
+  const tasks = assistantTasks(host);
   return (
     <section className="assistant-starters" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="assistant-starters-title">
         {heading(host)}
       </h2>
       <ul>
-        {startersFor(host, language).map(({ label, ...start }) => {
-          const task = tasks.find((item) => item.id === start.taskId)!;
-          const TaskIcon = ICONS[task.id];
+        {startersFor(host, language).map(({ label, description, ...start }) => {
+          const task = tasks.find((item) => item.id === start.taskId);
+          const TaskIcon = ICONS[start.taskId];
           return (
             <li key={start.taskId}>
               <button
@@ -144,13 +179,13 @@ export function Starters({
                   <TaskIcon size={16} />
                 </span>
                 <span id={`${id}-${start.taskId}-label`} className="assistant-starter-label">
-                  {label ?? starterLabel(task, !start.send)}
+                  {label ?? starterLabel(task!, !start.send)}
                 </span>
                 <span
                   id={`${id}-${start.taskId}-description`}
                   className="assistant-starter-description"
                 >
-                  {task.description}
+                  {description ?? task!.description}
                 </span>
               </button>
             </li>

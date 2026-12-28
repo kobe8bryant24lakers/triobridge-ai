@@ -50,7 +50,7 @@ export function targetLanguage(text: string, source: string): string {
 const REQUEST =
   /^(请|帮我|帮忙|麻烦|能不能|能否|可不可以|可以)|^(please|can you|could you|would you|will you|help me)\b/i;
 const QUESTION_START =
-  /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do|did|is|are|was|were|can|could|should|would|will)\b/i;
+  /^(什么|为什么|为何|怎么|怎样|如何|是否|是不是|有没有|哪|谁|多少|几)|^(what|why|how|which|who|whom|whose|when|where|does|do (?:i|you|we|they)|did|is|are|was|were|can|could|should|would|will)\b/i;
 const ANSWER_REQUEST = /^(问|告诉我|解释|说明|讲讲|介绍)|^(tell me|explain|describe)\b/i;
 
 // Chinese questions can put the interrogative after the subject. Look for a
@@ -70,6 +70,91 @@ export function isQuestion(text: string): boolean {
   if (/[?？]$/.test(request) || QUESTION_START.test(request)) return true;
   const unquoted = request.replace(/“[^”]*”|‘[^’]*’|"[^"]*"|「[^」]*」/g, '…');
   return FACT_QUESTION.test(unquoted) || ANSWER_FORMAT.test(unquoted);
+}
+
+// “标题能短一点吗？”, “Could slide 2 have a chart?”: a wish, however politely it is put.
+const WISH =
+  /(?:能不能|可不可以|能否|可否|要不要|能|可以)[^？?。]{0,30}(?:一点|一些|更|改|换|加|删|调|移|放|缩|拆|合并|精简|翻译|统一|突出|重做|美化|优化|撤|恢复|还原)|^(?:can|could)\b[^?]*\b(?:be|get|have|use|become)\b/i;
+// “检查一下有没有错别字”, “Review this deck”: what is found is to be told, and changed on request.
+const CHECK =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:(?:检查|核对|审阅|审核|评估|评价|点评|分析|总结|概括|列出|指出)|(?:看看|看一?下|看一看|找找?|找出)[^。！!]*(?:有没有|有无|是否|是不是|对不对|哪|什么|怎么样|几|吗))|^\s*(?:please\s+)?(?:check|review|assess|evaluate|critique|analy[sz]e|proofread|summari[sz]e|point out|list|look (?:over|through))\b/i;
+const CHANGE =
+  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
+const NOT_YET =
+  /(?:先)?(?:不要|不用|不必|别(?!字))(?:先)?[^，。]{0,3}[改动]|(?:don['’]t|do not|without) chang\w+/gi;
+/** A question about what there is, which changes nothing: not a wish that is put as one. */
+export function asksOnly(text: string): boolean {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (WISH.test(said)) return false;
+  return isQuestion(text) || (CHECK.test(said) && !CHANGE.test(said.replace(NOT_YET, '')));
+}
+
+// An answer to “Change it like this?”, without its spaces, signs and courtesies.
+const COURTESY =
+  /谢谢你?|多谢|麻烦你?|请|\b(?:please|thanks?(?: you)?|then|just|and)\b|[\s,，、。.!！~～]|[吧啊哦呀啦嘛]/gi;
+const AGREES = new RegExp(
+  `^(?:${[
+    '[是对好行]的?|嗯|要|可以的?|没问题|同意|确[定认]|继续|这样',
+    '(?:就|都|全部|要|按|照|这个|这样|你说的|那)*(?:改|做|来|应用|执行|采用)(?:了|它们?|这些|全部|改动)*',
+    'yes|yep|yeah|sure|okay|ok|fine|great|good|perfect|goahead|goon|continue|do(?:it|that|them|so)',
+    'apply(?:it|that|them|these|all|everything|the|changes)*|make(?:the|these|those)changes|changeit',
+    "(?:looks?|sounds?|that[’']?s)(?:good|great|fine|right|okay|ok)",
+  ].join('|')})+$`,
+  'i',
+);
+const DECLINES = new RegExp(
+  `^(?:${[
+    '先?[不别](?:用|要|行|必|需要|改|动|应用|同意)*了?|算了|取消|放弃|(?:保持|维持|还是)原样',
+    'nope|nah|notnow|nevermind|no|forgetit|(?:cancel|skip|discard)(?:it|that|them|all|the|changes)*',
+    "don[’']?t(?:do|apply|change)?(?:it|that|them|anything)?",
+    '(?:leave|keep)(?:it|that|them)(?:asitis|astheyare|alone)?',
+  ].join('|')})+$`,
+  'i',
+);
+/** Whether words only agree to what was proposed, or only turn it down. Both say nothing else. */
+export function agreement(text: string): 'yes' | 'no' | undefined {
+  if (text.length > 40) return undefined;
+  const said = text.replace(COURTESY, '');
+  return AGREES.test(said) ? 'yes' : DECLINES.test(said) ? 'no' : undefined;
+}
+
+const CLOSING =
+  /谢谢|多谢|感谢|辛苦|就这些|没有?别的|没了|太[好棒]了|完美|\bthank|\bthat(?:[’']s| is) (?:all|it)\b|\bperfect\b|\bwell done\b/i;
+const TALK =
+  /谢谢[你您]?们?|多谢|感谢|辛苦了?|就这些了?|没有?(?:别的|其他的?)?了?|太[好棒]了|完美|很好|不错|好的?|可以了?|今天|先|这样|\b(?:thank you|thanks?|that[’']s|that is|all|it|perfect|great|good|nice|wonderful|well done|good job|ok(?:ay)?|for (?:now|today)|so much|a lot|very much|and)\b|[\s,，、。.!！~～]|[了吧啊哦呀啦嘛]/gi;
+/** Whether words only thank or say that it is done. A plain “OK” may agree to something. */
+export const asksNothing = (text: string): boolean =>
+  text.length <= 60 && CLOSING.test(text) && !text.replace(TALK, '');
+const PICTURE_ZH =
+  /(?:加上?|插入|配上?|贴上?|添加?|放上|放一[张个]|换上)[^，。]{0,12}(?:logo|图片|照片|配图|插图|图标|徽标)/i;
+const PICTURE_EN =
+  /\b(?:put|add|insert|place|include)\b(?:(?!\bslides?\b)[^.]){0,30}\b(?:logo|picture|photo|image|icon|illustration)s?\b/i;
+/** Whether a request wants a picture put on a slide. */
+export const asksForPicture = (text: string): boolean =>
+  PICTURE_ZH.test(text) || PICTURE_EN.test(text);
+/** Whether a request says that things stand beside or below each other. */
+export const asksForDirection = (text: string): boolean =>
+  /横|竖|纵|并[排列]|左右|上下|[一同][行列]|\b(?:side by side|beside|next to|rows?|columns?|horizontal\w*|vertical\w*|below|stack\w*)\b/i.test(
+    text,
+  );
+
+// “做一份季度汇报”, “A deck about our cafés”, but not “Make this deck shorter”.
+const OWN_DECK = new RegExp(
+  [
+    '(?:做|写|生成|制作|创建|准备|来|出|弄|整理|改|变|转)(?:出|成)?\\s*(?:一|1)?\\s*(?:份|个|套)(?!稿|PPT|演示|幻灯片)[^，。]{0,20}(?:PPT|演示|幻灯片|版本|版|汇报|报告|讲稿|deck)',
+    '(?:做|写|生成|制作|创建)(?!成|得)[^，。这那]{0,20}(?:PPT|演示稿|演示文稿|幻灯片)',
+    '\\b(?:make|create|write|build|generate|prepare|draft)\\b(?:(?!\\b(?:this|the|that|my|our|your|these|it)\\b).){0,40}\\b(?:deck|presentation|version)\\b',
+    '\\b(?:turn|make|convert|change)\\b.{0,30}\\binto\\s+an?\\b.{0,30}\\b(?:deck|presentation|version)\\b',
+    '^\\s*(?:an?|another|(?:a )?new)\\b.{0,30}\\b(?:deck|presentation)\\b',
+    // A few slides may be meant for this one; “10-slide” and ten slides are a deck.
+    '(?:做|写|生成|制作|创建)(?:一份)?\\s*(?:[7-9]|[1-9]\\d)\\s*页',
+    '\\b(?:make|create|write|build|generate|prepare|draft)\\b.{0,20}\\b(?:\\d{1,2}-slide|(?:[7-9]|[1-9]\\d) slides)\\b',
+  ].join('|'),
+  'i',
+);
+/** Whether a request is for a presentation of its own, not for changes to the one that is open. */
+export function asksForDeck(text: string): boolean {
+  return OWN_DECK.test(text);
 }
 
 export interface TaskChoice {
@@ -99,14 +184,78 @@ const MAKE_TABLE =
 const ANALYZE = /分析|趋势|异常|洞察|analy|trend|insight|anomal/i;
 const CALCULATE = /计算|求和|合计|平均|占比|calculate|\bsum\b|total|average|percent/i;
 
+/** The language a request wants something translated into; none when it isn't about that. */
+export const translationInto = (text: string, source: string): string | undefined =>
+  TRANSLATE.test(text) ? targetLanguage(text, source) : undefined;
+
+/** Whether a request may bring in another language, by its name or by asking to translate. */
+export const namesLanguage = (text: string): boolean =>
+  TRANSLATE.test(text) || LANGUAGE_NAMES.some(([, name]) => text.search(name) >= 0);
+const LOOKS =
+  /颜色|[红橙黄绿青蓝紫黑白灰]色|[红橙黄绿青蓝紫黑白灰][底字框]|变色|字号|字体|磅|加粗|斜体|对齐|居中|左对|右对|间距|排齐|大一?[点些]|小一?[点些]|再大|再小|放大|缩小|边框|填充|背景|底色|\b(?:colou?rs?|fonts?|size|\d+ ?pt|bold|italic|align\w*|cent(?:er|re)d?|spac(?:e|ing)|bigger|larger|smaller|backgrounds?|fill|outline|borders?|red|orange|yellow|green|blue|purple|black|white|gr[ae]y)\b/i;
+const WORDS =
+  /写|文案|措辞|语气|内容|结论|精简|缩短|简短|短一|长一|删|去掉|加上|加一|补充|总结|概括|改成[“"「]|替换|改名|叫|译|清楚|重点|重做|重新|优化|改进|好看|美|图表|表格|流程|\b(?:writ\w+|rewrit\w+|word\w*|short\w*|tight\w*|long\w*|translat\w*|content|summar\w*|conclusion|say\w*|delete|remove|add|replace|rename|call|clear\w*|point|improve|better|redesign|chart|table|process|into)\b/i;
+/** Whether a request is about looks and nothing else: the words are to stay as they are. */
+export const asksForLooks = (text: string): boolean => LOOKS.test(text) && !WORDS.test(text);
+// What is to go stands after the verb, or before it: 删掉第 3 页, 把第 3 页删掉. Its last word says
+// what it is: 第 3 页的图片 is a picture. In English that is the first one: the title on slide 3.
+const DROP_ZH =
+  /删除?掉?|去掉|去除|移除|拿掉|撤掉|砍掉|不要|不需要|清除|清理掉?|剔除|替换掉?|代替|换掉/;
+const DROP_EN =
+  /\b(?:delete|remove|drop|discard|get rid of|leave out|cut(?: out)?|take out|replace)\b\s*(.*)|\btake\s+(.+?)\s+(?:out|away)\b/i;
+const SLIDE_EN = new RegExp(
+  '^(?:(?:the|this|that|these|those|all|any|both|my|our|every|last|first|second|third|next|' +
+    'previous|empty|blank|extra|duplicated?|redundant|unnecessary|old|new|other|two|three|four|' +
+    "five|\\d+|of)\\s+)*(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|numbers?|notes?|footers?|" +
+    'headers?|backgrounds?|texts?|layouts?)\\b)',
+  'i',
+);
+/** Whether a request wants slides gone, and not only something that is on one. */
+export function asksToDropSlides(text: string): boolean {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  return said.split(/[，。；！？,;.!?\n]+/).some((clause) => {
+    const zh = DROP_ZH.exec(clause);
+    if (zh) {
+      const after = clause.slice(zh.index + zh[0].length).replace(/[\s吧了掉呀啊]+$/, '');
+      const before = clause
+        .slice(0, zh.index)
+        .replace(/(?:都|全部?|也|再|给|请|直接|先|一起|\s)+$/, '');
+      const what = (after || before).replace(/^\s*(?:请|帮我|把|将|\s)+/, '');
+      return /^$|(?:页面?|幻灯片|PPT)$|(?:它们?|这个|那个|这些|那些|重复|多余|没用|其[余他它]|别的|剩下)的?$/i.test(
+        what,
+      );
+    }
+    const en = DROP_EN.exec(clause);
+    if (!en) return false;
+    const what = (en[1] ?? en[2]).trim();
+    return (
+      SLIDE_EN.test(what) ||
+      /^(?:it|them|this|that|these|those|(?:the )?(?:duplicates?|rest|others?)|(?:everything|all)(?: (?:after|before|else|but|except)\b.*)?)?$/i.test(
+        what,
+      )
+    );
+  });
+}
+/** Words for a new slide, and not for something that goes onto one. */
+const NEW_SLIDES =
+  /(?:加|增|添|插入?|补充?|再来)[上入个加]?\s*(?:一个|[一二两三四五六七八九十几\d]+\s*)?(?:页(?![码脚眉面边])|张\s*(?:幻灯片|PPT)|幻灯片|封面|目录|议程)|\b(?:add|insert|create|append)\s+(?:me\s+)?(?:an?|one|another|two|three|four|five|some|\d)\b(?:\s+(?!(?:to|on|of|in|into|from|at|the|this|each|every|for)\b)[\w-]+){0,4}\s+slides?\b(?!\s*\d)|\b(?:add|insert)\s+an?\s+(?:agenda|cover|title page|table of contents)\b/i;
+/** Words that ask for something to be done to slides that are there. */
+const ALSO =
+  /并(?!列)|同时|顺便|另外|其[他它余]|然后|统一|[挪拆]|移[到动至]|合并|精简|缩短|翻译|改[成为一]|调整|替换|代替|换[成掉]|\b(?:and|also|then|but)\s+(?:\w+\s+){0,2}(?:add|align|bold|center|change|check|color|combine|correct|cut|delete|enlarge|expand|fix|give|highlight|improve|insert|keep|leave|let|make|merge|move|number|polish|put|redesign|remove|rename|reorder|replace|rewrite|say|set|shorten|show|simplify|split|swap|tell|translate|turn|update|use|write)\b|\b(?:replace|merge|combine|instead)\b/i;
+/** Whether a request is only about slides that are to come, or that are to go. */
+export function slidesAlone(text: string): 'new' | 'gone' | undefined {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (ALSO.test(said)) return undefined;
+  if (asksToDropSlides(said)) return /其余|剩|\brest\b/i.test(said) ? undefined : 'gone';
+  return NEW_SLIDES.test(said) && !/[把将删]|去掉/.test(said) ? 'new' : undefined;
+}
+/** Whether a request speaks of titles. */
+export const asksForTitle = (text: string): boolean =>
+  /标题|题目|\b(?:titles?|headings?|headlines?)\b/i.test(text);
+
 /** The task a request runs. Rules apply in order; the first match wins. */
-export function chooseTask(
-  host: 'word' | 'excel' | 'powerpoint',
-  text: string,
-  context: ReadContext,
-): TaskChoice {
+export function chooseTask(host: 'word' | 'excel', text: string, context: ReadContext): TaskChoice {
   const request = text.trim();
-  if (host === 'powerpoint') return choosePowerPointTask(request, context);
   if (host === 'word') {
     if (context.files) return { taskId: 'report', reason: 'files' };
     if (TRANSLATE.test(request))
@@ -130,99 +279,13 @@ export function chooseTask(
   return { taskId: 'ask', reason: 'default' };
 }
 
-// PowerPoint. Outline nouns come first: the outline action is called 演示大纲, which also
-// names a presentation.
-const OUTLINE = /大纲|提纲|\boutline/i;
-// A new deck: a verb that makes something, then a measure or the noun at once (做一份…汇报,
-// 生成 8 页幻灯片, 做个 PPT), so "这页幻灯片做得更紧凑" stays an edit. In English, an article
-// or a number between the verb and the noun ("make a deck", not "make the slides shorter").
-const DECK_NOUN = '(?:PPT|演示|幻灯片|汇报|课件)';
-const DECK_ZH = new RegExp(
-  `(?:做|生成|制作|创建|新建|准备)\\s*(?:(?:一份|一套|一个|一版|个|份|套|[0-9一二两三四五六七八九十]+\\s*页)[\\s\\S]{0,20}?${DECK_NOUN}|${DECK_NOUN})`,
-  'i',
-);
-const DECK_EN =
-  /\b(?:make|create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:a|an|one|another|\d+|\d+-(?:slide|page)|[a-z]+-(?:slide|page))\b[\s\S]{0,40}?\b(?:deck|presentation|slides|slideshow|ppt)\b|\b(?:create|build|generate|draft|prepare)\s+(?:(?:me|us)\s+)?(?:slides|a deck|a presentation)\s+(?:about|for|on|from)\b/i;
-const CHART =
-  /图表|柱形图|柱状图|条形图|折线图|饼图|圆环图|可视化|(?:画|绘|做|生)(?:制|成|出)?(?:一?[个张幅])?图(?![片标像形案层])|\bchart|\bgraph|\bplot|\bvisuali[sz]/i;
-// A table slide comes from the same card: a verb that makes one, so a change to a table that is
-// already there ("把表格的字放大") stays an edit.
-const TABLE_SLIDE =
-  /(?:做|生成|制作|创建|新建|整理|列|转|变)(?:成[^\s，。,、]{0,8}|(?:为|出)?(?:一?[个张份][^\s，。,、]{0,8})?)表格|\b(?:make|create|build|draw)\s+(?:me\s+)?an?\s+(?:[\w-]+\s+){0,3}table\b|\b(?:in|into|as)\s+an?\s+(?:[\w-]+\s+){0,2}table\b/i;
-const AGENDA = /议程|\bagenda/i;
-const ORGANIZE = /整理成要点|归纳|要点|bullet points|\borgani[sz]e/i;
-const REWRITE_TEXT = /改写|润色|文案|\brewrite|\bpolish/i;
-const SLIDE_WORDS = /页|幻灯片|\bslides?\b|\bdeck\b/i;
-
-// A slide made again: the slide itself is what is done again. 重做图表 stays a chart, 重做这页的
-// 标题 and 重做页脚 a change, and 重做一份 PPT a new deck, each by what follows the verb.
+// PowerPoint's tools: what a request to redesign slides says about which slides and how many.
 const AGAIN = '(?:重做|重新(?:做|设计|排版|布局|制作|生成)|重排)';
 const NUMBER_ZH = '(?:\\d{1,3}|[一二两三四五六七八九十]{1,3})';
 const NUMBERS_ZH = `第\\s*(${NUMBER_ZH}(?:\\s*[页张]?\\s*(?:[、，,和与及]|到|至|[-–—~～])\\s*第?\\s*${NUMBER_ZH})*)\\s*[页张]`;
-// After a slide: a part of it, their order, or the deck they are counted for.
-const NOT_PART_ZH =
-  '(?!面?(?:的|顺序|次序|标题|背景|配色|颜色|字体|动画|切换|备注|大小|尺寸|比例|图|表|照片|海报|卡片)|[脚眉码数]|\\s*(?:PPT|演示|幻灯片|汇报|课件))';
-const SLIDE_ZH = `(?:页面?|张(?:幻灯片|PPT)?|幻灯片)${NOT_PART_ZH}`;
 // Words that may stand between a slide and the verb: 把这页[帮我]重新排版, not 这页[标题]重新设计.
 const BETWEEN = '(?:的?内容|整体|全部|都|再|请|帮我|给我|也|直接|想|要|可以|能不能|[，,\\s])*';
-const REDESIGN_ZH = new RegExp(
-  [
-    `${AGAIN}(?:一下|一遍)?\\s*(?:[这那该此]个?|选中的?|所选的?|当前的?)?\\s*(?:${NUMBERS_ZH}${NOT_PART_ZH}|(?:[\\d一二两三四五六七八九十几]+\\s*)?${SLIDE_ZH})`,
-    `(?:页面?|幻灯片)${BETWEEN}${AGAIN}(?!\\S{0,3}(?:图|表|标题))`,
-    `^\\s*(?:请|帮我)?\\s*${AGAIN}(?:一下|一遍)?\\s*[。！!]?\\s*$`,
-  ].join('|'),
-  'i',
-);
-const THIS_EN = '(?:(?:this|these|that|those|the|my|our|selected|current|crowded)\\s+){0,3}';
 const AGAIN_EN = '(?:redesign|rebuild|redo|remake|rework|regenerate)';
-const REDESIGN_EN = new RegExp(
-  [
-    // Not all of them: that is the whole deck.
-    `\\b${AGAIN_EN}\\s+${THIS_EN}(?:(?!all\\b|every\\b|each\\b)\\w+\\s+)?(?:slides?|pages?)\\b(?!['’]s|\\s+(?:titles?|charts?|tables?|text|headings?|background|colou?rs?|fonts?|notes|order|numbers?|headers?|footers?)\\b)`,
-    // This, and nothing that says it is a paragraph, a list or the deck.
-    `\\b${AGAIN_EN}\\s+(?:this|it|these|those|them)(?:\\s+ones?)?(?=\\s*(?:$|[.,;:!?()–—-])|\\s+(?:as|with|without|into|in|on|onto|using|so|to|for|and|but|please|again|from|keeping|like|better|now)\\b)(?!\\s+(?:as|into|to)\\s+(?:\\w+\\s+){0,3}(?:charts?|graphs?|tables?)\\b)`,
-  ].join('|'),
-  'i',
-);
-// Split over several slides, a new layout, cards or a dashboard. A new deck may ask for these too,
-// so they come after its rule.
-const SPLIT = new RegExp(
-  `(?:^|[^部])[拆分](?:成|为|到|开成)?\\s*(?:${NUMBER_ZH}|几|多)\\s*[页张](?!图)|\\b(?:split|break|divide)\\b[^.,;]{0,40}?\\b(?:into|across|over)\\s+(?:two|three|four|five|several|\\d+)\\b(?!\\s+(?:columns?|bullets?|points?|parts?|lines?|rows?|boxes)\\b)`,
-  'i',
-);
-const NEW_LAYOUT =
-  /(?:换成?(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套])?|(?:用|试试?|试一?下)(?:一?[个种套])?(?:新的?|别的|其他|其它|不同的|另外?一?[个种套]))(?:版式|布局|排版|版面)|(?:^|\b(?:use|try|give|with|need|want)\b[^.,;]{0,30}?\b)(?:an?\s+)?(?:new|different|another)\s+layouts?\b/i;
-const DASHBOARD =
-  /(?:做成|改成|变成|换成|转成|改为|变为|做一?[个张])[^，。,；;]{0,8}(?:看板|仪表[盘板]|dashboard)|\b(?:make|build|create|turn|convert)\b[^.,;]{0,40}?\ban?\s+(?:[\w-]+\s+){0,2}dashboard\b/i;
-// Not a page about cards, nor a card of another kind.
-const CARDS =
-  /(?:加(?!\s*\S{0,3}\s*页)|做|用|换成|改成|改为|变成)[^，。,；;]{0,6}卡片(?!的|[上里内间]|标题|文字|颜色|大小)|放(?:到|进|在|入)[^，。,；;]{0,4}卡片|\b(?:add|use|with|into)\b(?:(?!\b(?:about|slides?|business|credit|debit|gift|greeting|membership|thank[- ]you)\b)[^.,;]){0,24}?\bcards?\b/i;
-const CROWDED =
-  /(?:页|幻灯片|内容|版面|排版)[^，。,；;]{0,4}(?:太|过于|有点|比较|这么|那么)(?:拥挤|挤|密集|密|满|乱)|\bless\s+(?:crowded|dense|busy|cluttered)\b|\bslides?\s+(?:is|are|looks?|feels?)\s+(?:too|very|so|a bit)\s+(?:crowded|dense|busy|cluttered|full|messy)\b/i;
-
-const NEW_FORM = [SPLIT, NEW_LAYOUT, CARDS, DASHBOARD];
-const ADVICE = /^(?:怎么|怎样|如何|为什么|为何)|^(?:how|why|should|what|which)\b/i;
-
-function choosePowerPointTask(request: string, context: ReadContext): TaskChoice {
-  const redesign = { taskId: 'redesign', reason: 'redesign' };
-  if (OUTLINE.test(request)) return { taskId: 'outline', reason: 'outline' };
-  // Before the deck: 重做幻灯片 holds 做幻灯片. A question about how to do it wants advice.
-  const wantsAdvice = ADVICE.test(request);
-  if (!wantsAdvice && (REDESIGN_ZH.test(request) || REDESIGN_EN.test(request))) return redesign;
-  if (DECK_ZH.test(request) || DECK_EN.test(request)) return { taskId: 'deck', reason: 'deck' };
-  if (!wantsAdvice && NEW_FORM.some((pattern) => pattern.test(request))) return redesign;
-  if (CHART.test(request) || TABLE_SLIDE.test(request)) return { taskId: 'chart', reason: 'chart' };
-  if (AGENDA.test(request)) return { taskId: 'outline', reason: 'outline' };
-  if (ORGANIZE.test(request)) return { taskId: 'organize', reason: 'organize' };
-  if (REWRITE_TEXT.test(request) && !SLIDE_WORDS.test(request))
-    return { taskId: 'rewrite', reason: 'rewrite' };
-  if (CROWDED.test(request) && !isQuestion(request)) return redesign;
-  if (context.files) return { taskId: 'deck', reason: 'files' };
-  // A question takes only what would otherwise change the selected slides: every job word
-  // above wins, so "能帮我做一份 PPT 吗？" still plans a deck.
-  if (isQuestion(request)) return { taskId: 'ask', reason: 'question' };
-  return { taskId: 'slides', reason: 'default' };
-}
 
 const DEFAULT_SLIDES = 8;
 const MIN_SLIDES = 2;
@@ -337,10 +400,10 @@ const NAMED_SLIDES = [
 ];
 const NUMBER_OR_RANGE = new RegExp(`${NUMBER_ZH}|到|至|to|through|[-–—~～]`, 'gi');
 
-/** The slides a redesign names, in order; none when it is about the selected ones. */
-export function slidesToRedesign(text: string): number[] {
+/** The numbers that patterns find in a text, their first group being a list such as 2、4 到 6. */
+function numbersFound(text: string, patterns: RegExp[]): number[] {
   const slides = new Set<number>();
-  for (const pattern of NAMED_SLIDES)
+  for (const pattern of patterns)
     for (const [, numbers] of text.matchAll(pattern)) {
       let from: number | undefined;
       let range = false;
@@ -357,6 +420,130 @@ export function slidesToRedesign(text: string): number[] {
       }
     }
   return [...slides].filter((number) => number > 0).sort((a, b) => a - b);
+}
+/** The slides a redesign names, in order; none when it is about the selected ones. */
+export const slidesToRedesign = (text: string): number[] => numbersFound(text, NAMED_SLIDES);
+
+const ORDINALS = 'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'.split('|');
+const FROM_END = new RegExp(`倒数第\\s*(${NUMBER_ZH})\\s*[页张]`, 'g');
+const ORDINAL_SLIDE = new RegExp(`\\b(${ORDINALS.join('|')}) (?:slide|page)\\b`, 'gi');
+/** The slides of a deck that a text names, wherever it does: 第 2、3 页, 最后一页, slides 4-6. */
+export function slidesNamed(text: string, count: number): number[] {
+  const back = numbersFound(text, [FROM_END]).map((number) => count + 1 - number);
+  const said = text.replace(FROM_END, '');
+  const found = new Set([
+    ...back,
+    ...numbersFound(said, [
+      new RegExp(NUMBERS_ZH, 'gi'),
+      new RegExp(`\\b(?:slides?|pages?)\\s+${NUMBERS_EN}`, 'gi'),
+    ]),
+    ...[...said.matchAll(ORDINAL_SLIDE)].map(([, one]) => ORDINALS.indexOf(one.toLowerCase()) + 1),
+    ...(/最后(?:一|1)\s*[页张]|末页|\blast (?:slide|page)\b/i.test(said) ? [count] : []),
+  ]);
+  return [...found].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
+}
+// “季度数据”那页, 季度数据那一页, the revenue slide, the slide about costs.
+const TITLED = [
+  /[“"「《]([^”"」》]{2,40})[”"」》]\s*[那这的]?\s*一?\s*(?:[页张]|slide|page)/gi,
+  /([\u3400-\u9fff\w]{2,16}?)[那这]一?[页张]/g,
+  /\bthe ([\w’'& -]{3,40}?) (?:slide|page)\b/gi,
+  /\b(?:slide|page) (?:about|on|called|titled|named) (?:the )?([\w’'& -]{3,40}?)(?=$|[,.;]| (?:first|last|to|at|after|before|into|more|is|needs|should|and)\b)/gi,
+];
+/** Words before “slide” that say which one in another way. */
+const NO_TITLE =
+  /^(?:last|first|second|third|fourth|fifth|new|old|next|previous|whole|entire|same|other|current|selected|title|cover|final|empty|blank|full|only|one|two|three)$/i;
+/** The slides that a text names by their title, or a part of it that only one of them has. */
+export function slidesTitled(text: string, titles: string[]): number[] {
+  const plain = (value: string) =>
+    value
+      .toLowerCase()
+      .replace(/[\s“”"「」《》]+/g, ' ')
+      .trim();
+  const wordsOf = (value: string) =>
+    (plain(value).match(/[a-z0-9à-öø-ÿ’']+/g) ?? []).map((word) => word.replace(/s$/, ''));
+  const found = new Set<number>();
+  TITLED.forEach((pattern, i) => {
+    for (const [, given] of text.matchAll(pattern)) {
+      const name = plain(given);
+      if (i && NO_TITLE.test(name)) continue;
+      const words = wordsOf(name);
+      const chinese = /[\u3400-\u9fff]/.test(name);
+      const same = titles.flatMap((title, at) => {
+        const own = plain(title);
+        if (own.length < 2) return [];
+        // 把季度数据那页: what comes before the title belongs to the sentence.
+        const fits = chinese
+          ? own.includes(name) || (/[\u3400-\u9fff]/.test(own) && name.endsWith(own))
+          : words.length > 0 && words.every((word) => wordsOf(title).includes(word));
+        return fits ? [at + 1] : [];
+      });
+      const exact = same.filter((at) => plain(titles[at - 1]) === name);
+      if (exact.length === 1) found.add(exact[0]);
+      else if (same.length === 1) found.add(same[0]);
+    }
+  });
+  return [...found].sort((a, b) => a - b);
+}
+const CUT_DOWN = new RegExp(
+  `(?:减少?[到至成]|[压缩浓](?:缩|减|短)?[到至成为]|精简[到至成为]|删[到至]|只保?留|(控制[在到]|不超过|不多于|最多))\\s*(${NUMBER_ZH})\\s*[页张](以内|之内|以下)?` +
+    `|(?:\\b(?:cut|reduce|shorten|trim|condense|shrink|bring|get)\\b[^.]{0,40}?\\bto|\\b(no more than|at most|up to))\\s+(?:just\\s+|only\\s+)?(\\d{1,2}|${ENGLISH_NUMBERS.join('|')})\\s+(?:slides?|pages?)\\b`,
+  'i',
+);
+/** How many slides the deck is to be cut down to: so many, or at most that. */
+export function slidesWanted(text: string): { most: number; least?: number } | undefined {
+  const found = CUT_DOWN.exec(text);
+  if (!found || /第\s*[\d一二两三四五六七八九十]|\b(?:slides?|pages?)\s+\d/i.test(text))
+    return undefined;
+  const [, limit, zh, within, atMost, en] = found;
+  const most = numberFrom(zh ?? en);
+  return limit || within || atMost ? { most } : { most, least: most };
+}
+const UNDO_ALL =
+  /^(?:请|帮我)*(?:(?:全部|都)撤[销消回]|撤[销消回](?:全部|所有)(?:的)?(?:改动|修改)?)$|^undo (?:everything|all(?: of (?:it|that|them))?|all (?:the )?changes)$/i;
+const UNDO_SOME = new RegExp(
+  `^(?:请|帮我)*撤[销消回](?:前|最近|最后)?\\s*(${NUMBER_ZH})\\s*次的?(?:改动|修改|要求|操作)?$` +
+    `|^undo (?:the )?last (${ENGLISH_NUMBERS.join('|')}|\\d) (?:changes|requests|steps|edits)$`,
+  'i',
+);
+const UNDO =
+  /^(?:请|帮我|还是|先|那)*(?:撤[销消回]|改回[去来]|还原|恢复原样|退回去)(?:刚[才刚]|上一?次|这次|最后一次)?的?(?:改动|修改|操作)?$|^(?:please )?(?:undo|revert)(?: (?:that|it|this|(?:the|my|your) last (?:change|one|edit|request)))?$|^put it back$/i;
+/** How many requests to take back, when that is all that is asked for. */
+export function undoAsked(text: string): number | undefined {
+  const said = text
+    .trim()
+    .replace(/[\s。.!！]+$/, '')
+    .replace(/[吧了]$/, '');
+  if (UNDO.test(said)) return 1;
+  if (UNDO_ALL.test(said)) return Infinity;
+  const some = UNDO_SOME.exec(said);
+  return some ? numberFrom(some[1] ?? some[2]) : undefined;
+}
+/** Whether a request speaks of the numbers of slides, and not of those of steps or points. */
+export const speaksOfNumbers = (text: string): boolean =>
+  /页码|页号|第几页|[每各][一]?[页张][^，。]{0,4}(?:编号|标号|编上号)|\b(?:page|slide)\s*numbers?\b|\bnumber\s+(?:(?:all|the|every|each|these|my|of)\s+)*(?:slides?|pages?)\b/i.test(
+    text,
+  );
+/** Whether a request to take something back means more than the last change. */
+export const undoesMore = (text: string): boolean =>
+  /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(
+    text,
+  );
+/** Whether a request wants two things to change places. */
+export const asksToSwap = (text: string): boolean =>
+  /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);
+
+const BESIDE_ZH =
+  /^\s*(?:请|帮我)?\s*[把将]?\s*(.{1,30}?)\s*(?:移动?|挪|放|调|搬)\s*[到在至]\s*(.{1,30}?)\s*的?\s*(前|后|之前|之后)[面边]?[去来]?[\s。.!！]*$/;
+const BESIDE_EN =
+  /\b(?:move|put|place|bring)\s+(.{2,60}?)\s+(?:right |directly |immediately |just )?(before|after|behind|in front of)\s+(.{2,60}?)[\s.!]*$/i;
+/** What a request moves, and before or after what, as they are named there. */
+export function movesBeside(
+  text: string,
+): { what: string; to: string; before: boolean } | undefined {
+  const zh = BESIDE_ZH.exec(text);
+  if (zh) return { what: zh[1], to: zh[2], before: zh[3].endsWith('前') };
+  const en = BESIDE_EN.exec(text);
+  return en ? { what: en[1], to: en[3], before: /before|front/i.test(en[2]) } : undefined;
 }
 
 const COUNT_WORDS_EN = `(a\\s+single|${ENGLISH_NUMBERS.slice(1, 11).join('|')}|\\d{1,2})`;

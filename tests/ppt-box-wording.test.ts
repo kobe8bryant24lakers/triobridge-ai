@@ -6,6 +6,8 @@ import { setUiLanguage } from '../src/i18n';
 import { uiMessage } from '../src/i18n-errors';
 import { officeUiMessages } from '../src/office/ui-messages';
 import type { PresentationAccess, PresentationSnapshot } from '../src/presentation/types';
+import { deckOf, title } from './helpers/deck';
+import { fakeDeck } from './helpers/deck-access';
 
 const source = (path: string) => readFileSync(join(__dirname, '..', path), 'utf8');
 
@@ -46,6 +48,20 @@ const SEND = [
     en: 'The selected text is too long. Select a shorter passage and send again.',
   },
 ];
+// Whatever a connection can do reaches the box. Copies of slides and speaker notes once didn't.
+it('leaves out nothing that a connection to PowerPoint can do', () => {
+  const access = fakeDeck(deckOf([[title('One')]]), []);
+  const boxed = boxPresentation(access) as unknown as Record<string, unknown>;
+  const able = Object.entries(access).filter(([, value]) => typeof value === 'function');
+  expect(able.map(([name]) => name)).toEqual(
+    expect.arrayContaining(['copy', 'notes', 'remove', 'write', 'erase']),
+  );
+  for (const [name] of able) expect(typeof boxed[name], name).toBe('function');
+  expect(boxed.capabilities).toBe(access.capabilities);
+  // What it can't do isn't there either.
+  expect(boxPresentation({ ...access, copy: undefined }).copy).toBeUndefined();
+});
+
 const NOT_INSERTED = {
   to: '演示稿或插入位置已变化，尚未插入。请检查页面后再试。',
   en: 'The presentation or the insertion point changed. Nothing was inserted. Check the slides and try again.',

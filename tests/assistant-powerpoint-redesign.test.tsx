@@ -13,6 +13,7 @@ import type {
   PresentationSnapshot,
   SlideDetails,
 } from '../src/presentation/types';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -51,6 +52,11 @@ function say(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   fireEvent.keyDown(box(), { key: 'Enter' });
 }
+/** A new request with 重做选中的页, chosen in "+". */
+function redesign(text = '') {
+  pickTool('重做选中的页');
+  say(text);
+}
 async function sentMessages() {
   const log = await screen.findByRole('log', { name: '对话记录' });
   return Array.from(log.querySelectorAll<HTMLElement>('.assistant-message'));
@@ -60,10 +66,6 @@ const card = async () => {
   await screen.findByRole('figure', { name: /^第 \d 页预览$/ });
   return screen.getAllByRole('region', { name: '重做的页' })[0];
 };
-async function pin(user: ReturnType<typeof userEvent.setup>, label: string) {
-  await user.click(screen.getByRole('button', { name: /^操作：/ }));
-  await user.click(screen.getByRole('menuitemradio', { name: label }));
-}
 const request = (messages: ChatMessage[]) =>
   JSON.parse(String(messages.filter((message) => message.role === 'user').slice(-1)[0].content));
 const slides = (...titles: string[]) =>
@@ -86,7 +88,7 @@ describe('slides made again from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(slides('响应时间缩短到 8 小时'));
     const { read, insert, apply, onWrite } = renderPpt();
-    say('重做这一页，用卡片');
+    redesign('重做这一页，用卡片');
     const shown = await card();
     expect(read).toHaveBeenCalledTimes(1);
     expect(read).toHaveBeenCalledWith('selected');
@@ -108,7 +110,7 @@ describe('slides made again from the PowerPoint box', () => {
     expect(onWrite).toHaveBeenCalledWith(expect.stringContaining('第 1 页后插入 1 页'));
     expect(await within(shown).findByText('已在原第 1 页后插入 1 页')).toBeInTheDocument();
     // The write the card was for: the next Send is a new request.
-    expect(await screen.findByRole('button', { name: '操作：自动' })).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('修改上面的结果')).toBeNull());
     // The slide has the original's colours, and no page number of its own.
     const files = unzipSync(Uint8Array.from(atob(insert.mock.calls[0][0]), (c) => c.charCodeAt(0)));
     const xml = strFromU8(files['ppt/slides/slide1.xml']);
@@ -117,12 +119,12 @@ describe('slides made again from the PowerPoint box', () => {
   });
 
   it('needs no words: the action alone will do', async () => {
-    const user = userEvent.setup();
     reply.mockResolvedValueOnce(slides('一'));
     renderPpt();
-    await user.click(screen.getByRole('button', { name: '重做选中的页' }));
-    expect(screen.getByRole('button', { name: '操作：重做选中的页' })).toBeInTheDocument();
-    expect(box()).toHaveFocus();
+    pickTool('重做选中的页');
+    // The chosen tool stands above the words until it is sent or let go.
+    expect(screen.getByRole('button', { name: '不用「重做选中的页」' })).toBeInTheDocument();
+    await waitFor(() => expect(box()).toHaveFocus());
     expect(box()).toHaveAttribute('placeholder', '例如：做成数据看板，或拆成两页');
     say('');
     await card();
@@ -133,7 +135,7 @@ describe('slides made again from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(slides('一', '二'));
     const { read, insert } = renderPpt();
-    say('把第 2 页拆成两页');
+    redesign('把第 2 页拆成两页');
     const shown = await card();
     expect(read).toHaveBeenCalledWith('all');
     const [message] = await sentMessages();
@@ -164,7 +166,7 @@ describe('slides made again from the PowerPoint box', () => {
     const details = vi.fn().mockResolvedValueOnce(given).mockRejectedValueOnce(new Error('不可用'));
     renderPpt(withModel, { details });
     reply.mockResolvedValueOnce(slides('一')).mockResolvedValueOnce(slides('二'));
-    say('重做这一页');
+    redesign('重做这一页');
     await card();
     expect(details).toHaveBeenCalledWith(expect.objectContaining({ scope: 'selected' }), [
       'demo-1',
@@ -175,7 +177,7 @@ describe('slides made again from the PowerPoint box', () => {
       ['Q2', 12],
     ]);
     act(() => screen.getByRole('button', { name: '放弃' }).click());
-    say('重做这一页');
+    redesign('重做这一页');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     expect(request(reply.mock.calls[1][1]).materials[0].tables).toEqual([]);
   });
@@ -184,7 +186,7 @@ describe('slides made again from the PowerPoint box', () => {
     const user = userEvent.setup();
     const { read } = renderPpt();
     read.mockRejectedValueOnce(new Error('请在左侧缩略图中选中至少一页。'));
-    say('重做这一页');
+    redesign('重做这一页');
     const [message] = await sentMessages();
     expect(within(message).getByText('请在左侧缩略图中选中至少一页。')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '重做的页' })).toBeNull();
@@ -217,7 +219,7 @@ describe('slides made again from the PowerPoint box', () => {
   ] as const)('refuses %s, in both languages', async (words, message, change) => {
     const { read, access } = renderPpt();
     if (change) read.mockResolvedValueOnce(change(await access.read('selected')));
-    say(words);
+    redesign(words);
     expect(await screen.findByText(message)).toBeInTheDocument();
     expect(reply).not.toHaveBeenCalled();
     act(() => setUiLanguage('en'));
@@ -243,7 +245,7 @@ describe('slides made again from the PowerPoint box', () => {
     const area = screen.getByRole('textbox', { name: '参考内容' });
     await waitFor(() => expect(area).toHaveFocus());
     fireEvent.change(area, { target: { value: '门店装修推迟' } });
-    say('重做这一页，加上目标');
+    redesign('重做这一页，加上目标');
     await card();
     const { materials } = request(reply.mock.calls[0][1]);
     expect(materials.map(({ name }: { name: string }) => name)).toEqual([
@@ -256,9 +258,9 @@ describe('slides made again from the PowerPoint box', () => {
   it('takes a reply for more slides', async () => {
     reply.mockResolvedValueOnce(slides('一')).mockResolvedValueOnce(slides('甲', '乙'));
     renderPpt();
-    say('重做这一页');
+    redesign('重做这一页');
     const shown = await card();
-    expect(await screen.findByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
+    expect(await screen.findByText('修改上面的结果')).toBeInTheDocument();
     expect(box()).toHaveAttribute('placeholder', '要怎么改？例如：拆成两页');
     say('拆成两页');
     expect(await within(shown).findByRole('button', { name: '第 2 页：乙' })).toBeInTheDocument();
@@ -269,7 +271,7 @@ describe('slides made again from the PowerPoint box', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(slides('一'));
     renderPpt();
-    say('重做这一页');
+    redesign('重做这一页');
     const shown = await card();
     await user.click(within(shown).getByRole('button', { name: '设计' }));
     await user.click(within(shown).getByRole('radio', { name: '醒目' }));
@@ -284,7 +286,7 @@ describe('slides made again from the PowerPoint box', () => {
         })),
       }),
     );
-    await pin(user, '做一份 PPT');
+    pickTool('做一份 PPT');
     say('做一份 2 页的 PPT');
     const plan = await screen.findByRole('region', { name: '页面规划' });
     await within(plan).findByRole('button', { name: '按规划生成 2 页' });
@@ -303,6 +305,7 @@ describe('slides made again from the PowerPoint box', () => {
       )
       .mockResolvedValueOnce(slides('一'));
     const { read } = renderPpt();
+    pickTool('修改选中的页');
     say('美化这一页，加上配图说明');
     const changes = await screen.findByRole('region', { name: '幻灯片修改' });
     await within(changes).findByRole('checkbox', { name: '第 1 页 · 标题' });
@@ -324,10 +327,12 @@ describe('slides made again from the PowerPoint box', () => {
     });
     reply.mockResolvedValueOnce(change).mockResolvedValueOnce(change.replace('"回顾"', '"总结"'));
     renderPpt();
+    pickTool('修改选中的页');
     say('标题更短');
     await user.click(await screen.findByRole('button', { name: '应用所选 1 项改动' }));
     await screen.findByText('已应用 1 项改动');
     expect(screen.getByRole('button', { name: '用新版式重做' })).toBeInTheDocument();
+    pickTool('修改选中的页');
     say('整份统一字体');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     await screen.findByRole('checkbox', { name: '第 1 页 · 标题' });
@@ -336,7 +341,7 @@ describe('slides made again from the PowerPoint box', () => {
 
   it('shows the demo what it does', async () => {
     renderPpt({ profiles: [], activeId: '' });
-    say('重做这一页');
+    redesign('重做这一页');
     const shown = await card();
     expect(reply).not.toHaveBeenCalled();
     expect(within(shown).getByRole('heading', { name: '客户响应时间缩短到 8 小时' })).toBeVisible();

@@ -8,6 +8,7 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -94,6 +95,7 @@ describe('a deck that charts figures from text', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(plan()).mockResolvedValueOnce(deck(chart));
     const { insert } = renderPpt();
+    pickTool('做一份 PPT');
     say(REQUEST);
     const card = await planCard();
     // The plan's row names the data, and opens to it: the figures can be checked before a build.
@@ -128,6 +130,7 @@ describe('a deck that charts figures from text', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(plan(18)).mockResolvedValueOnce(deck(chart));
     renderPpt();
+    pickTool('做一份 PPT');
     say(REQUEST);
     const card = await planCard();
     const row = await within(card).findByRole('button', { name: /^第 2 页 第三季度最高/ });
@@ -150,6 +153,7 @@ describe('a deck that charts figures from text', () => {
     words.slides[1] = { title: '第三季度最高', layout: 'bullets', points: ['增长'], sources: [] };
     reply.mockResolvedValueOnce(JSON.stringify(words)).mockResolvedValueOnce(plan());
     renderPpt();
+    pickTool('做一份 PPT');
     say('做一份 3 页的咖啡店经营汇报');
     const card = await planCard();
     await within(card).findByRole('button', { name: /^第 2 页 第三季度最高/ });
@@ -175,6 +179,7 @@ describe('a deck that charts figures from text', () => {
         ),
       );
     const { insert } = renderPpt();
+    pickTool('做一份 PPT');
     say('做一份 3 页的咖啡店经营汇报');
     const card = await planCard();
     await user.click(await within(card).findByRole('button', { name: '按规划生成 3 页' }));

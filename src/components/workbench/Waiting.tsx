@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { t } from '../../i18n';
+import { duration, t } from '../../i18n';
 import { Mark } from '../../ui/Mark';
 
 /** What is under way, and for a request, the model it waits for. */
@@ -10,12 +10,6 @@ export interface WaitingInfo {
 
 /** From here on a wait says that it can take this long. */
 const LONG_WAIT = 20;
-
-function elapsed(seconds: number): string {
-  const minutes = Math.floor(seconds / 60);
-  if (!minutes) return t(`${seconds} 秒`, `${seconds}s`);
-  return t(`${minutes} 分 ${seconds % 60} 秒`, `${minutes}m ${seconds % 60}s`);
-}
 
 /**
  * Something under way: the mark drawing itself, what it is, and how long it has been. The
@@ -49,7 +43,7 @@ export function Waiting({
           {seconds > 0 && (
             <span className="waiting__time" aria-hidden="true">
               {model && ' · '}
-              {elapsed(seconds)}
+              {duration(seconds)}
             </span>
           )}
         </span>

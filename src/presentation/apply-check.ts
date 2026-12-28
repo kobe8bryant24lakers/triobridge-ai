@@ -16,7 +16,7 @@ import type {
 const lines = (text: unknown) => String(text ?? '').replace(/\r\n?|[\v\u2028\u2029]/g, '\n');
 
 /** Whether a value is the one asked for, as nearly as PowerPoint says it. */
-function sameValue(key: string, asked: unknown, found: unknown): boolean {
+export function sameValue(key: string, asked: unknown, found: unknown): boolean {
   if (key === 'text') return lines(asked) === lines(found);
   if (typeof asked === 'number' && typeof found === 'number')
     return Math.abs(asked - found) <= 0.15;

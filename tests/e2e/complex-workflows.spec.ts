@@ -63,35 +63,6 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
   await expect(page.locator('.demo-document')).toContainText('1500.25');
 });
 
-test('PowerPoint twelve-page outline can be reordered and repaired without JSON', async ({
-  page,
-}) => {
-  await page.goto('/');
-  await page.getByRole('button', { name: 'PowerPoint', exact: true }).click();
-  // The sample choice starts a fresh assistant, so it comes before the request.
-  await page.getByLabel('示例文档').selectOption('complex');
-  await chooseAction(page, '演示大纲');
-  await send(page, '12 页验收汇报');
-  const card = page.getByRole('region', { name: '大纲', exact: true });
-  await expect(card.locator('.slide-outline > li')).toHaveCount(12);
-  await card.getByRole('button', { name: '编辑', exact: true }).click();
-  await expect(card.getByRole('button', { name: '添加一页（12 / 12）' })).toBeDisabled();
-  await card.getByRole('button', { name: '下移第 1 页', exact: true }).click();
-  await expect(card.getByLabel('第 1 页标题', { exact: true })).toHaveValue('验收范围');
-  await card.getByLabel('第 1 页标题', { exact: true }).fill('');
-  await expect(card.getByRole('button', { name: '创建幻灯片' })).toBeDisabled();
-  await expect(card.getByLabel('第 1 页标题', { exact: true })).toBeVisible();
-  await card.getByLabel('第 1 页标题', { exact: true }).fill('验收范围修订');
-  await card.getByRole('button', { name: '完成编辑' }).click();
-  await expect(card.locator('.slide-outline > li').first()).toContainText('验收范围修订');
-  // Creating slides happens on the click, as every write from the box does.
-  await card.getByRole('button', { name: '创建幻灯片' }).click();
-  await expect(card.getByText(/^已在末尾添加 \d+ 页$/)).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.demo-document pre')).toContainText('验收范围修订');
-  await expect(page.locator('.demo-document pre')).toContainText('验收确认与行动清单');
-});
-
 test('the conversation survives Settings and the Guide, and a stopped request keeps the last result', async ({
   page,
 }) => {

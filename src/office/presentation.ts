@@ -11,6 +11,7 @@ import {
 import type {
   AppliedEdit,
   EditProposal,
+  NewText,
   PresentationAccess,
   PresentationInsertTarget,
   PresentationSnapshot,
@@ -20,6 +21,8 @@ import type {
   SlideDetails,
 } from '../presentation/types';
 import { reorderedIds, UnsupportedEditError, validateEdit } from '../presentation/editing';
+import { ownBackground, type OwnBackground } from '../presentation/package-background';
+import { notesIn } from '../presentation/speaker-notes';
 
 const supports = (version: string) =>
   Office.context.requirements.isSetSupported('PowerPointApi', version);
@@ -583,6 +586,154 @@ async function applyEdits(
   };
 }
 
+/**
+ * Puts a slide's own file after `after`, or at the front. It takes the design that is there, unless
+ * the slide has another one, which comes along: it would look different without. In the design
+ * there, PowerPoint drops what the slide has behind it. That is returned, to be set again; where it
+ * can't be, the design comes along as well.
+ */
+function queueSlide(
+  ctx: PowerPoint.RequestContext,
+  file: string,
+  master: string,
+  after: { id: string; master: string } | undefined,
+  all: { master: string }[],
+): OwnBackground | undefined {
+  const own = ownBackground(file);
+  const bare = !own.fill && !own.plain && !own.special;
+  const same =
+    (after ? [after] : all).every((one) => one.master === master) &&
+    (bare || (!own.special && supports('1.10')));
+  const { useDestinationTheme, keepSourceFormatting } = PowerPoint.InsertSlideFormatting;
+  ctx.presentation.insertSlidesFromBase64(file, {
+    formatting: same ? useDestinationTheme : keepSourceFormatting,
+    ...(after && { targetSlideId: after.id }),
+  });
+  return same && !bare ? own : undefined;
+}
+/** Sets what `queueSlide` returned on the slide that came of it. */
+function queueBehind(ctx: PowerPoint.RequestContext, id: string, { fill, plain }: OwnBackground) {
+  if (fill) queueFill(ctx, id, fill);
+  if (plain) ctx.presentation.slides.getItem(id).background.areBackgroundGraphicsHidden = true;
+}
+
+/** An exact copy of a slide after another one, or at the front with null. */
+const copySlide = (id: string, afterSlideId: string | null) =>
+  PowerPoint.run(async (ctx) => {
+    const { slides } = ctx.presentation;
+    slides.load('items/id,items/slideMaster/id');
+    const file = slides.getItem(id).exportAsBase64();
+    await ctx.sync();
+    const all = slides.items.map((slide) => ({ id: slide.id, master: slide.slideMaster.id }));
+    const { master } = all.find((slide) => slide.id === id)!;
+    const after = all.find((slide) => slide.id === afterSlideId);
+    if (afterSlideId !== null && !after) throw new Error('目标页面已经删除，请重新读取。');
+    const behind = queueSlide(ctx, file.value, master, after, all);
+    await ctx.sync();
+    if (!behind) return;
+    slides.load('items/id');
+    await ctx.sync();
+    const made = slides.items.find((slide) => !all.some((one) => one.id === slide.id));
+    if (made) queueBehind(ctx, made.id, behind);
+    await ctx.sync();
+  });
+
+/** Puts text boxes on slides, above what is there. */
+const writeTexts = (boxes: { slideId: string; box: NewText }[]) =>
+  PowerPoint.run(async (ctx) => {
+    for (const { slideId, box } of boxes) {
+      const { left, top, width, height } = box;
+      const { shapes } = ctx.presentation.slides.getItem(slideId);
+      const shape = shapes.addTextBox(box.text, { left, top, width, height });
+      shape.name = box.name;
+      const { textFrame } = shape;
+      textFrame.wordWrap = true;
+      textFrame.autoSizeSetting = 'AutoSizeNone';
+      const { font, paragraphFormat } = textFrame.textRange;
+      if (box.fontName) font.name = box.fontName;
+      font.size = box.fontSize;
+      font.color = box.fontColor;
+      if (box.bold !== undefined) font.bold = box.bold;
+      paragraphFormat.horizontalAlignment = box.alignment;
+    }
+    await ctx.sync();
+  });
+/** Deletes objects, all of them or none: one that isn't there under its name any more stops it. */
+const eraseShapes = (objects: { slideId: string; shapeId: string; name: string }[]) =>
+  PowerPoint.run(async (ctx) => {
+    const found = objects.map(({ slideId, shapeId, name }) => {
+      const shape = ctx.presentation.slides.getItem(slideId).shapes.getItem(shapeId);
+      shape.load('name');
+      return { shape, name };
+    });
+    await ctx.sync();
+    if (found.some(({ shape, name }) => shape.name !== name))
+      throw new Error('对象已经变化，没有删除。请再试一次。');
+    for (const { shape } of found) shape.delete();
+    await ctx.sync();
+  });
+
+/** The speaker notes of slides. Office.js has no name for them, but the file of a slide has them. */
+const readNotes = (ids: string[]) =>
+  PowerPoint.run(async (ctx) => {
+    const files = ids.map((id) => ctx.presentation.slides.getItem(id).exportAsBase64());
+    await ctx.sync();
+    const found = ids.map((id, i): [string, string] => [id, notesIn(files[i].value)]);
+    return Object.fromEntries(found.filter(([, text]) => text));
+  });
+
+/** Takes slides out for good. */
+const discardSlides = (ids: string[]) =>
+  PowerPoint.run(async (ctx) => {
+    for (const id of ids) ctx.presentation.slides.getItem(id).delete();
+    await ctx.sync();
+  });
+/** Takes slides out after keeping a file of each, from which they can be put back. */
+async function removeSlides(ids: string[]) {
+  const order = await PowerPoint.run(async (ctx) => {
+    const { slides } = ctx.presentation;
+    slides.load('items/id,items/slideMaster/id');
+    const files = ids.map((id) => slides.getItem(id).exportAsBase64());
+    await ctx.sync();
+    const all = slides.items.map((slide) => ({ id: slide.id, master: slide.slideMaster.id }));
+    ids.forEach((id) => slides.getItem(id).delete());
+    await ctx.sync();
+    const file = new Map(ids.map((id, i) => [id, files[i].value]));
+    return all.map((slide) => ({ ...slide, file: file.get(slide.id) }));
+  });
+  return async () => {
+    const renamed: Record<string, string> = {};
+    await PowerPoint.run(async (ctx) => {
+      const { slides } = ctx.presentation;
+      slides.load('items/id');
+      await ctx.sync();
+      let there = slides.items.map((slide) => slide.id);
+      for (const [at, { id, master, file }] of order.entries()) {
+        if (!file) continue;
+        // After the nearest slide before it that is still there, or at the front.
+        const before = order
+          .slice(0, at)
+          .reverse()
+          .map((one) => ({ ...one, id: renamed[one.id] ?? one.id }));
+        const after = before.find((one) => there.includes(one.id));
+        const behind = queueSlide(ctx, file, master, after, order);
+        await ctx.sync();
+        slides.load('items/id');
+        await ctx.sync();
+        const now = slides.items.map((slide) => slide.id);
+        const made = now.find((one) => !there.includes(one));
+        renamed[id] = made ?? id;
+        there = now;
+        if (behind && made) {
+          queueBehind(ctx, made, behind);
+          await ctx.sync();
+        }
+      }
+    });
+    return renamed;
+  };
+}
+
 async function backupPresentation(): Promise<Blob> {
   return new Promise((resolve, reject) => {
     Office.context.document.getFileAsync(
@@ -639,6 +790,7 @@ export function createPresentationAccess(): PresentationAccess {
     read: (scope) => readPresentation(scope),
     ...(supports('1.8') && {
       details: (_read: PresentationSnapshot, ids: string[]) => readDetails(ids),
+      notes: (_read: PresentationSnapshot, ids: string[]) => readNotes(ids),
     }),
     focus: async (id, shape) => {
       if (supports('1.5'))
@@ -650,6 +802,9 @@ export function createPresentationAccess(): PresentationAccess {
     },
     prepareInsert: (position) => PowerPoint.run((ctx) => loadInsertTarget(ctx, position)),
     apply: applyEdits,
+    ...(supports('1.4') && { write: writeTexts, erase: eraseShapes }),
+    ...(supports('1.2') && { discard: discardSlides }),
+    ...(supports('1.8') && { copy: copySlide, remove: removeSlides }),
     create: async (base64) => {
       await PowerPoint.createPresentation(base64);
     },
@@ -679,12 +834,13 @@ export function createPresentationAccess(): PresentationAccess {
           const slides = ctx.presentation.slides;
           const before = now.slideIds;
           const anchor = target.afterSlideId ?? afterSlideId;
-          const pos = anchor === undefined ? before.length : before.indexOf(anchor) + 1;
-          if (anchor !== undefined && !pos)
-            throw Error(t('插入位置已变化。', 'The insertion point changed.'));
+          const pos =
+            anchor === undefined ? before.length : anchor === null ? 0 : before.indexOf(anchor) + 1;
+          if (anchor && !pos) throw Error(t('插入位置已变化。', 'The insertion point changed.'));
+          // Without a slide to go after, PowerPoint puts them at the front.
           ctx.presentation.insertSlidesFromBase64(base64, {
             formatting: PowerPoint.InsertSlideFormatting.keepSourceFormatting,
-            ...(before.length ? { targetSlideId: before[pos - 1] } : {}),
+            ...(pos ? { targetSlideId: before[pos - 1] } : {}),
           });
           started = true;
           await ctx.sync();

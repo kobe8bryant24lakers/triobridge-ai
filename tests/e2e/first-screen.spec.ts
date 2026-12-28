@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   chooseAction,
   openPlus,
+  pickTool,
   send,
   startWith,
   useLanguage,
@@ -148,11 +149,12 @@ for (const language of ['zh-CN', 'en'] as const)
           ? ['更简短', /^(草稿|Draft)$/]
           : host === 'excel'
             ? ['=SUM 公式', /^(公式|Formula)$/]
-            : ['写一个大纲', /^(大纲|Outline)$/];
+            : ['标题短一点', /^(回答|Answer)$/];
       await send(page, request as string);
       await expect(page.getByRole('region', { name: result as RegExp })).toBeVisible();
       expect(await cut()).toBe('');
-      await chooseAction(page, /^(自动|Auto)$/);
+      if (host === 'powerpoint') await pickTool(page, '做一份 PPT|Make a deck');
+      else await chooseAction(page, /^(自动|Auto)$/);
       expect(await cut()).toBe('');
       // An action with a longer example gets a second line for it.
       if (host === 'word') {

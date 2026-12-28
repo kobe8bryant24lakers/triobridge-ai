@@ -6,8 +6,8 @@ import { templateBytes } from '../template-fixture';
 import {
   BUILD,
   buildDeck,
-  chooseAction,
   openMoreTools,
+  pickTool,
   planDeck,
   send,
   thumbnail,
@@ -199,6 +199,7 @@ test('existing pages support selective real object changes, quick replacements a
   await expect(page.getByRole('button', { name: '应用所选 1 项改动' })).toBeDisabled();
 });
 test('changes the selected slides from the box', async ({ page }) => {
+  await pickTool(page, '修改选中的页|Change selected slides');
   await send(page, '更简洁');
   // Send reads the selected slides; the message says what was read.
   const log = page.getByRole('log', { name: '对话记录' });
@@ -218,7 +219,7 @@ test('makes a chart from pasted data in the box', async ({ page }) => {
   await page.getByRole('menuitem', { name: '粘贴文字', exact: true }).click();
   await page.getByRole('textbox', { name: '参考内容' }).fill('Month,Sales\nJan,120\nFeb,150');
   // The chart action sends without words.
-  await chooseAction(page, '数据图表');
+  await pickTool(page, '数据图表');
   await page.getByRole('textbox', { name: '输入要求' }).press('Enter');
   const log = page.getByRole('log', { name: '对话记录' });
   await expect(log.getByText('粘贴的数据 · 2 行', { exact: true })).toBeVisible();

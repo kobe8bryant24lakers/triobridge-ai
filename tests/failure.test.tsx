@@ -10,6 +10,7 @@ import { emptyProfile, saveProfiles, type ProfileState } from '../src/core/profi
 import type { HostBridge, ModelProfile, SharedModelProfile } from '../src/core/types';
 import { setUiLanguage, t, type UiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -469,6 +470,7 @@ describe('PowerPoint', () => {
     const { rerender, props, onSettings, user } = renderAssistant(
       createDemoBridge('powerpoint', vi.fn()),
     );
+    pickTool('做一份 PPT');
     say('做一份 3 页的季度汇报');
     const stuck = await card('页面规划');
     await within(stuck).findByRole('alert');
@@ -493,6 +495,7 @@ describe('PowerPoint', () => {
       .mockResolvedValueOnce(plan(3))
       .mockRejectedValueOnce(new ModelError('请求超过 60 秒，请重试或增加超时时间。', 'timeout'));
     const { user } = renderAssistant(createDemoBridge('powerpoint', vi.fn()));
+    pickTool('做一份 PPT');
     say('做一份 3 页的季度汇报');
     const planned = await card('页面规划');
     await user.click(await within(planned).findByRole('button', { name: '按规划生成 3 页' }));
@@ -507,6 +510,7 @@ describe('PowerPoint’s other cards', () => {
   it('a slide change that failed is a stuck card', async () => {
     reply.mockRejectedValueOnce(refused());
     renderAssistant(createDemoBridge('powerpoint', vi.fn()));
+    pickTool('修改选中的页');
     say('把标题改短一点');
     const stuck = await card('幻灯片修改');
     expect(await within(stuck).findByRole('alert')).toHaveTextContent('API Key 无效或已过期');
@@ -525,6 +529,7 @@ describe('PowerPoint’s other cards', () => {
     const area = screen.getByRole('textbox', { name: '参考内容' });
     await waitFor(() => expect(area).toHaveFocus());
     fireEvent.change(area, { target: { value: 'Month,Sales\nJan,120\nFeb,150' } });
+    pickTool('数据图表');
     say('画一张图表');
     const chart = await card('图表');
     const footer = within(chart).getByRole('group', { name: '使用这张图表' });

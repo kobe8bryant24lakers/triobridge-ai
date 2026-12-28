@@ -7,10 +7,11 @@ import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
 import { ArrowUp, Plus, Square } from '../../ui/icons';
 import { useKeepFocusClear } from '../../ui/useKeepFocusClear';
 
-/** What Send runs: `auto`, `refine`, or a task id. */
+/** What Send runs: `auto`, `refine`, or a task id. In PowerPoint, how changes are made. */
 export interface ActionChoice {
   id: string;
   label: string;
+  description?: string;
 }
 
 export interface ComposerProps {
@@ -19,6 +20,8 @@ export interface ComposerProps {
   action: ActionChoice;
   actions: ActionChoice[];
   onAction: (id: string) => void;
+  /** Names the button and its menu; 操作 unless given. */
+  actionName?: string;
   onSend: () => void;
   onStop: () => void;
   generating: boolean;
@@ -52,6 +55,7 @@ export function Composer({
   action,
   actions,
   onAction,
+  actionName = t('操作', 'Action'),
   onSend,
   onStop,
   generating,
@@ -152,16 +156,17 @@ export function Composer({
           <MenuButton
             className="assistant-action"
             label={action.label}
-            accessibleLabel={t('操作：', 'Action: ') + action.label}
+            accessibleLabel={actionName + t('：', ': ') + action.label}
             title={action.label}
             size="compact"
             chevron
-            menuLabel={t('操作', 'Actions')}
+            menuLabel={actionName}
             disabled={disabled || generating}
             entries={actions.map((choice): MenuEntry => ({
               kind: 'radio',
               id: choice.id,
               label: choice.label,
+              description: choice.description,
               checked: choice.id === action.id,
               onSelect: () => onAction(choice.id),
             }))}

@@ -1,15 +1,7 @@
 // Slides made again: read on Send, drawn with new layouts and a native chart, and put after their
 // originals. The card fits the narrowest pane in both languages and themes.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import {
-  chooseAction,
-  lowContrast,
-  send,
-  startWith,
-  thumbnail,
-  useLanguage,
-  useTestModel,
-} from './shell-helpers';
+import { lowContrast, pickTool, send, thumbnail, useLanguage, useTestModel } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
 const say = (language: Language, zh: string, en: string) => (language === 'en' ? en : zh);
@@ -99,6 +91,7 @@ const inReach = (control: Locator) =>
 
 test('a crowded slide becomes a dashboard right after it', async ({ page }) => {
   await open(page, 'zh-CN');
+  await pickTool(page, '重做选中的页|Redesign selected slides');
   await send(page, '重做这一页，做成看板');
   const slide = card(page).getByRole('figure', { name: '第 1 页预览' });
   await expect(slide).toBeVisible();
@@ -114,10 +107,13 @@ test('a crowded slide becomes a dashboard right after it', async ({ page }) => {
   await expect(card(page).getByText('已在原第 1 页后插入 1 页')).toBeVisible();
 });
 
-test('the starter, the box and the insert work from the keyboard', async ({ page }) => {
+test('the tool in "+", the box and the insert work from the keyboard', async ({ page }) => {
   await open(page, 'en', 360, 2);
-  const starter = page.getByRole('button', { name: 'Redesign selected slides', exact: true });
-  await starter.focus();
+  await page.getByRole('button', { name: 'Add content' }).focus();
+  await page.keyboard.press('Enter');
+  const tool = page.getByRole('menuitem', { name: 'Redesign selected slides', exact: true });
+  for (let i = 0; i < 8 && !(await tool.evaluate((el) => el === document.activeElement)); i++)
+    await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('textbox', { name: 'Your request' })).toBeFocused();
   // It needs no words.
@@ -134,7 +130,7 @@ test('the starter, the box and the insert work from the keyboard', async ({ page
 test('a slide change offers new layouts for what it can’t do', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
   await page.goto('/?demo-host=powerpoint');
-  await startWith(page, '修改选中的页');
+  await pickTool(page, '修改选中的页');
   await send(page, '更好看一些');
   const offer = page.getByRole('button', { name: '用新版式重做' });
   await expect(offer).toBeVisible();
@@ -154,7 +150,7 @@ for (const language of ['zh-CN', 'en'] as const)
         expect(await lowContrast(page)).toEqual([]);
       };
       await check();
-      await chooseAction(page, /^(重做选中的页|Redesign selected slides)$/);
+      await pickTool(page, '重做选中的页|Redesign selected slides');
       await check();
       await send(page, say(language, '用卡片和柱形图', 'Use cards and a column chart'));
       await expect(thumbnail(card(page), 2)).toBeVisible();
@@ -177,6 +173,7 @@ for (const language of ['zh-CN', 'en'] as const)
 
 test('on the desktop the slides and their fields sit side by side', async ({ page }) => {
   await open(page, 'en', 1280, 2);
+  await pickTool(page, '重做选中的页|Redesign selected slides');
   await send(page, 'Redesign this slide');
   const slide = card(page).getByRole('figure', { name: 'Slide 1 preview' });
   await expect(slide).toBeVisible();

@@ -8,6 +8,7 @@ import type { HostBridge, HostKind, SelectionSnapshot, WritePlan } from '../src/
 import { setUiLanguage, t } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -105,9 +106,6 @@ const TABLE = JSON.stringify({
   headers: ['任务', '工时'],
   formats: ['text', 'number'],
   rows: [['A', 8]],
-});
-const OUTLINE = JSON.stringify({
-  slides: ['现状', '问题', '下一步'].map((title) => ({ title, bullets: ['要点'] })),
 });
 const layout = (i: number, count: number) =>
   i === 0 ? 'cover' : i === count - 1 ? 'closing' : 'bullets';
@@ -251,24 +249,11 @@ const WRITES: Write[] = [
     UNDO,
   ],
   [
-    'slides from an outline',
-    async () => {
-      reply.mockResolvedValueOnce(OUTLINE);
-      const user = renderAssistant(office('powerpoint'));
-      await pin(user, '演示大纲');
-      say('季度回顾');
-      const outline = await card('大纲');
-      await press(user, outline, '创建幻灯片');
-      return outline;
-    },
-    ['已在末尾添加 3 页', '3 slides added at the end'],
-    UNDO,
-  ],
-  [
     'a deck at the end',
     async () => {
       reply.mockResolvedValueOnce(plan(3)).mockResolvedValueOnce(deck(3));
       const user = renderAssistant(office('powerpoint'));
+      pickTool('做一份 PPT');
       say('做一份 3 页的季度汇报');
       await user.click(await screen.findByRole('button', { name: '按规划生成 3 页' }));
       const built = await card('演示稿');
@@ -283,6 +268,7 @@ const WRITES: Write[] = [
     async () => {
       reply.mockResolvedValueOnce(plan(3)).mockResolvedValueOnce(deck(3));
       const user = renderAssistant(office('powerpoint'));
+      pickTool('做一份 PPT');
       say('做一份 3 页的季度汇报');
       await user.click(await screen.findByRole('button', { name: '按规划生成 3 页' }));
       const built = await card('演示稿');
@@ -303,6 +289,7 @@ const WRITES: Write[] = [
         }),
       );
       const user = renderAssistant(office('powerpoint'));
+      pickTool('修改选中的页');
       say('把标题改短一点');
       const changes = await card('幻灯片修改');
       await user.click(await within(changes).findByRole('button', { name: '应用所选 1 项改动' }));
@@ -345,6 +332,7 @@ async function insertChart(user: User) {
   const area = screen.getByRole('textbox', { name: '参考内容' });
   await waitFor(() => expect(area).toHaveFocus());
   fireEvent.change(area, { target: { value: 'Month,Sales\nJan,120\nFeb,150' } });
+  pickTool('数据图表');
   say('画一张图表');
   const chart = await card('图表');
   await within(chart).findByRole('heading', { name: '销售趋势' });
@@ -465,11 +453,11 @@ describe('after a write', () => {
   it.each([
     ['word', 0, '选中下一段，继续输入要求', 'Select the next passage, then type'],
     ['excel', 6, '选中下一处数据，继续输入要求', 'Select the next cells, then type'],
-    ['powerpoint', 7, '继续输入要求，或选中要改的页', 'Type, or select slides to change'],
+    ['powerpoint', 7, '继续说要改什么，或提问', 'Say what to change next, or ask'],
   ] as const)('asks for the next thing in %s', async (_, write, zh, en) => {
     const root = await WRITES[write][1]();
     await waitFor(() => expect(root.querySelector('.written')).not.toBeNull());
-    expect(box()).toHaveAttribute('placeholder', zh);
+    await waitFor(() => expect(box()).toHaveAttribute('placeholder', zh));
     act(() => setUiLanguage('en'));
     expect(box()).toHaveAttribute('placeholder', en);
   });

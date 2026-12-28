@@ -2,18 +2,16 @@
 // new result above its pinned box, and keeps one centred column on desktop. The footer and
 // markup work from the keyboard and across views.
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { chooseAction, send, startWith, useLanguage } from './shell-helpers';
+import { send, startWith, useLanguage } from './shell-helpers';
 
 type Language = 'zh-CN' | 'en';
-type Host = 'word' | 'excel' | 'powerpoint';
+type Host = 'word' | 'excel';
 
 const COPY = {
   'zh-CN': {
     rewrite: '改写润色',
     formula: '求和 B2:B4',
-    card: { word: '草稿', excel: '公式', powerpoint: '草稿' },
-    slideRewrite: '改写文案',
-    shorter: '更简短',
+    card: { word: '草稿', excel: '公式' },
     footer: '写入',
     toggle: '更多写入方式',
     discard: '放弃',
@@ -21,9 +19,7 @@ const COPY = {
   en: {
     rewrite: 'Rewrite',
     formula: 'Sum B2:B4',
-    card: { word: 'Draft', excel: 'Formula', powerpoint: 'Draft' },
-    slideRewrite: 'Rewrite slide text',
-    shorter: 'Shorter',
+    card: { word: 'Draft', excel: 'Formula' },
     footer: 'Write',
     toggle: 'More ways to write',
     discard: 'Discard',
@@ -32,15 +28,12 @@ const COPY = {
 
 /**
  * Opens the browser demo for a host and makes its sample result: a rewrite in Word, a
- * formula in Excel, slide text in PowerPoint. Returns the result's region and its footer.
+ * formula in Excel. Returns the result's region and its footer.
  */
 async function sampleResult(page: Page, host: Host, language: Language) {
   const copy = COPY[language];
   await page.goto('/?demo-host=' + host);
-  if (host === 'powerpoint') {
-    await chooseAction(page, copy.slideRewrite);
-    await send(page, copy.shorter);
-  } else if (host === 'word') await startWith(page, copy.rewrite);
+  if (host === 'word') await startWith(page, copy.rewrite);
   else await send(page, copy.formula);
   const result = page.getByRole('region', { name: copy.card[host], exact: true });
   return { result, footer: result.getByRole('group', { name: copy.footer, exact: true }) };
@@ -51,7 +44,7 @@ const box = async (page: Page, selector: string) =>
 
 for (const language of ['zh-CN', 'en'] as const)
   for (const width of [320, 420])
-    for (const host of ['word', 'excel', 'powerpoint'] as const)
+    for (const host of ['word', 'excel'] as const)
       test(`${language} ${width}px ${host}: the work page fits with a result`, async ({ page }) => {
         await useLanguage(page, language);
         await page.setViewportSize({ width, height: 700 });
@@ -198,7 +191,7 @@ async function coveredMenuItems(page: Page, toggle: Locator) {
   return ['(the menu missed the box)'];
 }
 
-for (const host of ['word', 'excel', 'powerpoint'] as const)
+for (const host of ['word', 'excel'] as const)
   test(`${host}: the write menu opens over the request box`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 700 });
     const { result } = await sampleResult(page, host, 'zh-CN');

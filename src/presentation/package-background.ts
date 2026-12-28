@@ -1,7 +1,20 @@
+import { strFromU8, unzipSync } from 'fflate';
 import { hierarchy, themeColor } from './package-theme';
 import { t } from '../i18n';
 import type { BackgroundFill, SlideBackground } from './types';
-import { A, P, R, OfficePackage, child, element, nodes, bytes64, xml } from './package-xml';
+import {
+  A,
+  P,
+  R,
+  OfficePackage,
+  base64,
+  bytes64,
+  child,
+  element,
+  nodes,
+  unpack,
+  xml,
+} from './package-xml';
 function resolvedBackground(pkg: OfficePackage, path: string, inherited = false) {
   const parts = hierarchy(pkg, path);
   for (const part of parts.slice(inherited ? 1 : 0, 3)) {
@@ -177,4 +190,85 @@ export function copyBackground(
     }
   }
   cs.insertBefore(copy, cs.firstChild);
+}
+
+/** What a slide has behind it of its own: not what its layout or master shows there. */
+export interface OwnBackground {
+  /** What can be set again as it is: one color, or a whole picture. */
+  fill?:
+    { kind: 'solid'; color: string } | { kind: 'image'; imageBase64: string; transparency: number };
+  /** The drawings of its master are hidden. */
+  plain: boolean;
+  /** There is more to it than that: a gradient, a texture, a part of a picture. */
+  special: boolean;
+}
+/** The same for a slide in its file. PowerPoint drops it from slides that take on a design. */
+export function ownBackground(file: string): OwnBackground {
+  const bytes = bytes64(file);
+  const found = Object.entries(
+    unzipSync(bytes, { filter: ({ name }) => /^ppt\/slides\/[^/]+\.xml$/.test(name) }),
+  )[0];
+  if (!found) return { plain: false, special: false };
+  const [path, part] = found;
+  const text = strFromU8(part);
+  const plain = /<p:sld\s[^>]*\bshowMasterSp="(?:0|false)"/.test(text);
+  // The rest of the file can be large: it is only read for what is in there.
+  if (!/<p:bg[>\s]/.test(text)) return { plain, special: false };
+  const pkg = new OfficePackage(unpack(bytes));
+  const { effectiveBackground: fill } = readBackground(pkg, path);
+  if (fill?.kind === 'solid') return { fill, plain, special: false };
+  const whole = /<a:stretch>\s*<a:fillRect\s*\/>\s*<\/a:stretch>/.test(text);
+  if (fill?.kind !== 'image' || !whole || /<a:srcRect\s+\w/.test(text))
+    return { plain, special: true };
+  const { imageId, transparency = 0 } = fill;
+  const image = { kind: 'image' as const, imageBase64: base64(pkg.files[imageId]), transparency };
+  return { fill: image, plain, special: false };
+}
+
+/**
+ * A file whose slides go into a presentation through PowerPoint's window, which drops what they
+ * have behind them. A picture becomes an object at the back. The colors are told, slide by slide,
+ * to be set again.
+ */
+export function forWindow(file: string): {
+  base64: string;
+  backgrounds: (Extract<BackgroundFill, { kind: 'solid' | 'gradient' }> | null)[];
+} {
+  const pkg = new OfficePackage(unpack(bytes64(file)));
+  const main = 'ppt/presentation.xml';
+  const page = nodes(pkg.doc(main), P, 'sldSz')[0];
+  let changed = false;
+  const backgrounds = nodes(pkg.doc(main), P, 'sldId').map((entry) => {
+    const path = pkg.target(main, entry.getAttributeNS(R, 'id'))!;
+    const { background } = readBackground(pkg, path);
+    if (background.kind === 'solid' || background.kind === 'gradient') return background;
+    if (background.kind !== 'image') return null;
+    const doc = pkg.edit(path);
+    const bg = child(nodes(doc, P, 'cSld')[0], P, 'bg')!;
+    const tree = nodes(doc, P, 'spTree')[0];
+    const last = Math.max(...nodes(doc, P, 'cNvPr').map((one) => Number(one.getAttribute('id'))));
+    const add = (parent: Element, ns: string, name: string, attrs = {}) => {
+      const made = element(doc, ns, name, attrs);
+      parent.append(made);
+      return made;
+    };
+    const pic = element(doc, P, 'p:pic');
+    const names = add(pic, P, 'p:nvPicPr');
+    add(names, P, 'p:cNvPr', { id: last + 1, name: 'TrioBridge Background' });
+    add(add(names, P, 'p:cNvPicPr'), A, 'a:picLocks', { noChangeAspect: 1 });
+    add(names, P, 'p:nvPr');
+    const fill = add(pic, P, 'p:blipFill');
+    fill.append(...Array.from(nodes(bg, A, 'blipFill')[0].children));
+    const shape = add(pic, P, 'p:spPr');
+    const place = add(shape, A, 'a:xfrm');
+    add(place, A, 'a:off', { x: 0, y: 0 });
+    const [cx, cy] = ['cx', 'cy'].map((side) => page.getAttribute(side)!);
+    add(place, A, 'a:ext', { cx, cy });
+    add(add(shape, A, 'a:prstGeom', { prst: 'rect' }), A, 'a:avLst');
+    tree.insertBefore(pic, child(tree, P, 'grpSpPr')!.nextSibling);
+    bg.remove();
+    changed = true;
+    return null;
+  });
+  return { base64: changed ? base64(pkg.pack()) : file, backgrounds };
 }

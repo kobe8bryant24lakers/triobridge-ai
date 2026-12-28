@@ -9,6 +9,7 @@ import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { DEFAULT_THEME, renderDeck } from '../src/presentation/render';
 import type { PresentationAccess } from '../src/presentation/types';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -53,6 +54,11 @@ function say(text: string) {
   fireEvent.change(box(), { target: { value: text } });
   fireEvent.keyDown(box(), { key: 'Enter' });
 }
+/** A new request with 数据图表, chosen in "+". */
+function chart(text = '') {
+  pickTool('数据图表');
+  say(text);
+}
 /** The thread's sent messages. */
 async function sentMessages() {
   const log = await screen.findByRole('log', { name: '对话记录' });
@@ -61,10 +67,6 @@ async function sentMessages() {
 const lastUserText = (messages: ChatMessage[]) =>
   String(messages.filter((message) => message.role === 'user').slice(-1)[0].content);
 const chartCard = () => screen.findByRole('region', { name: '图表' });
-async function pin(user: User, label: string) {
-  await user.click(screen.getByRole('button', { name: '操作：自动' }));
-  await user.click(screen.getByRole('menuitemradio', { name: label }));
-}
 async function paste(user: User, text: string) {
   await user.click(screen.getByRole('button', { name: '添加内容' }));
   await user.click(screen.getByRole('menuitem', { name: '粘贴文字' }));
@@ -114,7 +116,7 @@ describe('charts from the PowerPoint box', () => {
     reply.mockResolvedValueOnce(trend);
     const { onWrite, insert } = renderPpt();
     await paste(user, SALES);
-    say('用折线图看趋势');
+    chart('用折线图看趋势');
     const card = await chartCard();
     const [message] = await sentMessages();
     expect(within(message).getByText('数据图表')).toBeInTheDocument();
@@ -136,8 +138,7 @@ describe('charts from the PowerPoint box', () => {
     renderPpt();
     await attach(user, new File([SALES], 'sales.csv', { type: 'text/csv' }));
     // The chart action sends without words.
-    await pin(user, '数据图表');
-    say('');
+    chart();
     const card = await chartCard();
     const [message] = await sentMessages();
     expect(within(message).getByText('sales.csv')).toBeInTheDocument();
@@ -152,8 +153,7 @@ describe('charts from the PowerPoint box', () => {
     const { read } = renderPpt();
     // Nothing is selected, and the request has no figures.
     read.mockRejectedValue(new Error('请在左侧缩略图中选中至少一页。'));
-    await pin(user, '数据图表');
-    say('');
+    chart();
     const [message] = await sentMessages();
     expect(within(message).getByText(NO_DATA)).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: '图表' })).toBeNull();
@@ -172,8 +172,7 @@ describe('charts from the PowerPoint box', () => {
     const { read } = renderPpt();
     read.mockRejectedValue(new Error('请在左侧缩略图中选中至少一页。'));
     await paste(user, '只有一行文字');
-    await pin(user, '数据图表');
-    say('');
+    chart();
     const [message] = await sentMessages();
     expect(within(message).getByText(NO_DATA)).toBeInTheDocument();
     expect(reply).not.toHaveBeenCalled();
@@ -188,10 +187,10 @@ describe('charts from the PowerPoint box', () => {
       );
     renderPpt();
     await paste(user, SALES);
-    say('用折线图看趋势');
+    chart('用折线图看趋势');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '销售趋势' });
-    expect(await screen.findByRole('button', { name: '操作：修改结果' })).toBeInTheDocument();
+    expect(await screen.findByText('修改上面的结果')).toBeInTheDocument();
     say('改成柱形图');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     expect(lastUserText(reply.mock.calls[1][1])).toContain('改成柱形图');
@@ -209,7 +208,7 @@ describe('charts from plain text', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(taken());
     const { insert, read } = renderPpt();
-    say(REQUEST);
+    chart(REQUEST);
     const card = await chartCard();
     expect(await within(card).findByRole('heading', { name: '前三季度营收' })).toBeInTheDocument();
     // Nothing was read: the request has the figures, and the model gets them as they are.
@@ -264,7 +263,7 @@ describe('charts from plain text', () => {
       }),
     );
     const { insert, read } = renderPpt();
-    say('把这一页的数据做成图表');
+    chart('把这一页的数据做成图表');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '响应时间缩短' });
     expect(read).toHaveBeenCalledWith('selected');
@@ -291,7 +290,7 @@ describe('charts from plain text', () => {
       colors: { accents: ['#7A3E9D', '#E0A030'], light: '#FFFFFF', dark: '#222222' },
     });
     const { insert } = renderPpt(details);
-    say('把这一页的数据做成图表');
+    chart('把这一页的数据做成图表');
     let card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     expect(details).toHaveBeenCalledTimes(1);
@@ -308,7 +307,7 @@ describe('charts from plain text', () => {
       footer: '',
     });
 
-    say(REQUEST);
+    chart(REQUEST);
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
     card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
@@ -323,7 +322,7 @@ describe('charts from plain text', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(taken());
     const { insert, presentation } = renderPpt();
-    say('把这一页的数据做成图表');
+    chart('把这一页的数据做成图表');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     vi.spyOn(presentation, 'prepareInsert').mockResolvedValue({
@@ -341,7 +340,7 @@ describe('charts from plain text', () => {
     reply.mockResolvedValueOnce(taken());
     const { read } = renderPpt();
     await paste(user, '一季度营收 10 万元，二季度 12 万元，三季度 15 万元。');
-    say('做成柱形图');
+    chart('做成柱形图');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     const sent = JSON.parse(lastUserText(reply.mock.calls[0][1]));
@@ -357,8 +356,7 @@ describe('charts from plain text', () => {
     reply.mockResolvedValueOnce(taken());
     renderPpt();
     await attach(user, new File(['营收：Q1 10，Q2 12，Q3 15'], '纪要.txt', { type: 'text/plain' }));
-    await pin(user, '数据图表');
-    say('');
+    chart();
     const card = await chartCard();
     expect(await within(card).findByText(/^数据从纪要\.txt中整理/)).toBeInTheDocument();
     expect(JSON.parse(lastUserText(reply.mock.calls[0][1])).materials[0].text).toContain('Q2 12');
@@ -381,7 +379,7 @@ describe('charts from plain text', () => {
       }),
     );
     const { insert } = renderPpt();
-    say(REQUEST);
+    chart(REQUEST);
     const card = await chartCard();
     const warning = await within(card).findByText(
       '请核对：0.8、37 没有在原文中找到，可能经过换算或合计。',
@@ -394,7 +392,7 @@ describe('charts from plain text', () => {
   it('is stuck, with what to do, when the model finds nothing to chart', async () => {
     reply.mockResolvedValueOnce('{"none":"这一页只有标题。"}');
     renderPpt();
-    say('把这一页的数据做成图表');
+    chart('把这一页的数据做成图表');
     const card = await chartCard();
     expect(await within(card).findByRole('alert')).toHaveTextContent(
       /没有找到可以展示的数据：这一页只有标题。.*Q1 10/s,
@@ -418,7 +416,7 @@ describe('charts from plain text', () => {
       }),
     );
     renderPpt();
-    say(REQUEST);
+    chart(REQUEST);
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     say('再加上 Q4 18，换成折线图');
@@ -444,7 +442,7 @@ describe('charts from plain text', () => {
       }),
     );
     renderPpt();
-    say(REQUEST);
+    chart(REQUEST);
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     await user.click(within(card).getByRole('button', { name: '修改数据' }));
@@ -479,7 +477,7 @@ describe('charts from plain text', () => {
       }),
     );
     renderPpt();
-    say('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
+    chart('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     const edit = async (value: string) => {
@@ -523,7 +521,7 @@ describe('charts from plain text', () => {
       }),
     );
     renderPpt();
-    say('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
+    chart('直营 Q1 10、Q2 12，加盟 Q1 8、Q2 9，做成柱形图');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '前三季度营收' });
     await user.click(within(card).getByText('图表设置'));
@@ -552,7 +550,7 @@ describe('charts from plain text', () => {
       }),
     );
     const { insert } = renderPpt();
-    say('把方案 A 10 万、两周，方案 B 15 万、一个月做成表格');
+    chart('把方案 A 10 万、两周，方案 B 15 万、一个月做成表格');
     const card = await screen.findByRole('region', { name: '表格' });
     expect(await within(card).findByRole('heading', { name: '三个方案对比' })).toBeInTheDocument();
     expect(within(card).getByText('2 行', { selector: '.result-count' })).toBeInTheDocument();
@@ -575,6 +573,7 @@ describe('charts from plain text', () => {
       }),
     );
     renderPpt();
+    pickTool('Chart');
     fireEvent.change(screen.getByRole('textbox', { name: 'Your request' }), {
       target: { value: 'Chart revenue: Q1 $10M, Q2 $12M, Q3 $15M' },
     });
@@ -596,7 +595,7 @@ describe('a chart from a supplied table', () => {
     renderPpt();
     // The second column holds names, not numbers.
     await paste(user, '门店,负责人,营收\nA 店,王,10\nB 店,李,12');
-    say('做成柱形图');
+    chart('做成柱形图');
     const card = await chartCard();
     expect(await within(card).findByRole('heading', { name: '门店营收' })).toBeInTheDocument();
     expect(rowsOf(card)).toEqual([
@@ -611,7 +610,7 @@ describe('a chart from a supplied table', () => {
     reply.mockResolvedValueOnce(trend);
     renderPpt();
     await paste(user, 'Month,Sales\nJan,120\nFeb,150\nMar,90');
-    say('用折线图看趋势');
+    chart('用折线图看趋势');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '销售趋势' });
     await user.click(within(card).getByText('图表设置'));
@@ -633,7 +632,7 @@ describe('a chart from a supplied table', () => {
       .mockResolvedValueOnce(JSON.stringify({ type: 'bar', title: '前两月', reason: '比较' }));
     renderPpt();
     await paste(user, 'Month,Sales\nJan,120\nFeb,150\nMar,90');
-    say('用折线图看趋势');
+    chart('用折线图看趋势');
     const card = await chartCard();
     await within(card).findByRole('heading', { name: '销售趋势' });
     await user.click(within(card).getByText('图表设置'));

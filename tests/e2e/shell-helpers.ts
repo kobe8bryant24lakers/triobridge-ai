@@ -144,6 +144,12 @@ export async function chooseAction(page: Page, label: string | RegExp): Promise<
   await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 }
 
+/** PowerPoint: chooses a tool from the box's "+" menu, such as 做一份 PPT, for the next Send. */
+export async function pickTool(page: Page, label: string): Promise<void> {
+  await page.getByRole('button', { name: /^(添加内容|Add content)$/ }).click();
+  await page.getByRole('menuitem', { name: new RegExp(`^(${label})…?$`) }).click();
+}
+
 /** The plan's main button, which counts its slides: 按规划生成 8 页. */
 export const BUILD = /^(按规划生成 \d+ 页|Build \d+ slides)$/;
 
@@ -154,7 +160,7 @@ export async function openPlanSlide(plan: Locator, n: number): Promise<void> {
 
 /** PowerPoint: sends a deck request from the box and waits for its plan card. */
 export async function planDeck(page: Page, words: string) {
-  await chooseAction(page, /^(做一份 PPT|Make a deck)$/);
+  await pickTool(page, '做一份 PPT|Make a deck');
   await send(page, words);
   const plan = page.getByRole('region', { name: /^(页面规划|Slide plan)$/ });
   await expect(plan.getByRole('button', { name: BUILD })).toBeEnabled();

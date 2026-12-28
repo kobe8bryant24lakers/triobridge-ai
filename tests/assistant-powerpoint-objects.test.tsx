@@ -8,6 +8,7 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
+import { pickTool } from './helpers/shell';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -43,6 +44,11 @@ function say(text: string) {
   fireEvent.change(box, { target: { value: text } });
   fireEvent.keyDown(box, { key: 'Enter' });
 }
+/** A new request with 修改选中的页, chosen in "+". */
+function ask(text: string) {
+  pickTool('(修改选中的页|Change selected slides)');
+  say(text);
+}
 const card = () => screen.findByRole('region', { name: /^(幻灯片修改|Slide changes)$/ });
 const change = (shapeId: string, more: object) => ({ slideId: 'demo-1', shapeId, ...more });
 const boxes = ['body-1', 'body-2', 'body-3'];
@@ -62,7 +68,7 @@ describe('a slide change with objects selected', () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce(blue(change('title', { text: '不该改' })));
     const { access, apply } = renderPpt();
-    say('改成蓝色，文字用白色');
+    ask('改成蓝色，文字用白色');
     const found = await card();
     expect(within(messages()[0]).getByText('选中的 3 个对象 · 第 1 页')).toBeInTheDocument();
     expect(system(0)).toContain('选中了 3 个对象');
@@ -90,7 +96,7 @@ describe('a slide change with objects selected', () => {
     const real = await access.read('selected');
     real.slides[0].shapes[1].line = null;
     read.mockResolvedValueOnce(real);
-    say('去掉填充，加个蓝色边框');
+    ask('去掉填充，加个蓝色边框');
     const found = await card();
     await within(found).findByRole('button', { name: '应用所选 1 项改动' });
     const value = (label: string) =>
@@ -107,7 +113,7 @@ describe('a slide change with objects selected', () => {
         JSON.stringify({ summary: '标题也改了', changes: [change('title', { text: '回顾' })] }),
       );
     renderPpt();
-    say('改得更醒目');
+    ask('改得更醒目');
     await within(await card()).findByRole('button', { name: '应用所选 3 项改动' });
     expect(within(await card()).getByText('只改选中的 3 个对象。')).toBeVisible();
     await user.click(screen.getByRole('button', { name: '改整页' }));
@@ -126,7 +132,7 @@ describe('a slide change with objects selected', () => {
   it('is about the slide when the words say so', async () => {
     reply.mockResolvedValueOnce(blue());
     renderPpt();
-    say('把这页的背景留白，整页字号统一');
+    ask('把这页的背景留白，整页字号统一');
     await within(await card()).findByRole('button', { name: '应用所选 3 项改动' });
     expect(within(messages()[0]).getByText('选中的 1 页 · 4 个对象')).toBeInTheDocument();
     expect(system(0)).not.toContain('只能包含这些对象');
@@ -137,7 +143,7 @@ describe('a slide change with objects selected', () => {
       .mockResolvedValueOnce(blue())
       .mockResolvedValueOnce(blue(change('title', { bold: false })));
     renderPpt();
-    say('改成蓝色');
+    ask('改成蓝色');
     await within(await card()).findByRole('button', { name: '应用所选 3 项改动' });
     say('深一点');
     await waitFor(() => expect(reply).toHaveBeenCalledTimes(2));
@@ -150,7 +156,7 @@ describe('a slide change with objects selected', () => {
   it('asks the model about a background, which is theirs and not the page’s', async () => {
     reply.mockResolvedValueOnce(blue());
     const { read } = renderPpt();
-    say('背景改成蓝色');
+    ask('背景改成蓝色');
     const found = await card();
     await within(found).findByRole('button', { name: '应用所选 3 项改动' });
     expect(reply).toHaveBeenCalledTimes(1);
@@ -166,7 +172,7 @@ describe('a slide change with objects selected', () => {
       }),
     );
     renderPpt();
-    say('标题短一点');
+    ask('标题短一点');
     const found = await card();
     expect(
       await within(found).findByText('只改选中的 3 个对象，没有采用对其他内容的 1 项改动。'),
@@ -184,7 +190,7 @@ describe('a slide change with objects selected', () => {
     const { access, read } = renderPpt();
     const real = await access.read('selected');
     read.mockResolvedValueOnce({ ...real, selectedShapeIds: ['body-2'] });
-    say('Make it blue');
+    ask('Make it blue');
     const found = await card();
     expect(within(messages()[0]).getByText('1 selected object · slide 1')).toBeInTheDocument();
     expect(

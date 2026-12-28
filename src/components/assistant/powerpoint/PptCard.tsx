@@ -18,6 +18,7 @@ const TITLES: [string, string][] = [
 
 /** A card's title until its component reports one: a deck starts as its plan. */
 export function startTitle(kind: CardKind): string {
+  if (kind === 'assist') return t('回答', 'Answer');
   if (kind === 'deck') return t('页面规划', 'Slide plan');
   if (kind === 'slides') return t('幻灯片修改', 'Slide changes');
   if (kind === 'redesign') return t('重做的页', 'Redesigned slides');

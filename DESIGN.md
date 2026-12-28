@@ -243,11 +243,11 @@ In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each togg
 
 ### The request box
 
-**Starters.** While the conversation is empty, a 16px heading says how to begin (选中文字，然后输入要求; Excel: 选中数据，然后提问或输入要求; PowerPoint: 选中幻灯片，或直接说要做什么). Under it, one card holds a 44px row per starter: a Fluent icon in `brand` on a 28px `brand-tint` tile, the action's name, and a few muted words on what it does at the far end. Words that don't fit beside the name leave the row whole rather than being cut; they still describe the button to a screen reader.
+**Starters.** While the conversation is empty, a 16px heading says how to begin (选中文字，然后输入要求; Excel: 选中数据，然后提问或输入要求; PowerPoint: 要怎么改这份演示稿？). Under it, one card holds a 44px row per starter: a Fluent icon in `brand` on a 28px `brand-tint` tile, the action's name, and a few muted words on what it does at the far end. Words that don't fit beside the name leave the row whole rather than being cut; they still describe the button to a screen reader.
 - Word: 改写润色, 提炼摘要, 翻译成英文 (Translate to Chinese in the English interface), 起草内容… and 写报告….
 - Excel: 写公式…, 解释公式, 分析数据 and 新建表格….
-- PowerPoint: 做一份 PPT…, 修改选中的页 and 重做选中的页.
-- Every app ends with 对话… (Chat…), which answers without reading the document.
+- Word and Excel end with 对话… (Chat…), which answers without reading the document.
+- PowerPoint: 改进整份演示稿, 改进选中的页, 做一份新的… and 检查演示稿. Each is a request in plain words, which the message then shows; 做一份新的… puts its beginning into the box to be finished.
 
 **One name per action.** A starter, the action menu, the sent message and 换成… all use the task's `label` (`src/core/tasks.ts`), in sentence case in English; … marks a starter that waits for words. The tuned prompts were written with some older names, which stay in `promptName`: changing a label never changes a prompt, and `tests/task-names.test.tsx` holds both.
 
@@ -255,14 +255,16 @@ Rewrite, summarize, translate, explain and analyze send at once with the selecti
 
 **The box.** A `bg` card with `--shadow-lift`, a 1px `line` border and a `brand` border while focused. It holds the attachments, the words, and a row of controls: "+" (添加内容), the action button, 先列提纲 (Outline first) for a report, and Send at the end, a 32px button with an arrow, named 发送: a quiet `surface` fill until there is something to send, then `brand`. While a request runs, it becomes 停止 (Stop), with its label, and the empty box says 可以先输入下一条要求. Enter sends and Shift+Enter adds a line; input-method composition is respected. A mouse click on Send or Stop leaves the caret in the box. Its label is 输入要求 (Your request).
 
-**The action button** names what Send runs:
+**The action button** of Word and Excel names what Send runs:
 - 自动 (Auto) by default: the words choose the action, with no model call;
 - 修改结果 (Refine) while a result card is live and not yet written;
 - 追问 (Follow up) after an answer.
 
 Its menu lists those and every action of the app. A chosen action applies to the next Send only; then the button returns to its default. Its accessible name is 操作：自动 (Action: Auto), and the placeholder follows it: for Refine, an example that fits the result, such as 要怎么改？例如：再短一点 for text and 要怎么改？例如：改成求平均 for a formula. After a write it asks for the next thing, such as 选中下一段，继续输入要求 in Word.
 
-**"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as cards above the box, with a 600 label and a remove button; together they scroll within the room above the box, so it stays whole. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
+**In PowerPoint nobody chooses an action.** What is said goes to the assistant, which decides (see The assistant in PowerPoint). In the action button's place is how changes are made: 先问我 (Ask first), which a new installation starts with, or 自动编辑 (Auto-edit). Its menu says each in a line, and the choice stays, in every window. The four tools for one purpose are in "+". A chosen tool shows as a chip above the words with a ×, for the next Send only. While a tool's card takes replies, a chip says 修改上面的结果 (Refine the result above); its × sends the next words to the assistant instead.
+
+**"+"** offers 粘贴文字 (Paste text) in every app and 参考文件… (Reference files…) in Word and PowerPoint. PowerPoint adds its four tools, 做一份 PPT…, 修改选中的页…, 重做选中的页 and 数据图表, 使用 GPT-6 Pro 推理, a check item for models that support it, and 更多工具… (More tools…). Pasted text and reference files open as cards above the box, with a 600 label and a remove button; together they scroll within the room above the box, so it stays whole. While the pasted text has words, the selection isn't read. Attachments show in the box as chips, such as 参考文件 · 3, or GPT-6 Pro 推理 with its off button. Files stay attached across requests until removed.
 
 **No model.** The starters give way to a card with one sentence and one button: 连接你的模型后即可开始。 and 添加模型 (Add a model). While shared settings load, or when the local model service isn't ready, the sentence says so and the button opens 模型设置. The request box is disabled until a model is ready.
 
@@ -274,13 +276,28 @@ Its menu lists those and every action of the app. A chosen action applies to the
 - attached files and, on a follow-up, the earlier questions sent with it (含前 2 轮问答);
 - on the live request, ⋯.
 
-A read error shows under the message in `danger` with an icon, and 重试 (Try again) reads again. In PowerPoint, when slides rather than text were selected, 改为修改选中的页 sits beside it. ⋯ offers 换成… (Redo as…): the same words as another action, read afresh.
+A read error shows under the message in `danger` with an icon, and 重试 (Try again) reads again. In Word and Excel, ⋯ offers 换成… (Redo as…): the same words as another action, read afresh.
 
 **The thread** is a log (`role="log"`, `aria-live="polite"`) of runs, 16px apart. Only the latest run is live; a new request freezes it first. A finished run keeps its messages and folds its result to one line on the ground, inside a hairline: its title and what became of it (已写入, 已复制 or 未使用), with 展开 (Show) and 复制 (Copy). Earlier answers stay open in full, formatted as their card showed them, with Copy. 新对话 clears the thread. Nothing in the conversation is saved to browser storage.
 
+### The assistant in PowerPoint
+
+An answer is on the ground, without a card: what the assistant says at 15px, then what it did. It is a region named 回答 (Answer), and earlier ones stay open.
+
+- **What was done** is one line per slide, with a check in `brand`: 第 3 页：2 个对象的文字、字号. 查看改动 opens each value as it was and as it is, as in slide changes. New slides are drawn as they will look: one alone up to 320px wide, several in a grid; pressing one shows it as wide as the answer.
+- **Ask first** puts the same lines on a card titled 准备这样改 (Proposed changes), each with a tick box, over 应用 N 项改动, 应用，以后不再问 (Apply, and don’t ask again), which switches to Auto-edit, and 放弃. Like a card's footer, the buttons stay above the box while a long list scrolls. While changes wait, the box says 回复“好”就应用，也可以说要改哪里 (Reply “yes” to apply, or say what to change): a yes in words applies what is ticked, a no is 放弃, and both stay as messages above the answer. The changes of a later message take the place of those that still wait.
+- **思考过程** (Thought process) is above everything else in the answer: what was read, how the model decided in its own words, what went back to it, and what a look at the result found. While the assistant works it is open, a step a line at 13px, `muted`, with the model's words in `ink` under theirs. Afterwards it folds into one quiet line, 思考过程 · 14 秒, that opens with a click, and it stays as the person leaves it.
+- **While it works** the waiting row under it says which step it is at: 正在读取演示稿, 正在思考怎么做, 正在重做第 5 页, 正在检查结果. A request can take several steps; what it said at each stays above, muted.
+- **Where it asks, in Auto-edit too.** A question, or a request to check something, changes nothing: what the model would change comes on the same card, titled 要这样改吗？ (Change it like this?), with a sentence that says why it asks. So do changes that would delete slides nobody asked to delete, or leave less than half of them when nobody asked for fewer (这样改后，9 页会只剩 2 页，所以还没有改。), changes that still miss the request after the model was told so (这样改可能不是你要的：页数和要求的不一样。), and a chart or a table with figures that nothing accounts for.
+- **What isn't right** comes under the lines with a `warning` icon, five at most: a text that may not fit, objects that overlap, changes that couldn't be made, or, with objects selected, changes to anything else that were left out. So do figures and statements that the assistant added and nothing accounts for (这些说法原来没有，请核对：“低于行业平均水平”。).
+- **撤销** (Undo) is on the latest answer whose changes are still there. Afterwards the lines are struck through, and a muted sentence says that the slides are as they were, or how many values stay because they were changed since.
+- **A whole new deck** goes on as the plan card under the same message in Ask first; Auto-edit plans, writes and adds it.
+
+The line under a message says what was read: 12 页 · 选中第 3 页的 2 个对象.
+
 ### Result cards
 
-**The card.** A result card is a region named by its title: a `bg` fill, a 1px `line` border, 10px corners and 14px padding. Its header, one row in a 360px pane, holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 14px 600, the count in muted 12px (“7 处修改”, “2 节 · 1 张表”), then the view switch for a rewrite and 编辑 (Edit) as an icon. 待修正 on `warning-bg` follows the count when the result can't be used as it is. Editing works through 完成编辑, which is the same button so the keyboard keeps its place, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON.
+**The card.** A result card of Word or Excel, and of PowerPoint's tools, is a region named by its title: a `bg` fill, a 1px `line` border, 10px corners and 14px padding. Its header, one row in a 360px pane, holds the title (草稿, 摘要, 译文, 回答, 公式, 报告, 新工作表, 大纲) in 14px 600, the count in muted 12px (“7 处修改”, “2 节 · 1 张表”), then the view switch for a rewrite and 编辑 (Edit) as an icon. 待修正 on `warning-bg` follows the count when the result can't be used as it is. Editing works through 完成编辑, which is the same button so the keyboard keeps its place, 取消本轮编辑 and, for structured results, 可视化编辑 / 编辑 JSON.
 
 **Waiting.** Before there is anything to show, the card is the wait and nothing else: a 32px row with the mark drawing itself at 24px, what is under way in 14px 600 (正在改写, 正在写公式, 正在规划页面), and at the far end the model and the time so far in muted 12px, over four grey lines. Once a card has a result, an outline, a plan or a deck, that stays, and the same row takes the place of its footer's buttons after 250ms, so a quick step never flashes. A long model name gives way before the seconds do. After 20 seconds, one more line says that a model that thinks first can take a minute or two. The seconds are `aria-hidden`: a screen reader hears what is happening once. A request sent from further up the conversation brings its card into view, and when the pressed button gives way, the footer holds the focus.
 

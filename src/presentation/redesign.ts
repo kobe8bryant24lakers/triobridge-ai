@@ -137,14 +137,14 @@ function oldTable(rows: string[][], number: number, index: number): MaterialTabl
  * What to make again, from the slides read: `words` say how many to make of them, `base` is the
  * look to fall back on, and `details` what the read itself leaves out.
  */
-export function redesignOf(
-  snapshot: PresentationSnapshot,
-  words: string,
-  base: PresentationTheme,
+export const kindOf = ({ type }: ShapeState): Kind | undefined =>
+  KINDS.find(([, names]) => names.test(type))?.[0];
+
+/** What slides hold: their texts, their tables, and how many objects that can't be read. */
+export function contentsOf(
+  { slides, size }: Pick<PresentationSnapshot, 'slides' | 'size'>,
   details?: SlideDetails,
-): Redesign {
-  const { slides, size } = snapshot;
-  if (slides.length > REDESIGN_LIMITS.slides) throw new Error(TOO_MANY_SLIDES);
+) {
   const left: LeftBehind = {};
   const tables: MaterialTable[] = [];
   const said: string[] = [];
@@ -165,25 +165,38 @@ export function redesignOf(
     }
     for (const shape of slide.shapes) {
       if (shape.text?.trim() || given.has(shape.id)) continue;
-      const kind = KINDS.find(([, type]) => type.test(shape.type))?.[0];
+      const kind = kindOf(shape);
       if (kind) left[kind] = (left[kind] ?? 0) + 1;
     }
     return { number, title: slide.title.trim(), objects: words.map(oldObject) };
   });
-  if (!said.length) throw new Error(NOTHING_TO_REDESIGN);
+  const source: Material = {
+    id: SLIDES_SOURCE,
+    name: t('原页', 'The original slides'),
+    kind: 'presentation',
+    text: said.join('\n'),
+    tables,
+  };
+  return { source, slides: old, left };
+}
+
+export function redesignOf(
+  snapshot: PresentationSnapshot,
+  words: string,
+  base: PresentationTheme,
+  details?: SlideDetails,
+): Redesign {
+  const { slides, size } = snapshot;
+  if (slides.length > REDESIGN_LIMITS.slides) throw new Error(TOO_MANY_SLIDES);
+  const { source, slides: old, left } = contentsOf(snapshot, details);
+  if (!source.text) throw new Error(NOTHING_TO_REDESIGN);
   const last = slides.reduce((a, b) => (b.index > a.index ? b : a));
   // 每页拆成两页 is two for each.
   const asked =
     (redesignCount(words) ?? 0) * (/各|分别|每|\beach\b/i.test(words) ? slides.length : 1);
   return {
     read: snapshot,
-    source: {
-      id: SLIDES_SOURCE,
-      name: t('原页', 'The original slides'),
-      kind: 'presentation',
-      text: said.join('\n'),
-      tables,
-    },
+    source,
     slides: old,
     after: { id: last.id, index: last.index },
     numbers: slides.map(({ index }) => index + 1).sort((a, b) => a - b),

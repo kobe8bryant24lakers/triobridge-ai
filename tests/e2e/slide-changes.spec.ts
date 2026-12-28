@@ -4,6 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   chooseApp,
   lowContrast,
+  pickTool,
   send,
   useLanguage,
   useTestModel,
@@ -51,6 +52,7 @@ for (const language of ['zh-CN', 'en'] as const)
       await page.goto('/');
       await chooseApp(page, 'PowerPoint');
       await useWideFont(page);
+      await pickTool(page, '修改选中的页|Change selected slides');
       await send(page, say(language, '让这页更清楚', 'Make this slide clearer'));
       const card = page.getByRole('region', {
         name: say(language, '幻灯片修改', 'Slide changes'),
@@ -141,6 +143,7 @@ for (const language of ['zh-CN', 'en'] as const)
         .getByRole('combobox', { name: say(language, '示例文档', 'Sample document') })
         .selectOption({ label: say(language, '选中三个文本框', 'Three text boxes selected') });
       await useWideFont(page);
+      await pickTool(page, '修改选中的页|Change selected slides');
       await send(page, say(language, '改成蓝色', 'Make them blue'));
       const card = page.getByRole('region', {
         name: say(language, '幻灯片修改', 'Slide changes'),

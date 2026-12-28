@@ -176,6 +176,8 @@ export interface SlideState {
   masterBackground?: SlideBackground;
   backgroundStamp?: string;
   comments?: { id: string; text: string; shapeId?: string }[];
+  /** Read quickly: its texts and places are there, not their fonts and colors. */
+  brief?: boolean;
 }
 export interface PresentationSnapshot {
   scope: 'selected' | 'all';
@@ -244,6 +246,22 @@ export interface AppliedEdit {
   left: LeftChange[];
   differs: DifferentValue[];
 }
+/** A text box that is put on a slide. */
+export interface NewText {
+  /** What it is called in PowerPoint, by which it is found again. */
+  name: string;
+  text: string;
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+  /** The font of the presentation, without one. */
+  fontName?: string;
+  fontSize: number;
+  fontColor: string;
+  bold?: boolean;
+  alignment: 'Left' | 'Center' | 'Right';
+}
 export interface PresentationAccess {
   capabilities: {
     read: boolean;
@@ -261,8 +279,17 @@ export interface PresentationAccess {
     charts?: boolean;
   };
   read: (scope: 'selected' | 'all') => Promise<PresentationSnapshot>;
+  /**
+   * The whole deck, quickly, for a PowerPoint that takes long to say how texts look: the
+   * selected slides in full and the others briefly. What is selected comes with it.
+   */
+  overview?: () => Promise<{ snapshot: PresentationSnapshot; selected: string[] }>;
+  /** A quick read with these slides in full. */
+  complete?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<PresentationSnapshot>;
   /** What the read of these slides left out, where this PowerPoint can say. */
   details?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<SlideDetails>;
+  /** The speaker notes of slides that have some, by ID. They stay on this computer. */
+  notes?: (snapshot: PresentationSnapshot, slideIds: string[]) => Promise<Record<string, string>>;
   /** For a desktop workbench that can switch between open presentations: whether a read is of the
       same one as another read, or as a place to insert. */
   sameDocument?: (
@@ -277,11 +304,35 @@ export interface PresentationAccess {
   ) => Promise<AppliedEdit>;
   focus?: (slideId: string, shapeId?: string) => Promise<void>;
   prepareInsert: (position?: 'selected') => Promise<PresentationInsertTarget>;
+  /** After a slide, at the end without one, or at the front with null. */
   insert: (
     base64: string,
     count: number,
     target: PresentationInsertTarget,
-    afterSlideId?: string,
+    afterSlideId?: string | null,
+  ) => Promise<void>;
+  /** Puts an exact copy of a slide after another one, or at the front with null. */
+  copy?: (
+    slideId: string,
+    afterSlideId: string | null,
+    read: PresentationSnapshot,
+  ) => Promise<void>;
+  /**
+   * Takes slides out of the presentation `read` is of. What it returns puts them back where they
+   * were, and says which IDs they have then.
+   */
+  remove?: (
+    slideIds: string[],
+    read: PresentationSnapshot,
+  ) => Promise<() => Promise<Record<string, string>>>;
+  /** Takes out slides that were made here, for good. */
+  discard?: (slideIds: string[], read: PresentationSnapshot) => Promise<void>;
+  /** Puts text boxes on slides, above everything else. */
+  write?: (boxes: { slideId: string; box: NewText }[], read: PresentationSnapshot) => Promise<void>;
+  /** Deletes objects for good. Each is named twice, so that it isn't another one that goes. */
+  erase?: (
+    objects: { slideId: string; shapeId: string; name: string }[],
+    read: PresentationSnapshot,
   ) => Promise<void>;
   create: (base64: string) => Promise<void>;
   thumbnail: (id: string) => Promise<string>;

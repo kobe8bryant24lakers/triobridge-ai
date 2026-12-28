@@ -8,9 +8,8 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import { askTask } from '../src/core/tasks';
 import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
-import { EMPTY_RANGE, NO_SELECTION, NO_TEXT_SELECTION } from '../src/office/bridge';
+import { EMPTY_RANGE, NO_SELECTION } from '../src/office/bridge';
 import { createDemoBridge } from '../src/office/demo';
-import type { PresentationSnapshot } from '../src/presentation/types';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -48,37 +47,6 @@ function office(host: 'word' | 'excel', readSelection: HostBridge['readSelection
   };
 }
 
-/** PowerPoint's bridge, with its text read and its slide read replaced. */
-function powerpoint(
-  readSelection: HostBridge['readSelection'],
-  slides?: PresentationSnapshot,
-  canReadSlides = true,
-) {
-  const demo = createDemoBridge('powerpoint', vi.fn());
-  const presentation = {
-    ...demo.presentation!,
-    capabilities: { ...demo.presentation!.capabilities, read: canReadSlides },
-    read: vi.fn().mockResolvedValue(slides ?? snapshot([])),
-  };
-  const bridge: HostBridge = { ...demo, mode: 'office', readSelection, presentation };
-  return { bridge, readSlides: presentation.read };
-}
-
-function snapshot(slides: PresentationSnapshot['slides']): PresentationSnapshot {
-  return {
-    scope: 'selected',
-    slides,
-    slideIds: slides.map((slide) => slide.id),
-    selectedShapeIds: [],
-    size: null,
-    skipped: 0,
-  };
-}
-
-function shape(id: string, text: string) {
-  return { id, name: id, type: 'GeometricShape', left: 0, top: 0, width: 100, height: 40, text };
-}
-
 const box = () => screen.getByRole('textbox', { name: '输入要求' });
 function say(text: string) {
   fireEvent.change(box(), { target: { value: text } });
@@ -91,7 +59,7 @@ const documentContent = (call = 0) =>
   String(JSON.parse(String(sent(call)[1].content)).documentContent);
 
 /** The general path: Chat's guidance for the app, then the question, and nothing else. */
-async function expectGeneral(host: 'word' | 'excel' | 'powerpoint', question: string) {
+async function expectGeneral(host: 'word' | 'excel', question: string) {
   await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
   expect(sent()).toEqual([
     { role: 'system', content: generalInstruction(host) },
@@ -154,99 +122,6 @@ describe('answers in the box', () => {
     expect(documentContent()).toBe(table);
   });
 
-  it('a PowerPoint question reads the selected text', async () => {
-    reply.mockResolvedValueOnce('讲清楚了。');
-    const { bridge, readSlides } = powerpoint(
-      vi.fn().mockResolvedValue({ text: '收入增长 12%', label: 'PowerPoint' }),
-    );
-    renderAssistant(bridge);
-    say('这页讲清楚了吗？');
-    const thread = await findLog();
-    expect(await within(thread).findByRole('button', { name: '选区 · 8 字' })).toBeInTheDocument();
-    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
-    expect(systemText()).toContain(askTask().instruction);
-    expect(documentContent()).toBe('收入增长 12%');
-    expect(readSlides).not.toHaveBeenCalled();
-  });
-
-  it("with slides selected and no text, a PowerPoint question reads the slides' text", async () => {
-    reply.mockResolvedValueOnce('结论清楚，数据还可以补充来源。');
-    const { bridge, readSlides } = powerpoint(
-      vi.fn().mockRejectedValue(new Error(NO_TEXT_SELECTION)),
-      snapshot([
-        {
-          id: 's1',
-          index: 0,
-          title: '季度回顾',
-          shapes: [shape('t', '季度回顾'), shape('b', '收入增长 12%')],
-        },
-      ]),
-    );
-    renderAssistant(bridge);
-    say('这页讲清楚了吗？');
-    const thread = await findLog();
-    expect(
-      await within(thread).findByRole('button', { name: '选中的 1 页 · 2 个对象' }),
-    ).toBeInTheDocument();
-    await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
-    expect(readSlides).toHaveBeenCalledWith('selected');
-    expect(systemText()).toContain(askTask().instruction);
-    expect(documentContent()).toBe('第 1 页：季度回顾\n收入增长 12%');
-    expect(within(thread).queryByText(NO_TEXT_SELECTION)).not.toBeInTheDocument();
-    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('结论清楚');
-  });
-
-  it('answers a multi-sentence slide question with output instructions without proposing edits', async () => {
-    const answer = '冬季读书会活动回顾，报名 135 人次，到场 126 人次';
-    reply.mockResolvedValueOnce(answer);
-    const { bridge, readSlides } = powerpoint(
-      vi.fn().mockRejectedValue(new Error(NO_SELECTION)),
-      snapshot([
-        {
-          id: 's1',
-          index: 0,
-          title: '冬季读书会活动回顾',
-          shapes: [shape('a', '报名 135 人次'), shape('b', '到场 126 人次')],
-        },
-      ]),
-    );
-    const write = vi.spyOn(bridge, 'prepareWrite');
-    renderAssistant(bridge);
-    say('当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。');
-    expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent(answer);
-    expect(readSlides).toHaveBeenCalledWith('selected');
-    expect(reply).toHaveBeenCalledTimes(1);
-    expect(systemText()).toContain(askTask().instruction);
-    expect(documentContent()).toBe('第 1 页：冬季读书会活动回顾\n报名 135 人次\n到场 126 人次');
-    expect(screen.queryByRole('button', { name: /应用所选/ })).not.toBeInTheDocument();
-    expect(write).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['no slides come back', true],
-    ['the slides cannot be read', false],
-  ])(
-    'a PowerPoint question with nothing readable is answered generally, without an error: %s',
-    async (_case, canReadSlides) => {
-      reply.mockResolvedValueOnce('可以先确定听众和目标。');
-      const { bridge, readSlides } = powerpoint(
-        vi.fn().mockRejectedValue(new Error(NO_TEXT_SELECTION)),
-        snapshot([]),
-        canReadSlides,
-      );
-      renderAssistant(bridge);
-      say('这页讲清楚了吗？');
-      const thread = await findLog();
-      await expectGeneral('powerpoint', '这页讲清楚了吗？');
-      expect(readSlides).toHaveBeenCalledTimes(canReadSlides ? 1 : 0);
-      expect(within(thread).getByText('提问')).toBeInTheDocument();
-      expect(within(thread).queryByRole('button', { name: /^选/ })).not.toBeInTheDocument();
-      expect(within(thread).queryByText(NO_TEXT_SELECTION)).not.toBeInTheDocument();
-      expect(within(thread).queryByRole('alert')).not.toBeInTheDocument();
-      expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('听众');
-    },
-  );
-
   it('an answer over 100,000 characters is refused, with Retry', async () => {
     reply.mockResolvedValueOnce('长'.repeat(100_001));
     renderAssistant(office('word', vi.fn().mockRejectedValue(new Error(NO_SELECTION))));
@@ -266,28 +141,25 @@ describe('对话, the action that never reads', () => {
   }
   const question = '怎样把一个复杂的问题拆解成可执行的步骤？';
 
-  it.each(['word', 'excel', 'powerpoint'] as const)('对话 never reads: %s', async (host) => {
+  it.each(['word', 'excel'] as const)('对话 never reads: %s', async (host) => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce('先写下目标，再拆成小步。');
     const readSelection = vi.fn();
     const formulaTarget = vi.fn();
-    const slides = powerpoint(readSelection);
     const bridge =
-      host === 'powerpoint'
-        ? slides.bridge
-        : host === 'excel'
-          ? {
-              ...office('excel', readSelection),
-              capabilities: {
-                read: true,
-                replace: true,
-                insert: true,
-                formula: true,
-                slides: false,
-              },
-              formulaTarget,
-            }
-          : office('word', readSelection);
+      host === 'excel'
+        ? {
+            ...office('excel', readSelection),
+            capabilities: {
+              read: true,
+              replace: true,
+              insert: true,
+              formula: true,
+              slides: false,
+            },
+            formulaTarget,
+          }
+        : office('word', readSelection);
     renderAssistant(bridge);
     await pinChat(user);
     say(question);
@@ -296,7 +168,6 @@ describe('对话, the action that never reads', () => {
     expect(within(thread).getByText('对话')).toBeInTheDocument();
     expect(readSelection).not.toHaveBeenCalled();
     expect(formulaTarget).not.toHaveBeenCalled();
-    expect(slides.readSlides).not.toHaveBeenCalled();
     expect(await screen.findByRole('region', { name: '回答' })).toHaveTextContent('拆成小步');
   });
 
@@ -322,7 +193,6 @@ describe('对话, the action that never reads', () => {
   it.each([
     ['word', '例如：这个插件怎么用？'],
     ['excel', '例如：这个插件怎么用？'],
-    ['powerpoint', '例如：帮我梳理一份 PPT 的思路'],
   ] as const)('the 对话… starter pins 对话 with its example: %s', async (host, example) => {
     const user = userEvent.setup();
     renderAssistant(createDemoBridge(host, vi.fn()));

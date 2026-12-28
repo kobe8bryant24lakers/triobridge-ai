@@ -75,36 +75,41 @@ export function boxWording(message: string, step: Step): string {
   return message;
 }
 
-/** PowerPoint as the box uses it: the same calls and results, with refusals worded for the box. */
+/** Which wording the refusals of a call get. The others throw nothing that needs one. */
+const STEPS: Partial<Record<keyof PresentationAccess, Step>> = {
+  read: 'send',
+  overview: 'send',
+  complete: 'send',
+  apply: 'send',
+  copy: 'send',
+  remove: 'send',
+  write: 'send',
+  erase: 'send',
+  prepareInsert: 'insert',
+  insert: 'insert',
+};
+/**
+ * PowerPoint as the box uses it: the same calls and results, with refusals worded for the box.
+ * All that a connection can do is passed on, and what it can't do isn't there either.
+ */
 export function boxPresentation(access: PresentationAccess): PresentationAccess {
-  async function worded<T>(step: Step, work: () => Promise<T>): Promise<T> {
-    try {
-      return await work();
-    } catch (error) {
-      if (!(error instanceof Error)) throw error;
-      const message = boxWording(error.message, step);
-      throw message === error.message ? error : new Error(message);
-    }
-  }
-  type SameDocument = NonNullable<PresentationAccess['sameDocument']>;
-  type Details = NonNullable<PresentationAccess['details']>;
-  type Focus = NonNullable<PresentationAccess['focus']>;
-  return {
-    capabilities: access.capabilities,
-    read: (...args) => worded('send', () => access.read(...args)),
-    apply: (...args) => worded('send', () => access.apply(...args)),
-    prepareInsert: (...args) => worded('insert', () => access.prepareInsert(...args)),
-    insert: (...args) => worded('insert', () => access.insert(...args)),
-    create: (...args) => access.create(...args),
-    thumbnail: (...args) => access.thumbnail(...args),
-    backup: () => access.backup(),
-    // What PowerPoint can't do here, the box can't either.
-    ...(access.sameDocument && {
-      sameDocument: (...args: Parameters<SameDocument>) => access.sameDocument!(...args),
-    }),
-    ...(access.details && {
-      details: (...args: Parameters<Details>) => access.details!(...args),
-    }),
-    ...(access.focus && { focus: (...args: Parameters<Focus>) => access.focus!(...args) }),
-  };
+  type Call = (...args: unknown[]) => unknown;
+  const boxed = Object.entries(access).map(([name, value]) => {
+    if (typeof value !== 'function') return [name, value] as const;
+    // Asked for at every call: it is a method of the connection.
+    const call: Call = (...args) => (access as unknown as Record<string, Call>)[name](...args);
+    const step = STEPS[name as keyof PresentationAccess];
+    if (!step) return [name, call] as const;
+    const worded: Call = async (...args) => {
+      try {
+        return await call(...args);
+      } catch (error) {
+        if (!(error instanceof Error)) throw error;
+        const message = boxWording(error.message, step);
+        throw message === error.message ? error : new Error(message);
+      }
+    };
+    return [name, worded] as const;
+  });
+  return Object.fromEntries(boxed) as unknown as PresentationAccess;
 }

@@ -349,12 +349,20 @@ test('the READMEs teach the request box, not the retired screens', () => {
   }
 });
 
-test('the READMEs and the homepage name what PowerPoint starts from, in both languages', () => {
+// In PowerPoint nothing is chosen first: one conversation decides by itself. Both ways it can make
+// changes, the way back and what goes to the model have to be said wherever PowerPoint is.
+test('everything about PowerPoint tells of the conversation, its two modes and Undo', () => {
+  const en = ['Ask first', 'Auto-edit', 'Undo'];
+  const zh = ['先问我', '自动编辑', '撤销'];
   for (const [file, names] of [
-    ['README.md', ['Make a deck', 'Change selected slides', 'Redesign selected slides', 'Chart']],
-    ['docs/index.html', ['Make a deck', 'Redesign selected slides']],
-    ['README.zh-CN.md', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
-    ['docs/zh-CN.html', ['做一份 PPT', '修改选中的页', '重做选中的页', '数据图表']],
+    ['README.md', [...en, 'the whole deck', 'Redesign selected slides', 'Chart']],
+    ['README.zh-CN.md', [...zh, '整份演示稿', '重做选中的页', '数据图表']],
+    ['docs/index.html', [...en, 'the whole deck']],
+    ['docs/zh-CN.html', [...zh, '整份演示稿']],
+    ['src/components/GuidePage.tsx', [...en, ...zh, 'the whole deck', '整份演示稿']],
+    ['src/core/conversation.ts', [...en, ...zh, 'the whole deck', '整份演示稿']],
+    ['docs/POWERPOINT.md', [...zh, '整份演示稿']],
+    ['DESIGN.md', [...zh, 'Ask first', 'Auto-edit']],
   ])
     for (const name of names) assert.ok(read(file).includes(name), `${file} should name "${name}"`);
 });
@@ -364,7 +372,11 @@ test("POWERPOINT.md teaches PowerPoint's actions in the box", () => {
   for (const term of ['做一份 PPT…', '修改选中的页', '重做选中的页', '数据图表', '更多工具']) {
     assert.ok(doc.includes(term), `POWERPOINT.md should name "${term}"`);
   }
-  for (const term of ['素材生成', '编辑现有', '生成预览']) {
+  // The conversation does what these were for.
+  for (const file of ['docs/POWERPOINT.md', 'src/core/conversation.ts', 'DESIGN.md'])
+    for (const term of ['演示大纲', '改写文案', '整理要点', '改为修改选中的页'])
+      assert.ok(!read(file).includes(term), `${file} names "${term}"`);
+  for (const term of ['素材生成', '编辑现有', '生成预览', '操作按钮']) {
     assert.ok(!doc.includes(term), `POWERPOINT.md names "${term}"`);
   }
 });
@@ -626,12 +638,26 @@ test("the changelog's 0.20.0 notes cover the selected objects, colors, applying 
   }
 });
 
-test('page 24 of both guides shows a change of three selected objects', () => {
-  for (const [lang, words] of [
-    ['en', ['Select slides or objects', 'only some objects on one', 'Apply 3 selected changes']],
-    ['zh-CN', ['选中页面或对象', '或只选一页上的几个对象', '应用所选 3 项改动']],
-  ]) {
-    const { text } = readDeck(GUIDES[lang], lang).slides[23];
-    for (const word of words) assert.ok(text.includes(word), `${lang}: ${word}`);
+// The conversation comes first in PowerPoint, then the tools in "+".
+test('pages 22 and 23 of both guides show the conversation, page 26 a change of selected objects', () => {
+  for (const [lang, pages] of Object.entries({
+    en: {
+      22: ['Say what the deck needs', 'Nothing to choose first', 'It remembers'],
+      23: ['Ask first', 'Auto-edit', 'Apply 3 changes', 'Undo'],
+      26: ['Select slides or objects', 'Change selected slides…', 'Apply 3 selected changes'],
+    },
+    'zh-CN': {
+      22: ['直接说要怎么改', '不用先选什么', '它记得前面的内容'],
+      23: ['先问我', '自动编辑', '应用 3 项改动', '撤销'],
+      26: ['选中页面或对象', '修改选中的页…', '应用所选 3 项改动'],
+    },
+  })) {
+    const { slides } = readDeck(GUIDES[lang], lang);
+    for (const [number, words] of Object.entries(pages))
+      for (const word of words)
+        assert.ok(slides[number - 1].text.includes(word), `${lang} ${number}: ${word}`);
+    for (const [i, slide] of slides.entries())
+      for (const term of ['Presentation outline', 'Rewrite slide text', '演示大纲', '改写文案'])
+        assert.ok(!(slide.text + slide.notes).includes(term), `${lang} ${i + 1} names ${term}`);
   }
 });

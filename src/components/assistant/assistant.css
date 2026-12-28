@@ -570,3 +570,269 @@ textarea.assistant-paste {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
 }
+
+/*
+ * PowerPoint's conversation: the assistant's side of a turn (powerpoint/DeckAnswer.tsx). Its
+ * words sit on the ground like a message; what waits for a click is a card.
+ */
+.deck-answer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  outline: none;
+}
+/* How it came about: open while it goes on, then one quiet line above the answer. */
+.deck-thoughts__head {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 24px;
+  margin-inline-start: -4px;
+  padding: 2px 6px 2px 2px;
+  border: 0;
+  border-radius: var(--radius-small);
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.deck-thoughts__head:hover {
+  background: var(--surface);
+  color: var(--ink);
+}
+.deck-thoughts__head svg {
+  flex: none;
+  transition: transform 0.15s;
+}
+.deck-thoughts__head[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.deck-thoughts__steps {
+  display: grid;
+  gap: 8px;
+  margin: 6px 0 4px;
+  padding: 0 0 0 18px;
+  list-style: none;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.deck-thoughts__steps p {
+  margin: 2px 0 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .deck-thoughts__head svg {
+    transition: none;
+  }
+}
+.deck-answer__say,
+.deck-answer__earlier {
+  margin: 0;
+  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.65;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.deck-answer__earlier {
+  color: var(--muted);
+  font-size: 13px;
+}
+.deck-answer__proposal {
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+  background: var(--bg);
+}
+.deck-answer__proposal h3 {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.deck-answer .deck-answer__proposal > .field-help {
+  margin-bottom: 10px;
+}
+.deck-answer__lines {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deck-answer__lines .checkbox-label {
+  align-items: flex-start;
+  font-weight: 400;
+}
+.deck-answer__lines .checkbox-label input {
+  flex: none;
+  margin-top: 2px;
+}
+.deck-answer__made {
+  display: inline-flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.deck-answer__made svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--brand);
+}
+.deck-answer__done[data-undone] .deck-answer__made {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.deck-answer__done[data-undone] .deck-answer__made svg {
+  color: var(--muted);
+}
+.deck-answer__go {
+  margin-inline-start: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.deck-answer__go:hover {
+  text-decoration: underline;
+}
+.deck-answer__values,
+.deck-answer__pictures {
+  margin: 4px 0 0 24px;
+}
+.deck-answer__values summary {
+  width: fit-content;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+}
+.deck-answer__values dl {
+  margin: 6px 0 0;
+  font-size: 13px;
+}
+.deck-answer__values dl > div + div {
+  margin-top: 8px;
+}
+.deck-answer__values dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.deck-answer__values dd {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.deck-answer__text {
+  display: grid;
+  gap: 2px;
+  white-space: pre-wrap;
+}
+.deck-answer__text del {
+  color: var(--danger);
+}
+.deck-answer__text ins {
+  width: fit-content;
+  max-width: 100%;
+  background: var(--brand-tint);
+  color: var(--brand);
+}
+.deck-answer__pictures {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  padding: 0;
+  list-style: none;
+}
+/* One slide has the room to itself, and so does the one that is looked at. The slides have lists
+   of their own, so only the list's own items are meant. */
+.deck-answer__pictures > li:only-child,
+.deck-answer__pictures > li[data-large] {
+  grid-column: 1 / -1;
+}
+.deck-answer__pictures > li:only-child:not([data-large]) {
+  max-width: 320px;
+}
+.deck-answer__pictures button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-small);
+  background: none;
+  cursor: zoom-in;
+}
+.deck-answer__pictures [data-large] button {
+  cursor: zoom-out;
+}
+.deck-answer__pictures button:hover {
+  border-color: var(--brand);
+}
+.deck-answer__pictures .slide-canvas {
+  border: 0;
+  border-radius: inherit;
+}
+/* A large slide says its title itself. */
+.deck-answer__pictures > li:only-child > span,
+.deck-answer__pictures > li[data-large] > span {
+  display: none;
+}
+@media (min-width: 720px) {
+  .deck-answer__pictures {
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  }
+}
+.deck-answer__pictures > li > span {
+  display: block;
+  margin-top: 4px;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.deck-answer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+/* Like a card's footer, it stays above the box while a long list scrolls. */
+.deck-answer__proposal .deck-answer__actions {
+  position: sticky;
+  bottom: var(--composer-height, 0px);
+  z-index: 2;
+  margin: 14px -14px -14px;
+  padding: 10px 14px 14px;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 var(--radius-card) var(--radius-card);
+  background: var(--bg);
+}
+@media (max-height: 439px) {
+  .deck-answer__proposal .deck-answer__actions {
+    position: static;
+  }
+}
+.deck-answer__issues {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13px;
+}
+.deck-answer__issues li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.deck-answer__issues svg {
+  flex: none;
+  margin-top: 1px;
+  color: var(--warning);
+}
+.deck-answer .field-help {
+  margin: 0;
+}

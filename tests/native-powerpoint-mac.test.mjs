@@ -901,10 +901,689 @@ test('Mac details leave out what PowerPoint will not say', () => {
   assert.deepEqual(rest, {});
 });
 
+test('Mac notes are the text of their box on the notes page, and nothing else is read', () => {
+  const app = richDeck({ broken: ['first', 'second'], theme: false });
+  const place = (type, text) => ({
+    placeholderType: () => `placeholder type ${type} placeholder`,
+    textFrame: { textRange: { content: () => text } },
+  });
+  const { slides } = app.activePresentation;
+  slides[0].notesPage = {
+    placeHolders: [place('slide image'), place('body', '停一下。\r再继续。')],
+  };
+  slides[1].notesPage = {
+    get placeHolders() {
+      throw Error('no notes page');
+    },
+  };
+  const ask = { op: 'presentationDetails', guard: DECK, ids: ['256', '257'], notes: true };
+  assert.deepEqual(JSON.parse(JSON.stringify(powerpoint(app, ask))), {
+    notes: { 256: '停一下。\r再继续。' },
+  });
+});
+
 test('Mac details are refused for another presentation or a slide that is gone', () => {
   assert.throws(
     () => detailsOf(richDeck(), ['257'], ['other.pptx', '/qa/other.pptx']),
     /已发生变化/,
   );
   assert.throws(() => detailsOf(richDeck(), ['300']), new RegExp(DELETED));
+});
+
+// A Mac with a clipboard, files and the AppleScript that moves slides, for what goes through
+// them. The deck answers as PowerPoint does: a copied slide is on the clipboard as a package and
+// as a handle, and one that is pasted goes to the end.
+const property = (object, name, value) =>
+  Object.defineProperty(object, name, {
+    enumerable: true,
+    get: () => () => value,
+    set: (next) => void (value = next),
+  });
+const LAYOUTS = Object.fromEntries(
+  [
+    ['first', 'Aptos', 'slide layout text slide'],
+    ['second', 'Century Gothic', 'slide layout text slide'],
+    ['secondCover', 'Century Gothic', 'slide layout title slide'],
+    ['secondOwn', 'Century Gothic', 'slide layout custom'],
+  ].map(([name, font, kind]) => {
+    const theme = {
+      themeFontScheme: {
+        majorThemeFonts: { name: () => [font, '', ''] },
+        minorThemeFonts: { name: () => [font, '', ''] },
+      },
+      themeColorScheme: { themeColors: { RGB: () => [[0, 0, 0]] } },
+    };
+    const shapes = { name: () => ['Title 1'], leftPosition: () => [66], top: () => [28] };
+    return [name, { kind, master: { shapes, theme } }];
+  }),
+);
+function macWithClipboard(ids = [1, 2, 3, 4], { packages = true, looks = {} } = {}) {
+  const f = deck({ ids });
+  const files = new Map();
+  const log = [];
+  let last = 100;
+  const list = (values) => ({ count: values.length, objectAtIndex: (i) => values[i] });
+  const str = (js) => ({ js });
+  const data = (bytes) => ({
+    bytes,
+    isNil: () => false,
+    length: bytes.length,
+    subdataWithRange: ([from, n]) => ({
+      base64EncodedStringWithOptions: () =>
+        str(
+          Buffer.from(bytes, 'latin1')
+            .subarray(from, from + n)
+            .toString('base64'),
+        ),
+    }),
+    writeToFileAtomically: (path) => Boolean(files.set(path, bytes)),
+  });
+  const newItem = () => {
+    const held = [];
+    return {
+      get types() {
+        return list(held.map(([type]) => type));
+      },
+      dataForType: (type) => held.find(([one]) => one.js === (type.js ?? type))?.[1],
+      setDataForType: (value, type) => Boolean(held.push([type.js ? type : str(type), value])),
+    };
+  };
+  const board = {
+    changeCount: 7,
+    items: [],
+    get pasteboardItems() {
+      return list(this.items);
+    },
+    get clearContents() {
+      this.items = [];
+      return ++this.changeCount;
+    },
+    writeObjects(values) {
+      this.items = values.items ?? values;
+      return true;
+    },
+  };
+  const own = newItem();
+  own.setDataForType(data('what the person copied'), 'public.utf8-plain-text');
+  board.items = [own];
+  // A slide with what a pasted one doesn't get: its own background, whether it shows the drawings
+  // of its master, and a design that isn't the presentation's first one (measured in 16.115).
+  const made = new Map();
+  const slideOf = (id, { background, drawings = true, layout = LAYOUTS.first } = {}) => {
+    const fill = {
+      fillFormatType: () => fill.type,
+      gradientColorType: () => 'two colors gradient type',
+      gradientStyle: () => 'vertical gradient',
+      gradientVariant: () => 1,
+      type: background?.type ?? 'fill solid',
+    };
+    property(fill, 'foreColor', background?.from ?? [255, 255, 255]);
+    property(fill, 'backColor', background?.to ?? [255, 255, 255]);
+    property(fill, 'transparency', 0);
+    const slide = {
+      slideID: () => id,
+      shapes: f.slides[0].shapes,
+      background: { fillFormat: fill },
+      layout: () => slide.customLayout().kind,
+      get slideMaster() {
+        return slide.customLayout().master;
+      },
+    };
+    property(slide, 'followMasterBackground', !background);
+    property(slide, 'displayMasterShapes', drawings);
+    // Taken from another slide only as a reference: given the layout itself, PowerPoint says this.
+    Object.defineProperty(slide, 'customLayout', {
+      get: () => () => layout,
+      set(next) {
+        if (typeof next !== 'function') throw Error('Message not understood.');
+        layout = next();
+      },
+    });
+    made.set(id, slide);
+    return slide;
+  };
+  const styled = f.slides.map(({ shapes }, i) =>
+    Object.assign(slideOf(ids[i], looks[ids[i]]), { shapes }),
+  );
+  f.slides.splice(0, f.slides.length, ...styled);
+  const lead = (layout) => {
+    f.doc.design = layout;
+    f.doc.slideMaster = { ...layout.master, width: () => 720, height: () => 405 };
+  };
+  lead(LAYOUTS.first);
+  const opened = new Map();
+  const { byName } = f.app.presentations;
+  f.app.presentations.byName = (name) => opened.get(name) ?? byName(name);
+  const names = (values) => values.map((slide) => slide.slideID());
+  Object.assign(f.app, {
+    copyObject(slide) {
+      const item = newItem();
+      item.setDataForType(
+        data('\u0001\u0002handle'),
+        'com.microsoft.PowerPoint-12.0-Internal-Slides',
+      );
+      if (packages)
+        item.setDataForType(
+          data(`PK\u0003\u0004 slide ${slide.slideID()} `.padEnd(200, '.')),
+          'com.microsoft.PowerPoint-14.0-Slides-Package',
+        );
+      board.items = [item];
+      board.changeCount++;
+      log.push(`copy ${slide.slideID()}`);
+    },
+    // It takes what it has copied itself, and no package that somebody else put there: that is a
+    // “Parameter error” (measured in PowerPoint 16.115).
+    pasteObject() {
+      const held = board.items[0].dataForType('com.microsoft.PowerPoint-14.0-Slides-Package');
+      if (!board.items[0].dataForType('com.microsoft.PowerPoint-12.0-Internal-Slides'))
+        throw Error('Parameter error.');
+      f.slides.push(slideOf(++last, { layout: f.doc.design }));
+      log.push(`paste ${held ? /slide (\d+)/.exec(held.bytes)[1] : 'a slide'} as ${last}`);
+    },
+    // A kept package is a presentation of its own, with one slide.
+    open(path) {
+      const [, id] = /slide (\d+)/.exec(files.get(path));
+      const name = path.split('/').pop();
+      opened.set(name, { name: () => name, fullName: () => path, slides: [made.get(Number(id))] });
+      log.push(`open ${id}`);
+    },
+    solid: (fill) => void (fill.type = 'fill solid'),
+    twoColorGradient: (fill) => void (fill.type = 'fill gradient'),
+    close(source, { saving }) {
+      assert.equal(saving, 'no');
+      opened.delete(source.name());
+      log.push(`close ${source.slides[0].slideID()}`);
+    },
+    // The last slide of a design takes that with it, and the next one is the first design then.
+    delete(slide) {
+      f.slides.splice(f.slides.indexOf(slide), 1);
+      const font = ({ master }) => master.theme.themeFontScheme.majorThemeFonts.name()[0];
+      const left = f.slides.map((one) => one.customLayout());
+      if (left.length && !left.some((one) => font(one) === font(f.doc.design))) lead(left[0]);
+      log.push(`delete ${slide.slideID()}`);
+    },
+  });
+  const descriptor = {
+    get listDescriptor() {
+      const values = [];
+      return { values, insertDescriptorAtIndex: (v, i) => (values[i - 1] = v) };
+    },
+    descriptorWithInt32: (n) => n,
+    descriptorWithString: (text) => text,
+    nullDescriptor: null,
+    appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID: () => {
+      const event = {
+        setParamDescriptorForKeyword: (value, code) => (event[code] = value),
+      };
+      return event;
+    },
+  };
+  // What the script does with each move, by the checks that are written in it.
+  const appleScript = (source) => ({
+    executeAppleEventError(event, error) {
+      assert.match(
+        source,
+        /is not movedID then error[\s\S]*is not nextID then error[\s\S]*to before/,
+      );
+      const [, moves] = Object.values(event).find((value) => value?.values)?.values ?? [];
+      for (const { values } of moves.values) {
+        const [id, from, next, to] = values;
+        if (names(f.slides)[from - 1] !== id || names(f.slides)[to - 1] !== next) {
+          error[0] = { isNil: () => false };
+          return;
+        }
+        assert.ok(from > to, 'Slides only move up.');
+        f.slides.splice(to - 1, 0, f.slides.splice(from - 1, 1)[0]);
+        log.push(`move ${id} before ${next}`);
+      }
+    },
+  });
+  const pathOf = (path) => ({
+    stringByResolvingSymlinksInPath: str(path),
+    lastPathComponent: str(path.split('/').pop()),
+  });
+  const $ = Object.assign((value) => (/^\//.test(value) ? pathOf(value) : value), {
+    NSPasteboard: { generalPasteboard: board },
+    NSPasteboardItem: {
+      alloc: {
+        get init() {
+          return newItem();
+        },
+      },
+    },
+    NSMutableArray: {
+      alloc: {
+        get init() {
+          const items = [];
+          return {
+            items,
+            get count() {
+              return items.length;
+            },
+            addObject: (one) => items.push(one),
+          };
+        },
+      },
+    },
+    NSArray: { arrayWithObject: (one) => [one] },
+    NSMakeRange: (from, n) => [from, n],
+    NSData: {
+      dataWithContentsOfFile: (path) => (files.has(path) ? data(files.get(path)) : null),
+    },
+    NSAppleEventDescriptor: descriptor,
+    NSAppleScript: { alloc: { initWithSource: appleScript } },
+  });
+  const run = runInNewContext(script + '\npowerpoint', {
+    ObjC: { import() {} },
+    $,
+    Ref: () => [],
+    Path: (path) => path,
+  });
+  const guard = ['deck.pptx', '/qa/deck.pptx'];
+  return {
+    ...f,
+    board,
+    files,
+    opened,
+    log,
+    ids: () => names(f.slides),
+    call: (op, q) => JSON.parse(JSON.stringify(run(f.app, { op, guard, ...q }) ?? null)),
+    clipboard: () => board.items[0]?.dataForType('public.utf8-plain-text')?.bytes,
+  };
+}
+
+test('Mac PowerPoint keeps a copy of slides before it takes them out, and puts them back', () => {
+  const mac = macWithClipboard();
+  const { order, kept } = mac.call('remove', { ids: ['3', '2'], folder: '/keep' });
+  assert.deepEqual(order, ['1', '2', '3', '4']);
+  // The package says of itself that it may hold macros, so it opens under that name only.
+  assert.deepEqual(kept, [
+    { id: '2', file: '0.pptm' },
+    { id: '3', file: '1.pptm' },
+  ]);
+  assert.deepEqual(mac.log, ['copy 2', 'copy 3', 'delete 3', 'delete 2']);
+  assert.deepEqual([...mac.files.keys()], ['/keep/0.pptm', '/keep/1.pptm']);
+  assert.deepEqual(mac.ids(), [1, 4]);
+  assert.equal(mac.clipboard(), 'what the person copied');
+  mac.log.length = 0;
+  const { ids } = mac.call('restore', {
+    slides: [
+      { id: '2', file: '/keep/0.pptm', after: ['1'] },
+      { id: '3', file: '/keep/1.pptm', after: ['2', '1'] },
+    ],
+  });
+  assert.deepEqual(ids, { 2: '101', 3: '102' });
+  assert.deepEqual(mac.log, [
+    ...['open 2', 'copy 2', 'paste 2 as 101', 'close 2', 'move 101 before 4'],
+    ...['open 3', 'copy 3', 'paste 3 as 102', 'close 3', 'move 102 before 4'],
+  ]);
+  assert.deepEqual(mac.ids(), [1, 101, 102, 4]);
+  assert.equal(mac.clipboard(), 'what the person copied');
+});
+
+const CREAM = { from: [255, 244, 214] };
+const NIGHT = { type: 'fill gradient', from: [24, 38, 45], to: [36, 71, 168] };
+/** What a slide looks like besides its objects. */
+const lookOf = (slide) => {
+  const { type, foreColor, backColor } = slide.background.fillFormat;
+  const fill = [type, ...foreColor(), ...(type === 'fill gradient' ? backColor() : [])].join();
+  return {
+    fill: slide.followMasterBackground() ? 'master' : fill,
+    drawings: slide.displayMasterShapes(),
+    layout: Object.keys(LAYOUTS).find((name) => LAYOUTS[name] === slide.customLayout()),
+  };
+};
+
+test('Mac PowerPoint gives copies and slides that come back what it leaves out itself', () => {
+  const looks = {
+    2: { background: CREAM, drawings: false },
+    3: { background: NIGHT, layout: LAYOUTS.second },
+    4: { layout: LAYOUTS.second },
+  };
+  const before = macWithClipboard([1, 2, 3, 4], { looks }).slides.map(lookOf);
+  const mac = macWithClipboard([1, 2, 3, 4], { looks });
+  mac.call('duplicate', { id: '2', after: '2' });
+  mac.call('duplicate', { id: '3', after: '3' });
+  assert.deepEqual(mac.ids(), [1, 2, 101, 3, 102, 4]);
+  const now = mac.slides.map(lookOf);
+  assert.deepEqual([now[2], now[4]], [before[1], before[2]]);
+  // The first ones stay as they were.
+  assert.deepEqual([now[1], now[3]], [before[1], before[2]]);
+  const again = macWithClipboard([1, 2, 3, 4], { looks });
+  const { kept } = again.call('remove', { ids: ['2', '3'], folder: '/keep' });
+  assert.deepEqual(kept, [
+    { id: '2', file: '0.pptm' },
+    { id: '3', file: '1.pptm', like: '4' },
+  ]);
+  const slides = kept.map((one, i) => ({ ...one, file: `/keep/${one.file}`, after: ['1'] }));
+  again.call('restore', { slides: slides.reverse() });
+  assert.deepEqual(again.slides.map(lookOf), before);
+});
+
+test('Mac PowerPoint takes out nothing that it couldn’t put back as it was', () => {
+  const LOOKS = /这个窗口没法原样恢复这一页的背景或母版/;
+  const picture = { background: { type: 'fill picture' } };
+  const mac = macWithClipboard([1, 2, 3, 4, 5], {
+    looks: {
+      2: picture,
+      3: { layout: LAYOUTS.second },
+      4: { layout: LAYOUTS.secondCover },
+      5: { layout: LAYOUTS.secondOwn },
+    },
+  });
+  for (const id of ['2', '3', '4', '5'])
+    assert.throws(() => mac.call('remove', { ids: ['1', id], folder: '/keep' }), LOOKS);
+  assert.throws(() => mac.call('duplicate', { id: '2', after: '2' }), LOOKS);
+  assert.deepEqual(mac.ids(), [1, 2, 3, 4, 5]);
+  assert.deepEqual(mac.log, []);
+  assert.equal(mac.clipboard(), 'what the person copied');
+});
+
+test('Mac PowerPoint takes out no slide whose design would go with it', () => {
+  const second = { layout: LAYOUTS.second };
+  const looks = { 3: second, 4: second };
+  const before = macWithClipboard([1, 2, 3, 4], { looks }).slides.map(lookOf);
+  const mac = macWithClipboard([1, 2, 3, 4], { looks });
+  assert.throws(
+    () => mac.call('remove', { ids: ['1', '2'], folder: '/keep' }),
+    /这个窗口没法原样恢复这一页的背景或母版/,
+  );
+  assert.deepEqual(mac.log, []);
+  // While another slide has it, it is there when the slide comes back.
+  const { kept } = mac.call('remove', { ids: ['1'], folder: '/keep' });
+  assert.deepEqual(kept, [{ id: '1', file: '0.pptm' }]);
+  mac.call('restore', { slides: [{ ...kept[0], file: '/keep/0.pptm', after: [] }] });
+  assert.deepEqual(mac.slides.map(lookOf), before);
+  // With all of the slides gone the design stays.
+  const plain = macWithClipboard([1, 2]);
+  assert.equal(plain.call('remove', { ids: ['1', '2'], folder: '/keep' }).kept.length, 2);
+});
+
+test('Mac PowerPoint takes out what was made here without a copy, whatever it looks like', () => {
+  const looks = { 1: { layout: LAYOUTS.second }, 2: { background: { type: 'fill picture' } } };
+  const mac = macWithClipboard([1, 2, 3], { looks, packages: false });
+  assert.equal(mac.call('remove', { ids: ['2', '1'] }), null);
+  assert.deepEqual(mac.log, ['delete 2', 'delete 1']);
+  assert.throws(() => mac.call('remove', { ids: ['9'] }), /目标页面已经删除/);
+});
+
+test('Mac PowerPoint keeps the page of new slides', () => {
+  const mac = macWithClipboard([1, 2]);
+  const deck = macWithClipboard([7, 8], {
+    looks: { 7: { background: NIGHT }, 8: { background: CREAM } },
+  });
+  const source = { name: () => 'new.pptx', fullName: () => '/in/new.pptx', slides: deck.slides };
+  mac.app.open = (path) => void mac.opened.set(path.split('/').pop(), source);
+  const target = { slideIds: ['1', '2'], size: { width: 720, height: 405 } };
+  mac.call('append', { file: '/in/new.pptx', count: 2, target, afterSlideId: '1' });
+  assert.deepEqual(mac.ids(), [1, 101, 102, 2]);
+  assert.deepEqual(mac.slides.slice(1, 3).map(lookOf), deck.slides.map(lookOf));
+});
+
+test('Mac PowerPoint puts a slide back at the front when nothing before it is left', () => {
+  const mac = macWithClipboard();
+  mac.call('remove', { ids: ['1'], folder: '/keep' });
+  mac.call('restore', { slides: [{ id: '1', file: '/keep/0.pptm', after: [] }] });
+  assert.deepEqual(mac.ids(), [101, 2, 3, 4]);
+});
+
+test('Mac PowerPoint closes the kept slide again when it can’t be put back', () => {
+  const mac = macWithClipboard();
+  mac.call('remove', { ids: ['2'], folder: '/keep' });
+  mac.app.pasteObject = () => {
+    throw Error('Parameter error.');
+  };
+  const slides = [{ id: '2', file: '/keep/0.pptm', after: ['1'] }];
+  assert.throws(() => mac.call('restore', { slides }), /Parameter error/);
+  assert.equal(mac.opened.size, 0);
+  assert.deepEqual(mac.ids(), [1, 3, 4]);
+  assert.equal(mac.clipboard(), 'what the person copied');
+});
+
+test('Mac PowerPoint puts all of the slides back or none, so that it can be tried again', () => {
+  const mac = macWithClipboard();
+  mac.call('remove', { ids: ['2', '3'], folder: '/keep' });
+  const slides = ['2', '3'].map((id, i) => ({ id, file: `/keep/${i}.pptm`, after: ['2', '1'] }));
+  const { pasteObject } = mac.app;
+  let pastes = 0;
+  mac.app.pasteObject = (...args) => {
+    if (++pastes === 2) throw Error('Parameter error.');
+    return pasteObject(...args);
+  };
+  assert.throws(() => mac.call('restore', { slides }), /Parameter error/);
+  assert.deepEqual(mac.ids(), [1, 4]);
+  mac.call('restore', { slides });
+  assert.equal(mac.ids().length, 4);
+  assert.equal(mac.clipboard(), 'what the person copied');
+});
+
+test('Mac PowerPoint deletes nothing it can’t keep a copy of', () => {
+  const mac = macWithClipboard([1, 2], { packages: false });
+  assert.throws(
+    () => mac.call('remove', { ids: ['1'], folder: '/keep' }),
+    /PowerPoint 没有交出可以留底的页面，没有删除。/,
+  );
+  assert.deepEqual(mac.ids(), [1, 2]);
+  assert.equal(mac.clipboard(), 'what the person copied');
+  assert.throws(() => mac.call('remove', { ids: ['9'], folder: '/keep' }), /目标页面已经删除/);
+  assert.throws(
+    () => mac.call('remove', { guard: ['other.pptx', ''], ids: ['1'], folder: '/keep' }),
+    /已发生变化/,
+  );
+});
+
+test('Mac PowerPoint copies a slide to where it belongs, and gives the clipboard back', () => {
+  const mac = macWithClipboard();
+  mac.call('duplicate', { id: '2', after: '2' });
+  assert.deepEqual(mac.log, ['copy 2', 'paste 2 as 101', 'move 101 before 3']);
+  assert.deepEqual(mac.ids(), [1, 2, 101, 3, 4]);
+  mac.call('duplicate', { id: '4', after: null });
+  assert.deepEqual(mac.ids(), [102, 1, 2, 101, 3, 4]);
+  // At the end it is where it was pasted.
+  mac.log.length = 0;
+  mac.call('duplicate', { id: '1', after: '4' });
+  assert.deepEqual(mac.log, ['copy 1', 'paste 1 as 103']);
+  assert.equal(mac.clipboard(), 'what the person copied');
+  assert.throws(() => mac.call('duplicate', { id: '9', after: null }), /目标页面已经删除/);
+  assert.throws(() => mac.call('duplicate', { id: '1', after: '9' }), /目标页面已经删除/);
+  assert.throws(
+    () => mac.call('duplicate', { guard: ['other.pptx', ''], id: '1', after: null }),
+    /已发生变化/,
+  );
+  assert.equal(mac.ids().length, 7);
+});
+
+/** Slides whose objects can be added and deleted: how each was made, and what was set on it. */
+function withObjects({ takes = true } = {}) {
+  const f = deck({ ids: [1, 2] });
+  const added = [];
+  const settable = (values) =>
+    new Proxy(values, {
+      get: (target, key) => (key in target ? () => target[key] : undefined),
+      set: (target, key, value) => ((target[key] = value), true),
+    });
+  // PowerPoint 16.115 makes a text box only in this way. Added to a list, as other apps have it,
+  // that is a “Parameter error”.
+  f.app.make = ({ new: kind, at: slide, withProperties }) => {
+    assert.equal(kind, 'textBox');
+    if (!takes) return;
+    const { shapes } = slide;
+    const own = { ...withProperties, name: `TextBox ${shapes.length + 1}` };
+    const font = settable({
+      fontName: 'Aptos',
+      fontSize: 18,
+      bold: false,
+      fontColor: [0, 0, 0],
+    });
+    const paragraphFormat = settable({ alignment: 'paragraph align left' });
+    const range = settable({ content: '' });
+    const frame = settable({ wordWrap: false, autoSize: 'shape to fit text' });
+    const textRange = new Proxy(range, {
+      get: (target, key) =>
+        key === 'font' ? font : key === 'paragraphFormat' ? paragraphFormat : target[key],
+    });
+    const textFrame = new Proxy(frame, {
+      get: (target, key) => (key === 'textRange' ? textRange : target[key]),
+    });
+    const shape = new Proxy(settable({ ...own, shapeType: 'shape type text box' }), {
+      get: (target, key) => (key === 'textFrame' ? textFrame : target[key]),
+    });
+    added.push({ slide: slide.slideID(), shape, font, paragraphFormat, frame });
+    shapes.push(shape);
+  };
+  f.app.delete = (shape) => {
+    for (const { shapes } of f.slides)
+      if (shapes.includes(shape)) shapes.splice(shapes.indexOf(shape), 1);
+  };
+  const call = (op, q) => powerpoint(f.app, { op, guard: DECK, ...q });
+  return { ...f, added, call };
+}
+
+test('Mac PowerPoint puts a text box on a slide, as it was worked out', () => {
+  const mac = withObjects();
+  const box = {
+    name: 'TrioBridge ab12',
+    text: '电话 010-5555',
+    left: 440,
+    top: 370,
+    width: 240,
+    height: 24,
+    fontSize: 12,
+    fontColor: '#C00000',
+    bold: true,
+    alignment: 'Right',
+  };
+  mac.call('writeTexts', {
+    boxes: [
+      { slideId: '2', box },
+      { slideId: '1', box: { ...box, fontName: 'Arial' } },
+    ],
+  });
+  assert.deepEqual(
+    mac.added.map(({ slide }) => slide),
+    [2, 1],
+  );
+  const [{ shape, font, paragraphFormat, frame }, other] = mac.added;
+  assert.equal(shape.name(), 'TrioBridge ab12');
+  assert.equal(shape.textFrame.textRange.content(), '电话 010-5555');
+  assert.deepEqual(
+    [shape.leftPosition(), shape.top(), shape.width(), shape.height()],
+    [440, 370, 240, 24],
+  );
+  assert.deepEqual([font.fontSize(), font.bold(), font.fontName()], [12, true, 'Aptos']);
+  assert.deepEqual(plain(font.fontColor()), [192, 0, 0]);
+  assert.equal(other.font.fontName(), 'Arial');
+  assert.equal(paragraphFormat.alignment(), 'paragraph align right');
+  assert.deepEqual([frame.wordWrap(), frame.autoSize()], [true, 'auto size none']);
+  assert.throws(
+    () => mac.call('writeTexts', { boxes: [{ slideId: '9', box }] }),
+    /目标页面已经删除/,
+  );
+  assert.throws(
+    () => mac.call('writeTexts', { guard: ['other.pptx', ''], boxes: [{ slideId: '1', box }] }),
+    /已发生变化/,
+  );
+  // One that PowerPoint doesn't make is no text box, whatever it answers.
+  const none = withObjects({ takes: false });
+  assert.throws(
+    () => none.call('writeTexts', { boxes: [{ slideId: '1', box }] }),
+    /PowerPoint 没有加上文字/,
+  );
+});
+
+test('Mac PowerPoint deletes the objects that are meant, and none that has taken their place', () => {
+  const mac = withObjects();
+  const names = () => mac.slides[0].shapes.map((shape) => shape.name());
+  mac.slides[0].shapes.push({ name: () => 'Logo' }, { name: () => 'Photo' });
+  const gone = (...objects) =>
+    mac.call('eraseShapes', {
+      objects: objects.map(([shapeId, name]) => ({ slideId: '1', shapeId, name })),
+    });
+  // An object is only a number in the pile here.
+  assert.throws(() => gone(['3', 'Logo'], ['4', 'Chart']), /对象已经变化/);
+  assert.throws(() => gone(['9', 'Logo']), /对象已经变化/);
+  assert.deepEqual(names(), ['Title 1', 'Content 2', 'Logo', 'Photo']);
+  gone(['1', 'Title 1'], ['3', 'Logo']);
+  assert.deepEqual(names(), ['Content 2', 'Photo']);
+});
+
+test('Mac PowerPoint puts slides in a new order, and changes them where they are then', () => {
+  const mac = macWithClipboard();
+  const read = mac.call('presentation', { scope: 'all', guard: undefined });
+  const { left } = mac.call('edit', {
+    snapshot: read.snapshot,
+    proposal: {
+      summary: '',
+      slideOrder: ['4', '1', '2', '3'],
+      changes: [{ slideId: '4', shapeId: '1', text: '放到最前' }],
+    },
+  });
+  assert.deepEqual(left, []);
+  assert.deepEqual(mac.ids(), [4, 1, 2, 3]);
+  assert.deepEqual(mac.log, ['move 4 before 1']);
+  assert.equal(mac.texts[4]['Title 1'], '放到最前');
+  // The last slide's place is reached by moving the others up.
+  mac.call('edit', {
+    snapshot: { ...read.snapshot, slideIds: ['4', '1', '2', '3'] },
+    proposal: { summary: '', slideOrder: ['1', '2', '3', '4'], changes: [] },
+  });
+  assert.deepEqual(mac.ids(), [1, 2, 3, 4]);
+  assert.throws(
+    () =>
+      mac.call('edit', {
+        snapshot: { ...read.snapshot, slideIds: ['4', '1', '2', '3'] },
+        proposal: { summary: '', slideOrder: ['3', '4', '1', '2'], changes: [] },
+      }),
+    new RegExp(CHANGED),
+  );
+});
+
+test('Mac PowerPoint reads a whole deck quickly: how things look only where it is selected', () => {
+  const f = deck({ ids: [1, 2, 3, 4, 5] });
+  const looks = [];
+  for (const slide of f.slides)
+    for (const shape of slide.shapes) {
+      const { font } = shape.textFrame.textRange;
+      const size = font.fontSize;
+      font.fontSize = () => (looks.push(slide.slideID()), size());
+    }
+  Object.assign(f.state, {
+    kind: 'selection type shapes',
+    slides: [],
+    shapes: ['Content 2'],
+    view: f.slides[2],
+  });
+  const read = JSON.parse(
+    JSON.stringify(powerpoint(f.app, { op: 'presentation', scope: 'all', lean: true })),
+  );
+  assert.deepEqual(read.selected, ['3']);
+  assert.deepEqual(read.snapshot.selectedShapeIds, ['2']);
+  assert.equal(read.snapshot.typing, undefined);
+  assert.deepEqual(
+    read.snapshot.slides.map(({ brief = false, shapes }) => [brief, shapes[1].font?.size]),
+    [
+      [true, undefined],
+      [true, undefined],
+      [false, 20],
+      [true, undefined],
+      [true, undefined],
+    ],
+  );
+  assert.deepEqual([...new Set(looks)], [3]);
+  assert.equal(read.snapshot.slides[4].shapes[1].text, '第 5 页正文');
+  // Slides asked for by ID are in full, or brief for a deck that is read in groups.
+  const some = (q) =>
+    powerpoint(f.app, { op: 'presentation', scope: 'all', guard: read.guard, ids: ['2'], ...q })
+      .snapshot.slides[0];
+  assert.equal(some({}).shapes[0].font.size, 40);
+  assert.equal(some({ lean: true }).brief, true);
+});
+
+test('Mac PowerPoint says how large a very large deck is, and what is selected in it', () => {
+  const f = deck({ ids: Array.from({ length: 400 }, (_, i) => i + 1) });
+  f.state.slides = [f.slides[6]];
+  const read = powerpoint(f.app, { op: 'presentation', scope: 'all', lean: true });
+  assert.equal(read.sizes.length, 400);
+  assert.equal(read.snapshot.slides, undefined);
+  assert.deepEqual([...read.selected], ['7']);
 });

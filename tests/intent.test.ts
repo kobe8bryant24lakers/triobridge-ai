@@ -1,12 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import {
+  agreement,
   chooseTask,
+  asksForDeck,
+  asksForLooks,
+  asksForPicture,
+  asksNothing,
+  asksOnly,
+  asksToDropSlides,
   isQuestion,
+  movesBeside,
   redesignCount,
   slideCount,
+  slidesAlone,
   slideScope,
+  slidesNamed,
+  slidesTitled,
   slidesToRedesign,
+  slidesWanted,
+  speaksOfNumbers,
   targetLanguage,
+  undoAsked,
+  undoesMore,
 } from '../src/core/intent';
 import { askTask, assistantTasks, chatTask, isAnswer } from '../src/core/tasks';
 import { DEMO_SOURCES, demoComplete } from '../src/office/demo';
@@ -58,210 +73,7 @@ describe('chooseTask picks a task from the request and what was read', () => {
   });
 });
 
-describe('PowerPoint', () => {
-  const route = (text: string, files = false) =>
-    chooseTask('powerpoint', text, { selection: false, files });
-
-  it.each([
-    '做一份季度经营汇报 PPT，10 页',
-    '帮我做一套产品发布会演示',
-    '生成 8 页幻灯片介绍新产品',
-    '制作一个培训课件',
-    'make a 10-slide deck about Q3 results',
-    'Create a presentation for the board',
-    'build slides about our roadmap',
-    'make me a deck on hiring',
-    'make a deck with an agenda slide',
-    '做一份带图表的 5 页 PPT',
-    '做一份 5 页的汇报，把营收 10、12、15 做成表格',
-  ])('routes deck requests to deck: %s', (text) => {
-    expect(route(text)).toMatchObject({ taskId: 'deck', reason: 'deck' });
-  });
-
-  it.each([
-    'make all slides shorter',
-    'make the slides consistent',
-    '这页幻灯片做得更紧凑',
-    '把所有幻灯片的字体统一',
-    'make slide 3 shorter',
-    '更简洁',
-    '背景换成深蓝',
-    '把标题改成“今年的目标是什么？”',
-    '请把标题改短一点？',
-    '把标题改成“增长了多少”',
-    '润色第 2 页的文字',
-    '把表格的字放大',
-    'make the table text bigger',
-    '把图片换成浅色背景',
-    '把图标做得小一点',
-  ])('routes slide edits that mention slides to slides: %s', (text) => {
-    expect(route(text)).toMatchObject({ taskId: 'slides', reason: 'default' });
-  });
-
-  it.each([
-    ['用柱状图展示各区域销售额', 'chart'],
-    // 柱形图 is what the chart builder and Office call a column chart.
-    ['把这些数据做成柱形图', 'chart'],
-    ['Plot revenue by month', 'chart'],
-    ['把 Q1 10、Q2 12、Q3 15 画成图', 'chart'],
-    ['给这组数字画个图', 'chart'],
-    ['把这一页的数字可视化', 'chart'],
-    ['Visualize these numbers', 'chart'],
-    // A table slide comes from the same card.
-    ['把三个方案的价格和周期做成表格', 'chart'],
-    ['整理成一张表格', 'chart'],
-    ['Make a table of the three plans', 'chart'],
-    ['Put these numbers in a table', 'chart'],
-    ['生成一份项目复盘的演示大纲', 'outline'],
-    ['写一个提纲', 'outline'],
-    ['Outline a talk on onboarding', 'outline'],
-    ['write an agenda for Monday', 'outline'],
-    ['整理成要点', 'organize'],
-    ['Turn this into bullet points', 'organize'],
-    ['润色这段文案', 'rewrite'],
-    ['Polish this paragraph', 'rewrite'],
-  ])('routes charts, outlines, key points and text rewrites: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
-  it('routes to deck when files are attached', () => {
-    expect(route('季度经营汇报', true)).toEqual({ taskId: 'deck', reason: 'files' });
-  });
-
-  it.each([
-    '重做这一页',
-    '把这页重做一下',
-    '重做第 4 页',
-    '重做第 3、5 页，用图表说话',
-    '重新设计选中的页',
-    '重新设计选中的两页',
-    '这页帮我重新排版',
-    '重做这张幻灯片',
-    '重做幻灯片',
-    '重新设计一下',
-    '把这页拆成两页',
-    '这一页分成 3 页',
-    '这页换个版式',
-    '换一种布局试试',
-    '把这页做成数据看板',
-    '改成仪表盘',
-    '做一个销售看板',
-    '这一页太挤了',
-    '这页内容有点满，帮我理一下',
-    '重做这页，能更好看吗？',
-    'redesign this slide',
-    'Redo slide 4',
-    'rebuild the selected slides',
-    'redesign this',
-    'Please redesign slides 2–3 with charts',
-    'split this slide into two',
-    'break this slide up into 3 slides',
-    'turn this slide into a dashboard',
-    'make this slide a sales dashboard',
-    'try a different layout for this slide',
-    'this slide is too crowded',
-    '帮我重做一下这个页面',
-    '把这页的内容重新排版',
-    '把这一页的内容拆到两页',
-    '把内容分两页',
-    '让这页不那么挤',
-    '给这页加上卡片和柱形图',
-    '把数字做成卡片',
-    '把关键数字放到卡片上',
-    '用三张卡片展示这些数字',
-    'redesign it with cards and a column chart',
-    'add cards and a column chart to this slide',
-    'make this slide less crowded',
-    '用新版式重做',
-    '用另一种版式',
-    '试试别的布局',
-    '页面重新设计一下',
-    '重新设计页面',
-    '重新生成这一页',
-    'Redesign with new layouts',
-    'new layout please',
-    'Regenerate this slide',
-    'remake this as a timeline',
-    'redo this one with a chart',
-    'put the figures into cards',
-    'add a row of KPI cards on top',
-  ])('routes a slide to be made again to redesign: %s', (text) => {
-    expect(route(text)).toEqual({ taskId: 'redesign', reason: 'redesign' });
-    // Files attached are its sources, not a deck to make.
-    expect(route(text, true).taskId).toBe('redesign');
-  });
-
-  it.each([
-    // A new deck.
-    ['重做一份 PPT', 'deck'],
-    ['重做一份 8 页的季度汇报', 'deck'],
-    ['重新做 10 页幻灯片介绍新产品', 'deck'],
-    ['做一份 PPT，分成 5 页', 'deck'],
-    ['make a deck about our sales dashboard', 'deck'],
-    // A chart of what is on the slide.
-    ['重做图表', 'chart'],
-    ['重做这页的图表', 'chart'],
-    ['把这页重新做成柱形图', 'chart'],
-    ['redo the chart on this slide', 'chart'],
-    // A change to a part of it.
-    ['重做这页的标题', 'slides'],
-    ['把这页标题重新设计一下', 'slides'],
-    ['把看板的标题改短', 'slides'],
-    ['把正文拆成两栏', 'slides'],
-    ['调整版式，左右对齐', 'slides'],
-    ['美化这一页', 'slides'],
-    ['标题太挤，字距调大', 'slides'],
-    ['redo the title of this slide', 'slides'],
-    ['redo the slide title', 'slides'],
-    ['make the dashboard title shorter', 'slides'],
-    ['split the body into two columns', 'slides'],
-    ['把第一部分 3 页的标题改短', 'slides'],
-    ['把卡片的颜色改成蓝色', 'slides'],
-    ['改一下卡片的颜色', 'slides'],
-    ['放大卡片', 'slides'],
-    ['加大卡片间距', 'slides'],
-    ['加粗卡片标题', 'slides'],
-    ['把这组数据分成三张图', 'slides'],
-    ['优化这一页的布局', 'slides'],
-    ['redo this column chart', 'chart'],
-    ['remake this as a column chart', 'chart'],
-    ['重做这张图表', 'chart'],
-    ['重做这页图表', 'chart'],
-    ['重做页面标题', 'slides'],
-    ['重做页面的标题', 'slides'],
-    ['重做第 3 页标题', 'slides'],
-    ['重新设计页面配色', 'slides'],
-    ['重做页脚', 'slides'],
-    ['重新设计页眉', 'slides'],
-    ['重做页码', 'slides'],
-    ['redesign the page numbers', 'slides'],
-    ['redo this paragraph', 'slides'],
-    ['rework this sentence', 'slides'],
-    ['rebuild this list', 'slides'],
-    // The order of the slides.
-    ['重排页面顺序', 'slides'],
-    ['重排幻灯片顺序', 'slides'],
-    // Every slide there is, not the selected ones.
-    ['重新设计整个演示稿', 'slides'],
-    ['重做所有页', 'slides'],
-    ['Redesign all slides', 'slides'],
-    ['redesign every slide', 'slides'],
-    ['Rebuild this deck in blue', 'slides'],
-    ['redesign this presentation', 'slides'],
-    // Cards of another kind.
-    ['Add a slide about credit cards', 'slides'],
-    ['Add a business card at the bottom', 'slides'],
-    ['add a thank-you card slide', 'slides'],
-    ['加一页介绍会员卡片', 'slides'],
-    // Advice.
-    ['为什么这页看起来太挤？', 'ask'],
-    ['怎么重新设计这一页？', 'ask'],
-    ['how would you redesign this slide?', 'ask'],
-    ['怎么拆分预算？', 'ask'],
-  ])('leaves other work where it was: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
+describe('the words of a PowerPoint request', () => {
   it.each([
     ['重做第 4 页', [4]],
     ['把第四页重做一下', [4]],
@@ -309,38 +121,6 @@ describe('PowerPoint', () => {
   });
 
   it.each([
-    '这页讲清楚了吗？',
-    '当前页的标题是什么？共有多少人次报名、多少人次到场？请只回答原文标题和两个人数。',
-    '当前页的标题是什么',
-    '这页的报名人数是多少。只回答数字。',
-    'Attendance on this slide? Answer with a number.',
-    '这份 PPT 还缺什么？',
-    '怎样让这页更有说服力？',
-    '为什么这页看起来很乱？',
-    'how can I improve this slide?',
-    "what's missing from this deck?",
-    'Is the story clear?',
-  ])('answers questions: %s', (text) => {
-    expect(route(text)).toEqual({ taskId: 'ask', reason: 'question' });
-  });
-
-  it.each([
-    ['能帮我做一份季度汇报 PPT 吗？', 'deck'],
-    ['这页的要点是什么？', 'organize'],
-    ['能帮我把这段改写得更正式吗？', 'rewrite'],
-  ])('job words win over a question: %s → %s', (text, task) => {
-    expect(route(text).taskId).toBe(task);
-  });
-
-  it('a question with files attached still makes a deck', () => {
-    expect(route('这些资料讲了什么？', true)).toEqual({ taskId: 'deck', reason: 'files' });
-  });
-
-  it("requests that aren't questions still change the selected slides", () => {
-    expect(route('标题改短一点')).toEqual({ taskId: 'slides', reason: 'default' });
-  });
-
-  it.each([
     ['做 10 页', 10],
     ['十二页', 12],
     ['两页', 2],
@@ -379,23 +159,21 @@ describe('PowerPoint', () => {
 // them all as questions, which is why they live behind the 对话… starter (phase 3).
 describe("Chat's suggestions, typed into the box", () => {
   it.each([
-    // text, Word, Excel, PowerPoint
-    ['这个插件怎么用？请介绍主要功能和操作步骤。', 'generate', 'ask', 'slides'],
-    ['How do I use this add-in? Explain its main features and steps.', 'ask', 'explain', 'ask'],
-    ['帮我梳理一份 PPT 的思路，先问我主题、听众和希望达到的目标。', 'generate', 'ask', 'slides'],
+    // text, Word, Excel
+    ['这个插件怎么用？请介绍主要功能和操作步骤。', 'generate', 'ask'],
+    ['How do I use this add-in? Explain its main features and steps.', 'ask', 'explain'],
+    ['帮我梳理一份 PPT 的思路，先问我主题、听众和希望达到的目标。', 'generate', 'ask'],
     [
       'Help me plan a presentation. Start by asking about the topic, audience, and goal.',
       'generate',
       'ask',
-      'slides',
     ],
-    ['怎样把一个复杂的问题拆解成可执行的步骤？', 'ask', 'ask', 'ask'],
-    ['How can I break a complex problem into actionable steps?', 'ask', 'ask', 'ask'],
-  ] as const)('%s → Word %s, Excel %s, PowerPoint %s', (text, word, excel, powerpoint) => {
+    ['怎样把一个复杂的问题拆解成可执行的步骤？', 'ask', 'ask'],
+    ['How can I break a complex problem into actionable steps?', 'ask', 'ask'],
+  ] as const)('%s → Word %s, Excel %s', (text, word, excel) => {
     const context = { selection: false, files: false };
     expect(chooseTask('word', text, context).taskId).toBe(word);
     expect(chooseTask('excel', text, context).taskId).toBe(excel);
-    expect(chooseTask('powerpoint', text, context).taskId).toBe(powerpoint);
   });
 });
 
@@ -413,6 +191,398 @@ describe('targetLanguage', () => {
     expect(targetLanguage('翻译一下', '本季度团队')).toBe('英语');
     expect(targetLanguage('translate', 'This quarter')).toBe('简体中文');
   });
+});
+
+describe('slidesTitled', () => {
+  const zh = ['第三季度经营汇报', '季度数据', '存在的问题', '下一步计划', '谢谢'];
+  const en = [
+    'Coffee House',
+    'Revenue grew from 10 to 15 million',
+    'Costs',
+    'Stores and Team',
+    'Next',
+  ];
+  it.each([
+    ['季度数据那页做成表格', zh, [2]],
+    ['把存在的问题这一页拆成两页', zh, [3]],
+    ['“下一步计划”那页太空', zh, [4]],
+    ['标题为“谢谢”的页删掉', zh, [5]],
+    ['Make the revenue slide more visual', en, [2]],
+    ['Move the team slide to the end', en, [4]],
+    ['Put the slide about costs first', en, [3]],
+    ['The "Stores and Team" slide is too full', en, [4]],
+    // Not a slide of the deck, or more than one could be meant.
+    ['问题那页', ['问题一', '问题二'], []],
+    ['Show the next steps', en, []],
+    ['The last slide is empty', en, []],
+    ['加一页存在的问题', zh, []],
+    ['这一页太挤了', zh, []],
+  ])('%s', (text, titles, expected) => expect(slidesTitled(text, titles)).toEqual(expected));
+});
+
+describe('slidesNamed', () => {
+  it('knows them by number', () => {
+    expect(slidesNamed('把第 5 到 8 页改得更精炼', 12)).toEqual([5, 6, 7, 8]);
+    expect(slidesNamed('shorten slides 2-4 and slide 9', 12)).toEqual([2, 3, 4, 9]);
+    expect(slidesNamed('第3页和第 7 页', 5)).toEqual([3]);
+    expect(slidesNamed('add 3 slides about 2026', 12)).toEqual([]);
+    expect(slidesNamed('第 2、3、5 页字大一点', 12)).toEqual([2, 3, 5]);
+    expect(slidesNamed('第 3 页第 2 段', 12)).toEqual([3]);
+  });
+
+  it('and in words', () => {
+    expect(slidesNamed('把第二页和第三页换个位置', 12)).toEqual([2, 3]);
+    expect(slidesNamed('第二到五页，还有第十二页', 12)).toEqual([2, 3, 4, 5, 12]);
+    expect(slidesNamed('最后一页加上电话', 9)).toEqual([9]);
+    expect(slidesNamed('倒数第二页太空', 9)).toEqual([8]);
+    expect(slidesNamed('the second slide and the last slide', 9)).toEqual([2, 9]);
+    expect(slidesNamed('在最后加一页', 9)).toEqual([]);
+    expect(slidesNamed('第一点和第二点合并', 9)).toEqual([]);
+  });
+});
+
+describe('asksOnly', () => {
+  it.each([
+    ['这份稿子主要想说什么？', true],
+    ['哪几页没有讲清楚', true],
+    ['第 3 页的数字对吗？', true],
+    ['What is this deck about?', true],
+    ['Should the title be shorter?', true],
+    ['Do slides 3 and 4 say the same?', true],
+    // Wishes put as questions, and orders that begin like one.
+    ['标题能短一点吗？', false],
+    ['第 2 页可以换成图表吗？', false],
+    ['能不能把第 3 页拆成两页？', false],
+    ['Can the title be shorter?', false],
+    ['Could slide 2 have a chart?', false],
+    ['Can you make it shorter?', false],
+    ['Do the same on slide 3', false],
+    ['Do it', false],
+    ['把标题改成“为什么现在开店？”', false],
+    ['Improve this deck', false],
+    // To check something is to say what is found.
+    ['检查这份演示稿，有没有前后矛盾或没讲清楚的地方', true],
+    ['帮我检查一下成本数字', true],
+    ['看看第 3 页有没有错别字，先不要改', true],
+    ['总结一下这份稿子', true],
+    ['Check the numbers on slide 3', true],
+    ['Please review this deck', true],
+    ['Summarize this deck', true],
+    ['检查错别字并改正', false],
+    ['看看第 3 页，太挤了', false],
+    ['看看第 3 页能不能换成图表', false],
+    ['总结第 2 到 5 页，加一页放在最后', false],
+    ['Review slide 3 and fix the typos', false],
+    ['Summarize this deck on one slide', false],
+  ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('agreement', () => {
+  it.each([
+    ['好', 'yes'],
+    ['好的', 'yes'],
+    ['好的，就这样改吧。', 'yes'],
+    ['可以', 'yes'],
+    ['嗯，改吧', 'yes'],
+    ['应用', 'yes'],
+    ['全部应用', 'yes'],
+    ['请应用这些改动，谢谢！', 'yes'],
+    ['没问题，按这个来', 'yes'],
+    ['确定要改', 'yes'],
+    ['改', 'yes'],
+    ['继续', 'yes'],
+    ['Yes', 'yes'],
+    ['yes, please!', 'yes'],
+    ['OK, go ahead', 'yes'],
+    ['Apply them all', 'yes'],
+    ['Looks good, do it', 'yes'],
+    ['不用了', 'no'],
+    ['算了，不改了', 'no'],
+    ['先不改', 'no'],
+    ['取消', 'no'],
+    ['No', 'no'],
+    ['no, thanks', 'no'],
+    ['Never mind', 'no'],
+    ['Leave it as it is', 'no'],
+    // More is wanted, or something else.
+    ['好的，标题再改成蓝色', undefined],
+    ['可以换成图表吗？', undefined],
+    ['好看一点', undefined],
+    ['谢谢', undefined],
+    ['行距大一点', undefined],
+    ['应用第一项', undefined],
+    ['只应用第 2 页', undefined],
+    ['不要蓝色', undefined],
+    ['不对，还是分开吧', undefined],
+    ['Yes, but in blue', undefined],
+    ['Apply the first one', undefined],
+    ['No, make it red', undefined],
+    ['OK?', undefined],
+    ['', undefined],
+  ])('%s → %s', (text, expected) => expect(agreement(text)).toBe(expected));
+});
+
+describe('asksNothing', () => {
+  it.each([
+    ['谢谢', true],
+    ['好的，谢谢！', true],
+    ['很好，辛苦了', true],
+    ['就这些，没有别的了', true],
+    ['太棒了', true],
+    ['Thanks, that is all', true],
+    ['Great, thank you!', true],
+    ['Perfect. That’s it for today.', true],
+    // It may agree to something, or there is more.
+    ['好的', false],
+    ['OK', false],
+    ['谢谢，第 3 页也这样改', false],
+    ['Great, now slide 4', false],
+    ['加一页谢谢', false],
+    ['Add a thank you slide', false],
+  ])('%s → %s', (text, expected) => expect(asksNothing(text)).toBe(expected));
+});
+
+describe('asksForPicture', () => {
+  it.each([
+    ['右上角放上我们的 logo', true],
+    ['第 3 页加一张图片', true],
+    ['给每一步配个图标', true],
+    ['Put our logo in the top right corner', true],
+    ['Add a photo of the café to slide 2', true],
+    ['去掉第 2 页的图片', false],
+    ['第 3 页加一张柱状图', false],
+    ['把图片放大', false],
+    ['Make the logo smaller', false],
+    ['Add a slide about our new logo', false],
+  ])('%s → %s', (text, expected) => expect(asksForPicture(text)).toBe(expected));
+});
+
+describe('speaksOfNumbers', () => {
+  it.each([
+    ['每页右下角加上页码', true],
+    ['封面不要页码', true],
+    ['给每页编号', true],
+    ['Number the slides at the bottom right', true],
+    ['No page number on the cover', true],
+    ['Make the slide numbers bigger', true],
+    ['Number all the slides', true],
+    ['给这三点编号', false],
+    ['Number the steps on slide 4', false],
+    ['在第 4 页后面加一页，讲外卖包装怎么换', false],
+    ['把数字突出出来', false],
+    ['Add a slide on opening hours after slide 5', false],
+    ['Write them as “2 of 10”', false],
+  ])('%s → %s', (text, expected) => expect(speaksOfNumbers(text)).toBe(expected));
+});
+
+describe('asksToDropSlides', () => {
+  it.each([
+    ['删掉第 3 页', true],
+    ['把最后一页删掉', true],
+    ['把第 2 页和第 5 页都删了吧', true],
+    ['第 3 页太空了，删掉吧', true],
+    ['不要第 4 页', true],
+    ['删掉刚加的那页', true],
+    ['把没有内容的页去掉', true],
+    ['去掉多余的幻灯片', true],
+    ['用一页新的替换第 3 页', true],
+    ['把它删掉', true],
+    ['Delete slide 4', true],
+    ['Drop slides 2-4', true],
+    ['Remove the last slide', true],
+    ['Delete the slide you just added', true],
+    ['Get rid of the empty slides', true],
+    ['Delete it', true],
+    ['Replace slide 3 with a chart', true],
+    ['Delete everything after slide 5', true],
+    ['Drop the rest', true],
+    ['第 1 到 3 页留下，其余删掉', true],
+    // It is about something on a slide.
+    ['第 1 页的副标题删掉', false],
+    ['删掉第 2 页的图片', false],
+    ['删除第 3 页最后一句话', false],
+    ['去掉标题里的句号', false],
+    ['把 logo 去掉', false],
+    ['第 3 页不要蓝色', false],
+    ['删掉重复的内容', false],
+    ['Delete the subtitle on slide 1', false],
+    ['Remove the picture from this slide', false],
+    ['Drop the last sentence on slide 3', false],
+    ['Delete the slide titles', false],
+    ['Delete everything on slide 3', false],
+    ['Remove the slide’s background', false],
+    ['Replace the title on slide 3', false],
+    // Nothing is to go.
+    ['优化第 3 页', false],
+    ['Improve this deck', false],
+  ])('%s → %s', (text, expected) => expect(asksToDropSlides(text)).toBe(expected));
+});
+
+describe('movesBeside', () => {
+  it.each([
+    ['Move the risks slide before the stores', ['the risks slide', 'the stores', true]],
+    ['Put slide 6 right after slide 2.', ['slide 6', 'slide 2', false]],
+    ['Bring the team slide in front of the cover', ['the team slide', 'the cover', true]],
+    ['把风险那页移到门店前面', ['风险那页', '门店', true]],
+    ['把第 6 页放到第 2 页后面', ['第 6 页', '第 2 页', false]],
+    ['第 5 页挪到第 3 页之前', ['第 5 页', '第 3 页', true]],
+    ['Move slide 6 to the end', undefined],
+    ['在第 2 页后面加一页', undefined],
+    ['Put a page number after the title', ['a page number', 'the title', false]],
+    ['Shorten slide 3 before the meeting', undefined],
+  ])('%s → %s', (text, expected) => {
+    const found = movesBeside(text);
+    expect(found && [found.what, found.to, found.before]).toEqual(expected);
+  });
+});
+
+describe('slidesAlone', () => {
+  it.each([
+    ['在第 4 页后面加一页，讲外卖包装怎么换', 'new'],
+    ['最后加一页总结', 'new'],
+    ['再加两页，分别讲成本和风险', 'new'],
+    ['在封面后面插入目录页', 'new'],
+    ['前面加个封面', 'new'],
+    ['加一张幻灯片讲团队', 'new'],
+    ['Add a slide on opening hours after the stores slide', 'new'],
+    ['Add two more slides about costs', 'new'],
+    ['Insert an agenda after the cover', 'new'],
+    ['Please add another short slide with the next steps', 'new'],
+    ['第 5 页删掉', 'gone'],
+    ['删掉最后两页', 'gone'],
+    ['Delete the slide on opening hours', 'gone'],
+    ['Remove slides 3 and 5', 'gone'],
+    // Something else is asked for, too, or only on a slide that is there.
+    ['加一页讲风险，并把第 3 页缩短', undefined],
+    ['把第 5 页拆成两页', undefined],
+    ['加一页总结，其他页统一字号', undefined],
+    ['第 5 页删掉，内容合并到第 4 页', undefined],
+    ['用一页新的替换第 3 页', undefined],
+    ['加上页码', undefined],
+    ['每页右下角加上页码', undefined],
+    ['第 2 页加一张图', undefined],
+    ['在第 3 页加一行小字', undefined],
+    ['给每一页加标题', undefined],
+    ['Add a slide on risks and shorten slide 3', undefined],
+    ['Add a note to the last slide', undefined],
+    ['Add a chart to slide 3', undefined],
+    ['Add a line to every slide', undefined],
+    ['Delete slide 2 and shorten the others', undefined],
+    ['Replace slide 3 with a chart', undefined],
+    ['Delete the subtitle on slide 1', undefined],
+  ])('%s → %s', (text, expected) => expect(slidesAlone(text)).toBe(expected));
+});
+
+describe('slidesWanted', () => {
+  it.each([
+    ['减到 5 页', { most: 5, least: 5 }],
+    ['把整份压缩成六页', { most: 6, least: 6 }],
+    ['控制在 8 页以内', { most: 8 }],
+    ['不超过十页', { most: 10 }],
+    ['Cut the deck down to five slides', { most: 5, least: 5 }],
+    ['Shorten it to 7 slides', { most: 7, least: 7 }],
+    ['No more than 8 slides, please', { most: 8 }],
+    // It is about some of the slides, a new one, or none in particular.
+    ['把第 4 页拆成两页', undefined],
+    ['Put slides 5 to 8 on two slides', undefined],
+    ['总结成一页', undefined],
+    ['加两页', undefined],
+    ['精简一下', undefined],
+  ])('%s → %j', (text, expected) => expect(slidesWanted(text)).toEqual(expected));
+});
+
+describe('undoAsked', () => {
+  it.each([
+    ['撤销', 1],
+    ['撤销刚才的改动', 1],
+    ['改回去吧', 1],
+    ['还原', 1],
+    ['Undo', 1],
+    ['Undo that.', 1],
+    ['undo the last change', 1],
+    ['Put it back', 1],
+    ['撤销前两次', 2],
+    ['撤销前 3 次的改动', 3],
+    ['Undo the last two changes', 2],
+    ['全部撤销', Infinity],
+    ['Undo everything', Infinity],
+    // There is more to it, or it is about something else.
+    ['撤销，标题再改短一点', undefined],
+    ['标题改回原来的', undefined],
+    ['Undo the title only', undefined],
+    ['Undo that, five was too few', undefined],
+    ['不对，还是分开吧', undefined],
+    ['怎么撤销？', undefined],
+  ])('%s → %s', (text, expected) => expect(undoAsked(text)).toBe(expected));
+});
+
+describe('undoesMore', () => {
+  it.each([
+    ['撤销', false],
+    ['改回去', false],
+    ['Undo that, five was too few', false],
+    ['No, put it back', false],
+    ['撤销前两次', true],
+    ['全部撤销', true],
+    ['恢复到最开始的样子', true],
+    ['Undo the last two changes', true],
+    ['Undo everything', true],
+    ['Put both back', true],
+  ])('%s → %s', (text, expected) => expect(undoesMore(text)).toBe(expected));
+});
+
+describe('asksForLooks', () => {
+  it.each([
+    ['把这三个框改成蓝底白字', true],
+    ['字再大一点', true],
+    ['统一全部字体，用微软雅黑', true],
+    ['对齐，间距一样', true],
+    ['每页背景改成浅蓝色，标题 32 磅加粗', true],
+    ['Make these three boxes blue with white text', true],
+    ['Bigger, please', true],
+    ['Make the font the same everywhere', true],
+    // The words are to change as well, or it isn't said that they aren't.
+    ['标题改成蓝色，并写成结论', false],
+    ['字大一点，删掉最后一句', false],
+    ['把标题改成“增长 25%”，用红色', false],
+    ['第 4 页能不能做得更好看一点？', false],
+    ['这一页太挤了，讲清楚一个重点', false],
+    ['Translate the blue box into German', false],
+    ['Shorter text in a bigger font', false],
+    ['Improve this deck', false],
+  ])('%s → %s', (text, expected) => expect(asksForLooks(text)).toBe(expected));
+});
+
+describe('asksForDeck', () => {
+  it.each([
+    ['做一份 10 页的季度汇报', true],
+    ['另做一份 3 页的员工版本', true],
+    ['帮我做个关于咖啡店的 PPT', true],
+    ['生成新员工培训幻灯片', true],
+    ['把它整理成一份 5 页的汇报', true],
+    ['根据附件写一份产品介绍的演示稿', true],
+    ['再来一份英文版', true],
+    ['A deck about our cafés', true],
+    ['Make a presentation about the new stores', true],
+    ['Create a 10-slide deck for Monday', true],
+    ['Turn this into a five-slide version for customers', true],
+    ['Another presentation for investors', true],
+    ['Build a 10-slide board update from these notes and KPIs.', true],
+    ['Write 12 slides on our history', true],
+    ['做 10 页员工培训', true],
+    // Changes to the one that is open.
+    ['优化整份 PPT，给老板看', false],
+    ['让这份演示稿更有说服力', false],
+    ['把这份 PPT 做得更好看', false],
+    ['在第 4 页后面加一页风险', false],
+    ['第 5 页的计划改成流程', false],
+    ['Improve this deck for the board', false],
+    ['Make this deck shorter', false],
+    ['Make the presentation more convincing', false],
+    ['Prepare my deck for the board', false],
+    ['Add a slide about risks', false],
+    ['Write 2 slides on risks after slide 4', false],
+  ])('%s → %s', (text, expected) => expect(asksForDeck(text)).toBe(expected));
 });
 
 describe('isQuestion', () => {

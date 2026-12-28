@@ -13,6 +13,11 @@ import { DEFAULT_THEME } from './design-themes';
 
 /** The host wrote nothing: it can't do this, or took none of it. The draft is still usable. */
 export class UnsupportedEditError extends Error {}
+/** A slide that can't be taken out or copied here: it wouldn't come back, or come out, as it is. */
+export class FixedSlideError extends Error {
+  /** Which ones they are, where more was to be done. */
+  slideIds: string[] = [];
+}
 
 /** Refuses a proposal whose slides are no longer the ones it was made from. */
 export function slidesChanged() {

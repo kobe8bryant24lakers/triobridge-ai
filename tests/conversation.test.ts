@@ -75,16 +75,18 @@ describe("the general path's guidance", () => {
     expect(en).not.toContain('In the Workbench');
   });
 
-  it('knows that sending a deck request shows the slide plan, which then builds the deck', () => {
-    const zh = generalInstruction('powerpoint', 'zh-CN');
-    expect(zh).toContain('先出页面规划');
-    expect(zh).toContain('「按规划生成」');
-    const en = generalInstruction('powerpoint', 'en');
-    expect(en).toContain('a slide plan comes first');
-    expect(en).toContain('then choose Build, which shows the slide count');
+  it('knows that PowerPoint has one conversation that decides, its two modes and Undo', () => {
+    const zh = generalInstruction('word', 'zh-CN');
+    expect(zh).toContain('自己决定怎么做');
+    for (const name of ['「先问我」', '「自动编辑」', '「撤销」']) expect(zh).toContain(name);
+    expect(zh).toContain('每次发送都会把整份演示稿的文字和版面发送给模型');
+    const en = generalInstruction('word', 'en');
+    expect(en).toContain('decides by itself');
+    for (const name of ['Ask first', 'Auto-edit', 'Undo']) expect(en).toContain(name);
+    expect(en).toContain('Each request sends the text and layout of the whole deck to the model');
   });
 
-  it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
+  it("names PowerPoint's tools in +", () => {
     const zh = generalInstruction('powerpoint', 'zh-CN');
     for (const name of ['「做一份 PPT」', '「修改选中的页」', '「重做选中的页」', '「更多工具…」'])
       expect(zh).toContain(name);

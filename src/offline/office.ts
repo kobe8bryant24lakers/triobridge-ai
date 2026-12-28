@@ -4,13 +4,15 @@ import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { inBreaksOf, nothingTaken, outcome, shapeOf } from '../presentation/apply-check';
+import { forWindow } from '../presentation/package-background';
 import { bytes64 } from '../presentation/package-xml';
-import { validateEdit } from '../presentation/editing';
+import { FixedSlideError, validateEdit } from '../presentation/editing';
 import type {
   LeftChange,
   PresentationInsertTarget,
   PresentationSnapshot,
   SlideDetails,
+  SlideState,
 } from '../presentation/types';
 import type { NativeWorkbench } from './transport';
 
@@ -39,6 +41,9 @@ interface Target {
   warning?: string;
 }
 
+/** What the helpers say of a slide that Undo couldn't bring back as it is. */
+export const FIXED_SLIDE = /没法原样恢复这一页/;
+
 // How the helpers send an empty cell: macOS joins its value and formula as text ('', or the
 // formula after "公式" when the value is missing), and Windows serializes Value2 and Formula as
 // JSON (null and ""). Anything else is a cell a formula would overwrite.
@@ -58,11 +63,17 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   const word = host === 'word',
     excel = host === 'excel',
     ppt = host === 'powerpoint';
+  // PowerPoint for Mac takes about a tenth of a second to say how one text looks.
+  const slow = ppt && !navigator.platform.startsWith('Win');
   const slideTokens = new WeakMap<PresentationSnapshot, BoundSlides>();
   const insertTokens = new WeakMap<PresentationInsertTarget, BoundPlace>();
   async function call<T>(action: string, data?: unknown): Promise<T> {
     const result = await native.office(action, data);
-    if (!result.ok) throw new Error(result.message || 'Office 未完成操作，请检查当前文档。');
+    if (!result.ok) {
+      const { message = '' } = result;
+      if (FIXED_SLIDE.test(message)) throw new FixedSlideError(message);
+      throw new Error(message || 'Office 未完成操作，请检查当前文档。');
+    }
     return result.value as T;
   }
   async function release(token: string) {
@@ -140,7 +151,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
           capabilities: {
             read: true,
             selected: true,
-            reorder: navigator.platform.startsWith('Win'),
+            reorder: true,
             insert: true,
             create: true,
             thumbnail: false,
@@ -153,11 +164,50 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             slideTokens.set(result.snapshot, result);
             return result.snapshot;
           },
+          ...(slow && {
+            async overview() {
+              const { selected, ...bound } = await call<BoundSlides & { selected: string[] }>(
+                'presentationOverview',
+              );
+              slideTokens.set(bound.snapshot, bound);
+              return { snapshot: bound.snapshot, selected };
+            },
+            async complete(snapshot: PresentationSnapshot, ids: string[]) {
+              const bound = slideTokens.get(snapshot);
+              const { slides } = await call<{ slides: SlideState[] }>('presentationSlides', {
+                token: bound?.token,
+                ids,
+              });
+              const full = new Map(slides.map((slide) => [slide.id, slide]));
+              const next = {
+                ...snapshot,
+                slides: snapshot.slides.map((slide) => full.get(slide.id) ?? slide),
+              };
+              if (bound) slideTokens.set(next, { ...bound, snapshot: next });
+              return next;
+            },
+          }),
           details(snapshot, ids) {
             return call<SlideDetails>('presentationDetails', {
               token: slideTokens.get(snapshot)?.token,
               ids,
             });
+          },
+          async notes(snapshot, ids) {
+            const found: Record<string, string> = {};
+            for (let i = 0; i < ids.length; i += 5) {
+              const { notes = {} } = await call<{ notes?: Record<string, string> }>(
+                'presentationDetails',
+                {
+                  token: slideTokens.get(snapshot)?.token,
+                  ids: ids.slice(i, i + 5),
+                  notes: true,
+                },
+              );
+              for (const [id, text] of Object.entries(notes))
+                found[id] = text.replace(/\r\n?|\v/g, '\n').trim();
+            }
+            return found;
           },
           sameDocument(read, other) {
             const id = slideTokens.get(read)?.documentId;
@@ -200,13 +250,47 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
             insertTokens.set(result.target, result);
             return result.target;
           },
-          async insert(base64, count, target, afterSlideId) {
+          async insert(file, count, target, afterSlideId) {
+            // Here PowerPoint drops what the slides have behind them.
+            const { base64, backgrounds } = forWindow(file);
             await call('append', {
               token: insertTokens.get(target)?.token,
               base64,
               count,
-              ...(afterSlideId ? { afterSlideId } : {}),
+              backgrounds,
+              ...(afterSlideId !== undefined && { afterSlideId }),
             });
+          },
+          async copy(id, after, read) {
+            await call('duplicate', { documentId: slideTokens.get(read)?.documentId, id, after });
+          },
+          async write(boxes, read) {
+            await call('writeTexts', {
+              documentId: slideTokens.get(read)?.documentId,
+              // Here PowerPoint's paragraphs end in \r.
+              boxes: boxes.map(({ slideId, box }) => ({
+                slideId,
+                box: { ...box, text: box.text.replace(/\r?\n/g, '\r') },
+              })),
+            });
+          },
+          async erase(objects, read) {
+            await call('eraseShapes', {
+              documentId: slideTokens.get(read)?.documentId,
+              objects,
+            });
+          },
+          async remove(ids, read) {
+            const { token } = await call<{ token: string }>('remove', {
+              documentId: slideTokens.get(read)?.documentId,
+              ids,
+            });
+            return async () =>
+              (await call<{ ids: Record<string, string> }>('restore', { token })).ids;
+          },
+          async discard(ids, read) {
+            const { documentId } = slideTokens.get(read) ?? {};
+            await call('remove', { documentId, ids, keep: false });
           },
           async create(base64) {
             await call('create', { base64 });

@@ -15,27 +15,28 @@ interface MessageActions {
   redo?: { entries: MenuEntry[]; disabled: boolean };
   /** A request that read nothing and never ran offers 重试: the same request, read again. */
   retry?: { onRetry: () => void; disabled: boolean };
-  /** …and, in PowerPoint, another way to run its words, such as 改为修改选中的页. */
-  instead?: { label: string; onSelect: () => void; disabled: boolean };
 }
 
 /**
  * One sent message: its words, or its task when it was sent without any, then a line on what
  * went with them. What was read opens under that line, exactly as the model received it.
  */
-function Message({ message, redo, retry, instead }: { message: RunMessage } & MessageActions) {
+function Message({ message, redo, retry }: { message: RunMessage } & MessageActions) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  const { text, context, files, detail, error } = message;
+  const { text, context, files, error } = message;
   const redoable = redo && message.kind === 'request';
+  // Under words of its own; a message without any shows it in their place.
+  const tag = text && message.tag();
+  const detail = message.detail?.();
   return (
     <article className="assistant-message">
       <p className={cx('assistant-message-text', !text && 'assistant-message-tag')}>
         {text || message.tag()}
       </p>
-      {(text || context || files || detail || redoable) && (
+      {(tag || context || files || detail || redoable) && (
         <div className="assistant-message-meta">
-          {text && <span className="assistant-message-tag">{message.tag()}</span>}
+          {tag && <span className="assistant-message-tag">{tag}</span>}
           {context && (
             <button
               type="button"
@@ -53,7 +54,7 @@ function Message({ message, redo, retry, instead }: { message: RunMessage } & Me
               {t(`参考文件 · ${files}`, `Reference files · ${files}`)}
             </span>
           )}
-          {detail && <span className="assistant-chip assistant-chip--static">{detail()}</span>}
+          {detail && <span className="assistant-chip assistant-chip--static">{detail}</span>}
           {redoable && (
             <MenuButton
               label={null}
@@ -89,28 +90,16 @@ function Message({ message, redo, retry, instead }: { message: RunMessage } & Me
           {uiMessage(error)}
         </p>
       )}
-      {error && (retry || instead) && message.kind === 'request' && (
+      {error && retry && message.kind === 'request' && (
         <div className="assistant-message-actions">
-          {retry && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={retry.onRetry}
-              disabled={retry.disabled}
-            >
-              {t('重试', 'Try again')}
-            </Button>
-          )}
-          {instead && (
-            <Button
-              variant="secondary"
-              size="compact"
-              onClick={instead.onSelect}
-              disabled={instead.disabled}
-            >
-              {instead.label}
-            </Button>
-          )}
+          <Button
+            variant="secondary"
+            size="compact"
+            onClick={retry.onRetry}
+            disabled={retry.disabled}
+          >
+            {t('重试', 'Try again')}
+          </Button>
         </div>
       )}
     </article>

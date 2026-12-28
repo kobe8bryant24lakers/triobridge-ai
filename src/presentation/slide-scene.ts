@@ -1265,16 +1265,11 @@ function layoutOnPage(
       10,
       { align: 'right', ...(footerInk && { color: color(footerInk) }) },
     );
-  return {
-    elements,
-    problems,
-    notes:
-      joins && !cited
-        ? page.notes
-        : t(
-            `${page.notes}\n\n素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
-            `${page.notes}
-Sources: ${sourceNames.join('; ') || 'No sources cited. Verify the facts.'}`,
-          ),
-  };
+  const from =
+    (!joins || cited) &&
+    t(
+      `素材来源：${sourceNames.join('；') || '未引用素材，请核实事实。'}`,
+      `Sources: ${sourceNames.join('; ') || 'No sources cited. Verify the facts.'}`,
+    );
+  return { elements, problems, notes: [page.notes, from].filter(Boolean).join('\n\n') };
 }

@@ -1,6 +1,5 @@
 import { slideScope, slidesToRedesign } from '../../../core/intent';
 import { t } from '../../../i18n';
-import { NO_SELECTION, NO_TEXT_SELECTION } from '../../../office/bridge';
 import { tableFromText } from '../../../presentation/charts';
 import { allTables } from '../../../presentation/content';
 import { DEFAULT_THEME } from '../../../presentation/design-themes';
@@ -119,14 +118,6 @@ export function slidesText(snapshot: PresentationSnapshot): string {
       return [heading, ...texts].join('\n');
     })
     .join('\n\n');
-}
-
-/** A text read that found no text selected: nothing at all, or slides instead of text. */
-export function isTextReadError(error: unknown): boolean {
-  return (
-    error instanceof Error &&
-    (error.message === NO_SELECTION || error.message === NO_TEXT_SELECTION)
-  );
 }
 
 /** A chart request with nothing to chart; the interface language translates it. */

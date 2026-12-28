@@ -55,3 +55,10 @@ export function useUiLanguage(): UiLanguage {
 export function t(zh: string, en: string): string {
   return getUiLanguage() === 'en' ? en : zh;
 }
+
+/** 75 seconds as 1 分 15 秒. */
+export function duration(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  if (!minutes) return t(`${seconds} 秒`, `${seconds}s`);
+  return t(`${minutes} 分 ${seconds % 60} 秒`, `${minutes}m ${seconds % 60}s`);
+}

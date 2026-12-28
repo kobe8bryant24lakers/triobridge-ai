@@ -352,9 +352,12 @@ public abstract class WebPage : UserControl
             return action == "state" || action == "check" || action == "daily" || action == "install";
         return method == "office" &&
                (action == "release" || action == "selection" || action == "target" ||
-                action == "presentation" || action == "presentationDetails" ||
+                action == "presentation" || action == "presentationOverview" ||
+                action == "presentationSlides" || action == "presentationDetails" ||
                 action == "presentationCopy" || action == "presentationTarget" || action == "write" ||
-                action == "edit" || action == "create" || action == "append");
+                action == "edit" || action == "create" || action == "append" ||
+                action == "duplicate" || action == "remove" || action == "restore" ||
+                action == "writeTexts" || action == "eraseShapes");
     }
     async void WebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
