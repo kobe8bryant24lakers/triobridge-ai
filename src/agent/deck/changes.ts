@@ -359,7 +359,7 @@ export function resolveChanges(
         return `#${own} ${said ? `“${said.length > 40 ? `${said.slice(0, 40)}…` : said}”` : `(${type})`}`;
       });
       throw new Error(
-        `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object`,
+        `slide ${slide.index + 1} has no object ${wanted}, only ${there.join(', ')}. A text with several paragraphs is one object. Nothing can be put on a slide with set: make the slide again with all that is on it, or say that this can’t be done here and change nothing`,
       );
     }
     // A color given as the text is that of the text.
