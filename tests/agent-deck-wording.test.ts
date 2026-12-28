@@ -65,6 +65,29 @@ describe('changes in words', () => {
     ]);
   });
 
+  it('says that earlier changes are taken back', () => {
+    const changes: DeckChange[] = [
+      { id: '1', kind: 'undo', requests: 1 },
+      { id: '2', kind: 'undo', requests: 3 },
+    ];
+    const steps: Parameters<typeof stepText>[0][] = [
+      { kind: 'undone', requests: 1 },
+      { kind: 'undone', requests: 3 },
+    ];
+    expect(lines(changes)).toEqual(['撤销上一次要求的改动', '撤销前 3 次要求的改动']);
+    expect(steps.map(stepText)).toEqual(['撤销了上一次要求的改动', '撤销了前 3 次要求的改动']);
+    expect(phaseLabel({ phase: 'changing', change: changes[0] }, before)).toBe('正在撤销');
+    setUiLanguage('en');
+    expect(lines(changes)).toEqual([
+      'The changes of the last request taken back',
+      'The changes of the last 3 requests taken back',
+    ]);
+    expect(steps.map(stepText)).toEqual([
+      'Took back the changes of the last request',
+      'Took back the changes of the last 3 requests',
+    ]);
+  });
+
   it('says what is changed on a copy, and shows it', () => {
     const patches = [
       { slideId: 's1', shapeId: '2', text: 'Berlin' },

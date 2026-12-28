@@ -92,6 +92,8 @@ export type Step =
   | { kind: 'misread' }
   /** Changes were made, and so many things don't look right after them. */
   | { kind: 'made'; changes: number; issues: number }
+  /** What earlier requests changed was taken back. */
+  | { kind: 'undone'; requests: number }
   /** A deck of its own was planned and written. */
   | { kind: 'deck'; slides: number; seconds: number };
 export interface TurnState {
@@ -129,6 +131,8 @@ export interface TurnOptions {
   /** Changes are made without asking. */
   automatic: boolean;
   turns: PastTurn[];
+  /** The same turns, to take back what they changed. */
+  earlier?: DeckTurn[];
   access: PresentationAccess;
   editor: DeckEditor;
   context: MaterialContext;
@@ -181,8 +185,11 @@ function selectionFor(read: DeckRead, words: string): Only | undefined {
   return { slideId: selectedSlides[0], shapeIds: selectedObjects };
 }
 
+/** As much of a text as goes along to say what it was. */
+const MOST_WAS = 200;
 /** A change in a few words for the model, which reads them in later requests. */
-function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
+function noted(change: DeckChange, snapshot: PresentationSnapshot): string {
+  const { slides } = snapshot;
   const at = (id: string) => slides.findIndex((slide) => slide.id === id) + 1;
   const list = (ids: string[]) => `slide ${ids.map(at).join(', ')}`;
   const made = (titles: { title: string }[]) => titles.map(({ title }) => `“${title}”`).join(', ');
@@ -192,19 +199,23 @@ function noted(change: DeckChange, { slides }: PresentationSnapshot): string {
       .join(', ');
   switch (change.kind) {
     case 'edit': {
-      const { slideId, shapeId } = change.patch;
-      return `slide ${at(slideId)} #${shapeId}: ${keysOf(change.patch)}`;
+      const { slideId, shapeId, text } = change.patch;
+      const was = shapeOf(snapshot, change.patch)?.text?.replace(/\s+/g, ' ').trim();
+      const old = text !== undefined && was ? ` (was “${was.slice(0, MOST_WAS)}”)` : '';
+      return `slide ${at(slideId)} #${shapeId}: ${keysOf(change.patch)}${old}`;
     }
     case 'background':
       return `slide ${at(change.slideId)}: background`;
     case 'rebuild':
-      return `${list(change.slideIds)} made again as ${made(change.made.slides)}`;
+      return `${list(change.slideIds)} (${made(slides.filter(({ id }) => change.slideIds.includes(id)))}) made again as ${made(change.made.slides)}`;
     case 'add':
       return `added ${made(change.made.slides)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'at the front'}`;
     case 'copy': {
       const set = patchesOf(change).map((patch) => `#${patch.shapeId}: ${keysOf(patch)}`);
       return `copied slide ${at(change.slideId)} ${change.afterId ? `after slide ${at(change.afterId)}` : 'to the front'}${set.length ? `, and changed on the copy ${set.join(', ')}` : ''}`;
     }
+    case 'undo':
+      return `took back what the ${change.requests > 1 ? `${change.requests} requests` : 'request'} before changed`;
     case 'delete':
       return `deleted ${list(change.slideIds)}`;
     case 'move':
@@ -321,11 +332,18 @@ export class DeckTurn {
       if (answer.beyond) this.selection = undefined;
       await this.complete(slidesNeeded(answer.changes, this.read!));
       check(signal);
-      const { can, selection: only } = this;
+      const { selection: only } = this;
+      const can = this.abilities;
       const resolved = resolveChanges(answer.changes, this.read!, { context, can, only });
       resolved.refused.push(...answer.broken);
       const asked = resolved.changes.length;
       resolved.changes = this.fresh(resolved.changes);
+      const back = resolved.changes.find(({ kind }) => kind === 'undo');
+      if (back && resolved.changes.length + resolved.refused.length > 1) {
+        // The rest is about slides as they are once that is taken back.
+        Object.assign(resolved, { changes: [back], refused: [], beyond: [], held: 0, saved: 0 });
+        answer.more ??= 'the rest of the request';
+      }
       const { changes } = resolved;
       if (asked && !changes.length) {
         // It goes over what is done: there is nothing left of the request.
@@ -498,6 +516,8 @@ export class DeckTurn {
           return copied.has(one.slideId);
         case 'move':
           return one.slideIds.every((id) => moved.has(id));
+        case 'undo':
+          return this.state.rounds.some(({ changes: made }) => undoes(made));
         case 'delete':
           return false;
       }
@@ -583,7 +603,7 @@ export class DeckTurn {
         words,
         read: this.read!,
         context,
-        can: this.can,
+        can: this.abilities,
         automatic,
         turns,
         progress: this.progress,
@@ -911,7 +931,48 @@ export class DeckTurn {
     return reviewDeck(this.first!.snapshot, this.read!.snapshot, changed);
   }
 
+  /** What this PowerPoint can do, and whether there is something to take back. */
+  private get abilities(): DeckAbilities {
+    return { ...this.can, undo: this.takeable.length > 0 };
+  }
+  /** Earlier requests whose changes are still there, the latest first. */
+  private get takeable(): DeckTurn[] {
+    return [...(this.options.earlier ?? [])].reverse().filter((turn) => turn.canUndo);
+  }
+  /** Whether what this request changed is still there and can be taken back. */
+  get canUndo(): boolean {
+    const { rounds, undone } = this.state;
+    return !undone && rounds.some(({ applied }) => applied.undo.length > 0);
+  }
+  private async takeBack(change: DeckChange & { kind: 'undo' }) {
+    const { access, editor } = this.options;
+    const { snapshot: before } = this.read!;
+    this.set({ phase: 'changing', change });
+    const turns = this.takeable.slice(0, change.requests);
+    for (const turn of turns) await turn.undo();
+    const read = { ...(await readDeck(access)), known: editor.known };
+    // What comes after it is held against the deck as it is now.
+    this.read = this.first = read;
+    const requests = turns.length;
+    const applied = { read, left: [], differs: [], made: {}, skipped: [], kept: [], undo: [] };
+    this.set({
+      phase: 'checking',
+      change: undefined,
+      rounds: [...this.state.rounds, { changes: [{ ...change, requests }], before, applied }],
+    });
+    this.step({ kind: 'undone', requests });
+    const left = turns.reduce((sum, { state }) => sum + (state.undone?.left ?? 0), 0);
+    if (left)
+      this.note(() =>
+        t(
+          `有 ${left} 处后来改过或无法还原，保持原样。`,
+          `${left === 1 ? '1 value was' : `${left} values were`} changed since or can’t be restored, and stay.`,
+        ),
+      );
+  }
+
   private async carryOut(changes: DeckChange[], signal: AbortSignal) {
+    for (const one of changes) if (one.kind === 'undo') return this.takeBack(one);
     const before = this.read!;
     this.set({ phase: 'changing', change: undefined });
     const applied = await this.options.editor.apply(before, changes, {
@@ -1068,6 +1129,7 @@ const secondsSince = (started: number) => Math.max(1, Math.round((Date.now() - s
 /** Whether an answer meant to change something. */
 const asksForChanges = ({ changes, broken }: Answer) =>
   broken.length > 0 || (Array.isArray(changes) && changes.length > 0);
+const undoes = (changes: DeckChange[]) => changes.some(({ kind }) => kind === 'undo');
 /** Changes to what is on a slide. */
 const EDITS: DeckChange['kind'][] = ['edit', 'background'];
 /** The slides that are there already which a change is about. */
@@ -1079,6 +1141,7 @@ const slidesOf = (change: DeckChange): string[] => {
     case 'copy':
       return [change.slideId];
     case 'add':
+    case 'undo':
       return [];
     default:
       return change.slideIds;

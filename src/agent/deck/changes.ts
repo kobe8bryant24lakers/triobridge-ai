@@ -46,6 +46,8 @@ export type DeckChange = { id: string } & (
   | { kind: 'copy'; slideId: string; afterId?: string; patches?: ShapePatch[] }
   | { kind: 'delete'; slideIds: string[] }
   | { kind: 'move'; slideIds: string[]; afterId?: string }
+  /** What so many requests before this one changed is taken back. */
+  | { kind: 'undo'; requests: number }
 );
 /** All that new slides say, in their notes, charts and tables too. */
 export function wordsOf({ slides, context, theme }: NewSlides): string {
@@ -86,6 +88,8 @@ export interface DeckAbilities {
   reorder: boolean;
   backgrounds: boolean;
   copy: boolean;
+  /** Something that was changed in this conversation can be taken back. */
+  undo?: boolean;
 }
 /** The objects a request is about, when some are selected: nothing else changes. */
 export interface Only {
@@ -166,12 +170,16 @@ function asked(op: Op, names: Record<string, keyof ShapePatch>): Partial<ShapePa
   );
 }
 
+/** Texts that differ in their spaces only: models write a plain one for any. */
+const spaced = (text: string) => text.replace(/\s+/g, ' ');
 /** `find` replaced throughout. Where its first letter is written the other way, so is that of `next`. */
 function replaced(value: string, find: string, next: string): string {
-  const pattern = new RegExp(find.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
-  return value.replace(pattern, (found) => {
-    if (found === find) return next;
-    if (found.slice(1) !== find.slice(1)) return found;
+  const words = find.split(/\s+/).map((one) => one.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  return value.replace(new RegExp(words.join('\\s+'), 'gi'), (match) => {
+    const [found, wanted] = [spaced(match), spaced(find)];
+    if (found === wanted) return next;
+    if (found.slice(1) !== wanted.slice(1)) return match;
+    if (!next) return next;
     const [first] = next;
     const as = found[0] === found[0].toUpperCase() ? first.toUpperCase() : first.toLowerCase();
     return as + next.slice(1);
@@ -223,14 +231,14 @@ export function slidesNeeded(value: unknown, read: DeckRead): number[] {
     const changed = op === 'duplicate' && (set !== undefined || title !== undefined);
     if (op === 'set' || op === 'style' || op === 'rebuild' || changed)
       named.forEach((n) => needed.add(n));
-    if (op === 'replace')
+    if (op === 'replace') {
+      const wanted = spaced(String(find ?? '')).toLowerCase();
       for (const n of named)
         if (
-          slides[n - 1]?.shapes.some(({ text: words }) =>
-            words?.toLowerCase().includes(String(find ?? '').toLowerCase()),
-          )
+          slides[n - 1]?.shapes.some(({ text = '' }) => spaced(text).toLowerCase().includes(wanted))
         )
           needed.add(n);
+    }
     if (op === 'add' || op === 'deck') {
       // “end”, or no place at all, is after the last one.
       const at =
@@ -462,7 +470,10 @@ export function resolveChanges(
       const next = text(op.with, 600, 'with', true);
       let found = false;
       // A whole title that gets longer is a new title, not another word for the same thing.
-      const same = (one?: string) => one?.trim().toLowerCase() === find.trim().toLowerCase();
+      const same = (one?: string) =>
+        spaced(one ?? '')
+          .trim()
+          .toLowerCase() === spaced(find).trim().toLowerCase();
       const retitled =
         (next.toLowerCase().includes(find.trim().toLowerCase()) ||
           next.length > 1.6 * find.length) &&
@@ -597,6 +608,13 @@ export function resolveChanges(
         ...(anchor && { afterId: anchor.id }),
       });
     },
+    undo(op) {
+      if (!can.undo) throw new Error('nothing is left to take back');
+      const requests = Number(op.requests ?? 1);
+      if (!Number.isInteger(requests) || requests < 1)
+        throw new Error('requests is a number from 1');
+      whole.push({ id: id(), kind: 'undo', requests });
+    },
     deck(op) {
       const pages = Number(op.pages);
       if (!Number.isInteger(pages) || pages < 1 || pages > 20)
@@ -661,6 +679,7 @@ export function resolveChanges(
   ];
   const within = (one: DeckChange) =>
     !only ||
+    one.kind === 'undo' ||
     (one.kind === 'edit' &&
       one.patch.slideId === only.slideId &&
       only.shapeIds.includes(one.patch.shapeId));

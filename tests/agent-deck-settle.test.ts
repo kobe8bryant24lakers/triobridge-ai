@@ -164,6 +164,17 @@ describe('a slide a model wrote', () => {
     expect(nested({ steps: [{ title: 'Hire' }] }).layout).toBe('process');
   });
 
+  it('makes a sentence of a point that is given like a figure', () => {
+    const points = [
+      { label: 'Revenue', value: '15 million', detail: 'after 12 million' },
+      { label: 'Stores', value: 3 },
+    ];
+    expect(settled({ layout: 'bullets', bullets: points }).slide.bullets).toEqual([
+      'Revenue: 15 million, after 12 million',
+      'Stores: 3',
+    ]);
+  });
+
   it('takes a title for its words, however it is dressed', () => {
     const title = { text: 'We grow', font: 'Arial', size: 28 };
     const { slide } = settleSlide({ title, layout: 'statement', subtitle: { text: 'By 12%' } });

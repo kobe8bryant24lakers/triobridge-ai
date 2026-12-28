@@ -46,9 +46,13 @@ export const fieldsOf = (value: unknown): Written =>
 function words(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number') return String(value);
-  const { title, heading, label, name, text, detail } = fieldsOf(value);
-  const parts = [title ?? heading ?? label ?? name, text, detail].map(plain).filter(Boolean);
-  return parts.join(/[\u3400-\u9fff]/.test(parts.join('')) ? '：' : ': ');
+  const { title, heading, label, name, value: figure, text, detail } = fieldsOf(value);
+  const [head, said, more] = [title ?? heading ?? label ?? name, figure ?? text, detail].map(plain);
+  const chinese = /[\u3400-\u9fff]/.test(head + said + more);
+  // “Revenue: 15 million, after 12 million”, and “Rents: may rise”.
+  const after = [said, more].filter(Boolean);
+  const rest = after.join(head ? (chinese ? '，' : ', ') : chinese ? '：' : ': ');
+  return [head, rest].filter(Boolean).join(chinese ? '：' : ': ');
 }
 function plain(value: unknown): string {
   if (typeof value === 'string' || typeof value === 'number') return String(value).trim();

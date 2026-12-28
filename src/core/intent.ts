@@ -74,7 +74,7 @@ export function isQuestion(text: string): boolean {
 
 // “标题能短一点吗？”, “Could slide 2 have a chart?”: a wish, however politely it is put.
 const WISH =
-  /(?:能不能|可不可以|能否|可否|要不要|能|可以)[^？?。]{0,30}(?:一点|一些|更|改|换|加|删|调|移|放|缩|拆|合并|精简|翻译|统一|突出|重做|美化|优化)|^(?:can|could)\b[^?]*\b(?:be|get|have|use|become)\b/i;
+  /(?:能不能|可不可以|能否|可否|要不要|能|可以)[^？?。]{0,30}(?:一点|一些|更|改|换|加|删|调|移|放|缩|拆|合并|精简|翻译|统一|突出|重做|美化|优化|撤|恢复|还原)|^(?:can|could)\b[^?]*\b(?:be|get|have|use|become)\b/i;
 // “检查一下有没有错别字”, “Review this deck”: what is found is to be told, and changed on request.
 const CHECK =
   /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:(?:检查|核对|审阅|审核|评估|评价|点评|分析|总结|概括|列出|指出)|(?:看看|看一?下|看一看|找找?|找出)[^。！!]*(?:有没有|有无|是否|是不是|对不对|哪|什么|怎么样|几|吗))|^\s*(?:please\s+)?(?:check|review|assess|evaluate|critique|analy[sz]e|proofread|summari[sz]e|point out|list|look (?:over|through))\b/i;

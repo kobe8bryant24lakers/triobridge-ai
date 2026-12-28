@@ -248,7 +248,7 @@ describe('a turn', () => {
       'assistant',
     ]);
     expect(asked[0][2].content).toContain('[Changes made: slide 2: text of #3]');
-    expect(asked[0][4].content).toContain('then undone by the person');
+    expect(asked[0][4].content).toContain('then taken back');
   });
 
   const cafes = {
@@ -624,7 +624,7 @@ describe('a turn', () => {
     expect(turn.past()).toEqual({
       words: 'Shorten everything',
       say: 'First.',
-      done: ['slide 1 #3: text'],
+      done: ['slide 1 #3: text (was “Revenue rose 12%”)'],
       slides: ['s1'],
       left: 'the rest',
     });
@@ -900,7 +900,7 @@ describe('when something goes wrong halfway', () => {
     expect(turn.state.rounds[0].changes.map(({ kind }) => kind)).toEqual(['edit']);
     deck.insert = insert;
     await turn.run(signal);
-    expect(asked[1]).toContain('DONE SO FAR FOR THIS REQUEST\\nslide 1 #3: text\\n');
+    expect(asked[1]).toContain('DONE SO FAR FOR THIS REQUEST\\nslide 1 #3: text (was');
     expect(deck.log).toEqual(['edit 1', 'insert 1 after s3']);
     await turn.undo();
     expect(deck.now.slideIds).toEqual(['s1', 's2', 's3']);
@@ -1118,6 +1118,118 @@ describe('a question', () => {
     ]);
     expect(said(0)).not.toContain('This is a question');
     expect(deck.log).toEqual(['edit 1']);
+  });
+});
+
+describe('taking back what an earlier request did', () => {
+  /** Two requests that changed something, and one more with `answers`. */
+  async function after(words: string, answers: object[], automatic = true) {
+    const deck = fakeDeck(deckOf(slides()), []);
+    const editor = createDeckEditor(deck);
+    const turns: DeckTurn[] = [];
+    const asked: ChatMessage[][] = [];
+    const ask = async (said: string, queue: object[], auto = true) => {
+      const before = [...turns];
+      const turn = new DeckTurn({
+        words: said,
+        automatic: auto,
+        turns: before.map((one) => one.past()),
+        access: deck,
+        editor,
+        earlier: before,
+        context: { materials: [], includeImages: false },
+        request: async (messages) => {
+          asked.push(structuredClone(messages));
+          return JSON.stringify(queue.shift());
+        },
+        onChange: () => {},
+      });
+      turns.push(turn);
+      await turn.run(new AbortController().signal);
+      return turn;
+    };
+    await ask('Shorter', [{ say: 'Done.', changes: [set(1, 'Up 12%')] }]);
+    await ask('Merge the last two', [
+      {
+        say: 'Merged.',
+        changes: [
+          { op: 'rebuild', slides: [2, 3], as: [{ title: 'Costs and stores', layout: 'cover' }] },
+        ],
+      },
+    ]);
+    asked.length = 0;
+    const turn = await ask(words, answers, automatic);
+    const texts = () => deck.now.slides.map(({ shapes }) => shapes[1]?.text ?? shapes[0].text);
+    return { turn, turns, deck, asked, texts };
+  }
+  const system = (asked: ChatMessage[][]) => String(asked[0][0].content);
+
+  it('brings the slides back as they were', async () => {
+    const { turn, turns, texts, asked } = await after('No, keep them apart', [
+      { say: 'They are two slides again.', changes: [{ op: 'undo' }] },
+    ]);
+    expect(system(asked)).toContain('{"op":"undo"}');
+    expect(texts()).toEqual(['Up 12%', 'Costs fell', 'Open a store']);
+    expect(turns[1].state.undone).toEqual({ left: 0 });
+    expect(turns[0].state.undone).toBeUndefined();
+    expect(turn.state).toMatchObject({ phase: 'done', say: 'They are two slides again.' });
+    expect(turn.state.rounds[0].changes).toEqual([
+      { id: expect.any(String), kind: 'undo', requests: 1 },
+    ]);
+    expect(turn.state.steps.slice(-1)).toEqual([{ kind: 'undone', requests: 1 }]);
+    expect(turn.past().done).toEqual(['took back what the request before changed']);
+  });
+
+  it('goes back over several requests, and no further than there are', async () => {
+    const { texts, turns } = await after('Undo all of that', [
+      { say: 'All as it was.', changes: [{ op: 'undo', requests: 5 }] },
+    ]);
+    expect(texts()).toEqual(['Revenue rose 12%', 'Costs fell', 'Open a store']);
+    expect(turns.map(({ state }) => Boolean(state.undone))).toEqual([true, true, false]);
+  });
+
+  it('comes first, and the rest once the deck is as it was', async () => {
+    const { texts, asked } = await after('Undo that, and shorten slide 3 instead', [
+      { say: 'Undone, and shorter.', changes: [{ op: 'undo' }, set(3, 'New store')] },
+      { say: 'Slide 3 is shorter.', changes: [set(3, 'New store')] },
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('Open a store');
+    expect(texts()).toEqual(['Up 12%', 'Costs fell', 'New store']);
+  });
+
+  it('waits for a click in Ask first', async () => {
+    const { turn, texts } = await after(
+      'Undo that',
+      [{ say: 'I would undo it.', changes: [{ op: 'undo' }] }],
+      false,
+    );
+    expect(turn.state.phase).toBe('waiting');
+    expect(texts()).toHaveLength(2);
+    await turn.apply(
+      turn.state.proposal!.changes.map(({ id }) => id),
+      new AbortController().signal,
+    );
+    expect(texts()).toEqual(['Up 12%', 'Costs fell', 'Open a store']);
+    expect(turn.state.phase).toBe('done');
+  });
+
+  it('isn’t offered when there is nothing to take back', async () => {
+    const { asked, state } = await run('Undo that', [
+      { say: 'Undone.', changes: [{ op: 'undo' }] },
+      { say: 'There is nothing to undo.', changes: [] },
+    ]);
+    expect(system(asked)).not.toContain('{"op":"undo"}');
+    expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('nothing is left to take back');
+    expect(state.say).toBe('There is nothing to undo.');
+  });
+
+  it('knows what a text was, to put back a part of it', async () => {
+    const { turns } = await after('Why?', [{ say: 'Because.' }]);
+    expect(turns[0].past().done).toEqual(['slide 1 #3: text (was “Revenue rose 12%”)']);
+    expect(turns[1].past().done).toEqual([
+      'slide 2, 3 (“Two”, “Three”) made again as “Costs and stores”',
+    ]);
   });
 });
 

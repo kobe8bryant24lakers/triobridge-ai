@@ -136,6 +136,14 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
         edits: patches.map((patch, i) => ({ id: `${change.id}.${i}`, kind: 'edit', patch })),
       });
     }
+    if (change.kind === 'undo')
+      lines.push({
+        ...line,
+        text: t(
+          change.requests > 1 ? `撤销前 ${change.requests} 次要求的改动` : '撤销上一次要求的改动',
+          `The changes of the last ${change.requests > 1 ? `${change.requests} requests` : 'request'} taken back`,
+        ),
+      });
     if (change.kind === 'delete')
       lines.push({
         ...line,
@@ -161,6 +169,7 @@ export function changeLines(changes: DeckChange[], before: PresentationSnapshot)
     if (change.kind === 'background') return at(change.slideId);
     if (change.kind === 'add' || change.kind === 'copy')
       return change.afterId ? at(change.afterId) + 0.5 : 0;
+    if (change.kind === 'undo') return 0;
     return at(change.slideIds[0]);
   };
   const places = new Map(changes.map((change) => [change.id, place(change)]));
@@ -230,6 +239,11 @@ export function stepText(step: Step): string {
         '回答读不出来，请模型重写',
         'The answer couldn’t be read, so the model wrote it again',
       );
+    case 'undone':
+      return t(
+        step.requests > 1 ? `撤销了前 ${step.requests} 次要求的改动` : '撤销了上一次要求的改动',
+        `Took back the changes of the last ${step.requests > 1 ? `${step.requests} requests` : 'request'}`,
+      );
     case 'made':
       return `${t(
         `做了 ${step.changes} 项改动，检查结果`,
@@ -274,6 +288,7 @@ export function phaseLabel(
           `正在插入 ${change.made.slides.length} 页`,
           `Adding ${change.made.slides.length} slide${change.made.slides.length > 1 ? 's' : ''}`,
         );
+      if (change?.kind === 'undo') return t('正在撤销', 'Undoing');
       if (change?.kind === 'copy') return t('正在复制页面', 'Copying a slide');
       if (change?.kind === 'delete') return t('正在删除页面', 'Deleting slides');
       if (change?.kind === 'move') return t('正在移动页面', 'Moving slides');

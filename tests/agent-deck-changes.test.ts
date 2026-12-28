@@ -97,6 +97,29 @@ describe('changes to what is there', () => {
     );
   });
 
+  it('finds words whatever spaces are between them', () => {
+    const spaced = readOf([
+      [title('经营部　2026 年 10 月'), shape('3', { text: 'Coffee\u00a0House' })],
+    ]);
+    const { changes, refused } = resolve(
+      [
+        { op: 'replace', find: '经营部 2026 年 10 月', with: 'Operations, October 2026' },
+        { op: 'replace', find: 'Coffee House', with: 'Bean House' },
+      ],
+      spaced,
+    );
+    expect(refused).toEqual([]);
+    expect(only('edit', changes).map(({ patch }) => patch.text)).toEqual([
+      'Operations, October 2026',
+      'Bean House',
+    ]);
+    // Words can be taken out, too, at the beginning of a sentence as well.
+    const without = resolve([{ op: 'replace', find: 'client ', with: '' }]);
+    expect(only('edit', without.changes).map(({ patch }) => patch.text)).toEqual([
+      'The paid. visits rose 12%.',
+    ]);
+  });
+
   it('takes a title for a title when it is replaced by a longer one', () => {
     // A small model gave the titles of a deck new words this way, and the texts got them, too.
     const deck = readOf([

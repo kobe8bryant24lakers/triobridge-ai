@@ -11,9 +11,11 @@ export function useDeckChat(access: PresentationAccess | undefined) {
   const turns = useRef(new Map<number, DeckTurn>());
   const [states, setStates] = useState<Record<number, TurnState>>({});
   /** The latest turn whose changes are still there: only that one can be taken back. */
-  const last = [...turns.current.keys()]
-    .reverse()
-    .find((id) => (states[id]?.rounds.length ?? 0) > 0 && !states[id].undone);
+  const last = [...turns.current.keys()].reverse().find((id) => {
+    const { rounds = [], undone } = states[id] ?? {};
+    // One that only took back what others did has nothing of its own.
+    return !undone && rounds.some(({ changes }) => changes.some(({ kind }) => kind !== 'undo'));
+  });
   return {
     states,
     turn: (id: number) => turns.current.get(id),
@@ -25,6 +27,7 @@ export function useDeckChat(access: PresentationAccess | undefined) {
         access,
         editor,
         turns: [...turns.current.values()].map((one) => one.past()),
+        earlier: [...turns.current.values()],
         onChange: (state) => setStates((all) => ({ ...all, [id]: state })),
       });
       turns.current.set(id, turn);

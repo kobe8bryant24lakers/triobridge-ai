@@ -290,15 +290,39 @@ describe('the conversation', () => {
     expect(answers()).toHaveLength(2);
     expect(asked(1).slice(1, 3)).toEqual([
       { role: 'user', content: '标题短一点' },
-      { role: 'assistant', content: '标题改成了结论。\n[Changes made: slide 1 #title: text]' },
+      {
+        role: 'assistant',
+        content: '标题改成了结论。\n[Changes made: slide 1 #title: text (was “季度业务回顾”)]',
+      },
     ]);
     await user.click(within(answers()[0]).getByRole('button', { name: '撤销' }));
     await within(answers()[0]).findByText('已撤销，页面和之前一样。');
     say('那换一种说法');
     await screen.findByText('好的。');
     expect(asked(2).map(({ content }) => String(content))).toContainEqual(
-      expect.stringContaining('[Changes made, then undone by the person: slide 1 #title: text]'),
+      expect.stringContaining('[Changes made, then taken back: slide 1 #title: text (was'),
     );
+  });
+
+  it('takes back what it did when it is told to', async () => {
+    answer({ say: '标题改成了结论。', changes: [title(1, '响应更快')] });
+    answer({ say: '已经恢复原来的标题。', changes: [{ op: 'undo' }] });
+    answer({ say: '标题又短了。', changes: [title(2, '挑战')] });
+    const { textOf, user } = renderPpt({ auto: true });
+    say('标题短一点');
+    await waitFor(async () => expect(await textOf(1)).toBe('响应更快'));
+    await idle();
+    say('改回去');
+    await waitFor(async () => expect(await textOf(1)).toBe('季度业务回顾'));
+    await screen.findByText('已经恢复原来的标题。');
+    expect(within(answers()[0]).getByText('已撤销，页面和之前一样。')).toBeInTheDocument();
+    expect(within(latest()).getByText('撤销上一次要求的改动')).toBeInTheDocument();
+    expect(button('撤销')).toBeNull();
+    await idle();
+    say('第 2 页标题短一点');
+    await waitFor(async () => expect(await textOf(2)).toBe('挑战'));
+    await user.click(await within(latest()).findByRole('button', { name: '撤销' }));
+    await waitFor(async () => expect(await textOf(2)).toBe('增长与挑战'));
   });
 
   it('takes back the latest changes first', async () => {
