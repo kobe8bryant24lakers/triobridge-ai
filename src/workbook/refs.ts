@@ -211,37 +211,50 @@ export interface Shift {
   /** What follows moves up and down, or to the sides. */
   along: 'rows' | 'columns';
 }
+/** Where cells are once others have come or gone, or nothing when they are gone themselves. */
+export function areaAfter(own: Area, { area, added, along }: Shift): Area | undefined {
+  const down = along === 'rows';
+  if (own.sheet.toLowerCase() !== area.sheet.toLowerCase()) return own;
+  const beside = down
+    ? own.left < area.left || own.right > area.right
+    : own.top < area.top || own.bottom > area.bottom;
+  const [first, last] = down ? [own.top, own.bottom] : [own.left, own.right];
+  // Whole columns and rows stay what they are.
+  if (beside || (first === 1 && last === (down ? MOST_ROWS : MOST_COLUMNS))) return own;
+  const [from, to] = down ? [area.top, area.bottom] : [area.left, area.right];
+  const count = to - from + 1;
+  const [start, end] = added
+    ? [first >= from ? first + count : first, last >= from ? last + count : last]
+    : [
+        first > to ? first - count : Math.min(first, from),
+        last > to ? last - count : Math.min(last, from - 1),
+      ];
+  if (end < start) return undefined;
+  return down ? { ...own, top: start, bottom: end } : { ...own, left: start, right: end };
+}
 /**
  * A formula on `sheet` once cells have come or gone. What it refers to is followed, and lost when
  * it was deleted.
  */
-export const adjusted = (formula: string, sheet: string, { area, added, along }: Shift): string =>
+export const adjusted = (formula: string, sheet: string, shift: Shift): string =>
   piecesOf(formula)
     .map(({ text, prefix, ends }) => {
       if (!ends) return text;
       const own = areaOf(prefix ? unquoted(prefix.slice(0, -1)) : sheet, ends);
-      const across =
-        along === 'rows'
-          ? own.left >= area.left && own.right <= area.right
-          : own.top >= area.top && own.bottom <= area.bottom;
-      const key = along === 'rows' ? 'row' : 'column';
-      if (own.sheet !== area.sheet || !across || ends[0][key] === undefined) return text;
-      const [from, to] = along === 'rows' ? [area.top, area.bottom] : [area.left, area.right];
-      const count = to - from + 1;
-      const [first, last] = along === 'rows' ? [own.top, own.bottom] : [own.left, own.right];
-      const after = added
-        ? [first >= from ? first + count : first, last >= from ? last + count : last]
-        : [
-            first > to ? first - count : Math.min(first, from),
-            last > to ? last - count : Math.min(last, from - 1),
-          ];
-      if (after[1] < after[0]) return `${prefix}#REF!`;
-      const swapped = (ends[0][key] ?? 0) > (ends[1][key] ?? 0);
-      const place = (end: End, value: number) => moved({ ...end, [key]: value }, 0, 0) ?? '#REF!';
-      const [one, other] = [
-        place(ends[0], after[swapped ? 1 : 0]),
-        place(ends[1], after[swapped ? 0 : 1]),
-      ];
+      const now = areaAfter(own, shift);
+      if (now === own) return text;
+      if (!now) return `${prefix}#REF!`;
+      const [one, other] = ends.map((end) =>
+        moved(
+          {
+            ...end,
+            ...(end.row && { row: end.row === own.top ? now.top : now.bottom }),
+            ...(end.column && { column: end.column === own.left ? now.left : now.right }),
+          },
+          0,
+          0,
+        ),
+      );
       return `${prefix}${text.includes(':') ? `${one}:${other}` : one}`;
     })
     .join('');

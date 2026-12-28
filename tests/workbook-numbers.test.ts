@@ -5,6 +5,7 @@ import {
   fromParts,
   isDateFormat,
   isoOf,
+  kept,
   numberIn,
   partsOf,
   shownAs,
@@ -122,6 +123,43 @@ describe('numbers', () => {
     expect(shown(46086, 'd-mmm')).toBe('5-Mar');
     // What isn't followed here isn't guessed.
     expect(shown(0.5, '# ?/?')).toBeUndefined();
+  });
+
+  it('are told from texts that Excel would change', () => {
+    for (const text of [
+      '00123',
+      '1-2',
+      '1/2',
+      '12:30',
+      '9 am',
+      '1E5',
+      'Mar 5',
+      '5 Mar',
+      'MARCH1',
+      '3月5日',
+      '=A1',
+      '-',
+      '@x',
+      'TRUE',
+      '#N/A',
+      '12%',
+      '¥5',
+      "'a",
+    ])
+      expect(kept(text), text).toBe(`'${text}`);
+    for (const text of [
+      'May',
+      'North',
+      '3 items',
+      'Q1 2026',
+      'Room 5',
+      'Marketing',
+      '',
+      'a-1',
+      'Marc 12b',
+    ])
+      expect(kept(text), text).toBe(text);
+    expect(kept(12)).toBe(12);
   });
 
   it('have names for the usual formats', () => {

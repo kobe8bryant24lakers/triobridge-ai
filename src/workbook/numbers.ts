@@ -239,3 +239,17 @@ export function codeFor(format: string, currency = '$'): string | undefined {
     return undefined;
   return /[0#?@ymdhs]/i.test(left) || /general/i.test(code) ? code : undefined;
 }
+
+const MONTH_AND_DIGITS =
+  /^(?:\d{1,4}[-/\s.]*)?(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*[-/\s.,]*\d{0,4}$/i;
+/** Whether Excel would make something else of a text that is written into a cell: 00123, 1-2, Mar 5. */
+export const looksTyped = (text: string): boolean =>
+  /^['=+\-@#]/.test(text) ||
+  /^(?:true|false)$/i.test(text) ||
+  /^\s*[\d.,$¥€£(][\d\s.,:/()\-+%$¥€£]*(?:e[+-]?\d+)?\s*(?:am|pm|a|p)?\s*$/i.test(text) ||
+  /^\s*\d{1,4}\s*[年月日时:：]/.test(text) ||
+  (/\d/.test(text) && MONTH_AND_DIGITS.test(text.trim())) ||
+  numberIn(text) !== undefined;
+/** A value as it has to be written to stay what it is. */
+export const kept = <T>(value: T): T | string =>
+  typeof value === 'string' && value !== '' && looksTyped(value) ? `'${value}` : value;
