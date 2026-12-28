@@ -221,15 +221,19 @@ export const partsOf = (materials: Material[]): string[] =>
     ...tables.flatMap(({ headers, rows }) => tableParts([headers, ...rows])),
   ]);
 
-/** So many figures of one source at most are combined with each other. */
-const COMBINED = 60;
+/**
+ * How far apart two figures of a source may stand to belong together: next to each other, or with
+ * one between, as the revenue of two quarters with a cost. Of all the figures on a full slide,
+ * some two make any share.
+ */
+const NEAR = 2;
 /** 15 万 is 150,000, and 12% is 0.12. */
 const UNITS = [10, 100, 1e3, 1e4, 1e6, 1e8, 1e-2, 1e-3, 1e-4, 1e-6];
 /**
- * Figures in new words that are in none of the `sources`, and can't be worked out from two of one
- * source either: as a share or a rate, a sum or a difference. A source is a slide, a message or a
- * part of a file. Small whole numbers count things on the slide. The figures of a chart or a table are
- * `data`: they have to be given as they are.
+ * Figures in new words that are in none of the `sources`, and can't be worked out from two that
+ * stand close together in one of them either: as a share or a rate, a sum or a difference. A
+ * source is a slide, a message or a part of a file. Small whole numbers count things on the slide.
+ * The figures of a chart or a table are `data`: they have to be given as they are.
  */
 export function unknownFigures(words: string, sources: string[], data = false): string[] {
   // Below ten, a number in words is mostly a place: the third quarter.
@@ -241,8 +245,10 @@ export function unknownFigures(words: string, sources: string[], data = false): 
   ];
   const given = numbers(sources.join('\n'));
   const pairs = (data ? [] : sources).flatMap((source) => {
-    const some = numbers(source).slice(0, COMBINED);
-    return some.flatMap((a) => some.map((b): [number, number] => [a, b]));
+    const all = numbers(source);
+    return all.flatMap((a, i) =>
+      all.slice(Math.max(0, i - NEAR), i + NEAR + 1).map((b): [number, number] => [a, b]),
+    );
   });
   return extractFigures(words)
     .filter(({ key, shown }) => {

@@ -62,13 +62,26 @@ export interface Round {
   before: PresentationSnapshot;
   applied: Applied;
 }
+/**
+ * Why an answer goes back: something can't be done, it goes beyond the selected objects, something
+ * wouldn't fit, figures would get lost, others have no source, there are no changes, or hardly a
+ * slide would be left.
+ */
+export type Why = 'cannot' | 'beyond' | 'looks' | 'lost' | 'unknown' | 'empty' | 'fewer';
+/** What is wrong with an answer, in the model's terms. */
+interface Problem {
+  why: Why;
+  text: string;
+  /** The figures it is about, for the person. */
+  figures?: string[];
+}
 /** A step of the thought process: what was read, thought, checked and made. */
 export type Step =
   | { kind: 'read'; slides: number; selected: number[]; objects: number }
   /** What the model says of how it decides, and how long it took. */
   | { kind: 'thought'; text: string; seconds: number }
-  /** Its changes went back to it, since so many can't be made as they are. */
-  | { kind: 'returned'; problems: number }
+  /** Its changes went back to it, and why. */
+  | { kind: 'returned'; why: Why[]; figures?: string[] }
   /** Its answer couldn't be read. */
   | { kind: 'misread' }
   /** Changes were made, and so many things don't look right after them. */
@@ -120,7 +133,7 @@ export interface TurnOptions {
 interface Attempt {
   answer: Answer;
   resolved: Resolved;
-  problems: string[];
+  problems: Problem[];
 }
 /** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
 function worse(one: Attempt, other: Attempt): boolean {
@@ -327,8 +340,16 @@ export class DeckTurn {
       else if (problems.length && this.corrections < MOST_CORRECTIONS) {
         this.best = take;
         this.corrections++;
-        this.step({ kind: 'returned', problems: problems.length });
-        this.extra = [...this.extra, ...correction(answer.raw, problems)];
+        const why = [...new Set(problems.map((one) => one.why))];
+        const figures = problems.flatMap((one) => one.figures ?? []);
+        this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
+        this.extra = [
+          ...this.extra,
+          ...correction(
+            answer.raw,
+            problems.map(({ text }) => text),
+          ),
+        ];
         continue;
       }
       if (await this.settle(take, signal)) return;
@@ -581,7 +602,7 @@ export class DeckTurn {
   }
 
   /** What is wrong with changes before any of them is made. */
-  private foreseen({ changes, refused, beyond, deck }: Resolved, answer: Answer): string[] {
+  private foreseen({ changes, refused, beyond, deck }: Resolved, answer: Answer): Problem[] {
     const only = this.selection;
     const { snapshot } = this.read!;
     const number = (id: string) => snapshot.slides.findIndex((slide) => slide.id === id) + 1;
@@ -591,14 +612,20 @@ export class DeckTurn {
     );
     const next = afterChanges(snapshot, changes);
     const wider = [...beyond.map((one) => noted(one, snapshot)), ...(deck ? ['a deck'] : [])];
-    const problems = [
-      ...refused,
+    const problems: Problem[] = [
+      ...refused.map((text): Problem => ({ why: 'cannot', text })),
       ...(only && wider.length
         ? [
-            `Only the selected objects may change (slide ${number(only.slideId)}: ${only.shapeIds.map((id) => `#${id}`).join(', ')}), but these go further: ${wider.join('; ')}. Leave them out. If the request clearly means more than the selection, answer with all changes and "beyond": true.`,
+            {
+              why: 'beyond' as const,
+              text: `Only the selected objects may change (slide ${number(only.slideId)}: ${only.shapeIds.map((id) => `#${id}`).join(', ')}), but these go further: ${wider.join('; ')}. Leave them out. If the request clearly means more than the selection, answer with all changes and "beyond": true.`,
+            },
           ]
         : []),
-      ...reviewDeck(snapshot, next, edited(changes)).map((issue) => tellIssue(issue, next).model),
+      ...reviewDeck(snapshot, next, edited(changes)).map((issue): Problem => ({
+        why: 'looks',
+        text: tellIssue(issue, next).model,
+      })),
     ];
     // A slide that is asked to go takes its figures with it.
     const without = (deck: PresentationSnapshot, ids: Set<string>) => ({
@@ -617,27 +644,31 @@ export class DeckTurn {
         );
     if (lost.length) {
       this.figuresAsked = true;
-      problems.push(
-        `These figures would be gone from the deck: ${lost.join(', ')}. Put them back, unless the person asked for that.`,
-      );
+      problems.push({
+        why: 'lost',
+        text: `These figures would be gone from the deck: ${lost.join(', ')}. Put them back, unless the person asked for that.`,
+      });
     }
     if (!this.claimAsked && !this.state.rounds.length && !answer.read.length && claims(answer)) {
       this.claimAsked = true;
-      problems.push(
-        'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
-      );
+      problems.push({
+        why: 'empty',
+        text: 'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
+      });
     }
     const shrunk = this.shrinkAsked ? undefined : this.shrinks(changes);
     if (shrunk) {
       this.shrinkAsked = true;
-      problems.push(shrunk);
+      problems.push({ why: 'fewer', text: shrunk });
     }
     const unknown = this.unknownAsked ? [] : this.fromNowhere(changes);
     if (unknown.length) {
       this.unknownAsked = true;
-      problems.push(
-        `These figures are in none of the slides, files and messages: ${unknown.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`,
-      );
+      problems.push({
+        why: 'unknown',
+        text: `These figures are in none of the slides, files and messages: ${unknown.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`,
+        figures: unknown,
+      });
     }
     return problems;
   }

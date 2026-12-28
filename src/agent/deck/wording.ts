@@ -3,7 +3,7 @@ import { askedOf, shapeOf } from '../../presentation/apply-check';
 import { originalValue, PATCH_LABELS } from '../../presentation/editing';
 import type { PresentationSnapshot } from '../../presentation/types';
 import type { DeckChange, NewSlides } from './changes';
-import type { Step, TurnState } from './turn';
+import type { Step, TurnState, Why } from './turn';
 
 /** 1、2 和 3, or 1, 2 and 3. */
 function listed(words: (string | number)[]): string {
@@ -190,11 +190,20 @@ export function stepText(step: Step): string {
     }
     case 'thought':
       return t(`思考了 ${duration(step.seconds)}`, `Thought for ${duration(step.seconds)}`);
-    case 'returned':
-      return t(
-        `有 ${step.problems} 处不合适，请模型重新考虑`,
-        `${some(step.problems, 'thing')} ${step.problems === 1 ? 'wasn’t' : 'weren’t'} right, so the model thought again`,
-      );
+    case 'returned': {
+      const figures = (step.figures ?? []).slice(0, 5).join(t('、', ', '));
+      const reasons: Record<Why, string> = {
+        cannot: t('有的改动做不到', 'something can’t be done'),
+        beyond: t('改到了选中内容以外', 'it went beyond the selection'),
+        looks: t('有的内容放不下或会重叠', 'something wouldn’t fit or would overlap'),
+        lost: t('会丢掉原有的数字', 'figures would get lost'),
+        unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
+        empty: t('没有给出改动', 'it gave no changes'),
+        fewer: t('页数会少一大半', 'most of the slides would go'),
+      };
+      const why = step.why.map((one) => reasons[one]).join(t('；', '; '));
+      return t(`重新考虑：${why}`, `Thought again: ${why}`);
+    }
     case 'misread':
       return t(
         '回答读不出来，请模型重写',

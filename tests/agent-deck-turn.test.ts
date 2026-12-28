@@ -1156,6 +1156,7 @@ describe('figures that come from nowhere', () => {
     const { asked, state, deck } = await run('Make slide 1 a dashboard', [made, made]);
     expect(asked).toHaveLength(2);
     expect(JSON.stringify(asked[1].slice(-1)[0].content)).toContain('8,640');
+    expect(state.steps).toContainEqual({ kind: 'returned', why: ['unknown'], figures: ['8,640'] });
     expect(deck.now.slides[0].id).toBe('new-1');
     expect(state.omitted.map((note) => note())).toEqual([
       '请核对：8,640 在演示稿、资料和对话里都找不到。',
@@ -1183,7 +1184,7 @@ describe('the thought process', () => {
     expect(state.steps).toEqual([
       { kind: 'read', slides: 3, selected: [2], objects: 0 },
       { kind: 'thought', text: 'Slide 2 is long.', seconds: expect.any(Number) },
-      { kind: 'returned', problems: 1 },
+      { kind: 'returned', why: ['cannot'] },
       { kind: 'thought', text: 'I mean slide 2.', seconds: expect.any(Number) },
       { kind: 'made', changes: 1, issues: 0 },
     ]);

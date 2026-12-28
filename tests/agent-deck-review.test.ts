@@ -132,6 +132,14 @@ describe('looking at changed slides', () => {
     expect(unknownFigures('Since 2019', ['Revenue rose'])).toEqual(['2019']);
   });
 
+  it('takes no figure for worked out because a slide has many', () => {
+    // 35 of 36 would be 97%, but nothing on the slide puts the two together.
+    const slide =
+      'Sessions 18, 24, 30\nForms 12, 16, 22\nSeats 36\nMinutes 90, 120\nRooms 11, 14, 35';
+    expect(unknownFigures('97% were happy', [slide])).toEqual(['97%']);
+    expect(unknownFigures('A third more people than before: 33%, then 25%', [slide])).toEqual([]);
+  });
+
   it('knows which figures of a file belong together', () => {
     const table = {
       id: 't',
