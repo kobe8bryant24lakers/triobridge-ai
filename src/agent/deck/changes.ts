@@ -559,6 +559,8 @@ export function resolveChanges(
       for (const slide of slidesOf(op.slides))
         for (const shape of slide.shapes) {
           const now = patches.get(`${slide.id}/${shape.id}`)?.text ?? shape.text;
+          // An earlier change of the same answer may have done it.
+          if (shape.text && replaced(shape.text, find, next) !== shape.text) found = true;
           if (retitled && !same(now)) continue;
           const changed = now && replaced(now, find, next);
           if (!changed || changed === now) continue;

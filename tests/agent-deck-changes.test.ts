@@ -116,6 +116,15 @@ describe('changes to what is there', () => {
     );
   });
 
+  it('takes words that the same answer has changed already for found', () => {
+    const { changes, refused } = resolve([
+      { op: 'set', slide: 1, object: '2', text: 'Quarter four' },
+      { op: 'replace', slides: 'all', find: 'Quarter three', with: 'Quarter four' },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('edit', changes).map(({ patch }) => patch.text)).toEqual(['Quarter four']);
+  });
+
   it('finds words whatever spaces are between them', () => {
     const spaced = readOf([
       [title('经营部　2026 年 10 月'), shape('3', { text: 'Coffee\u00a0House' })],
