@@ -101,6 +101,24 @@ describe('a question about the workbook', () => {
     expect(state.say).toBe('They sell 1,700.');
   });
 
+  it('is over when the model asks for what it was shown', async () => {
+    const wanted = { from: 'Shops', by: 'Shop', show: 'max Revenue', sort: '-Revenue' };
+    const { state, asked, left } = await run('Which shop sells most?', [
+      { say: 'Nord, with 2,000.', changes: [], read: [wanted] },
+      { say: 'Mitte, with 1,200.', changes: [], read: [wanted] },
+    ]);
+    expect([asked.length, left]).toEqual([2, 0]);
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200.' });
+    // Without an answer it has to give one.
+    const silent = await run('Which shop sells most?', [
+      { say: '', changes: [], read: ['Shops!A1:B2'] },
+      { say: '', changes: [], read: ['Shops!A1:B2'] },
+      { say: 'Mitte.', changes: [] },
+    ]);
+    expect(silent.said(2)).toContain('You have been shown all you ask for');
+    expect(silent.state.say).toBe('Mitte.');
+  });
+
   it('goes back when a figure is from nowhere', async () => {
     const { state, said, notes } = await run('What is the average revenue?', [
       { say: 'It is 912.', changes: [] },
@@ -249,6 +267,65 @@ describe('changes to the workbook', () => {
     expect(await said('Here is a budget.', 'Build a budget, the rent is 1,450')).toEqual([]);
   });
 
+  it('are asked about when a new sheet has numbers that the workbook doesn’t', async () => {
+    const goal = { op: 'sheet', name: 'Goals', headers: ['Shop', 'Goal'], rows: [['Mitte', 1450]] };
+    const { said, notes, state } = await run('Put the goals of the shops on a new sheet', [
+      { say: 'Here they are.', changes: [goal] },
+      { say: 'Here they are.', changes: [goal] },
+    ]);
+    expect(said(1)).toContain('in no cell, file or message: 1450');
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'unknown' } });
+    expect(notes()).toEqual([]);
+  });
+
+  it('are complete: what was named and is still there is asked for', async () => {
+    const messy = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Shop', 'Units'],
+          [1, 'Mitte', 5],
+          [1, 'mitte ', 5],
+          [null, null, null],
+          [2, 'Nord', 7],
+          [3, 'Mitte', 2],
+          [3, 'Mitte', 2],
+        ],
+      });
+    const tidy = { op: 'clean', range: 'Orders' };
+    const rest = [
+      { op: 'dedupe', table: 'Orders' },
+      { op: 'delete', rows: 'empty' },
+    ];
+    const { said, book, state } = await run(
+      'Clean this up, remove duplicates and empty rows',
+      [
+        { say: 'Everything is tidy, and duplicates are gone.', changes: [tidy] },
+        { say: 'Everything is tidy, and duplicates are gone.', changes: [tidy, ...rest] },
+      ],
+      { book: messy() },
+    );
+    expect(said(1)).toContain('Orders!3:3 and Orders!7:7 repeat other rows');
+    expect(said(1)).toContain('Orders!4:4 is empty');
+    expect(state.steps.map(({ kind }) => kind)).toContain('returned');
+    expect(shown(book, 'A2:C5')).toEqual([
+      [1, 'Mitte', 5],
+      [2, 'Nord', 7],
+      [3, 'Mitte', 2],
+      [null, null, null],
+    ]);
+    // It is said once: the person may want them.
+    const kept = await run(
+      'Clean this up, but tell me which duplicates there are',
+      [
+        { say: 'Rows 3 and 7 repeat others.', changes: [tidy] },
+        { say: 'Rows 3 and 7 repeat others.', changes: [tidy] },
+      ],
+      { book: messy() },
+    );
+    expect(kept.state).toMatchObject({ phase: 'done' });
+    expect(kept.left).toBe(0);
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },
@@ -275,6 +352,35 @@ describe('changes that wait for a click in Auto-edit, too', () => {
     // Asked for, it is done.
     const other = await run('Remove Nord', [answer]);
     expect(other.state.phase).toBe('done');
+  });
+
+  it('delete more than clutter when only tidying was asked for', async () => {
+    const book = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Shop', 'Notes'],
+          [1, 'Mitte', 'call back'],
+          [1, 'Mitte', 'call back'],
+          [null, null, null],
+          [2, 'Nord', null],
+        ],
+      });
+    const phase = async (words: string, ...changes: object[]) => {
+      const answer = { say: 'Tidy.', changes };
+      const { state } = await run(words, [answer, answer, answer], { book: book() });
+      return `${state.phase} ${state.asks?.kind ?? ''}`.trim();
+    };
+    const notes = { op: 'delete', columns: ['Notes'] };
+    const twice = { op: 'dedupe', table: 'Orders' };
+    const empty = { op: 'delete', rows: 'empty' };
+    expect(await phase('Clean up this sheet', notes)).toBe('waiting gone');
+    expect(await phase('整理一下，删除重复行和空行', notes, twice, empty)).toBe('waiting gone');
+    expect(await phase('Tidy up: remove duplicates and the empty rows', twice, empty)).toBe('done');
+    expect(await phase('整理这张表', twice, empty)).toBe('done');
+    expect(await phase('Clean up and remove the notes', notes, twice, empty)).toBe('done');
+    expect(await phase('去掉备注这一列', notes)).toBe('done');
+    // Rows that come twice may be meant so.
+    expect(await phase('Sort it by shop', twice)).toBe('waiting gone');
   });
 
   it('can’t be taken back', async () => {

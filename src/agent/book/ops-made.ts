@@ -18,7 +18,9 @@ import {
   columnsOf,
   overlaps,
   parseArea,
+  referencesIn,
   sheetPrefix,
+  shifted,
   type Area,
 } from '../../workbook/refs';
 import {
@@ -84,6 +86,52 @@ function sheetName(desk: Desk, given: unknown, but?: string): string {
   return name;
 }
 
+/**
+ * Formulas that were all written for the row below their own: a model takes the first row under the
+ * header for row 3. They go up, when the last of them would look at a row that isn’t there.
+ */
+function aligned(rows: unknown[][], sheet: string, first: number) {
+  const width = Math.max(0, ...rows.map((row) => row.length));
+  const isData = (row: unknown[]) => !TOTAL_ROW.test(String(row[0] ?? ''));
+  const last = first + rows.filter(isData).length - 1;
+  for (let c = 0; c < width; c++) {
+    const own = rows.flatMap((row, r) => {
+      const value = row[c];
+      if (!isFormula(value) || !isData(row)) return [];
+      const refers = referencesIn(value, sheet).filter((area) => area.sheet === sheet);
+      return [{ row, value, refers, at: first + r }];
+    });
+    const below = own.every(
+      ({ value, refers, at }) =>
+        refers.length > 0 &&
+        !/\$\d/.test(value) &&
+        refers.every(({ top, bottom }) => top === at + 1 && bottom === top),
+    );
+    if (own.length && below && own[own.length - 1].at === last)
+      for (const { row, value } of own) row[c] = shifted(value, -1, 0);
+  }
+}
+/** The sums of whole columns, as formulas: a model copies them from what it is shown. */
+function sumsIn({ read }: Desk): Map<number, string> {
+  const found = new Map<number, string>();
+  const cells = new Set<number>();
+  for (const [sheet, blocks] of read.blocks)
+    for (const { body, columns } of blocks) {
+      const grid = read.grids.get(sheet)!;
+      for (const { column, kind, sum } of columns) {
+        const own = { ...body, left: column, right: column };
+        if (kind !== 'number' || sum === undefined || body.bottom === body.top) continue;
+        for (let row = body.top; row <= body.bottom; row++) {
+          const value = grid.value(row, column);
+          if (typeof value === 'number') cells.add(value);
+        }
+        const exact = Number(sum.toPrecision(12));
+        // Two columns with the same sum could both be meant.
+        found.set(exact, found.has(exact) ? '' : `=SUM(${addressOf(own)})`);
+      }
+    }
+  return new Map([...found].filter(([sum, text]) => text && sum > 100 && !cells.has(sum)));
+}
 export function sheet(desk: Desk, op: Fields): Made {
   const name = sheetName(desk, op.name);
   const headers = [op.headers ?? []].flat().map((one) => String(one ?? ''));
@@ -104,7 +152,10 @@ export function sheet(desk: Desk, op: Fields): Made {
   if (op.total === true && !rows.some((row) => TOTAL_ROW.test(String(row[0] ?? '')))) {
     const amounts = (column: number) => {
       const code = formats[column] ?? 'General';
-      return !/%|@/.test(code) && !isDateFormat(code) && hasNumbers(column);
+      // Shares and rates don't add up.
+      const own = columnOf(column).filter(isFormula);
+      const isRate = own.length > 0 && own.every((one) => one.includes('/'));
+      return !isRate && !/%|@/.test(code) && !isDateFormat(code) && hasNumbers(column);
     };
     rows.push(
       Array.from({ length: width }, (_, c) => {
@@ -114,6 +165,8 @@ export function sheet(desk: Desk, op: Fields): Made {
       }),
     );
   }
+  aligned(rows, name, first);
+  const sums = sumsIn(desk);
   const area: Area = { ...cellAt(name, 1, 1), bottom: first + rows.length - 1, right: width };
   const dates: Step[] = [];
   const entries: Entry[][] = rows.map((row, r) =>
@@ -121,6 +174,7 @@ export function sheet(desk: Desk, op: Fields): Made {
       const value = row[c] ?? null;
       const place = cellAt(name, first + r, c + 1);
       if (isFormula(value)) return formulaFor(desk, formulaIn(desk, value, name), place);
+      if (typeof value === 'number') return sums.get(value) ?? value;
       if (typeof value !== 'string') return value as Entry;
       if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value)) {
         if (!formats[c]) dates.push(style(place, { number: 'yyyy-mm-dd' }));
@@ -445,7 +499,7 @@ const typeIn = (given: unknown): ChartType =>
   refuse(`type can be ${[...new Set(Object.values(TYPES))].join(', ')}`);
 
 /** The chart that a name or a title means, on the sheet that is named or on any. */
-export function chartNamed({ read }: Desk, op: Fields, given: unknown) {
+function findChart({ read }: Desk, op: Fields, given: unknown) {
   const { info } = read;
   const plain = (text: unknown) =>
     String(text ?? '')
@@ -456,10 +510,15 @@ export function chartNamed({ read }: Desk, op: Fields, given: unknown) {
     .filter(({ name }) => !on || name === on)
     .flatMap((sheet) => sheet.charts.map((chart) => ({ ...chart, sheet: sheet.name })));
   const own = all.filter((one) => [one.name, one.title].map(plain).includes(plain(given)));
-  const there = all.map(({ title, name }) => `“${title || name}”`).join(', ');
+  return own.find(({ sheet }) => sheet === info.active) ?? own[0];
+}
+export function chartNamed(desk: Desk, op: Fields, given: unknown) {
+  const there = desk.read.info.sheets
+    .flatMap(({ charts }) => charts)
+    .map(({ title, name }) => `“${title || name}”`)
+    .join(', ');
   return (
-    own.find(({ sheet }) => sheet === info.active) ??
-    own[0] ??
+    findChart(desk, op, given) ??
     refuse(
       `there is no chart “${String(given)}”. ${there ? `There are ${there}` : 'There is none'}`,
     )
@@ -468,16 +527,21 @@ export function chartNamed({ read }: Desk, op: Fields, given: unknown) {
 
 export function chart(desk: Desk, op: Fields): Made {
   const given = op.data ?? op.range ?? op.table ?? op.from;
-  if (op.name !== undefined && given === undefined) {
-    // One that is there gets another kind or title.
-    const { sheet, name } = chartNamed(desk, op, op.name);
-    const type = op.type === undefined ? undefined : typeIn(op.type);
+  const known = op.name === undefined ? undefined : findChart(desk, op, op.name);
+  const wanted = op.type === undefined ? undefined : typeIn(op.type);
+  if (
+    op.name !== undefined &&
+    (given === undefined || (known && wanted && wanted !== known.type))
+  ) {
+    // One that is there gets another kind or title, though a model may describe all of it anew.
+    const { sheet, name } = known ?? chartNamed(desk, op, op.name);
+    const type = wanted;
     const title = typeof op.title === 'string' ? op.title.trim().slice(0, 120) : undefined;
     if (!type && title === undefined) refuse('it needs another type or title for that chart');
     const next = { sheet, name, ...(type && { type }), ...(title !== undefined && { title }) };
     return { kind: 'rechart', ...next, steps: [{ do: 'changeChart', ...next }] };
   }
-  const type = typeIn(op.type ?? 'column');
+  const type = wanted ?? 'column';
   const block = blockIn(desk, given);
   const { sheet } = block.area;
   // Of a part of a table only that part.
@@ -562,7 +626,10 @@ export function chart(desk: Desk, op: Fields): Made {
       `${points} rows are too many for a ${type} chart. Put them together first with summarize, and make the chart of that`,
     );
   if (type === 'pie' || type === 'doughnut') series = series.slice(0, 1);
-  const title = typeof op.title === 'string' && op.title.trim() ? op.title.trim() : undefined;
+  // A name for one that isn't there yet is what it is to be called.
+  const title = [op.title, op.name].find(
+    (one): one is string => typeof one === 'string' && one.trim() !== '',
+  );
   // Beside the table, below the charts that are there or that come with this one.
   const target = typeof op.at === 'string' ? areaIn(desk, op.at, 'at') : undefined;
   const on = target?.sheet ?? sheet;
@@ -574,7 +641,7 @@ export function chart(desk: Desk, op: Fields): Made {
     : cellAt(on, block.area.top + others * CHART_ROWS, right + 2);
   const flat = type === 'bar' || type === 'stacked bar';
   const spec: ChartSpec = {
-    ...{ type, title: (title ?? (heads.join(', ') || sheet)).slice(0, 120), series },
+    ...{ type, title: (title ?? (heads.join(', ') || sheet)).trim().slice(0, 120), series },
     ...(labels && { labels }),
     at: addressOf(place, false),
     ...{ width: 480, height: flat ? Math.max(288, Math.min(720, 80 + points * 18)) : 288 },

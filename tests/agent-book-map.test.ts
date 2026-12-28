@@ -38,6 +38,7 @@ describe('the workbook as the model sees it', () => {
       B Region: text; SPELLINGS: "north " for "North"; STRAY SPACES: B3
       E Total: numbers; ANOTHER FORMULA: E4 =C4/D4, E5 =C5/D5; ERRORS: E4 #DIV/0!, E5 #DIV/0!
       REPEATED ROWS: 5
+      Row | A | B | C | D | E
       1 | Date | Region | Units | Price | Total
       2 | 2026-01-01 | North | 10 | 4 | 40 {=C2*D2}
       3 | "2026/1/6" | "north " | 5 | 4 | 20
@@ -47,6 +48,7 @@ describe('the workbook as the model sees it', () => {
 
       Sheet 'Price list'
       Table A1:B3, header in row 1, rows 2 to 3
+      Row | A | B
       1 | Code | Price
       2 | 1001 | 4
       3 | 1002 | 5"

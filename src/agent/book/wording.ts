@@ -275,6 +275,7 @@ export function reason(why: Why, some: string[] = []): string {
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),
     gone: t('会删掉没说要删的内容', 'it would delete what nobody asked to delete'),
+    left: t('重复行或空行还在', 'repeated or empty rows would still be there'),
   };
   return reasons[why];
 }

@@ -89,6 +89,27 @@ export function asksOnly(text: string): boolean {
   return isQuestion(text) || (CHECK.test(said) && !CHANGE.test(said.replace(NOT_YET, '')));
 }
 
+// “Compare the three tabs”, “分析一下”: in a workbook that asks what there is to see, unless
+// something is to be made of it. “Summarize sales by region” is a table.
+const LOOK_INTO =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|看看|评估)|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into)\b/i;
+const MADE_OF_IT =
+  /新建|新的?(?:一?[张个])?(?:工作)?表|工作表|图|画|做[成张个一]|列成|放[到在]|汇总|\b(?:a|an|one|new|another)\s+(?:[\w-]+\s+){0,2}(?:chart|graph|plot|sheet|table|tab|column|row|summary)\b/i;
+const IN_GROUPS =
+  /按[^，。,]{1,12}(?:总结|概括|统计|汇总)|\bsummari[sz]e\b[^.!?]*\b(?:by|per|for each)\b/i;
+/** Whether a request about a workbook is only to be answered, and changes nothing. */
+export function asksOfBook(text: string): boolean {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (IN_GROUPS.test(said)) return false;
+  if (asksOnly(text)) return true;
+  return (
+    LOOK_INTO.test(said) &&
+    !MADE_OF_IT.test(said) &&
+    !CHANGE.test(said.replace(NOT_YET, '')) &&
+    !WISH.test(said)
+  );
+}
+
 // An answer to “Change it like this?”, without its spaces, signs and courtesies.
 const COURTESY =
   /谢谢你?|多谢|麻烦你?|请|\b(?:please|thanks?(?: you)?|then|just|and)\b|[\s,，、。.!！~～]|[吧啊哦呀啦嘛]/gi;

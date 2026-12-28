@@ -612,7 +612,76 @@ describe('what is made of a table', () => {
   });
 });
 
+describe('a new sheet from a model that counts badly', () => {
+  const years = (): SheetsGiven => ({
+    '2025': [
+      ['Month', 'Revenue', 'Cost'],
+      ['Jan', 150, 101],
+      ['Feb', 152, 104],
+      ['Mar', 149, 110],
+    ],
+    '2026': [
+      ['Month', 'Revenue', 'Cost'],
+      ['Jan', 184, 141],
+      ['Feb', 179, 143],
+      ['Mar', 171, 146],
+    ],
+  });
+  it('gets the sums that were copied as formulas', async () => {
+    const book = bookWith(years());
+    const { changes } = await change(book, [
+      {
+        ...{ op: 'sheet', name: 'Trend', headers: ['Year', 'Revenue', 'Cost', 'Goal', 'Best'] },
+        rows: [
+          ['2025', 451, 315, 500, 152],
+          ['2026', 534, 430, 600, 184],
+        ],
+      },
+    ]);
+    expect(changes).toMatchObject([{ kind: 'sheet' }]);
+    expect(written(book, 'Trend!A2:E3')).toEqual([
+      ['2025', "=SUM('2025'!B2:B4)", "=SUM('2025'!C2:C4)", 500, 152],
+      ['2026', "=SUM('2026'!B2:B4)", "=SUM('2026'!C2:C4)", 600, 184],
+    ]);
+  });
+  it('has formulas in the rows they are for', async () => {
+    const book = bookWith(years());
+    await change(book, [
+      {
+        ...{ op: 'sheet', name: 'Trend', headers: ['Year', 'In', 'Out', 'Left', 'Change'] },
+        // The first row is row 2, and these were written for row 3.
+        rows: [
+          ['2025', 451, 315, '=B3-C3', null],
+          ['2026', 534, 430, '=B4-C4', '=(B3-B2)/B2'],
+        ],
+        total: true,
+      },
+    ]);
+    expect(written(book, 'Trend!D2:E4')).toEqual([
+      ['=B2-C2', null],
+      ['=B3-C3', '=(B3-B2)/B2'],
+      ['=SUM(D2:D3)', null],
+    ]);
+  });
+  it('is told the letters of the columns when a formula goes wrong', async () => {
+    const wrong = { op: 'column', table: '2025', name: 'Profit', formula: '=C2-D2' };
+    expect(await only(years(), wrong)).toContain('A Month, B Revenue, C Cost');
+  });
+});
+
 describe('several changes in one answer', () => {
+  it('may name a sheet as it is called afterwards', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'rename', sheet: 'Sales', name: 'Orders 2026' },
+      { op: 'set', range: "'Orders 2026'!F1", value: 'x' },
+      { op: 'chart', data: 'Orders 2026', values: ['Units'], title: 'Units' },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['rename', 'set', 'chart']);
+    expect(shown(book, "'Orders 2026'!F1")).toEqual([['x']]);
+    expect(book.info().sheets[0]).toMatchObject({ name: 'Orders 2026', charts: [{}] });
+  });
+
   it('see what those before them have made', async () => {
     const book = bookWith({
       Orders: [
@@ -733,6 +802,19 @@ describe('what is there already', () => {
     expect(book.info().sheets[0].charts).toEqual([]);
   });
 
+  it('is one chart still when the model describes it anew', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'chart', data: 'Sales', values: ['Units'], title: 'Units' }]);
+    const again = { op: 'chart', name: 'Units', type: 'line', data: 'Sales', values: ['Units'] };
+    const { changes } = await change(book, [again]);
+    expect(changes).toMatchObject([{ kind: 'rechart', type: 'line' }]);
+    expect(book.info().sheets[0].charts).toMatchObject([{ type: 'line', title: 'Units' }]);
+    // A name for one that isn’t there is its title.
+    const other = await change(book, [{ ...again, name: 'Units by region' }]);
+    expect(other.changes).toMatchObject([{ kind: 'chart', chart: { title: 'Units by region' } }]);
+    const { refused } = await asked(book, [{ op: 'delete', chart: 'Units', series: 'Units' }]);
+    expect(refused.join()).toContain('a line of a chart');
+  });
   it('can be shown in part, by what is in its columns', async () => {
     const book = bookWith({
       Orders: {

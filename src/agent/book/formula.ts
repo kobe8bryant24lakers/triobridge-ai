@@ -107,8 +107,15 @@ export function formulaFor({ read }: Desk, text: string, place: Area, ofRule = f
       area.sheet === place.sheet ? place.sheet : sheetNamed(read.info, area.sheet)?.name;
     if (!sheet)
       refuse(`${formula.slice(0, 200)} refers to a sheet “${area.sheet}”, which isn’t there`);
-    if (!ofRule && contains({ ...area, sheet: sheet! }, place))
-      refuse(`${formula.slice(0, 200)} in ${addressOf(place, false)} would refer to its own cell`);
+    if (!ofRule && contains({ ...area, sheet: sheet! }, place)) {
+      const near = read.blocks
+        .get(place.sheet)
+        ?.find((block) => place.top >= block.area.top && place.top <= block.area.bottom);
+      const heads = near?.columns.map(({ name, column }) => `${columnName(column)} ${name}`.trim());
+      refuse(
+        `${formula.slice(0, 200)} in ${addressOf(place, false)} would refer to its own cell${heads ? `. The columns are ${heads.join(', ')}` : ''}`,
+      );
+    }
   }
   // Excel asks for a file when a sheet’s name isn’t as it is written.
   return withSheets(formula, (name) => sheetNamed(read.info, name)?.name ?? name);

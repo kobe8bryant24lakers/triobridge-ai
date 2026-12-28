@@ -195,6 +195,8 @@ function blockListing(grid: Grid, block: BlockInfo, whole: boolean, asked: Area[
           'Checked in all rows: no stray spaces, other spellings, texts for numbers or dates, errors, repeated or empty rows',
         ]
       : []),
+    // Which letter a column has is nothing to count out.
+    ['Row', ...columns.map(({ column }) => columnName(column))].join(' | '),
     ...lines,
   ].join('\n');
 }

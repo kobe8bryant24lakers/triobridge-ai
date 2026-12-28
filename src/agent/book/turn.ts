@@ -1,10 +1,17 @@
 import { t } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
-import { asksNothing, asksOnly, undoAsked, undoesMore } from '../../core/intent';
+import { asksNothing, asksOfBook, undoAsked, undoesMore } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
-import { addressOf, overlaps, sizeOf, type Area, type Shift } from '../../workbook/refs';
+import {
+  addressOf,
+  MOST_COLUMNS,
+  overlaps,
+  sizeOf,
+  type Area,
+  type Shift,
+} from '../../workbook/refs';
 import type { WorkbookAccess } from '../../workbook/types';
 import { readGiven, type GivenAnswer } from '../shared/answer';
 import {
@@ -25,7 +32,7 @@ import {
   type BookChange,
   type Resolved,
 } from './changes';
-import { hasExamples, unfounded, unheardNumbers } from './figures';
+import { hasExamples, numbersIn, unfounded, unheardNumbers } from './figures';
 import { lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
@@ -61,7 +68,10 @@ export interface Round {
  * be new errors, formulas would become values, numbers have no source, there are no changes, or
  * something would be deleted that nobody asked for.
  */
-export type Why = 'cannot' | 'beyond' | 'errors' | 'values' | 'unknown' | 'empty' | 'gone';
+export type Why =
+  | ('cannot' | 'beyond' | 'errors' | 'values' | 'unknown' | 'empty' | 'gone')
+  /** Repeated or empty rows that the request names are still there. */
+  | 'left';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -186,7 +196,17 @@ function completed(next: unknown[], before?: Attempt): unknown[] {
 
 /** Words that ask for something to go, or that say it is too much. */
 const GONE =
-  /删|去掉|去除|去重|移除|拿掉|撤掉|不要|不需要|清除|清理|整理|清洗|剔除|多余|重复|空行|空白行|只留|只保留|合并|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|duplicates?|dedup\w*|clean|tidy|empty rows?|blank rows?|keep only|only keep)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
+  /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|剔除|多余|只留|只保留|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|keep only|only keep)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
+/** The same said only of what is there twice, or of nothing: repeated and empty rows, spaces. */
+const OF_CLUTTER =
+  /(?:删除?掉?|去掉?|去除|清除|移除|剔除|不要|\b(?:remove|delete|drop|get rid of|take out|strip|cut)\b)(?:\s|所有的?|全部的?|多余的?|the|all|any|and|extra|stray)*(?:重复|空行|空白|空格|空列|duplicat|repeated|double|empty|blank|(?:white)?spaces?\b)[^，。,.;；]*/gi;
+/** Words that mean rows that come twice, and rows with nothing in them. */
+const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
+const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
+const TIDY = /清理|整理|清洗|\b(?:clean|tidy)\b/i;
+/** What has numbers of its own, before anybody knows the real ones. */
+const INVENTED =
+  /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
 /** Words that say of numbers that they stand for others. */
 const EXAMPLES =
   /示例|样例|举例|例子|占位|假设|\b(?:example|sample|placeholder|illustrative|made.up|assum\w+)/i;
@@ -296,8 +316,9 @@ export class BookTurn {
   /** What the model thought first of this step, and what it said about the workbook. */
   private thought = '';
   private said = '';
-  /** What it asked to see, answered. */
+  /** What it asked to see, answered, and what it was. */
   private looked?: string;
+  private readonly shown = new Set<string>();
   /** An answer that went back, and why. It is over once something is applied. */
   private extra: ChatMessage[] = [];
   /** What is seen to be wrong after the changes, for the model to put right. */
@@ -408,7 +429,7 @@ export class BookTurn {
 
   private async goOn(signal: AbortSignal): Promise<void> {
     const { words } = this.options;
-    const question = asksOnly(words);
+    const question = asksOfBook(words);
     while (this.asked < MOST_ROUNDS) {
       const answer = await this.ask(signal, question);
       const given = operationsOf(answer);
@@ -418,9 +439,15 @@ export class BookTurn {
         this.more = undefined;
         break;
       }
-      if (answer.read.length && !operations.length && this.looks < MOST_LOOKS) {
-        await this.lookFor(answer.read);
+      const wanted = answer.read.filter((one) => !this.shown.has(JSON.stringify(one)));
+      if (wanted.length && !operations.length && this.looks < MOST_LOOKS) {
+        await this.lookFor(wanted);
         check(signal);
+        continue;
+      }
+      if (answer.read.length && !operations.length && !answer.say && this.firstTime('empty')) {
+        const text = 'You have been shown all you ask for, under YOU ASKED TO SEE. Answer now.';
+        this.sendBack(answer, [{ why: 'empty', text }]);
         continue;
       }
       operations = completed(operations, this.best);
@@ -522,6 +549,7 @@ export class BookTurn {
   private async lookFor(wanted: unknown[]) {
     this.set({ phase: 'looking' });
     this.looks++;
+    wanted.forEach((one) => this.shown.add(JSON.stringify(one)));
     await this.complete(sheetsNeeded(wanted, this.read!));
     const { only } = this;
     const looked = lookUp(only ? onlySeen(this.read!, only) : this.read!, wanted);
@@ -648,6 +676,9 @@ export class BookTurn {
         ...{ once: true, why: 'values', about: lost.map(({ op }) => op) },
         text: `Values would be written over formulas: ${lost.map(({ area, lost: count }) => `${count} in ${addressOf(area)}`).join(', ')}. Give formulas there or leave those cells out, unless the person wants values instead of formulas.`,
       });
+    const left = this.stillThere(changes, answer.say);
+    if (left.length && this.firstTime('left'))
+      problems.push({ once: true, why: 'left', text: left.join(' ') });
     const gone = this.unasked(changes);
     if (gone.length && this.firstTime('gone'))
       problems.push({
@@ -780,7 +811,8 @@ export class BookTurn {
     const unknown = asked ? [] : this.fromNowhere(changes);
     if (unknown.length) notes.push(() => pleaseCheck(unknown));
     const { sources } = this;
-    if (sources && hasExamples(changes, sources, this.read!) && !EXAMPLES.test(this.state.say))
+    const made = sources && this.mayInvent && hasExamples(changes, sources, this.read!);
+    if (made && !EXAMPLES.test(this.state.say))
       notes.push(() =>
         t(
           '新工作表里的数字是示例，请换成你自己的。',
@@ -797,8 +829,57 @@ export class BookTurn {
   }
   /** What would be deleted though nobody asked for something to go. */
   private unasked(changes: BookChange[]): BookChange[] {
-    if (GONE.test(this.meant)) return [];
-    return changes.filter(({ kind }) => kind === 'delete' || kind === 'drop' || kind === 'unchart');
+    const { meant } = this;
+    // “Clean up” and “remove duplicates” mean no column that has something in it.
+    if (GONE.test(meant.replace(OF_CLUTTER, ' '))) return [];
+    const mayTidy = [TIDY, REPEATED, EMPTY, GONE].some((words) => words.test(meant));
+    return changes.filter((one) => {
+      if (one.kind === 'delete') return !mayTidy || !this.isClutter(one);
+      return one.kind === 'drop' || one.kind === 'unchart';
+    });
+  }
+  /** Whether nothing is lost with some rows or columns: they are empty, or come twice. */
+  private isClutter({ what, sheet, areas }: Extract<BookChange, { kind: 'delete' }>): boolean {
+    if (what === 'repeated' || what === 'empty') return true;
+    const grid = this.read!.grids.get(sheet);
+    const header = this.read!.blocks.get(sheet)?.[0]?.header ?? 0;
+    return Boolean(
+      grid &&
+      areas.every((area) => grid.isFree(what === 'columns' ? { ...area, top: header + 1 } : area)),
+    );
+  }
+  /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
+  private stillThere(changes: BookChange[], say: string): string[] {
+    const { blocks, info } = this.read!;
+    const goes = (what: string, sheet: string) =>
+      changes.some((one) => one.kind === 'delete' && one.what === what && one.sheet === sheet);
+    const named = (words: RegExp) =>
+      words.test(this.options.words) || (DONE.test(say) && words.test(say));
+    const about = new Set([info.active, ...changes.flatMap(({ at }) => at?.sheet ?? [])]);
+    return [...about].flatMap((sheet) =>
+      (blocks.get(sheet) ?? []).flatMap(({ area, duplicates, emptyRows }) => {
+        const rows = (all: number[]) =>
+          all
+            .slice(0, 6)
+            .map((row) =>
+              addressOf({ ...area, top: row, bottom: row, left: 1, right: MOST_COLUMNS }),
+            )
+            .join(' and ') + (all.length > 6 ? ` and ${all.length - 6} more` : '');
+        const table = JSON.stringify(addressOf(area));
+        return [
+          ...(duplicates.length && named(REPEATED) && !goes('repeated', sheet)
+            ? [
+                `${rows(duplicates)} repeat${duplicates.length > 1 ? '' : 's'} other rows, and no operation takes them out. If the person wants that, add {"op":"dedupe","table":${table}}.`,
+              ]
+            : []),
+          ...(emptyRows.length && named(EMPTY) && !goes('empty', sheet)
+            ? [
+                `${rows(emptyRows)} ${emptyRows.length > 1 ? 'are' : 'is'} empty, and no operation takes ${emptyRows.length > 1 ? 'them' : 'it'} out. If the person wants that, add {"op":"delete","table":${table},"rows":"empty"}.`,
+              ]
+            : []),
+        ];
+      }),
+    );
   }
   /** All that a number can be from, besides the cells: the messages and the files. */
   private get sources(): string[] | undefined {
@@ -815,7 +896,13 @@ export class BookTurn {
   /** Numbers in new cells that nothing the model was shown accounts for. */
   private fromNowhere(changes: BookChange[]): string[] {
     const { sources } = this;
-    return sources ? unheardNumbers(changes, sources, this.read!) : [];
+    return sources
+      ? unheardNumbers(changes, sources, this.read!, { examples: this.mayInvent })
+      : [];
+  }
+  /** Whether a new sheet may have example numbers: a plan, a template, or nothing to go by. */
+  private get mayInvent(): boolean {
+    return INVENTED.test(this.meant) || numbersIn(this.first ?? this.read!).size === 0;
   }
   /** The same in an answer to a question. */
   private unfounded(say: string): string[] {
@@ -952,6 +1039,8 @@ export class BookTurn {
       );
     this.read = await this.look();
     this.behind = false;
+    // What was looked up may be different by now.
+    this.shown.clear();
     this.shifts = [...this.shifts, ...shifts];
     if (made.length) this.set({ phase: 'checking', progress: undefined });
     const kept = made.reduce((sum, one) => sum + ((one.kind === 'set' && one.kept) || 0), 0);

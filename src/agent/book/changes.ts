@@ -308,6 +308,18 @@ function arranged(given: unknown[], { info }: BookRead): Asked[] {
     const drops = name === 'delete' && lines === undefined && op.range === undefined;
     return [{ op, i, rank: drops ? 9 : (RANK[name] ?? 0) }];
   });
+  // When the others call a sheet by its new name, it gets that first.
+  const saying = (one: Asked) => JSON.stringify(one.op).toLowerCase();
+  for (const one of asked) {
+    if (one.op.op !== 'rename') continue;
+    const [from, to] = [one.op.sheet ?? one.op.from, one.op.name ?? one.op.to].map((name) =>
+      String(name ?? '').toLowerCase(),
+    );
+    const others = asked.filter((other) => other !== one).map(saying);
+    const name = (words: string, own: string) => own !== '' && words.includes(own);
+    if (others.some((words) => name(words, to)) && !others.some((words) => name(words, from)))
+      one.rank = 0;
+  }
   // Values for rows that this answer puts in go with them.
   const own = asked.filter((one) => {
     if (one.op.op !== 'set') return true;

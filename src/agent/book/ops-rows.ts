@@ -168,6 +168,10 @@ export function remove(desk: Desk, op: Fields): Made {
     return { kind: 'drop', name: sheet.name, steps: [{ do: 'removeSheet', name: sheet.name }] };
   }
   if (op.chart !== undefined) {
+    if (op.series !== undefined || op.values !== undefined)
+      refuse(
+        'a line of a chart can’t be taken out by itself. Make a new chart, with the lines to keep in values',
+      );
     const { sheet, name } = chartNamed(desk, op, op.chart);
     return { kind: 'unchart', sheet, name, steps: [{ do: 'removeChart', sheet, name }] };
   }

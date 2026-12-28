@@ -584,7 +584,7 @@ export function clean(desk: Desk, op: Fields): Made {
             .map((one) => addressOf(one, false))
             .slice(0, 5)
             .join(', ')} could be read with the day or the month first. Ask the person which it is`
-        : `there is nothing to tidy like that in ${addressOf(area)}`,
+        : `all of ${addressOf(area)} was checked, and there is nothing to tidy like that. Leave it out, and say that it is tidy`,
     );
   return {
     kind: 'clean',

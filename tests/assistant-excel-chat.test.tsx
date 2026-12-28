@@ -60,7 +60,13 @@ describe('Excel’s conversation', () => {
     const { user } = renderExcel();
     expect(screen.getByText('要对这个工作簿做什么？')).toBeInTheDocument();
     expect(box()).toHaveAttribute('placeholder', '例如：加一列毛利率，并画一张柱形图');
-    answer({ say: '整理好了。', changes: [{ op: 'clean', range: '订单' }] });
+    answer({
+      say: '整理好了。',
+      changes: [
+        { op: 'clean', range: '订单' },
+        { op: 'dedupe', table: '订单' },
+      ],
+    });
     await user.click(screen.getByRole('button', { name: '整理这张表' }));
     expect(await screen.findByText('整理好了。')).toBeInTheDocument();
     expect(said(0)).toContain('整理这张表：统一写法');

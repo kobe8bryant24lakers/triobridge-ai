@@ -6,6 +6,7 @@ import {
   asksForLooks,
   asksForPicture,
   asksNothing,
+  asksOfBook,
   asksOnly,
   asksToDropSlides,
   isQuestion,
@@ -275,6 +276,29 @@ describe('asksOnly', () => {
     ['Review slide 3 and fix the typos', false],
     ['Summarize this deck on one slide', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('asksOfBook', () => {
+  it.each([
+    ['Compare trends across the three tabs.', true],
+    ['对比三个月的销售', true],
+    ['比较一下各门店的成本', true],
+    ['分析一下这张表', true],
+    ['Analyze this data', true],
+    ['哪个区域卖得最好？', true],
+    ['总结一下这张表说明了什么', true],
+    // What is to be made or put somewhere is a change.
+    ['Compare the three tabs on a new sheet', false],
+    ['Compare plan and actual in a chart', false],
+    ['对比三个月的销售，画张图', false],
+    ['把三个月的对比做成表', false],
+    ['Summarize sales by region', false],
+    ['Summarize this by department and month', false],
+    ['按部门总结一下费用', false],
+    ['按部门汇总', false],
+    ['Calculate the margin for each row', false],
+    ['加一列毛利率', false],
+  ])('%s → %s', (text, expected) => expect(asksOfBook(text)).toBe(expected));
 });
 
 describe('agreement', () => {

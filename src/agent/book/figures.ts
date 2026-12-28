@@ -68,11 +68,20 @@ export function unfounded(say: string, told: string[], read: BookRead): string[]
 /** What a change writes, as its steps say it. */
 const writtenBy = ({ steps }: BookChange): Cell[] =>
   steps.flatMap((step) => (step.do === 'write' ? step.cells.flat() : []));
-/** Numbers that changes write into tables of the person’s, and that are from nowhere. */
-export function unheardNumbers(changes: BookChange[], told: string[], read: BookRead): string[] {
+/**
+ * Numbers that changes write into tables of the person’s, and that are from nowhere. On a new sheet
+ * they count unless they may be `examples`.
+ */
+export function unheardNumbers(
+  changes: BookChange[],
+  told: string[],
+  read: BookRead,
+  { examples = true } = {},
+): string[] {
   const entries = changes.flatMap((change) => {
     if (change.kind === 'set' || change.kind === 'rows') return change.entries.flat();
-    return change.kind === 'column' && !change.formula ? writtenBy(change) : [];
+    const isNew = change.kind === 'sheet' && !examples;
+    return isNew || (change.kind === 'column' && !change.formula) ? writtenBy(change) : [];
   });
   return unheard(entries, told, read);
 }
