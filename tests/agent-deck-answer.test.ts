@@ -179,7 +179,26 @@ describe('the model’s answer', () => {
         'I will change all 9 slides.',
       ],
       ['I will use the background operation to take it away.', 'I will take it away.'],
+      ["我将使用'arrange'操作将它们排成一列。", '我将它们排成一列。'],
+      ['使用 arrange 命令把它们排齐。', '把它们排齐。'],
+      ['我会使用占位符 {page} 来显示当前页码。', '我会显示当前页码。'],
+      // The layouts have names in our language, too.
+      ['最适合的是‘comparison’（对比）布局。', '最适合的是对比布局。'],
+      ['最适合的布局是‘comparison’（对比），左边放问题。', '最适合的布局是对比，左边放问题。'],
+      ['将其重构为‘bullets’布局，这样更清楚。', '将其重构为要点布局，这样更清楚。'],
+      ["合并到一张新的'twoColumn'布局幻灯片中。", '合并到一张新的两栏布局幻灯片中。'],
+      [
+        "I will merge them into a new slide using the 'twoColumn' layout.",
+        'I will merge them into a new slide using the two-column layout.',
+      ],
+      [
+        "I will use a 'process' layout for the steps.",
+        'I will use a process layout for the steps.',
+      ],
+      ["Rebuild it with the 'metrics' layout.", 'Rebuild it with the cards layout.'],
       // Words that only look like them.
+      ["I removed the duplicate 'Next' slides.", "I removed the duplicate 'Next' slides."],
+      ['The metrics are in the title.', 'The metrics are in the title.'],
       [
         'Add a set of three cards in the same style.',
         'Add a set of three cards in the same style.',
