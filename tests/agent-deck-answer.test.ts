@@ -164,6 +164,31 @@ describe('the model’s answer', () => {
     );
   });
 
+  it('leaves the names of operations out of what the person reads', () => {
+    const read = (text: string) => {
+      const { think, say } = readAnswer(JSON.stringify({ think: text, say: text }))!;
+      expect(say).toBe(think);
+      return think;
+    };
+    for (const [said, plain] of [
+      ['我将使用 set 操作调整它们的位置。', '我将调整它们的位置。'],
+      ['我会使用 undo 功能撤销上一次修改。', '我会撤销上一次修改。'],
+      ["通过 'replace' 操作来统一叫法。", '统一叫法。'],
+      [
+        'I will change all 9 slides using the background and style operations.',
+        'I will change all 9 slides.',
+      ],
+      ['I will use the background operation to take it away.', 'I will take it away.'],
+      // Words that only look like them.
+      [
+        'Add a set of three cards in the same style.',
+        'Add a set of three cards in the same style.',
+      ],
+      ['把这三个操作步骤写清楚。', '把这三个操作步骤写清楚。'],
+    ])
+      expect(read(said)).toBe(plain);
+  });
+
   it('is none when nothing in it can be read', () => {
     expect(readAnswer('{"title": oops')).toBeUndefined();
     expect(readAnswer('{"slides":[1,2]}')).toBeUndefined();

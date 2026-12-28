@@ -522,9 +522,10 @@ export function resolveChanges(
   }
   const ops: { [name: string]: ((op: Op) => void) | undefined } = {
     set(op) {
-      const copy = copyAt(op.slide);
+      const number = op.slide ?? [op.slides].flat()[0];
+      const copy = copyAt(number);
       if (copy) return edit(patchFor(copy.from, op), copy.on);
-      const slide = slideAt(op.slide);
+      const slide = slideAt(number);
       const again = withChart(slide, op);
       if (again) ops.rebuild!({ slides: [slide.index + 1], as: [again] });
       else edit(patchFor(slide, op));
@@ -557,6 +558,9 @@ export function resolveChanges(
         );
     },
     replace(op) {
+      // A new text for an object is set, whatever it is called. Nothing for nothing is no change.
+      if (!op.find && op.object !== undefined && op.text !== undefined) return ops.set!(op);
+      if (!op.find && !op.with) return;
       const find = text(op.find, 300, 'find');
       const next = text(op.with, 600, 'with', true);
       let found = false;

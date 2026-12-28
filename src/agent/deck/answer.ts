@@ -202,6 +202,16 @@ function inParts(raw: string): Record<string, unknown> & { broken: string[] } {
   };
 }
 
+const OPERATION = `['"‘“]?(?:set|style|replace|rebuild|add|duplicate|delete|move|background|deck|undo)['"’”]?`;
+/** “使用 set 操作”, “using the style operation”: the ways to name an operation, to be left out. */
+const NAMES = [
+  `(?:使用|通过|利用|采用|用)\\s*${OPERATION}\\s*(?:操作|指令|功能)(?:来|，)?\\s*`,
+  `\\s*\\b(?:using|with|via|through) (?:the |an? )?${OPERATION}(?: and (?:the )?${OPERATION})? operations?\\b`,
+  `\\b(?:use )?the ${OPERATION} operations? to `,
+].map((name) => new RegExp(name, 'gi'));
+/** What the person reads, without the names that only the model and we have for things. */
+const plainly = (text: string) => NAMES.reduce((words, name) => words.replace(name, ''), text);
+
 /** A model may speak about the person. Where it begins so, it speaks to them instead. */
 const toThem = (thought: string) =>
   thought
@@ -242,8 +252,8 @@ export function readAnswer(raw: string): Answer | undefined {
   if (typeof say !== 'string' && !Array.isArray(changes)) return undefined;
   return {
     raw,
-    think: typeof think === 'string' ? toThem(think.trim()) : '',
-    say: typeof say === 'string' ? say.trim() : '',
+    think: typeof think === 'string' ? plainly(toThem(think.trim())) : '',
+    say: typeof say === 'string' ? plainly(say.trim()) : '',
     changes: Array.isArray(changes) ? gathered(changes) : changes,
     read: Array.isArray(read) ? read.map(Number).filter(Number.isInteger) : [],
     ...(typeof more === 'string' && more.trim()

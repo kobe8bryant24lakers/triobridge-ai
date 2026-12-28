@@ -215,7 +215,7 @@ const DONE =
   /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
 /** Thoughts about an answer that went back, not about the deck. */
 const ABOUT_FORM =
-  /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
+  /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|style|replace|rebuild|add|duplicate|delete|move|background|deck|undo|op)['"’”`]|\b(?:set|style|replace|rebuild|duplicate) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|style|replace|rebuild|duplicate|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
 const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.say);
 /** Words that ask for slides to go, or to be fewer. */
 const GONE =
@@ -307,8 +307,9 @@ export class DeckTurn {
   private doubted?: Attempt & { unknown: string[] };
   /** The answer that went back last. */
   private returned?: string;
-  /** What the model thought first of this step. */
+  /** What the model thought first of this step, and what it said about the deck. */
   private thought = '';
+  private said = '';
   /** An answer that went back, and why. It is over once something is applied. */
   private extra: ChatMessage[] = [];
   /** What is seen to be wrong after the changes, for the model to put right. */
@@ -522,6 +523,7 @@ export class DeckTurn {
     const figures = problems.flatMap((one) => one.figures ?? []);
     this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
     this.returned = answer.raw;
+    if (!ABOUT_FORM.test(answer.say)) this.said ||= answer.say;
     this.extra = [
       ...this.extra,
       ...correction(
@@ -539,8 +541,10 @@ export class DeckTurn {
   /** Does what an answer says and tells the person, or proposes it, and then waits. */
   private async settle({ answer, resolved }: Attempt, signal: AbortSignal): Promise<boolean> {
     const { changes, refused, beyond } = resolved;
+    // How an answer was put right is nothing for the person: what it said before is.
+    const say = (ABOUT_FORM.test(answer.say) && this.said) || answer.say;
     this.extra = [];
-    this.thought = '';
+    this.thought = this.said = '';
     this.corrections = 0;
     this.best = undefined;
     // Nothing is done, whatever the answer says.
@@ -548,9 +552,7 @@ export class DeckTurn {
     const failed = nothing && (refused.length > 0 || beyond.length > 0 || DONE.test(answer.say));
     // What is put right afterwards is seen in the thought process. The answer stays the answer.
     if (!this.repairing)
-      this.speak(
-        failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : answer.say,
-      );
+      this.speak(failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : say);
     this.more = answer.more;
     this.wanted = answer.read;
     const { automatic } = this.options;

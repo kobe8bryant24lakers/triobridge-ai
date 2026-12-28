@@ -116,6 +116,19 @@ describe('changes to what is there', () => {
     );
   });
 
+  it('knows a new text for an object under another name', () => {
+    const { changes, refused } = resolve([
+      { op: 'replace', slides: [1, 2], find: '', with: '' },
+      { op: 'replace', slides: [2], object: '2', text: 'Open a store in May' },
+      { op: 'set', slides: [3], object: '2', text: 'Thank you' },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('edit', changes).map(({ patch }) => [patch.slideId, patch.text])).toEqual([
+      ['s2', 'Open a store in May'],
+      ['s3', 'Thank you'],
+    ]);
+  });
+
   it('takes words that the same answer has changed already for found', () => {
     const { changes, refused } = resolve([
       { op: 'set', slide: 1, object: '2', text: 'Quarter four' },

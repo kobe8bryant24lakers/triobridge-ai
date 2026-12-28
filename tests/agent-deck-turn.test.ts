@@ -1361,6 +1361,22 @@ describe('taking back what an earlier request did', () => {
 });
 
 describe('what the person is told', () => {
+  it('is about the deck, not about how an answer was put right', async () => {
+    const { state } = await run('Shorter', [
+      { say: 'Slide 2 is shorter now.', changes: [set(2, 'Costs down'), set(9, 'x')] },
+      {
+        think: 'I misunderstood the ‘replace’ operation: it needs a word to find.',
+        say: "I've corrected the approach and use 'set' for the whole text now.",
+        changes: [set(2, 'Costs down')],
+      },
+    ]);
+    expect(state.say).toBe('Slide 2 is shorter now.');
+    expect(state.steps.flatMap((step) => (step.kind === 'thought' ? [step.text] : []))).toEqual([
+      '',
+      '',
+    ]);
+  });
+
   it('is the truth when nothing could be done', async () => {
     const wrong = { say: 'I made slide 9 shorter.', changes: [set(9, 'x')] };
     const { state, turn } = await run('Shorter', [wrong, { ...wrong, more: ' ' }, wrong]);
