@@ -747,3 +747,46 @@ describe('what is there already', () => {
     expect(book.sheets[0].filter).toBeUndefined();
   });
 });
+
+describe('what is shown of a change before it is made', () => {
+  it('is what is in its first cells, and what will be', async () => {
+    const book = bookWith({
+      Sales: {
+        cells: sales().Sales as Cell[][],
+        formats: { 'C2:C4': '$0.00', 'D2:D5': '$#,##0.00' },
+      },
+    });
+    const { changes } = await asked(book, [
+      { op: 'compute', range: 'C2:C4', times: 1.05 },
+      { op: 'column', name: 'Share', after: 'Region', formula: '=D2/D$5', format: 'percent' },
+      { op: 'set', range: 'A3', value: 'Sud' },
+      { op: 'summarize', by: 'Region', show: 'sum Total', to: 'All' },
+      { op: 'set', range: 'H1', formula: '=UNHEARD(1)' },
+    ]);
+    const shown = Object.fromEntries(changes.map(({ id, preview }) => [id, preview]));
+    expect(shown.c1).toEqual({
+      count: 3,
+      cells: [
+        { at: 'D2', was: '$4.00', now: '$4.20' },
+        { at: 'D3', was: '$4.00', now: '$4.20' },
+        { at: 'D4', was: '$5.00', now: '$5.25' },
+      ],
+    });
+    expect(shown.c2?.cells?.slice(0, 2)).toEqual([
+      { at: 'B1', now: 'Share' },
+      { at: 'B2', now: '40.0%' },
+    ]);
+    expect(shown.c3).toEqual({ count: 1, cells: [{ at: 'A3', was: 'South', now: 'Sud' }] });
+    expect(shown.c4).toEqual({
+      count: 5,
+      rows: [
+        ['Region', 'Total'],
+        ['North', '$42.00'],
+        ['East', '$42.00'],
+        ['Sud', '$21.00'],
+        ['Total', '$105.00'],
+      ],
+    });
+    expect(shown.c5?.cells).toEqual([{ at: 'I1', was: '', now: '=UNHEARD(1)' }]);
+  });
+});

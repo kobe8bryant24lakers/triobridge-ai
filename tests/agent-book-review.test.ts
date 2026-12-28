@@ -1,0 +1,87 @@
+import { describe, expect, it } from 'vitest';
+import { bookListing } from '../src/agent/book/map';
+import { readBook } from '../src/agent/book/read';
+import { brokenCells, drift, tellBroken } from '../src/agent/book/review';
+import { addressOf } from '../src/workbook/refs';
+import type { Step } from '../src/workbook/types';
+import { asked, bookWith, type SheetsGiven } from './helpers/book';
+
+const shop = (): SheetsGiven => ({
+  Sales: [
+    ['Item', 'Price', 'Units', 'Each', 'Old'],
+    ['A', 10, 2, '=B2/C2', '=B2/0'],
+    ['B', 12, 0, 6, 1],
+    ['C', 9, 0, 3, 1],
+    ['D', 8, 4, 2, 1],
+  ],
+  Notes: [['First', '=Sales!B2']],
+});
+const words = { words: '' };
+
+describe('a look at what changes bring about', () => {
+  it('finds new errors, with what is behind them, and leaves the old ones', async () => {
+    const book = bookWith(shop());
+    const before = await readBook(book, words);
+    const { after, shifts } = await asked(book, [
+      { op: 'set', range: 'D2:D5', formula: '=B2/C2' },
+      { op: 'delete', rows: '2:2' },
+      { op: 'set', range: 'F1', formula: '=XLOOKUPS(A3)' },
+    ]);
+    const broken = brokenCells(before, after, shifts);
+    expect(broken.map(({ at, error }) => [addressOf(at), error])).toEqual([
+      ...[
+        ['Sales!D2:D3', '#DIV/0!'],
+        ['Notes!B1', '#REF!'],
+      ],
+    ]);
+    expect(tellBroken(broken[0])).toBe(
+      'Sales!D2 =B2/C2 gives #DIV/0!; B2 is 12; C2 is 0 (and the same down to D3)',
+    );
+  });
+
+  it('doesn’t take errors for new ones when their rows change places', async () => {
+    const book = bookWith(shop());
+    const before = await readBook(book, words);
+    const { after, shifts } = await asked(book, [{ op: 'sort', by: 'Price' }]);
+    expect(brokenCells(before, after, shifts)).toEqual([]);
+  });
+
+  it('knows the sums of a table that is shown whole', async () => {
+    const text = bookListing(await readBook(bookWith(shop()), words));
+    expect(text).toContain('Sums: Price 39, Units 6');
+  });
+});
+
+describe('what the person did in the meantime', () => {
+  const after = async (...steps: Step[]) => {
+    const book = bookWith(shop());
+    const before = await readBook(book, words);
+    book.carryOut(steps);
+    return drift(before, await readBook(book, words));
+  };
+  it('is told from two looks at the workbook', async () => {
+    expect(await after()).toEqual({ shifts: [], edited: [] });
+    expect(await after({ do: 'insert', sheet: 'Sales', range: '3:4', move: 'down' })).toMatchObject(
+      {
+        shifts: [{ area: { top: 3, bottom: 4 }, added: true, along: 'rows' }],
+        edited: [],
+      },
+    );
+    expect(await after({ do: 'delete', sheet: 'Sales', range: '3:3', move: 'up' })).toMatchObject({
+      shifts: [{ area: { top: 3, bottom: 3 }, added: false }],
+    });
+    expect(
+      await after({ do: 'insert', sheet: 'Sales', range: 'B:B', move: 'right' }),
+    ).toMatchObject({ shifts: [{ area: { left: 2, right: 2 }, added: true, along: 'columns' }] });
+    const typed = await after({ do: 'write', sheet: 'Sales', range: 'B3:C3', cells: [[7, null]] });
+    expect(typed?.edited.map((area) => addressOf(area))).toEqual(['Sales!B3']);
+  });
+  it('is too much when another sheet stands there', async () => {
+    const other = Array.from({ length: 5 }, (_, r) =>
+      Array.from({ length: 5 }, (_one, c) => `other ${r}${c}`),
+    );
+    expect(
+      await after({ do: 'write', sheet: 'Sales', range: 'A1:E5', cells: other }),
+    ).toBeUndefined();
+  });
+});

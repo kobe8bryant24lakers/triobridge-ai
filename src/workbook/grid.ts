@@ -63,6 +63,21 @@ export class Grid {
         if (!this.isEmpty(row, column)) return false;
     return true;
   }
+  /** The same sheet with nothing but the cells that `seen` tells. */
+  part(seen: (row: number, column: number) => boolean): Grid {
+    const { top, left } = this.area;
+    const { values, formulas, formats, unknown } = this.read;
+    const isSeen = ([row, column]: [number, number, ...unknown[]]) =>
+      seen(top + row, left + column);
+    return new Grid(this.area, {
+      values: values.map((row, r) =>
+        row.map((value, c) => (seen(top + r, left + c) ? value : null)),
+      ),
+      formulas: formulas.filter(isSeen),
+      formats,
+      ...(unknown && { unknown: unknown.filter(isSeen) }),
+    });
+  }
   /** What is in some cells: the formula where there is one, and the value otherwise. */
   entries(area: Area): Cell[][] {
     return Array.from({ length: rowsOf(area) }, (_, r) =>

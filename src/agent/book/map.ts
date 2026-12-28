@@ -161,9 +161,19 @@ function blockListing(grid: Grid, block: BlockInfo, whole: boolean, asked: Area[
   }
   close();
   const { duplicates, emptyRows } = block;
+  // Nobody has to add up what is shown.
+  const sums =
+    whole && !total && body.bottom - body.top > 1
+      ? columns.filter(({ kind, sum }) => kind === 'number' && sum !== undefined)
+      : [];
   return [
     about.filter(Boolean).join(', '),
     ...columns.flatMap((column) => columnLine(grid, column, whole) ?? []),
+    ...(sums.length
+      ? [
+          `Sums: ${sums.map(({ name, column, sum }) => `${name || columnName(column)} ${number(sum!)}`).join(', ')}`,
+        ]
+      : []),
     ...(duplicates.length ? [`REPEATED ROWS: ${few(duplicates, 20, String)}`] : []),
     ...(emptyRows.length ? [`EMPTY ROWS: ${few(emptyRows, 20, String)}`] : []),
     ...lines,

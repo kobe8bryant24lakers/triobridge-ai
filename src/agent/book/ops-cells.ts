@@ -218,6 +218,18 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   const long = entries
     .flat()
     .some((entry) => typeof entry === 'string' && !entry.startsWith('=') && entry.length > 40);
+  // What the person has written there in the meantime stays.
+  let stay = 0;
+  const theirs = desk.keep.flatMap((one) => areaNow(one, desk.shifts) ?? []);
+  if (theirs.length)
+    entries = entries.map((row, r) =>
+      row.map((entry, c) => {
+        const cell = cellAt(sheet, area.top + r, area.left + c);
+        if (entry === null || !theirs.some((one) => overlaps(one, cell))) return entry;
+        stay++;
+        return null;
+      }),
+    );
   // Formulas that become what they gave, or something else.
   let lost = 0;
   entries.forEach((row, r) =>
@@ -231,6 +243,7 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     ...{ area, entries, at: area },
     ...(formula && { formula }),
     ...(lost && { lost }),
+    ...(stay && { kept: stay }),
     steps: [
       ...(code ? [numberStep(area, code)] : formats),
       { do: 'write', ...stepOn(area), cells: entries },

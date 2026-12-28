@@ -21,6 +21,7 @@ import * as cells from './ops-cells';
 import * as looks from './ops-looks';
 import * as made from './ops-made';
 import * as rows from './ops-rows';
+import { previewOf, probesOf, type Preview } from './preview';
 import { blockAt, selectedAreas, sheetNamed, type BookRead } from './read';
 
 // What the model asks to have done to the workbook, checked one by one against the cells as they
@@ -40,57 +41,65 @@ export type BookChange = {
   steps: Step[];
   /** The cells it is about, as they are called once all changes are made. */
   at?: Area;
-} &
-  /** Formulas that it writes something else over are counted. */
-  (
-    | { kind: 'set'; area: Area; entries: Entry[][]; formula?: string; lost?: number }
-    | { kind: 'column'; area: Area; name: string; formula?: string; inserted: boolean }
-    /** Rows added at the end of a block, or put between others. */
-    | { kind: 'rows'; area: Area; entries: Entry[][] }
-    | { kind: 'clean'; area: Area; cells: CellChange[]; unclear: Area[]; format?: string }
-    | { kind: 'replace'; areas: Area[]; cells: CellChange[]; find: string; with: string }
-    | { kind: 'compute'; area: Area; cells: CellChange[]; what: Calculation }
-    | { kind: 'sort'; area: Area; by: { name: string; down: boolean }[] }
-    | {
-        kind: 'delete';
-        what: 'rows' | 'columns' | 'repeated' | 'empty';
-        sheet: string;
-        areas: Area[];
-        words?: string;
-      }
-    | { kind: 'insert'; area: Area }
-    | { kind: 'format'; areas: Area[]; look: Look; width?: 'fit' | number; like?: Area }
-    | { kind: 'highlight'; area: Area; rule: Rule }
-    | { kind: 'options'; area: Area; list: string[] }
-    | { kind: 'table'; area: Area; name?: string }
-    | {
-        kind: 'view';
-        sheet: string;
-        frozen?: { rows: number; columns: number };
-        filter?: Area | null;
-        /** Which rows the filter leaves, for the model, and how many that are. */
-        where?: string;
-        rows?: number;
-      }
-    | {
-        kind: 'summary';
-        from: Area;
-        by: string[];
-        show: string[];
-        area: Area;
-        onNew?: string;
-        groups: number;
-      }
-    | { kind: 'chart'; sheet: string; chart: ChartSpec }
-    /** Another kind or title for a chart that is there. */
-    | { kind: 'rechart'; sheet: string; name: string; type?: ChartType; title?: string }
-    | { kind: 'unchart'; sheet: string; name: string }
-    | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
-    | { kind: 'rename'; from: string; to: string }
-    | { kind: 'drop'; name: string }
-    /** What so many requests before this one changed is taken back. */
-    | { kind: 'undo'; requests: number }
-  );
+  preview?: Preview;
+} & (
+  | {
+      kind: 'set';
+      area: Area;
+      entries: Entry[][];
+      formula?: string;
+      /** Formulas that it writes something else over. */
+      lost?: number;
+      /** Cells that the person has written into in the meantime, and that stay. */
+      kept?: number;
+    }
+  | { kind: 'column'; area: Area; name: string; formula?: string; inserted: boolean }
+  /** Rows added at the end of a block, or put between others. */
+  | { kind: 'rows'; area: Area; entries: Entry[][] }
+  | { kind: 'clean'; area: Area; cells: CellChange[]; unclear: Area[]; format?: string }
+  | { kind: 'replace'; areas: Area[]; cells: CellChange[]; find: string; with: string }
+  | { kind: 'compute'; area: Area; cells: CellChange[]; what: Calculation }
+  | { kind: 'sort'; area: Area; by: { name: string; down: boolean }[] }
+  | {
+      kind: 'delete';
+      what: 'rows' | 'columns' | 'repeated' | 'empty';
+      sheet: string;
+      areas: Area[];
+      words?: string;
+    }
+  | { kind: 'insert'; area: Area }
+  | { kind: 'format'; areas: Area[]; look: Look; width?: 'fit' | number; like?: Area }
+  | { kind: 'highlight'; area: Area; rule: Rule }
+  | { kind: 'options'; area: Area; list: string[] }
+  | { kind: 'table'; area: Area; name?: string }
+  | {
+      kind: 'view';
+      sheet: string;
+      frozen?: { rows: number; columns: number };
+      filter?: Area | null;
+      /** Which rows the filter leaves, for the model, and how many that are. */
+      where?: string;
+      rows?: number;
+    }
+  | {
+      kind: 'summary';
+      from: Area;
+      by: string[];
+      show: string[];
+      area: Area;
+      onNew?: string;
+      groups: number;
+    }
+  | { kind: 'chart'; sheet: string; chart: ChartSpec }
+  /** Another kind or title for a chart that is there. */
+  | { kind: 'rechart'; sheet: string; name: string; type?: ChartType; title?: string }
+  | { kind: 'unchart'; sheet: string; name: string }
+  | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
+  | { kind: 'rename'; from: string; to: string }
+  | { kind: 'drop'; name: string }
+  /** What so many requests before this one changed is taken back. */
+  | { kind: 'undo'; requests: number }
+);
 export interface Calculation {
   times?: number;
   plus?: number;
@@ -127,11 +136,13 @@ export interface Desk {
   shifts: Shift[];
   /** What stands before amounts of money here. */
   currency: string;
+  /** Cells that the person has written into since the model saw the workbook. */
+  keep: Area[];
 }
 /** A change before it has its number. */
 export type Made = BookChange extends infer One
   ? One extends BookChange
-    ? Omit<One, 'id' | 'op'>
+    ? Omit<One, 'id' | 'op' | 'preview'>
     : never
   : never;
 
@@ -357,13 +368,15 @@ export function resolveChanges(
     can = {},
     only,
     shifts = [],
+    keep = [],
   }: {
     currency?: string;
     can?: BookAbilities;
     /** Nothing but these cells may change. */
     only?: Area[];
-    /** What has come and gone since the model saw the workbook. */
+    /** What has come and gone since the model saw the workbook, and what was written then. */
     shifts?: Shift[];
+    keep?: Area[];
   } = {},
 ): Resolved {
   const given = Array.isArray(operations)
@@ -372,7 +385,7 @@ export function resolveChanges(
       ? []
       : [operations];
   let draft = new Draft(read, shifts);
-  const changes: { change: BookChange; from: number }[] = [];
+  const changes: { change: BookChange; from: number; probes: ReturnType<typeof probesOf> }[] = [];
   const beyond: BookChange[] = [];
   const refused: { i: number; why: string }[] = [];
   for (const { op, i } of arranged(given, read)) {
@@ -383,20 +396,21 @@ export function resolveChanges(
         if (!can.undo) refuse('there is nothing to take back');
         const requests = Math.max(1, Math.round(Number(op.requests)) || 1);
         const change: BookChange = { id: number(0), op: i, kind: 'undo', requests, steps: [] };
-        changes.push({ change, from: draft.shifts.length });
+        changes.push({ change, from: 0, probes: { cells: [], count: 0 } });
         continue;
       }
       const run = Object.prototype.hasOwnProperty.call(OPERATIONS, name)
         ? OPERATIONS[name]
         : refuse(`there is no such operation. There are ${Object.keys(OPERATIONS).join(', ')}`);
-      const desk: Desk = { read: draft.read, shifts: draft.shifts, currency };
+      const desk: Desk = { read: draft.read, shifts: draft.shifts, currency, keep };
       [run(desk, op)].flat().forEach((made, part) => {
         const change = { ...made, id: number(part), op: i } as BookChange;
         const allowed = only?.flatMap((area) => areaNow(area, draft.shifts) ?? []);
         if (allowed && !touched(change).every((area) => allowed.some((one) => contains(one, area))))
           return void beyond.push(change);
+        const probes = probesOf(change, draft.read);
         draft.make(change.steps);
-        changes.push({ change, from: draft.shifts.length });
+        changes.push({ change, from: draft.shifts.length, probes });
       });
     } catch (error) {
       refused.push({
@@ -410,9 +424,11 @@ export function resolveChanges(
     }
   }
   return {
-    changes: changes.map(({ change, from }) => {
-      const at = change.at && areaNow(change.at, draft.shifts.slice(from));
-      return { ...change, at } as BookChange;
+    changes: changes.map(({ change, from, probes }) => {
+      const later = draft.shifts.slice(from);
+      const at = change.at && areaNow(change.at, later);
+      const preview = previewOf(change, probes, draft.read, later);
+      return { ...change, at, ...(preview && { preview }) } as BookChange;
     }),
     refused: refused.sort((a, b) => a.i - b.i).map(({ why }) => why),
     beyond,
