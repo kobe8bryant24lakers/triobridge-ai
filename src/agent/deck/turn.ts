@@ -2,7 +2,7 @@ import { t } from '../../i18n';
 import { asksForDeck, asksForWholeSlide, asksOnly, slideScope } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
-import { askedOf } from '../../presentation/apply-check';
+import { askedOf, shapeOf } from '../../presentation/apply-check';
 import type {
   Material,
   MaterialContext,
@@ -17,6 +17,7 @@ import {
   dataOf,
   resolveChanges,
   slidesNeeded,
+  statementsOf,
   wordsOf,
   type DeckAbilities,
   type DeckChange,
@@ -41,6 +42,7 @@ import {
   slideText,
   tableParts,
   tellIssue,
+  unheardOf,
   unknownFigures,
 } from './review';
 
@@ -109,6 +111,8 @@ export interface TurnState {
   question?: boolean;
   /** So are changes that leave less than half of the slides, though nobody asked for fewer. */
   fewer?: { from: number; to: number };
+  /** And, in Auto-edit, a chart or a table with these figures, which are from nowhere. */
+  unsure?: string[];
   /** In Ask first: a deck of its own, whose plan the person sees in the deck builder. */
   builder?: { pages: number; brief: string };
   /** What still doesn't look right after the changes. */
@@ -151,6 +155,9 @@ function worse(one: Attempt, other: Attempt): boolean {
 /** Words that say something was done. */
 const DONE =
   /已(?:经|把|将|为|在|按|根据|对|全部|统一)?[^，。]{0,30}(?:改|换|加|增|删|移|做|调|统一|翻译|重|更新|设|拆|合并)|(?:改|加|做|换|调|删|移)(?:好|完|掉)了|我把|\bI(?:’ve|'ve| have)?(?: now| just)? (?:added|changed|moved|deleted|removed|rebuilt|made|updated|replaced|renamed|shortened|tightened|translated|applied|set|turned|redesigned|rewrote|rewritten|enlarged|aligned|split|merged)\b|\b(?:is|are|has|have|shows?) now\b|\bnow (?:has|have|is|are|shows?|makes?)\b/i;
+/** Thoughts about an answer that went back, not about the deck. */
+const ABOUT_FORM =
+  /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|字段|上一?[轮次]的?(?:尝试|回[复答])?|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
 const claims = (answer: Answer) => !asksForChanges(answer) && DONE.test(answer.say);
 /** Words that ask for slides to go, or to be fewer. */
 const GONE =
@@ -231,6 +238,12 @@ export class DeckTurn {
   private readonly askedAbout = new Set<Why | 'gone'>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
+  /** An answer to a question that went back for its figures. */
+  private doubted?: Attempt & { unknown: string[] };
+  /** The answer that went back last. */
+  private returned?: string;
+  /** What the model thought first of this step. */
+  private thought = '';
   /** An answer that went back, and why. It is over once something is applied. */
   private extra: ChatMessage[] = [];
   /** What is seen to be wrong after the changes, for the model to put right. */
@@ -330,9 +343,9 @@ export class DeckTurn {
         }
       }
       if (resolved.deck && !only && !question) {
-        this.speak(answer.say);
         this.extra = [];
         if (!automatic) {
+          this.speak(answer.say);
           this.set({ builder: resolved.deck });
           break;
         }
@@ -346,34 +359,46 @@ export class DeckTurn {
           canRemove: this.can.remove,
         });
         this.step({ kind: 'deck', slides: resolved.deck.pages, seconds: secondsSince(started) });
-        this.tell({ ...resolved, changes: built, held: 0, saved: 0 }, false);
+        // It speaks of a deck that is there, so not before.
+        this.speak(answer.say);
+        this.tell({ ...resolved, changes: built, held: 0, saved: 0 });
         await this.carryOut(built, signal);
         break;
-      }
-      if (question) {
-        const unknown = this.unfounded(answer.say);
-        if (unknown.length && this.firstTime('unknown')) {
-          this.sendBack(answer, [{ why: 'unknown', text: noSource(unknown), figures: unknown }]);
-          continue;
-        }
-        if (unknown.length) this.note(() => pleaseCheck(unknown));
       }
       const problems = this.foreseen(resolved, answer, question);
       if (question) {
         // It is answered at once. What the model would change waits for a click.
-        this.speak(answer.say);
-        if (changes.length && !problems.length) {
-          const proposal = { changes, before: this.read!.snapshot };
+        let take = { answer, resolved, problems, unknown: this.unfounded(answer.say) };
+        if (take.unknown.length && this.firstTime('unknown')) {
+          const { unknown: figures } = take;
+          this.doubted = take;
+          this.sendBack(answer, [{ why: 'unknown', text: noSource(figures), figures }]);
+          continue;
+        }
+        // The second answer is no better with such figures, or when it says it did something.
+        if (this.doubted && (take.unknown.length || DONE.test(answer.say))) take = this.doubted;
+        this.speak(take.answer.say);
+        const { unknown } = take;
+        if (unknown.length) this.note(() => pleaseCheck(unknown));
+        const { changes: proposed } = take.resolved;
+        if (proposed.length && !take.problems.length) {
+          const proposal = { changes: proposed, before: this.read!.snapshot };
           return this.set({ phase: 'waiting', question, proposal });
         }
-        this.wanted = answer.read;
+        if (DONE.test(take.answer.say))
+          this.note(() =>
+            t('这次只是回答，没有改动演示稿。', 'This is only an answer: the deck wasn’t changed.'),
+          );
+        this.wanted = take.answer.read;
         if (this.wanted.length && this.promises++ < MOST_PROMISES) continue;
         break;
       }
       // A correction can make things worse. The best answer so far is the one that counts.
       let take: Attempt = { answer, resolved, problems };
+      // Word for word the same again: asking once more brings nothing else.
+      const stuck = answer.raw === this.returned;
       if (this.best && worse(take, this.best)) take = this.best;
-      else if (problems.length && this.corrections < MOST_CORRECTIONS) {
+      else if (problems.length && this.corrections < MOST_CORRECTIONS && !stuck) {
         this.best = take;
         this.corrections++;
         this.sendBack(answer, problems);
@@ -402,6 +427,7 @@ export class DeckTurn {
     const why = [...new Set(problems.map((one) => one.why))];
     const figures = problems.flatMap((one) => one.figures ?? []);
     this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
+    this.returned = answer.raw;
     this.extra = [
       ...this.extra,
       ...correction(
@@ -420,23 +446,32 @@ export class DeckTurn {
   private async settle({ answer, resolved }: Attempt, signal: AbortSignal): Promise<boolean> {
     const { changes, refused, beyond } = resolved;
     this.extra = [];
+    this.thought = '';
     this.corrections = 0;
     this.best = undefined;
     // Nothing is done, whatever the answer says.
     const nothing = !changes.length && !this.state.rounds.length;
-    const failed = nothing && (refused.length > 0 || beyond.length > 0 || claims(answer));
+    const failed = nothing && (refused.length > 0 || beyond.length > 0 || DONE.test(answer.say));
     this.speak(failed ? t('这次没有改动演示稿。', 'Nothing was changed in the deck.') : answer.say);
     this.more = answer.more;
     this.wanted = answer.read;
-    this.tell(resolved, nothing && (failed || asksForChanges(answer)), claims(answer));
-    if (!changes.length) return false;
+    const { automatic } = this.options;
     const shrunk = this.shrinks(changes);
-    if (this.options.automatic && !shrunk) {
+    const { data } = this.fromNowhere(changes);
+    const unsure = automatic && data.length ? data : undefined;
+    this.tell(resolved, {
+      nothing: nothing && (failed || asksForChanges(answer)),
+      claimed: claims(answer),
+      asked: unsure,
+    });
+    if (!changes.length) return false;
+    if (automatic && !shrunk && !unsure) {
       await this.carryOut(changes, signal);
       return false;
     }
     const fewer = shrunk && { from: shrunk.from, to: shrunk.to };
-    this.set({ phase: 'waiting', fewer, proposal: { changes, before: this.read!.snapshot } });
+    const proposal = { changes, before: this.read!.snapshot };
+    this.set({ phase: 'waiting', fewer, unsure, proposal });
     return true;
   }
 
@@ -473,8 +508,11 @@ export class DeckTurn {
     return left.every(again) ? [] : left;
   }
 
+  /** Tells the person something, once. */
   private note(...notes: (() => string)[]) {
-    this.set({ omitted: [...this.state.omitted, ...notes] });
+    const { omitted } = this.state;
+    const said = new Set(omitted.map((note) => note()));
+    this.set({ omitted: [...omitted, ...notes.filter((note) => !said.has(note()))] });
   }
 
   /** Whether to ask again. */
@@ -569,7 +607,12 @@ export class DeckTurn {
       check(signal);
       const answer = readAnswer(raw);
       if (answer) {
-        this.step({ kind: 'thought', text: answer.think, seconds: secondsSince(started) });
+        const { think } = answer;
+        // Asked again, a model may think the same, or of the form it was told to keep.
+        const again = this.thought && think.startsWith(this.thought.slice(0, 24));
+        const text = this.extra.length && (again || ABOUT_FORM.test(think)) ? '' : think;
+        this.thought ||= think;
+        this.step({ kind: 'thought', text, seconds: secondsSince(started) });
         return answer;
       }
       this.step({ kind: 'misread' });
@@ -585,7 +628,21 @@ export class DeckTurn {
   }
 
   /** Tells the person what became of changes the model asked for, where it isn't as they read. */
-  private tell(resolved: Resolved, nothing: boolean, said = false) {
+  private tell(
+    resolved: Resolved,
+    {
+      nothing = false,
+      claimed = false,
+      asked = [],
+    }: {
+      /** Nothing was changed at all. */
+      nothing?: boolean;
+      /** And yet the answer says that something was. */
+      claimed?: boolean;
+      /** Figures that the person is asked about anyway. */
+      asked?: string[];
+    } = {},
+  ) {
     const { changes, refused, beyond, deck, held, saved } = resolved;
     const only = this.selection;
     const objects = only?.shapeIds.length ?? 0;
@@ -613,7 +670,7 @@ export class DeckTurn {
       );
     if (nothing && !n && !more)
       notes.push(() =>
-        said
+        claimed
           ? t(
               '模型说做好了，却没有给出改动。再试一次，或者换一个模型。',
               'The model says it is done, but gave no changes. Try again, or try another model.',
@@ -637,8 +694,19 @@ export class DeckTurn {
           'What isn’t on the new slide any more is in its notes.',
         ),
       );
-    const unknown = this.fromNowhere(changes);
+    const { all } = this.fromNowhere(changes);
+    const unknown = all.filter((one) => !asked.includes(one));
     if (unknown.length) notes.push(() => pleaseCheck(unknown));
+    const added = this.unheard(changes);
+    if (added.length)
+      notes.push(() => {
+        const some = added.slice(0, 3).map((one) => `“${one}”`);
+        const more = added.length - some.length;
+        return t(
+          `这些说法原来没有，请核对：${some.join('')}${more ? ` 等 ${added.length} 处` : ''}。`,
+          `This wasn’t said before, please check: ${some.join(', ')}${more ? ` and ${more} more` : ''}.`,
+        );
+      });
     if (notes.length) this.note(...notes);
   }
 
@@ -715,7 +783,7 @@ export class DeckTurn {
         why: 'fewer',
         text: `Nobody asked to delete slide ${[...gone].map(number).join(', ')}. Leave ${gone.size > 1 ? 'them' : 'it'} in the deck, unless the request means it.`,
       });
-    const unknown = this.fromNowhere(changes);
+    const { all: unknown } = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({ why: 'unknown', text: noSource(unknown), figures: unknown });
     // Numbers are those of the deck as it is. Where a copy will be, another slide is now.
@@ -793,7 +861,10 @@ export class DeckTurn {
       ...turns.flatMap((turn) => [turn.words, turn.say]),
       ...shown,
       ...(details?.tables ?? []).flatMap(({ rows }) => tableParts(rows)),
-      ...[...(known?.values() ?? [])].flatMap(({ chart }) => tableParts(chart?.rows ?? [])),
+      ...[...(known?.values() ?? [])].flatMap(({ chart, notes }) => [
+        ...tableParts(chart?.rows ?? []),
+        ...(notes?.split('\n') ?? []),
+      ]),
       ...partsOf(context.materials),
     ];
   }
@@ -805,17 +876,33 @@ export class DeckTurn {
     const looks = deckListing(this.read!).text.match(/\d+(?:\.\d+)?/g) ?? [];
     return unknownFigures(say, [...sources, ...looks], 'talk');
   }
-  /** The same in new words and slides. */
-  private fromNowhere(changes: DeckChange[]): string[] {
+  /** The same in new words and slides: those of charts and tables, and all of them. */
+  private fromNowhere(changes: DeckChange[]): { data: string[]; all: string[] } {
     const made = changes.flatMap((one) =>
       one.kind === 'add' || one.kind === 'rebuild' ? [one.made] : [],
     );
     const edits = changes.flatMap((one) => patchesOf(one).map(({ text }) => text ?? ''));
     const { sources } = this;
-    if (!sources) return [];
+    if (!sources) return { data: [], all: [] };
     const data = unknownFigures(made.map(dataOf).join('\n'), sources, 'data');
     const said = unknownFigures([...edits, ...made.map(wordsOf)].join('\n'), [...sources, ...data]);
-    return [...data, ...said.filter((one) => !data.includes(one))];
+    return { data, all: [...data, ...said.filter((one) => !data.includes(one))] };
+  }
+  /**
+   * Statements that slides say now and nothing the model was shown does. In a slide that is new
+   * they are what was asked for, and a title says the point in words of its own.
+   */
+  private unheard(changes: DeckChange[]): string[] {
+    const { sources } = this;
+    if (!sources) return [];
+    const { snapshot } = this.read!;
+    const said = changes.flatMap((one) => {
+      if (one.kind === 'rebuild') return one.made.slides.flatMap(statementsOf);
+      return patchesOf(one)
+        .filter((patch) => shapeOf(snapshot, patch)?.role !== 'title')
+        .map(({ text }) => text ?? '');
+    });
+    return [...new Set(unheardOf(said, sources))];
   }
 
   /** What is wrong on the slides changed so far, that wasn't when the request was sent. */
@@ -894,7 +981,7 @@ export class DeckTurn {
       await this.carryOut(chosen, signal);
     } finally {
       // When nothing could be done, the proposal stays there to be applied again.
-      if (this.state.rounds.length > length) this.set({ proposal: undefined, fewer: undefined });
+      if (this.state.rounds.length > length) this.set(NO_PROPOSAL);
     }
     if (this.hasMore(true)) await this.goOn(signal);
     else this.set({ phase: 'done' });
@@ -929,7 +1016,7 @@ export class DeckTurn {
 
   /** Lets a proposal go. */
   discard() {
-    this.set({ phase: 'done', proposal: undefined, fewer: undefined, discarded: true });
+    this.set({ ...NO_PROPOSAL, phase: 'done', discarded: true });
   }
 
   /** Takes back all that this request changed. */
@@ -945,12 +1032,7 @@ export class DeckTurn {
       back.steps.shift();
     }
     // What was still proposed was about the deck with those changes.
-    this.set({
-      phase: 'done',
-      proposal: undefined,
-      fewer: undefined,
-      undone: { left: back.left },
-    });
+    this.set({ ...NO_PROPOSAL, phase: 'done', undone: { left: back.left } });
   }
 
   /** This request as later ones know it. */
@@ -970,6 +1052,8 @@ export class DeckTurn {
   }
 }
 
+/** Nothing waits for the person any more. */
+const NO_PROPOSAL = { proposal: undefined, fewer: undefined, unsure: undefined };
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
   `These figures are in none of the slides, files and messages: ${figures.join(', ')}. Take them out or use the right ones, unless you worked them out from others.`;

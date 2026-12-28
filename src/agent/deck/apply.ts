@@ -45,12 +45,13 @@ export interface ApplyOptions {
 }
 
 /** What a new slide shows that PowerPoint won't say of it later. */
-function whatIsOn({ layout, chart }: DeckSlide, { materials }: MaterialContext): KnownSlide {
+function whatIsOn({ layout, chart, notes }: DeckSlide, { materials }: MaterialContext): KnownSlide {
   const table = materials.flatMap(({ tables }) => tables).find(({ id }) => id === chart?.tableId);
-  if (!chart || !table) return { layout };
+  const own = { layout, ...(notes && { notes }) };
+  if (!chart || !table) return own;
   const columns = [chart.category, ...chart.series];
   const rows = [table.headers, ...table.rows].map((row) => columns.map((at) => row[at] ?? null));
-  return { layout, chart: { type: chart.type, ...(chart.unit && { unit: chart.unit }), rows } };
+  return { ...own, chart: { type: chart.type, ...(chart.unit && { unit: chart.unit }), rows } };
 }
 
 /**

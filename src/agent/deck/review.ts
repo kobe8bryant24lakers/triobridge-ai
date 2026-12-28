@@ -283,3 +283,30 @@ export function unknownFigures(
     })
     .map(({ shown }) => shown);
 }
+
+const CJK = /[\u3400-\u9fff]/g;
+/** What a clause is made of: pairs of characters in Chinese, the beginnings of words in English. */
+function pieces(clause: string): string[] {
+  const chars = clause.match(CJK) ?? [];
+  if (chars.length > 3) return chars.slice(1).map((one, i) => chars[i] + one);
+  if (chars.length) return [];
+  const words = clause.toLowerCase().match(/[a-zà-öø-ÿ]{4,}/g) ?? [];
+  return words.length > 2 ? words.map((one) => one.slice(0, 5)) : [];
+}
+/**
+ * Clauses that say something new altogether: hardly a piece of them is in the `sources`. Other
+ * words for the same share some. Where the sources are in another script, it is a translation.
+ */
+export function unheardOf(texts: string[], sources: string[]): string[] {
+  const all = sources.join('\n').toLowerCase();
+  const chinese = (all.match(CJK) ?? []).length > all.length / 10;
+  return texts
+    .flatMap((text) => text.split(/[，,；;：:。.!！?？（）()\n]+(?!\d)/))
+    .map((clause) => clause.trim())
+    .filter((clause) => {
+      const parts = pieces(clause);
+      if (!parts.length || chinese !== CJK_ONE.test(clause)) return false;
+      return parts.filter((one) => all.includes(one)).length <= parts.length / 5;
+    });
+}
+const CJK_ONE = /[\u3400-\u9fff]/;

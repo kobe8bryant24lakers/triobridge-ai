@@ -138,6 +138,51 @@ describe('a slide a model wrote', () => {
     ).toEqual(['One', 'Two', 'Three']);
   });
 
+  it('finds a chart inside a column, and the words under any name', () => {
+    const { slide, left } = settled({
+      layout: 'twoColumn',
+      columns: [
+        {
+          heading: '收入与成本',
+          bullets: [{ label: '两条线一起上升', detail: '差距在扩大' }],
+          chart,
+        },
+        { heading: '来源', bullets: [{ label: '门店日报', detail: '' }] },
+      ],
+    });
+    expect(slide.layout).toBe('dashboard');
+    expect(slide.chart).toEqual(chart);
+    // What the columns say goes beside it.
+    expect(slide.bullets).toEqual(['两条线一起上升：差距在扩大', '门店日报']);
+    expect(left).toEqual(['收入与成本', '来源']);
+    const nested = (own: object) =>
+      settled({ layout: 'twoColumn', columns: [{ heading: 'A', ...own }, { heading: 'B' }] }).slide;
+    expect(nested({ metrics: [metric('Up', '12%')] })).toMatchObject({
+      layout: 'metrics',
+      metrics: [{ label: 'Up', value: '12%' }],
+    });
+    expect(nested({ steps: [{ title: 'Hire' }] }).layout).toBe('process');
+  });
+
+  it('takes a title for its words, however it is dressed', () => {
+    const title = { text: 'We grow', font: 'Arial', size: 28 };
+    const { slide } = settleSlide({ title, layout: 'statement', subtitle: { text: 'By 12%' } });
+    expect(slide).toEqual({ title: 'We grow', layout: 'statement', subtitle: 'By 12%' });
+  });
+
+  it('loses no words, whatever they were called', () => {
+    const { slide, left } = settled({
+      layout: 'metrics',
+      metrics: [{ ...metric('Visits', '55'), comment: 'after 40 last year' }],
+      caption: 'Counted at the door',
+      callouts: [{ message: 'Ask for more staff' }],
+      icon: 'chart',
+      color: '#FF0000',
+    });
+    expect(slide.metrics).toEqual([{ label: 'Visits', value: '55', detail: '' }]);
+    expect(left).toEqual(['after 40 last year', 'Counted at the door', 'Ask for more staff']);
+  });
+
   it('drops what no slide has, and keeps words that found no place', () => {
     const { slide, left } = settled({
       layout: 'bullets',

@@ -19,7 +19,7 @@ The same evening they added a fourth: "Presenting the thought process".
 7. The 13 PowerPoint requests of the comparison do what they say, or say in one sentence why they can't. They are a test in CI.
 8. It works in the pane and in the separate window, on Mac and Windows, with any chat model, without tool calling.
 9. The thought process shows as it goes on: what was read, how the model decided and why, what went back to it, what a look at the result found. Afterwards it is one line that opens.
-10. A question changes nothing, in Auto-edit either.
+10. A question changes nothing, in Auto-edit either, and neither does a request to check something. Changes that would leave less than half of the slides wait for a click when nobody asked for fewer.
 
 ## A turn
 
@@ -43,7 +43,7 @@ Slides are named by number and objects by the short id in the map.
 | `rebuild` | Slides made again from their content with a layout of ours, in the deck's own look, in place of the old ones. Refused where pictures, charts, media or notes would be lost |
 | `add` | New slides after a number, in the deck's look |
 | `delete`, `move` | Slides |
-| `duplicate` | An exact copy of a slide, with its pictures, animations and notes, made before the other changes of the same answer. The model changes the copy in its next answer, when it has a number |
+| `duplicate` | An exact copy of a slide, with its pictures, animations and notes, made before the other changes of the same answer. What is to be different on the copy is in its `set`, by the ids of the slide it is from |
 | `background` | Of some slides or all |
 | `deck` | A whole new deck: handed to the deck builder, with its plan and design in Ask first |
 

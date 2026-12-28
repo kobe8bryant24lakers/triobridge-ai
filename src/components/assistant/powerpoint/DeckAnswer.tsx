@@ -126,18 +126,24 @@ function ProposalList({
   onAlways: () => void;
 }) {
   const id = useId();
-  const { question, fewer } = state;
+  const { question, fewer, unsure } = state;
+  const figures = unsure?.slice(0, 5).join(t('、', ', '));
   // Why it asks, where it otherwise wouldn't.
   const why = question
     ? t(
         '你问的是问题，所以没有直接改。要改就点“应用”。',
         'You asked a question, so nothing was changed. Apply this if you want it.',
       )
-    : fewer &&
-      t(
-        `这样改后，${fewer.from} 页会只剩 ${fewer.to} 页，所以还没有改。确定要改就点“应用”。`,
-        `This would leave ${fewer.to} of ${fewer.from} slides, so nothing was changed yet. Apply it if you want that.`,
-      );
+    : fewer
+      ? t(
+          `这样改后，${fewer.from} 页会只剩 ${fewer.to} 页，所以还没有改。确定要改就点“应用”。`,
+          `This would leave ${fewer.to} of ${fewer.from} slides, so nothing was changed yet. Apply it if you want that.`,
+        )
+      : figures &&
+        t(
+          `图表或表格里的 ${figures} 在演示稿、资料和对话里都找不到，所以还没有改。核对后再点“应用”。`,
+          `${figures} in the chart or table ${unsure!.length > 1 ? 'are' : 'is'} in none of the slides, files and messages, so nothing was changed yet. Check before you apply it.`,
+        );
   const { changes, before } = state.proposal!;
   const lines = changeLines(changes, before);
   const [left, setLeft] = useState<ReadonlySet<string>>(new Set());

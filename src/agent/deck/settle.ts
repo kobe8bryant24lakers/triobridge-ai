@@ -46,12 +46,16 @@ export const fieldsOf = (value: unknown): Written =>
 function words(value: unknown): string {
   if (typeof value === 'string') return value.trim();
   if (typeof value === 'number') return String(value);
-  const { title, heading, text, detail } = fieldsOf(value);
-  const parts = [title ?? heading, text, detail].map(plain).filter(Boolean);
+  const { title, heading, label, name, text, detail } = fieldsOf(value);
+  const parts = [title ?? heading ?? label ?? name, text, detail].map(plain).filter(Boolean);
   return parts.join(/[\u3400-\u9fff]/.test(parts.join('')) ? '：' : ': ');
 }
-const plain = (value: unknown): string =>
-  typeof value === 'string' || typeof value === 'number' ? String(value).trim() : '';
+function plain(value: unknown): string {
+  if (typeof value === 'string' || typeof value === 'number') return String(value).trim();
+  // A title with its font and size, as an object has them.
+  const { text } = fieldsOf(value);
+  return typeof text === 'string' ? text.trim() : '';
+}
 const listOf = (value: unknown): unknown[] =>
   Array.isArray(value) ? value : value === undefined || value === null ? [] : [value];
 export const textsOf = (value: unknown): string[] => listOf(value).map(words).filter(Boolean);
@@ -122,22 +126,51 @@ function chartOf(value: unknown): Written | undefined {
   };
 }
 
+/** Fields that say how a slide is made, not what it says. A chart and a table are data. */
+const SILENT =
+  /^(?:layout|type|kind|op|id|\w*Id|recommended|sources|background|colou?r|fill|icon|unit|arrangement|chart|table|align\w*|style|font|size)$/i;
+/** Every text in what a model wrote, under whatever name. */
+function allTexts(value: unknown): string[] {
+  if (typeof value === 'string') return value.trim() ? [value.trim()] : [];
+  if (Array.isArray(value)) return value.flatMap(allTexts);
+  return Object.entries(fieldsOf(value)).flatMap(([name, one]) =>
+    SILENT.test(name) ? [] : allTexts(one),
+  );
+}
+const LIST_MARK = /^\s*(?:[-*•·]|\d{1,2}[.)、])\s*/;
+/** The clauses of a text, without what separates them. */
+const clauses = (text: string) =>
+  text
+    .split(/[，,；;：:。.!！?？、（）()\n]+/)
+    .map((one) => one.replace(LIST_MARK, '').trim())
+    .filter((one) => one.length > 1);
+
 /** A slide as a model wrote it, made to fit what a slide holds, and the words that didn't. */
-export function settleSlide(written: Written): { slide: Written; left: string[] } {
+export function settleSlide(given: Written): { slide: Written; left: string[] } {
   const left: string[] = [];
+  const written = { ...given };
+  // What a slide has as a whole may be put into one of its columns.
+  const inside = listOf(given.columns ?? given.options).map(fieldsOf);
+  for (const part of ['chart', 'metrics', 'steps', 'table'])
+    written[part] ??= inside.find((one) => one[part])?.[part];
   const over = <T>(items: T[], max: number, tell: (item: T) => string) => {
     left.push(...items.slice(max).map(tell));
     return items.slice(0, max);
   };
   const chart = chartOf(written.chart);
   const table = written.table ?? written.tableId;
-  const said =
-    written.bullets ?? written.points ?? written.items ?? written.content ?? written.body;
+  const { points, items, content, body, text: words } = written;
+  let said = written.bullets ?? points ?? items ?? content ?? body ?? words;
+  const named = layoutNamed(written.layout);
+  // One sentence for a layout that has a line of its own is that line.
+  const line = typeof said === 'string' && !said.trim().includes('\n') ? said.trim() : '';
+  const under = line && named && LAYOUT_FIELDS[named].includes('subtitle') ? line : '';
+  if (under) said = undefined;
   const bullets =
     typeof said === 'string'
       ? said
           .split(/\n+/)
-          .map((line) => line.replace(/^\s*(?:[-*•·]|\d{1,2}[.)、])\s*/, '').trim())
+          .map((line) => line.replace(LIST_MARK, '').trim())
           .filter(Boolean)
       : textsOf(said);
   let columns = listOf(written.columns ?? written.options).map((one): Column => {
@@ -163,8 +196,14 @@ export function settleSlide(written: Written): { slide: Written; left: string[] 
     return { title: plain(title ?? name ?? heading ?? one), detail: first };
   });
 
+  if (chart && columns.length && !bullets.length) {
+    // Beside a chart there is room for a list, not for columns.
+    left.push(...columns.map(({ heading }) => heading).filter(Boolean));
+    bullets.push(...columns.flatMap((one) => one.bullets));
+    columns = [];
+  }
+
   // The layout that was asked for, unless another one shows what is there.
-  const named = layoutNamed(written.layout);
   let layout: SlideLayout;
   if (chart) layout = metrics.length || bullets.length ? 'dashboard' : 'chart';
   else if (metrics.length) layout = 'metrics';
@@ -186,7 +225,7 @@ export function settleSlide(written: Written): { slide: Written; left: string[] 
 
   const limits = fieldLimits(layout);
   const [title, rest] = cut(plain(written.title), TITLE);
-  const subtitle = [rest, plain(written.subtitle)].filter(Boolean);
+  const subtitle = [rest, plain(written.subtitle), under].filter(Boolean);
   const holds = LAYOUT_FIELDS[layout];
   const has = (field: string) => holds.includes(field);
   const slide: Written = { title, layout };
@@ -228,5 +267,8 @@ export function settleSlide(written: Written): { slide: Written; left: string[] 
   if (layout === 'image') slide.imageId = written.imageId;
   if (plain(written.notes)) slide.notes = plain(written.notes);
   if (written.background !== undefined) slide.background = written.background;
+  // Nothing goes without a trace, whatever it was called.
+  const there = [...allTexts(slide), ...left].join('\n');
+  left.push(...allTexts(given).filter((text) => clauses(text).some((one) => !there.includes(one))));
   return { slide, left };
 }

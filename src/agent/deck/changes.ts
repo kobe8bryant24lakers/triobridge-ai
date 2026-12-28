@@ -60,6 +60,15 @@ export function wordsOf({ slides, context, theme }: NewSlides): string {
   ]);
   return [...texts, dataOf({ slides, context, theme })].filter(Boolean).join('\n');
 }
+/** What a new slide states, besides its title, its headings and its data. */
+export const statementsOf = ({ subtitle, bullets, columns, metrics, steps }: DeckSlide): string[] =>
+  [
+    subtitle,
+    ...(bullets ?? []),
+    ...(columns ?? []).flatMap((column) => column.bullets),
+    ...(metrics ?? []).map(({ detail }) => detail),
+    ...(steps ?? []).map(({ detail }) => detail),
+  ].filter((one): one is string => Boolean(one));
 /** The data of their charts and tables that came with them. */
 export const dataOf = ({ context }: NewSlides): string =>
   context.materials
@@ -112,13 +121,45 @@ const LOOKS: Record<string, keyof ShapePatch> = {
   line: 'lineColor',
 };
 const PLACES: Record<string, keyof ShapePatch> = { x: 'left', y: 'top', w: 'width', h: 'height' };
+/** PowerPoint's standard colors, for a model that gives a name. */
+const COLORS: Record<string, string> = {
+  white: '#FFFFFF',
+  black: '#000000',
+  gray: '#7F7F7F',
+  grey: '#7F7F7F',
+  red: '#FF0000',
+  darkred: '#C00000',
+  orange: '#FFC000',
+  yellow: '#FFFF00',
+  lightgreen: '#92D050',
+  green: '#00B050',
+  lightblue: '#00B0F0',
+  blue: '#0070C0',
+  darkblue: '#002060',
+  navy: '#002060',
+  purple: '#7030A0',
+  transparent: 'none',
+};
+/** A color however it is given: as #RRGGBB, #RGB, a name, or in the form of a background. */
+function colorOf(value: unknown): unknown {
+  const { color, kind } = fieldsOf(value);
+  const given = color ?? kind ?? value;
+  if (typeof given !== 'string') return given;
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(given.trim());
+  if (short)
+    return `#${short
+      .slice(1)
+      .map((one) => one + one)
+      .join('')}`;
+  return COLORS[given.toLowerCase().replace(/[\s_-]/g, '')] ?? given.trim();
+}
 
 function asked(op: Op, names: Record<string, keyof ShapePatch>): Partial<ShapePatch> {
   return Object.fromEntries(
     Object.entries(names)
       .filter(([name]) => op[name] !== undefined && op[name] !== null)
       .map(([name, key]) => {
-        const value = op[name];
+        const value = ['color', 'fill', 'line'].includes(name) ? colorOf(op[name]) : op[name];
         const word = typeof value === 'string' ? value.toLowerCase() : '';
         return [key, name === 'align' ? (ALIGN[word as keyof typeof ALIGN] ?? value) : value];
       }),
@@ -290,16 +331,26 @@ export function resolveChanges(
 
   /** New slides as the model writes them: a chart's or a table's figures are in the slide. */
   function newSlides(written: unknown, theme: PresentationTheme, source?: Material): NewSlides {
-    const some = list(Array.isArray(written) ? written : [written], 20, 'as');
-    const drafts: ReturnType<typeof settleSlide>[] = [];
-    for (const one of some) {
-      const slide = object(one, 'a slide in "as"');
-      const before = drafts[drafts.length - 1];
-      // Notes that stand alone are those of the slide before.
-      if (before && typeof slide.notes === 'string' && Object.keys(slide).length === 1)
-        before.left.push(slide.notes);
-      else drafts.push(settleSlide(slide));
+    const parts = list(Array.isArray(written) ? written : [written], 20, 'as').map((one) => ({
+      ...object(one, 'a slide in "as"'),
+    }));
+    const meant: Op[] = [];
+    for (const one of parts) {
+      const before = meant[meant.length - 1];
+      const { notes, ...own } = one;
+      // A chart or notes that stand alone, without a title, belong to the slide before.
+      const loose =
+        before &&
+        own.title === undefined &&
+        own.layout === undefined &&
+        Object.keys(own).every((key) => before[key] === undefined);
+      if (!loose) meant.push(one);
+      else
+        Object.assign(before, own, {
+          ...(notes !== undefined && { notes: [before.notes, notes].filter(Boolean).join('\n') }),
+        });
     }
+    const drafts = meant.map(settleSlide);
     const specs = drafts.map(({ slide }) => slide);
     if (!specs.length) throw new Error('"as" needs at least one slide');
     const tables: MaterialTable[] = [];

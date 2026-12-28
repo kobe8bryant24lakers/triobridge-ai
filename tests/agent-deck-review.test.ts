@@ -5,6 +5,7 @@ import {
   partsOf,
   reviewDeck,
   tellIssue,
+  unheardOf,
   unknownFigures,
 } from '../src/agent/deck/review';
 import type { ShapeState } from '../src/presentation/types';
@@ -171,6 +172,31 @@ describe('looking at changed slides', () => {
     // The fourth quarter, made up: 8 and 10 make 18, too.
     expect(unknownFigures('12\n15\n18', [...known, '成本 8 万元'], 'data')).toEqual(['18']);
     expect(unknownFigures('3', known, 'data')).toEqual(['3']);
+  });
+
+  it('finds statements that are new altogether, not other words for the same', () => {
+    const zh = [
+      '早高峰出餐慢，平均等候 9 分钟\n会员复购率只有 21%',
+      '增加早高峰人手；推出会员积分活动',
+    ];
+    const said = (text: string, sources = zh) => unheardOf([text], sources);
+    expect(said('早高峰出餐慢（平均等候 9 分钟）')).toEqual([]);
+    expect(said('早高峰人手不足')).toEqual([]);
+    expect(said('会员复购率仅 21%，低于行业平均水平')).toEqual(['低于行业平均水平']);
+    expect(said('平均等候 9 分钟（影响品牌形象）\n后厨设备老化')).toEqual([
+      '影响品牌形象',
+      '后厨设备老化',
+    ]);
+    // Too short to be a statement.
+    expect(said('核心, 9 分钟')).toEqual([]);
+    const en = ['Costs fell by 4% because milk is bought together now'];
+    expect(said('Costs are 4% lower: milk bought together', en)).toEqual([]);
+    expect(said('Joint buying of milk', en)).toEqual([]);
+    expect(said('Lower costs, strategy focused on high-traffic areas', en)).toEqual([
+      'strategy focused on high-traffic areas',
+    ]);
+    // A translation is new in every word.
+    expect(said('成本下降了 4%，因为牛奶统一采购', en)).toEqual([]);
   });
 
   it('may be worked out from any two of a slide in what is said about it', () => {

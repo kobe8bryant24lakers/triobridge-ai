@@ -13,7 +13,11 @@ import type {
 export interface KnownSlide {
   layout: SlideLayout;
   chart?: { type: string; unit?: string; rows: MaterialTable['rows'] };
+  /** Its notes: they hold what the slide it was made from said besides. */
+  notes?: string;
 }
+/** How much of the notes of a slide the model sees. */
+const MOST_NOTES = 1500;
 
 /** The open presentation as it was read for a request. */
 export interface DeckRead {
@@ -213,6 +217,7 @@ export function slideListing(
         kindOf(shape) === 'chart' ? made?.chart : undefined,
       ),
     ),
+    ...(made?.notes ? [`notes: ${JSON.stringify(made.notes.slice(0, MOST_NOTES))}`] : []),
   ].join('\n');
 }
 

@@ -103,6 +103,16 @@ it('shows the figures of a chart that was made in this conversation', () => {
   expect(slideListing(read.snapshot.slides[0], read)).not.toContain('made by you');
 });
 
+it('shows what a slide that was made in this conversation left out', () => {
+  const read = readOf([[title('Sales'), shape('3', { text: 'Up 12%' })]]);
+  const notes = 'From the original slide:\nCosts fell to 8';
+  const known = new Map([['s1', { layout: 'statement' as const, notes }]]);
+  const text = slideListing(read.snapshot.slides[0], { ...read, known });
+  expect(text).toMatch(/\nnotes: "From the original slide:\\nCosts fell to 8"$/);
+  const long = new Map([['s1', { layout: 'statement' as const, notes: 'x'.repeat(4000) }]]);
+  expect(slideListing(read.snapshot.slides[0], { ...read, known: long }).length).toBeLessThan(2000);
+});
+
 describe('reading the deck', () => {
   const access = (read: PresentationAccess['read'], more = {}) =>
     ({

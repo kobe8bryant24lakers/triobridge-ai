@@ -51,6 +51,26 @@ describe('changes to what is there', () => {
     ]);
   });
 
+  it('takes colors as they are given: in an object, by name, or short', () => {
+    const { changes, refused } = resolve([
+      {
+        op: 'set',
+        slide: 2,
+        object: '3',
+        fill: { kind: 'solid', color: '#0078D7' },
+        color: 'white',
+        line: { kind: 'none' },
+      },
+      { op: 'style', slides: [1], role: 'title', color: '#fff', fill: 'transparent' },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('edit', changes).map(({ patch }) => patch)).toMatchObject([
+      { slideId: 's1', shapeId: '2', fontColor: '#FFFFFF' },
+      { slideId: 's2', shapeId: '3', fillColor: '#0078D7', fontColor: '#FFFFFF' },
+    ]);
+    expect(resolve([{ op: 'set', slide: 2, object: '3', color: 'sky' }]).refused).toHaveLength(1);
+  });
+
   it('several changes of one object become one, and one that changes nothing is dropped', () => {
     const { changes } = resolve([
       { op: 'style', slides: 'all', role: 'title', size: 30 },
@@ -207,6 +227,27 @@ describe('slides', () => {
     expect(only('add', changes)[0].made.slides.map(({ title, notes }) => [title, notes])).toEqual([
       ['Satisfaction', 'Ask ten.\nAdd the survey here.'],
       ['Next', ''],
+    ]);
+  });
+
+  it('puts a chart that stands alone on the slide before it', () => {
+    const { changes, refused } = resolve([
+      {
+        op: 'rebuild',
+        slides: [1],
+        as: [
+          { title: 'Visits rose', layout: 'dashboard', metrics: [{ label: 'Up', value: '12%' }] },
+          { chart: growth.chart },
+          { title: 'Next', layout: 'bullets', text: 'Hire\nTrain' },
+          { title: 'We grow', layout: 'statement', text: 'By 12% a year' },
+        ],
+      },
+    ]);
+    expect(refused).toEqual([]);
+    expect(only('rebuild', changes)[0].made.slides).toMatchObject([
+      { title: 'Visits rose', layout: 'dashboard', chart: { type: 'column' } },
+      { title: 'Next', layout: 'bullets', bullets: ['Hire', 'Train'] },
+      { title: 'We grow', layout: 'statement', subtitle: 'By 12% a year' },
     ]);
   });
 

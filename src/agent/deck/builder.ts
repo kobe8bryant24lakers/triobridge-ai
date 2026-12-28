@@ -48,7 +48,14 @@ async function usable<T>(
       doubted = value;
     } catch (error) {
       if (doubted !== undefined) return doubted;
-      if (tries >= 2) throw error;
+      // What was wrong is for the model. The person can only try again.
+      if (tries >= 2)
+        throw new Error(
+          t(
+            '模型没有给出可用的演示稿。请重试，或换一个模型。',
+            'The model gave no deck that can be used. Try again, or choose another model.',
+          ),
+        );
       wrong = (error as Error).message;
     }
     more = [
@@ -113,7 +120,10 @@ function knownIn({ materials }: MaterialContext, brought?: unknown) {
 /** A plan as the model wrote it, without what it would be refused for: its form is ours to mend. */
 function plannedIn(raw: string, context: MaterialContext, pages: number): DeckPlan {
   const data = readObject(raw);
-  if (!Array.isArray(data?.slides)) return parsePlan(raw, context, pages);
+  if (!Array.isArray(data?.slides))
+    throw new Error(
+      `This isn’t a plan. Give {"title":"…","slides":[{"title":"…","layout":"…","points":["…"],"sources":[]}]} with ${pages} slide${pages === 1 ? '' : 's'}, not the request again.`,
+    );
   const known = knownIn(context, data.tables);
   const slides = data.slides.map((one) => {
     const { title, layout, points, bullets, subtitle, tableId, imageId, sources } = fieldsOf(one);
