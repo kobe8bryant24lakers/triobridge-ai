@@ -226,14 +226,16 @@ function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
     'when can be "< 0", ">= 100", "between 1 and 5", "= Paid", "contains late", "duplicate", "empty", "error", "top 10", or a formula for the first cell',
   );
 }
-export function highlight(desk: Desk, op: Fields): Made {
+/** The cells of a range without the names of the columns, which are none of the values. */
+function valuesIn(desk: Desk, op: Fields): Area {
   const area = writable(desk, areaIn(desk, op.range));
   const block = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
-  // The names of the columns are none of the values.
-  const own =
-    block && area.top < block.body.top && area.bottom >= block.body.top
-      ? { ...area, top: block.body.top }
-      : area;
+  return block && area.top < block.body.top && area.bottom >= block.body.top
+    ? { ...area, top: block.body.top }
+    : area;
+}
+export function highlight(desk: Desk, op: Fields): Made {
+  const own = valuesIn(desk, op);
   const when = whenIn(desk, op.when, own);
   const color = colorIn(op.color, 'color');
   const fill = op.fill === undefined ? undefined : colorIn(op.fill, 'fill');
@@ -255,7 +257,7 @@ export function highlight(desk: Desk, op: Fields): Made {
 }
 
 export function options(desk: Desk, op: Fields): Made {
-  const area = writable(desk, areaIn(desk, op.range));
+  const area = valuesIn(desk, op);
   const list = [
     ...new Set(
       [op.list ?? op.options ?? refuse('list is missing')]

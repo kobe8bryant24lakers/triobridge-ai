@@ -353,11 +353,19 @@ function doing(step: Step): Doing {
       );
     case 'addTable':
       return async (context) => {
-        const table = sheetIn(context).tables.add(addressOf(area, false), true);
-        if (step.name) table.name = step.name;
-        table.style = step.style ?? 'TableStyleMedium2';
-        table.load('name');
+        const { tables } = sheetIn(context);
+        const table = tables.add(addressOf(area, false), true);
+        table.load('id');
         await context.sync();
+        await finished(
+          context,
+          () => {
+            if (step.name) table.name = step.name;
+            table.style = step.style ?? 'TableStyleMedium2';
+            table.load('name');
+          },
+          () => tables.getItem(table.id).convertToRange(),
+        );
         return { name: table.name };
       };
     case 'removeTable':
@@ -382,9 +390,15 @@ function doing(step: Step): Doing {
       };
     case 'addRule':
       return async (context) => {
-        const added = addRule(rangeIn(context).conditionalFormats, step.rule, area);
+        const formats = rangeIn(context).conditionalFormats;
+        const added = formats.add(RULES[step.rule.when.is]);
         added.load('id');
         await context.sync();
+        await finished(
+          context,
+          () => setRule(added, step.rule, area),
+          () => formats.getItem(added.id).delete(),
+        );
         return { name: added.id };
       };
     case 'removeRule':
@@ -396,12 +410,21 @@ function doing(step: Step): Doing {
         await context.sync();
         const { type, rule } = dataValidation;
         const source = type === 'List' ? rule?.list?.source : undefined;
+        // Choices from other cells, and other checks, couldn't be had back.
+        const own = typeof source === 'string' && !source.startsWith('=');
+        if (type !== 'None' && !own)
+          throw new Error(
+            t(
+              '这些单元格已有其他的数据验证，没有改动。',
+              'These cells have another kind of data validation, so they weren’t changed.',
+            ),
+          );
         if (step.list) {
           dataValidation.clear();
           dataValidation.rule = { list: { inCellDropDown: true, source: step.list.join(',') } };
         } else dataValidation.clear();
         await context.sync();
-        return { list: typeof source === 'string' ? source.split(',') : null };
+        return { list: own ? (source as string).split(',') : null };
       };
     case 'freeze':
       return async (context) => {
@@ -518,6 +541,22 @@ function styled(range: Excel.Range, look: Look, area: Area) {
   }
 }
 
+/** Finishes something that was added, or takes it away again. */
+async function finished(context: Excel.RequestContext, finish: () => void, drop: () => void) {
+  try {
+    finish();
+    await context.sync();
+  } catch (error) {
+    try {
+      drop();
+      await context.sync();
+    } catch {
+      // It says why it failed first.
+    }
+    throw error;
+  }
+}
+
 /** Makes a chart of some ranges, wherever they stand. */
 async function addChart(
   context: Excel.RequestContext,
@@ -536,31 +575,53 @@ async function addChart(
   });
   await context.sync();
   const chart = sheet.charts.add(CHARTS[type], rangeOf(series[0].values), 'Auto');
+  chart.load('name');
   chart.series.load('items/name');
   await context.sync();
-  // What Excel made of the first range by itself is put in anew, with names and labels.
-  chart.series.items.forEach((one) => one.delete());
-  series.forEach(({ name, values }, i) => {
-    const own = chart.series.add(names[i]?.text[0][0] || name || '');
-    own.setValues(rangeOf(values));
-    if (labels) own.setXAxisValues(rangeOf(labels));
-  });
-  chart.title.text = title;
-  chart.legend.visible = series.length > 1 || type === 'pie' || type === 'doughnut';
-  chart.legend.position = 'Bottom';
-  chart.setPosition(at);
-  chart.width = width;
-  chart.height = height;
-  chart.load('name');
-  await context.sync();
+  await finished(
+    context,
+    () => {
+      // What Excel made of the first range by itself is put in anew, with names and labels.
+      chart.series.items.forEach((one) => one.delete());
+      series.forEach(({ name, values }, i) => {
+        const own = chart.series.add(names[i]?.text[0][0] || name || '');
+        own.setValues(rangeOf(values));
+        if (labels) own.setXAxisValues(rangeOf(labels));
+      });
+      chart.title.text = title;
+      chart.legend.visible = series.length > 1 || type === 'pie' || type === 'doughnut';
+      chart.legend.position = 'Bottom';
+      chart.setPosition(at);
+      chart.width = width;
+      chart.height = height;
+    },
+    () => sheet.charts.getItem(chart.name).delete(),
+  );
   return chart.name;
 }
 
-function addRule(
-  formats: Excel.ConditionalFormatCollection,
+type RuleKind = 'CellValue' | 'ContainsText' | 'PresetCriteria' | 'TopBottom' | 'Custom';
+const RULES: Record<Rule['when']['is'], RuleKind> = {
+  below: 'CellValue',
+  above: 'CellValue',
+  equal: 'CellValue',
+  'at least': 'CellValue',
+  'at most': 'CellValue',
+  between: 'CellValue',
+  containing: 'ContainsText',
+  duplicate: 'PresetCriteria',
+  empty: 'PresetCriteria',
+  error: 'PresetCriteria',
+  largest: 'TopBottom',
+  smallest: 'TopBottom',
+  formula: 'Custom',
+};
+/** Says when a rule colors cells, and how. */
+function setRule(
+  own: Excel.ConditionalFormat,
   { when, color, fill, bold }: Rule,
   { top, left }: Area,
-): Excel.ConditionalFormat {
+) {
   const text = (value: number | string) =>
     typeof value === 'number' ? String(value) : `="${value.replace(/"/g, '""')}"`;
   const OPERATORS = {
@@ -581,47 +642,37 @@ function addRule(
     case 'equal':
     case 'at least':
     case 'at most':
-    case 'between': {
-      const own = formats.add('CellValue');
+    case 'between':
       painted(own.cellValue.format);
       own.cellValue.rule =
         when.is === 'between'
           ? { formula1: String(when.from), formula2: String(when.to), operator: 'Between' }
           : { formula1: text(when.value), operator: OPERATORS[when.is] };
-      return own;
-    }
-    case 'containing': {
-      const own = formats.add('ContainsText');
+      return;
+    case 'containing':
       painted(own.textComparison.format);
       own.textComparison.rule = { operator: 'Contains', text: when.text };
-      return own;
-    }
+      return;
     case 'duplicate':
     case 'empty':
     case 'error': {
-      const own = formats.add('PresetCriteria');
       painted(own.preset.format);
       const criterion = { duplicate: 'DuplicateValues', empty: 'Blanks', error: 'Errors' } as const;
       own.preset.rule = { criterion: criterion[when.is] };
-      return own;
+      return;
     }
     case 'largest':
-    case 'smallest': {
-      const own = formats.add('TopBottom');
+    case 'smallest':
       painted(own.topBottom.format);
       own.topBottom.rule = {
         rank: when.count,
         type: when.is === 'largest' ? 'TopItems' : 'BottomItems',
       };
-      return own;
-    }
-    case 'formula': {
-      const own = formats.add('Custom');
+      return;
+    case 'formula':
       painted(own.custom.format);
       // In the other style its cells would be counted from the one with the cursor.
       own.custom.rule.formulaR1C1 = inR1C1(when.formula, top, left);
-      return own;
-    }
   }
 }
 

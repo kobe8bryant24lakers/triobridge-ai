@@ -109,7 +109,8 @@ public class XlSheet
     public XlFilter AutoFilter;
     public readonly List<XlHolder> Charts = new List<XlHolder>();
     public readonly List<XlRule> Rules = new List<XlRule>();
-    public string Validated = "", Options;
+    public string Options;
+    public bool Validated;
     public XlShapes Shapes;
     public XlSheet(XlBook book, string name)
     {
@@ -158,7 +159,9 @@ public class XlTables : IEnumerable
 }
 public class XlTable
 {
-    public string Name, TableStyle = "TableStyleLight1";
+    string name;
+    public string Name { get { return name; } set { if (value == "Taken") throw new COMException("Name taken"); name = value; } }
+    public string TableStyle = "TableStyleLight1";
     public XlRange Range;
     public bool ShowTotals, ShowAutoFilter = true;
     public XlTables Owner;
@@ -263,6 +266,11 @@ public class XlRange
     public XlTable ListObject { get { return null; } }
     public XlRules FormatConditions { get { return new XlRules { Of = this }; } }
     public XlValidation Validation { get { return new XlValidation { Sheet = Sheet }; } }
+    public XlRange SpecialCells(int kind)
+    {
+        if (kind != -4174 || !Sheet.Validated) throw new COMException("No cells were found.");
+        return this;
+    }
     public object AutoFilter(int field) { return Filter("filter " + field); }
     public object AutoFilter(int field, object criteria) { return Filter("filter " + field + " " + criteria); }
     public object AutoFilter(int field, object criteria, int how) { return Filter("filter " + field + " " + string.Join("|", (string[])criteria) + " " + how); }
@@ -470,6 +478,7 @@ public static class WindowsWorkbookTests
 
     public static void Scenarios()
     {
+        Dictionary<string, object> refused;
         XlApp app = App();
         XlSheet shops = app.ActiveWorkbook.Worksheets.Items[0];
         shops.ListObjects.Add(1, shops.Range["A1:C3"], null, 1);
@@ -541,6 +550,8 @@ public static class WindowsWorkbookTests
         Check(shops.ListObjects["Sales"].Range.AddressText == "$A$1:$D$3", "A table grows.");
         Run(app, new { @do = "removeTable", sheet = "Shops", name = "Sales" });
         Check(shops.ListObjects.Items.Count == 0, "A table goes without its looks.");
+        refused = Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "addTable", sheet = "Shops", range = "A1:C3", name = "Taken" } } });
+        Check(refused["failed"] != null && shops.ListObjects.Items.Count == 0, "One that can't have its name isn't left behind.");
 
         Is(Run(app, new { @do = "addRule", sheet = "Shops", range = "B2:B9", rule = new { when = new { @is = "below", value = 0 }, color = "#C00000" } },
                     new { @do = "addRule", sheet = "Shops", range = "B2:B9", rule = new { when = new { @is = "equal", value = "a\"b" }, bold = true } },
@@ -557,8 +568,13 @@ public static class WindowsWorkbookTests
         Is(Run(app, new { @do = "options", sheet = "Shops", range = "C2:C9", list = new[] { "x", "y" } })[0], "{'list':['a','b']}", "A dropdown says what it offered.");
         Check(shops.Options == "x,y", "A dropdown offers something else.");
         shops.Options = "=Lists!A1:A9";
-        var refused = Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "options", sheet = "Shops", range = "C2:C9", list = new[] { "x" } } } });
+        refused = Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "options", sheet = "Shops", range = "C2:C9", list = new[] { "x" } } } });
         Check(((string)refused["failed"]).Contains("数据验证") && shops.Options == "=Lists!A1:A9", "What can't be had back stays.");
+
+        shops.Options = null;
+        shops.Validated = true;
+        refused = Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "options", sheet = "Shops", range = "C2:C9", list = new[] { "x" } } } });
+        Check(((string)refused["failed"]).Contains("数据验证") && shops.Options == null, "Cells that differ aren't taken for cells without any.");
 
         app.ActiveWindow.FreezePanes = true; app.ActiveWindow.SplitRow = 2;
         Is(Run(app, new { @do = "freeze", sheet = "My notes", rows = 0, columns = 1 })[0], "{'frozen':{'rows':2,'columns':0}}", "What was frozen is told.");

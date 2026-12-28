@@ -82,6 +82,8 @@ const ALL_LOOKS: LookKey[] = [
   ...(['number', 'bold', 'italic', 'underline', 'color', 'fill', 'size', 'font'] as const),
   ...(['align', 'wrap', 'lines'] as const),
 ];
+/** What a table style changes. */
+const OF_TABLES: LookKey[] = ['bold', 'color', 'fill', 'lines'];
 const cells = (at: Area): Step => ({ do: 'cells', ...stepOn(at) });
 function contentsOf(at: Area, reply: Reply): Contents {
   const { values, formulas, formats } = reply as CellsRead;
@@ -269,16 +271,23 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
         parts.push(alone(() => ({ do: 'renameSheet', name: step.to, to: step.name })));
         break;
       case 'addTable': {
-        // A table names the columns that have no name.
+        // A table names the columns that have no name, and its colors stay when it goes.
         const header = { ...area!, bottom: area!.top };
-        parts.push({
-          steps: [cells(header), step, cells(header)],
-          back: ([before, { name = '' }, after]) =>
-            undoneBy([
-              { do: 'removeTable', sheet: step.sheet, name },
-              ...writeBack(contentsOf(header, before), contentsOf(header, after)).steps,
-            ]),
-        });
+        const { sheet } = step;
+        const looks: Step = { do: 'looks', ...stepOn(area!), keys: OF_TABLES };
+        parts.push(
+          isOwn
+            ? { steps: [step] }
+            : {
+                steps: [cells(header), looks, step, cells(header)],
+                back: ([before, { blocks = [] }, { name = '' }, after]) =>
+                  undoneBy([
+                    { do: 'removeTable', sheet, name },
+                    ...writeBack(contentsOf(header, before), contentsOf(header, after)).steps,
+                    ...looksBack(sheet, blocks),
+                  ]),
+              },
+        );
         break;
       }
       case 'resizeTable': {

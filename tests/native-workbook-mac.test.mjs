@@ -313,11 +313,16 @@ function office() {
           pivotTables: elements(() => []),
           listObjects: elements(tables, ({ rangeObject }) => {
             const { name } = ranges.get(rangeObject);
+            let tableName = 'Table' + (sheet.tables.length + 1);
             const own = {
-              name: 'Table' + (sheet.tables.length + 1),
-              tableStyle: 'none',
-              total: false,
-              showAutofilter: true,
+              ...{ tableStyle: 'none', total: false, showAutofilter: true },
+              get name() {
+                return tableName;
+              },
+              set name(value) {
+                if (value === 'Taken') throw Error('Parameter error.');
+                tableName = value;
+              },
             };
             const table = { own, at: name() };
             table.object = scripted(own, {
@@ -495,6 +500,11 @@ function office() {
       );
     },
     showAllData: () => log.push('show all'),
+    specialCells: (range, { type }) => {
+      assert.equal(type, 'cell type all validation');
+      if (!quiet(range).sheet.validated) throw Error('No cells were found.');
+      return range;
+    },
     delete: (object) => {
       if (validations.has(object)) validations.get(object).options = null;
       else if (holders.has(object)) holders.get(object)();
@@ -731,6 +741,10 @@ test('Mac Excel adds sheets and tables, and takes them away', () => {
   assert.equal(shops.tables[0].at, '$A$1:$D$3');
   run({ do: 'removeTable', sheet: 'Shops', name: 'Table1' });
   assert.deepEqual(shops.tables, []);
+  // One that can't have its name isn't left behind.
+  const taken = { do: 'addTable', ...on('A1:C3', { name: 'Taken' }) };
+  assert.ok(ask({ op: 'workbookRun', guard: '/qa/Shop.xlsx', steps: [taken] }).failed);
+  assert.deepEqual(shops.tables, []);
   assert.deepEqual(run({ do: 'addSheet', name: 'Budget' }), [{ name: 'Budget' }]);
   assert.equal(book.front, 'Shops');
   run({ do: 'renameSheet', name: 'My notes', to: 'Notes' }, { do: 'removeSheet', name: 'Budget' });
@@ -785,6 +799,12 @@ test('Mac Excel offers choices, and leaves other validations alone', () => {
   assert.deepEqual(run({ do: 'options', ...on('C2:C9', { list: ['x', 'y'] }) }), [{ list: null }]);
   assert.equal(shops.options, 'x,y');
   assert.deepEqual(run({ do: 'options', ...on('C2:C9', { list: null }) }), [{ list: ['x', 'y'] }]);
+  shops.validated = true;
+  shops.options = null;
+  const other = { do: 'options', ...on('C2:C9', { list: ['x'] }) };
+  const mixed = ask({ op: 'workbookRun', guard: '/qa/Shop.xlsx', steps: [other] });
+  assert.match(mixed.failed, /数据验证/);
+  assert.equal(shops.options, null);
   shops.options = '=Lists!A1:A9';
   const step = { do: 'options', ...on('C2:C9', { list: ['x'] }) };
   const { failed } = ask({ op: 'workbookRun', guard: '/qa/Shop.xlsx', steps: [step] });

@@ -335,6 +335,70 @@ describe('the workbook of the pane', () => {
     ]);
   });
 
+  it('takes no other validation away', async () => {
+    const options: Step = { do: 'options', ...on, range: 'C1:C9', list: ['x'] };
+    for (const [type, source] of [
+      ['WholeNumber', undefined],
+      ['MixedCriteria', undefined],
+      ['List', '=Lists!$A$1:$A$9'],
+    ]) {
+      const log = excel({
+        'S!C1:C9.dataValidation.type': type,
+        'S!C1:C9.dataValidation.rule': { list: { source } },
+      });
+      expect(await run([options])).toEqual({
+        replies: [],
+        failed: 'These cells have another kind of data validation, so they weren’t changed.',
+      });
+      expect(log).toEqual([]);
+    }
+    const { reply, log } = await done(options, { 'S!C1:C9.dataValidation.type': 'None' });
+    expect([reply, log.length]).toEqual([{ list: null }, 2]);
+  });
+
+  it('leaves nothing behind of what can’t be finished', async () => {
+    for (const [step, broken, gone] of [
+      [
+        { do: 'addTable', ...on, range: 'A1:B9', name: 'Taken' },
+        '.name = "Taken"',
+        'S.tables.getItem("1").convertToRange()',
+      ],
+      [
+        {
+          do: 'addRule',
+          ...on,
+          range: 'A1',
+          rule: { when: { is: 'above', value: 1 }, bold: true },
+        },
+        '.cellValue.rule = ',
+        'S!A1.conditionalFormats.getItem("1").delete()',
+      ],
+      [
+        {
+          ...{ do: 'addChart', ...on },
+          chart: {
+            ...{ type: 'column', title: 'Units', at: 'F2', width: 480, height: 288 },
+            series: [{ values: 'S!B2:B9' }],
+          },
+        },
+        '.setPosition(',
+        'S.charts.getItem("Chart 1").delete()',
+      ],
+    ] as [Step, string, string][]) {
+      const chart = 'S.charts.add("ColumnClustered", S!B2:B9, "Auto")';
+      const log = excel(
+        {
+          ...{ [`${chart}.series.items`]: [], [`${chart}.name`]: 'Chart 1' },
+          'S.tables.add("A1:B9", true).id': '1',
+          'S!A1.conditionalFormats.add("CellValue").id': '1',
+        },
+        broken,
+      );
+      expect((await run([step])).failed).toBeTruthy();
+      expect(log[log.length - 1]).toBe(gone);
+    }
+  });
+
   it('makes a chart of ranges wherever they stand', async () => {
     const add = 'S.charts.add("ColumnClustered", Data!C2:C9, "Auto")';
     const gone = { delete: vi.fn() };

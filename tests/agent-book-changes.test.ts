@@ -391,6 +391,9 @@ describe('looks', () => {
       { range: 'A2:D4', rule: { when: { is: 'formula', formula: '=$B2>8' }, fill: '#FFF2CC' } },
     ]);
     expect(book.sheets[0].options).toMatchObject([{ range: 'A2:A4' }]);
+    // The name of a column is nothing to choose.
+    const below = await asked(book, [{ op: 'options', range: 'A:A', list: ['x'] }]);
+    expect(below.changes).toMatchObject([{ kind: 'options', area: { top: 2, left: 1, right: 1 } }]);
     expect(book.sheets[0].frozen).toEqual({ rows: 1, columns: 0 });
     expect(book.sheets[0].filter?.range).toBe('A1:D4');
     expect(changes).toHaveLength(7);

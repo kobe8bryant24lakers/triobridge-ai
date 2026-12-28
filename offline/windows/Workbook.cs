@@ -269,18 +269,21 @@ internal partial class Office
             case "addTable":
             {
                 dynamic table = sheet.ListObjects.Add(1, range, Type.Missing, 1);
-                if (Get(step, "name") != null) table.Name = S(step["name"]);
-                table.TableStyle = Get(step, "style") == null ? "TableStyleMedium2" : S(step["style"]);
-                return new { name = S(table.Name) };
+                try
+                {
+                    if (Get(step, "name") != null) table.Name = S(step["name"]);
+                    table.TableStyle = Get(step, "style") == null ? "TableStyleMedium2" : S(step["style"]);
+                    return new { name = S(table.Name) };
+                }
+                catch
+                {
+                    Unlist(table);
+                    throw;
+                }
             }
             case "removeTable":
-            {
-                dynamic table = sheet.ListObjects[S(step["name"])];
-                // Its looks would stay behind as those of the cells.
-                table.TableStyle = "";
-                table.Unlist();
+                Unlist(sheet.ListObjects[S(step["name"])]);
                 return new { };
-            }
             case "resizeTable":
                 sheet.ListObjects[S(step["name"])].Resize(range);
                 return new { };
@@ -310,6 +313,12 @@ internal partial class Office
         throw new InvalidOperationException("未知 Excel 操作。");
     }
 
+    static void Unlist(dynamic table)
+    {
+        // Its looks would stay behind as those of the cells.
+        table.TableStyle = "";
+        table.Unlist();
+    }
     static object AddSheet(dynamic app, dynamic book, Dictionary<string, object> step)
     {
         dynamic front = book.ActiveSheet;
@@ -737,7 +746,7 @@ internal partial class Office
         catch (Exception)
         {
             // Cells without any say so by an error, and so do those that differ.
-            kind = null;
+            Check(!SomeValidated(range), OtherValidation);
         }
         if (kind != null)
         {
@@ -753,6 +762,19 @@ internal partial class Office
             validation.InCellDropdown = true;
         }
         return new { list = before };
+    }
+    static bool SomeValidated(dynamic range)
+    {
+        // Of a single cell Excel would look through the whole sheet.
+        if (I(range.Rows.Count) == 1 && I(range.Columns.Count) == 1) return false;
+        try
+        {
+            return (object)range.SpecialCells(-4174) != null;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
     static object Freeze(dynamic app, dynamic book, dynamic sheet, int rows, int columns)
     {

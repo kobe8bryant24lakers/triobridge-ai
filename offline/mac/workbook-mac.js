@@ -271,17 +271,18 @@ function xlCarry(a, book, step, until) {
       const { length } = sheet.listObjects;
       sheet.listObjects.push(a.ListObject({ rangeObject: range }));
       const table = sheet.listObjects[length];
-      if (step.name) table.name = step.name;
-      table.tableStyle = step.style || 'TableStyleMedium2';
-      return { name: String(table.name()) };
+      try {
+        if (step.name) table.name = step.name;
+        table.tableStyle = step.style || 'TableStyleMedium2';
+        return { name: String(table.name()) };
+      } catch (error) {
+        optional(() => xlUnlist(a, table), null);
+        throw error;
+      }
     }
-    case 'removeTable': {
-      const table = sheet.listObjects.byName(step.name);
-      // Its looks would stay behind as those of the cells.
-      table.tableStyle = '';
-      a.convertToRange(table);
+    case 'removeTable':
+      xlUnlist(a, sheet.listObjects.byName(step.name));
       return {};
-    }
     case 'resizeTable':
       a.resize(sheet.listObjects.byName(step.name), { range });
       return {};
@@ -303,7 +304,7 @@ function xlCarry(a, book, step, until) {
       xlRemoveRule(a, range, step);
       return {};
     case 'options':
-      return xlDropdown(a, range, step.list);
+      return xlDropdown(a, range, step);
     case 'freeze':
       return xlFreeze(a, book, step);
     case 'filter':
@@ -313,6 +314,11 @@ function xlCarry(a, book, step, until) {
       return {};
   }
   return fail('未知 Excel 操作。');
+}
+function xlUnlist(a, table) {
+  // Its looks would stay behind as those of the cells.
+  table.tableStyle = '';
+  a.convertToRange(table);
 }
 /** Does something that Excel would ask about. */
 function xlQuietly(a, act) {
@@ -681,10 +687,13 @@ function xlRemoveRule(a, range, { id }) {
     return;
   }
 }
-function xlDropdown(a, range, list) {
+function xlDropdown(a, range, { range: address, list }) {
   const { validation } = range;
-  // Cells without any say so by an error.
+  // Cells without any say so by an error, and so do those that differ. Of a single cell Excel
+  // would look through the whole sheet.
   const kind = optional(() => String(validation.validationType()), '');
+  const some = () => xlAddress(a, a.specialCells(range, { type: 'cell type all validation' }));
+  if (!kind && address.includes(':') && optional(some, '')) fail(XL_OTHER_VALIDATION);
   let before = null;
   if (kind) {
     const source = kind === 'validate list' ? String(validation.formula1()) : '=';

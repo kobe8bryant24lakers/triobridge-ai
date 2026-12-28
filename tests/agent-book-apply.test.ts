@@ -184,6 +184,31 @@ describe('what was done to a workbook', () => {
     ]);
   });
 
+  it('gives cells their looks back when a table goes', async () => {
+    const book = bookWith(shop());
+    book.carryOut([
+      { do: 'style', sheet: 'Orders', range: 'A1:E1', look: { bold: true, fill: '#E9EEF8' } },
+    ]);
+    const before = stateOf(book);
+    // Excel leaves the colors of a table that goes in its cells.
+    const { run } = book;
+    book.run = async (steps, id) => {
+      const done = await run(steps, id);
+      if (steps.some((step) => step.do === 'removeTable'))
+        await run(
+          [{ do: 'style', sheet: 'Orders', range: 'A1:E7', look: { fill: '#2447A8', bold: true } }],
+          id,
+        );
+      return done;
+    };
+    const applied = await apply(book, [{ op: 'table', range: 'Orders', name: 'All' }]);
+    expect(applied.done).toHaveLength(1);
+    // The table goes first, and then what it left.
+    for (const step of applied.undo.flatMap((one) => (one.kind === 'steps' ? one.steps : [])))
+      await book.run([step], 'book');
+    expect(stateOf(book)).toEqual(before);
+  });
+
   it('stops at what Excel refuses, without a half of it', async () => {
     const book = bookWith(shop());
     const before = stateOf(book);
