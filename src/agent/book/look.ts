@@ -1,16 +1,33 @@
-import { grouped, rowsWhere, readCondition } from '../../workbook/query';
-import { addressOf, contains, overlaps, parseArea, rowsOf, type Area } from '../../workbook/refs';
+import {
+  columnNamed,
+  grouped,
+  inOrder,
+  readCondition,
+  readOrder,
+  rowsWhere,
+} from '../../workbook/query';
+import {
+  addressOf,
+  columnName,
+  contains,
+  overlaps,
+  parseArea,
+  rowsOf,
+  type Area,
+} from '../../workbook/refs';
 import { Grid } from '../../workbook/grid';
 import { blocksOn } from '../../workbook/profile';
 import type { Cell } from '../../workbook/types';
-import { areaIn, blockIn, fieldsOf, type Desk } from './changes';
+import { areaIn, blockIn, fieldsOf, type Desk, type Fields } from './changes';
 import { rangeListing, shownValue } from './map';
+import type { BlockInfo } from '../../workbook/profile';
 import { sheetNamed, type BookRead } from './read';
 
 // What the model asks to see before it goes on: cells, or figures worked out from all rows.
 
-/** Rows of a calculation, and requests at once, that are answered. */
+/** Groups of a calculation, rows of a table, and requests at once, that are answered. */
 const MOST_LINES = 200;
+const MOST_ROWS = 60;
 const MOST_LOOKS = 12;
 
 /** The workbook with nothing in it but some cells: what a person lets the model see. */
@@ -56,6 +73,46 @@ const told = (value: Cell) =>
   typeof value === 'string' && /^\d{4}[-\dQ]*$/.test(value)
     ? value
     : shownValue(value, 'General') || '(empty)';
+/** As many lines as are asked for, and how many there are besides. */
+function firstOf(lines: string[], own: Fields, most: number): string[] {
+  const asked = Number(own.first ?? own.top ?? own.limit);
+  const count = Math.min(asked >= 1 ? Math.floor(asked) : most, MOST_LINES);
+  const more = lines.length - count;
+  return [...lines.slice(0, count), ...(more > 0 ? [`… and ${more} more`] : [])];
+}
+/** The rows of a table that meet a condition, in the order that is asked for. */
+function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
+  let rows = rowsWhere(grid, block, readCondition(own.where, block));
+  for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
+    const { name, down } = readOrder(one, (words) => columnNamed(block, words) !== undefined);
+    const column = columnNamed(block, name);
+    if (column === undefined) throw new Error(`there is no column “${name}” to sort by`);
+    rows = inOrder(rows, (row) => grid.value(row, column), down);
+  }
+  if (!rows.length) return ['no such rows'];
+  const heads = block.columns.map(({ name, column }) => name || columnName(column));
+  const lines = rows.map((row) =>
+    [
+      row,
+      ...block.columns.map(({ column }) =>
+        shownValue(grid.value(row, column), grid.format(row, column)),
+      ),
+    ].join(' | '),
+  );
+  return [['Row', ...heads].join(' | '), ...firstOf(lines, own, MOST_ROWS)];
+}
+/** Groups or figures of a table. The largest comes first, unless another order is asked for. */
+function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
+  const { headers, rows } = grouped(grid, block, own);
+  let sorted = rows;
+  for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
+    const { name, down } = readOrder(one, (words) => headers.includes(words));
+    const at = headers.findIndex((head) => head === name || head.endsWith(` ${name}`));
+    if (at >= 0) sorted = inOrder(sorted, (row) => row[at], down);
+  }
+  const lines = sorted.map((row) => row.map(told).join(' | '));
+  return [headers.join(' | '), ...firstOf(lines, own, MOST_LINES)];
+}
 /** Answers what the model asks to see, one after the other. */
 export function lookUp(read: BookRead, wanted: unknown[]): string {
   const desk: Desk = { read, shifts: [], currency: '', keep: [] };
@@ -64,17 +121,22 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
     const about = typeof one === 'string' ? one : JSON.stringify(one);
     try {
       const range = typeof one === 'string' ? one : own.range;
-      if (own.from === undefined && own.show === undefined && own.by === undefined)
+      if (
+        own.from === undefined &&
+        own.show === undefined &&
+        own.by === undefined &&
+        own.where === undefined
+      )
         return rangeListing(read, areaIn(desk, range, 'read'));
       const block = blockIn(desk, own.from ?? own.range ?? own.table);
       const grid = read.grids.get(block.area.sheet)!;
-      const { headers, rows } = grouped(grid, block, own);
+      const isRows = own.show === undefined && own.by === undefined;
+      if (isRows && own.where === undefined && own.sort === undefined && own.order === undefined)
+        return rangeListing(read, block.area);
       const count = rowsWhere(grid, block, readCondition(own.where, block)).length;
       return [
         `${about}, from ${addressOf(block.area)}, ${count} of ${rowsOf(block.body)} rows`,
-        headers.join(' | '),
-        ...rows.slice(0, MOST_LINES).map((row) => row.map(told).join(' | ')),
-        ...(rows.length > MOST_LINES ? [`… and ${rows.length - MOST_LINES} more`] : []),
+        ...(isRows ? rowsAsked(grid, block, own) : groupsAsked(grid, block, own)),
       ].join('\n');
     } catch (error) {
       return `${about}: ${(error as Error).message}`;

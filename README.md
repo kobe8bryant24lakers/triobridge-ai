@@ -56,23 +56,34 @@ Cloud inference requires a connection to your provider. Local inference uses you
 
 ## Working with documents
 
-Each app has one request box, pinned below the conversation. Start from a suggestion or type what you need. In Word and Excel, **Auto** picks the action from your words and your selection, and the action button next to **+** pins one. In PowerPoint an assistant works on the whole deck.
+Each app has one request box, pinned below the conversation. Start from a suggestion or type what you need. In Excel and PowerPoint an assistant works on the whole workbook or deck. In Word, **Auto** picks the action from your words and your selection, and the action button next to **+** pins one.
 
-- **Nothing is read until you send.** **Send** reads the selection, or text you paste from **+**, and in PowerPoint the whole deck. Your message shows what it read. The result appears under it.
-- **The card’s button writes at once,** the card says what it wrote, and Office Undo reverses it. A formula over a filled cell and **Fill down…** ask first.
+- **Nothing is read until you send.** **Send** reads the whole workbook in Excel, the whole deck in PowerPoint, and the selection in Word, or text you paste from **+**. Your message shows what it read. The result appears under it.
+- **In Word, the card’s button writes at once,** the card says what it wrote, and Office Undo reverses it.
 - **Refine a result** by typing in the box, or with the chips under the card, such as **Shorter** or **More formal**.
 - **When something goes wrong,** the card says why and has the way out: **Update the key** opens a refused key in Model settings, and **Try again** sends the same request.
-- **Ask and follow up.** In Word and Excel, with something selected, the answer comes from it. With nothing selected, the box answers directly, including how to use this add-in. **Chat** never reads the document. Typing after an answer follows up, and sends up to seven earlier questions and answers with it.
+- **Ask and follow up.** In Excel and PowerPoint, just ask about the workbook or the deck. In Word, with something selected, the answer comes from it; with nothing selected, the box answers directly, including how to use this add-in, and **Chat** never reads the document. Typing after an answer follows up, and sends earlier questions and answers with it.
+
+In Excel and PowerPoint the assistant remembers what was said and changed, and decides by itself how to do what you ask:
+
+- **Ask first** lists the changes for you to pick and apply, with a click or a plain “yes”. **Auto-edit** makes them at once and goes on by itself, step by step, until the request is done. The choice beside **+** stays until you change it.
+- **Undo** under an answer, or saying “undo that”, takes back everything that request did, and leaves alone what you have changed since.
+- The **thought process** shows as it works: what it read, how it decided and why, what it reconsidered, and what a look at the result found. Afterwards it folds into one line that you can open.
+- A question is only answered, in Auto-edit too.
 
 In each app:
 
 - **Word** Rewrite, summarize, or translate a selection, draft from an idea, or write a report. A rewrite shows tracked changes, and a check on this device lists any numbers it lost or added. **Replace selection** and **Insert at cursor** write editable Word headings, lists, tables, and emphasis. Reports take reference files (Word, Excel, PowerPoint, PDF, text) from **+** and cite the files each section used; with **Report** chosen, **Outline first** lets you agree the sections before it is written.
-- **Excel** Send reads the values and formulas of a contiguous selection. Ask for a formula for the selected cell, built from the table around it, or explain a formula, analyze data, or describe a table to create. A formula card names the cell it writes to, and can fill the column. **Create sheet** adds a worksheet whose columns fit their content, with a frozen header, a totals row, and dropdowns for status columns.
+- **Excel** Say what the workbook needs, such as “clean up this sheet”, “add a margin column and a chart”, “sum this up by department on a new sheet” or “why is there an error in B145?”, and keep going: “as a line chart”, “only for 2026”. Nothing has to be selected first. The assistant answers, writes values and formulas, adds columns and rows, cleans up, sorts, sums up, formats, colors cells by rules, and makes charts, tables, dropdowns and new sheets.
+  - **Figures are worked out on your computer from all rows,** not in the model’s head: sums in an answer, what a cleanup changes, and what a formula will give. New columns and summaries are formulas that go on working. Cells that an answer names can be clicked.
+  - Each change shows the old and new values of its first cells before you apply it. Afterwards the assistant looks at the result: new errors, formulas that lost their cells, texts where numbers should be. It puts right what it can and names the rest.
+  - **Undo** brings back values, formulas, looks, rows, columns and the order of rows. A deleted sheet can’t be brought back, so deleting one always asks.
+  - Each request sends the contents of the workbook to your model: small tables whole, of large ones the header, the first and last rows, and what all rows have in common. **Selected cells only** in **+** sends just those.
+  - Two tools in **+** are for one purpose each: **Formula…** for the selected cell, with a card that can fill the column, and **Create a table…**, which you can edit before it becomes a new sheet.
+  - It can’t make pivot tables or macros, protect sheets, or print. The pane on a Mac needs Excel 2021 or Microsoft 365 for this; older versions keep single actions for a selection.
 - **PowerPoint** Say what the deck needs, such as “slide 3 is too full”, “turn all titles into conclusions”, “add next steps after slide 5” or “where is the story weak?”, and keep going: it remembers what was said and changed. Nothing has to be chosen first. The assistant looks at the deck and what you selected, and decides: it answers, changes texts, colors and places, makes slides again with cards, charts, dashboards, steps or comparisons in the deck’s own look, adds, copies, moves or deletes slides, or makes a whole deck.
-  - **Ask first** lists the changes, with new slides drawn, for you to pick and apply, with a click or a plain “yes”. **Auto-edit** makes them at once and goes on by itself, step by step, until the request is done. The choice beside **+** stays until you change it.
-  - **Undo** under an answer, or saying “undo that”, takes back everything that request did, deleted and remade slides included, and leaves alone what you have changed since.
-  - The **thought process** shows as it works: what it read, how it decided and why, what it reconsidered, and what a look at the result found. Afterwards it folds into one line that you can open.
-  - After a change it looks at the result: texts that don’t fit, objects that overlap, figures that got lost, figures and statements that come from nowhere. It puts right what it can and names the rest. A question is only answered, in Auto-edit too.
+  - New slides are drawn before you apply them. **Undo** brings back deleted and remade slides, too.
+  - After a change it looks at the result: texts that don’t fit, objects that overlap, figures that got lost, figures and statements that come from nowhere. It puts right what it can and names the rest.
   - With objects selected on a slide, only those change, unless you ask for more.
   - Each request sends the text and layout of the whole deck to your model; a very long deck goes in short, except the slides it is about. Pictures, notes and comments aren’t sent. To send only the slides you select, use **Change selected slides** from **+**.
   - Four tools in **+** are for one purpose each: **Make a deck** with its plan, inside your company template if you like, **Change selected slides**, **Redesign selected slides**, which keeps the original, and **Chart**.

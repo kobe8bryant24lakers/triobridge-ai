@@ -157,6 +157,55 @@ export function rowsWhere(
   return rows;
 }
 
+/** Reads an order: “Amount”, “-Amount”, “Amount descending” or {"column":"Amount","descending":true}. */
+export function readOrder(
+  given: unknown,
+  isName: (name: string) => boolean = () => false,
+): { name: string; down: boolean } {
+  const own = (typeof given === 'object' && given ? given : { column: given }) as Record<
+    string,
+    unknown
+  >;
+  const words = String(own.column ?? own.by ?? '').trim();
+  // “Revenue descending” says both, unless a column is called so.
+  const found = isName(words)
+    ? undefined
+    : (/^(-)\s*(.+)$/.exec(words)?.slice(1) ??
+      /^(.*?)\s*[,(]?\s*(desc(?:ending)?|asc(?:ending)?|降序|升序|从大到小|从小到大)\)?$/i
+        .exec(words)
+        ?.slice(1)
+        .reverse());
+  const [how, name = words] = found ?? [];
+  const down =
+    own.descending === true ||
+    own.down === true ||
+    /^(?:-|desc|降|从大)/i.test(String(own.order ?? own.direction ?? how ?? ''));
+  return { name, down };
+}
+const rankOf = (value: Cell) =>
+  value === null
+    ? 4
+    : isError(value)
+      ? 3
+      : typeof value === 'boolean'
+        ? 2
+        : typeof value === 'string'
+          ? 1
+          : 0;
+/** Puts rows in order as Excel does: numbers, texts, TRUE and FALSE, errors, and empty ones last. */
+export function inOrder<T>(rows: T[], valueOf: (row: T) => Cell, down: boolean): T[] {
+  return [...rows].sort((one, other) => {
+    const [a, b] = [valueOf(one), valueOf(other)];
+    if (a === null || b === null) return rankOf(a) - rankOf(b);
+    const by =
+      rankOf(a) - rankOf(b) ||
+      (typeof a === 'string'
+        ? a.toLowerCase().localeCompare(String(b).toLowerCase())
+        : Number(a) - Number(b));
+    return down ? -by : by;
+  });
+}
+
 /** A date as the period it is in: 2026, 2026-Q1, 2026-03 or 2026-03-05. */
 export function periodOf(value: number, unit: Unit): string {
   const { year, month } = partsOf(value);
@@ -192,7 +241,7 @@ export interface Query {
   show?: unknown;
   where?: unknown;
 }
-/** Rows of a block put together: a row for each group, in the order of the groups. */
+/** Rows of a block put together: a row for each group, the largest first, or periods as they come. */
 export function grouped(
   grid: Grid,
   block: BlockInfo,
@@ -239,10 +288,14 @@ export function grouped(
           ),
     ),
   ]);
-  // Periods in their order; other groups as they come, those without a name last.
-  if (by.some(({ unit }) => unit)) rows.sort((a, b) => String(a[0]).localeCompare(String(b[0])));
+  // Those without a name come last.
+  const periods = by.some(({ unit }, i) => unit || dated[i]);
   rows.sort(
-    (a, b) => Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null),
+    (a, b) =>
+      Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null) ||
+      (periods
+        ? String(a[0]).localeCompare(String(b[0]))
+        : (Number(b[by.length]) || 0) - (Number(a[by.length]) || 0)),
   );
   return {
     headers: [

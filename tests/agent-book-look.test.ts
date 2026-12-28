@@ -40,6 +40,38 @@ describe('what the model asks to see', () => {
     ]);
   });
 
+  it('is rows of a table, the largest first, or those that meet something', async () => {
+    const own = await read();
+    const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);
+    expect(look({ from: 'Orders', sort: '-Amount', first: 2 })).toEqual([
+      'Row | Date | Region | Amount',
+      '2 | 2026-01-08 | North | 1234567',
+      '3 | 2026-01-18 | South | 50',
+      '… and 2 more',
+    ]);
+    expect(
+      look({
+        ...{ from: 'Orders', where: { column: 'Region', not: 'South' } },
+        sort: { column: 'Amount' },
+      }),
+    ).toEqual([
+      ...['Row | Date | Region | Amount', '5 | 2026-03-19 | East | 5'],
+      ...['4 | 2026-02-07 | North | 25.5', '2 | 2026-01-08 | North | 1234567'],
+    ]);
+    expect(look({ from: 'Orders', sort: 'Date descending', first: 1 })[1]).toContain('East');
+    expect(look({ from: 'Orders', where: { column: 'Amount', above: 1e9 } })).toEqual([
+      'no such rows',
+    ]);
+    expect(lookUp(own, [{ from: 'Orders' }])).toContain('5 | 2026-03-19 | East | 5');
+    // Groups as well, unless they are in an order of their own.
+    expect(look({ from: 'Orders', by: 'Region', show: 'max Amount', first: 1 })).toEqual([
+      ...['Region | max Amount', 'North | 1234567', '… and 2 more'],
+    ]);
+    expect(look({ from: 'Orders', by: 'Region', show: 'sum Amount', sort: 'Region' })).toEqual([
+      ...['Region | sum Amount', 'East | 5', 'North | 1234592.5', 'South | 50'],
+    ]);
+  });
+
   it('is nothing but the selected cells, when only those are to be seen', async () => {
     const seen = onlySeen(await read(), [parseArea('Orders!A1:B3', '')!]);
     const text = bookListing(seen);

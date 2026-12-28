@@ -1,6 +1,6 @@
 import type { Grid } from '../../workbook/grid';
 import type { BlockInfo } from '../../workbook/profile';
-import { readCondition, rowsWhere } from '../../workbook/query';
+import { readCondition, readOrder, rowsWhere } from '../../workbook/query';
 import {
   addressOf,
   areaNow,
@@ -19,7 +19,6 @@ import {
   areaIn,
   blockIn,
   columnIn,
-  fieldsOf,
   linesOf,
   refuse,
   stepOn,
@@ -50,19 +49,9 @@ export function sort(desk: Desk, op: Fields): Made {
   unfiltered(desk, body.sheet);
   writable(desk, body);
   if (rowsOf(body) < 2) refuse('there is only one row');
+  const isName = (words: string) => block.columns.some(({ name }) => name === words);
   const keys = [op.by ?? refuse('by is missing')].flat().map((one) => {
-    const own = typeof one === 'object' ? fieldsOf(one) : { column: one };
-    const words = String(own.column ?? '');
-    // “Revenue descending” says both.
-    const found =
-      /^(.*?)\s*[,(]?\s*(desc(?:ending)?|asc(?:ending)?|降序|升序|从大到小|从小到大)\)?$/i.exec(
-        words,
-      );
-    const name = found && !block.columns.some((column) => column.name === words) ? found[1] : words;
-    const down =
-      own.descending === true ||
-      own.down === true ||
-      /^(?:desc|降|从大)/i.test(String(own.order ?? own.direction ?? found?.[2] ?? ''));
+    const { name, down } = readOrder(one, isName);
     return { column: columnIn(desk, block, name), down };
   });
   const [around] = looksAround(block);

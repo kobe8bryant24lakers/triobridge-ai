@@ -299,13 +299,6 @@ export function summarize(desk: Desk, op: Fields): Made {
     refuse(
       `that makes ${rows.length} groups. Group by something with fewer values, or dates by month or year`,
     );
-  // The largest first, unless they are periods. What has no name comes last.
-  if (!by.some(({ unit, column }) => unit || isDate(block, column)))
-    rows.sort(
-      (a, b) =>
-        Number(a[0] === null) - Number(b[0] === null) ||
-        (Number(b[by.length]) || 0) - (Number(a[by.length]) || 0),
-    );
   const named = [op.names ?? []].flat().map(String);
   const columns = [
     ...by.map(({ column, unit }) =>
