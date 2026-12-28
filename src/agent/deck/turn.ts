@@ -261,6 +261,9 @@ const LOOK =
 const NEW_SLIDE =
   /(?:加|增|插入?|补|做|写|来|放)[^，。]{0,6}[一二两三四五\d]\s*[页张]|新的?一?[页张]|[后前]面|之[后前]|\b(?:add|insert|make|create|write|new)\b[^.]{0,30}\bslides?\b|\b(?:after|before|behind)\b/i;
 
+/** Words that make two slides of one, or say that one holds too much. */
+const SPLIT =
+  /拆|分[成为开]|[两二三几多]\s*[页张]|太[满挤多密长]|挤|密|\b(?:split|divide|break|separate|two|three|several|crowded|full|busy|dense|too much|too long)\b/i;
 const COPY = /复制|拷贝|副本|\b(?:cop(?:y|ies)|duplicate|clone)\b/i;
 
 /** Slides that are named, which is no amount: 第 1 页, 第 2 到 5 页. */
@@ -341,7 +344,7 @@ export class DeckTurn {
   private corrections = 0;
   private repairs = 0;
   /** What it was asked about already: the second answer counts. */
-  private readonly askedAbout = new Set<Why | 'gone'>();
+  private readonly askedAbout = new Set<Why | 'gone' | 'split'>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
   /** An answer to a question that went back for its figures. */
@@ -593,7 +596,7 @@ export class DeckTurn {
     ];
   }
   /** Whether the model hasn't been asked about something yet. */
-  private firstTime(about: Why | 'gone'): boolean {
+  private firstTime(about: Why | 'gone' | 'split'): boolean {
     const { size } = this.askedAbout;
     return this.askedAbout.add(about).size > size;
   }
@@ -1011,6 +1014,21 @@ export class DeckTurn {
         once: true,
         why: 'number',
         text: `The deck would have ${length} slides, and ${count.least ? '' : 'at most '}${count.most} are asked for, the cover included.`,
+      });
+    const [alone] = changes;
+    if (
+      !question &&
+      changes.length === 1 &&
+      alone.kind === 'rebuild' &&
+      alone.slideIds.length === 1 &&
+      alone.made.slides.length > 1 &&
+      !SPLIT.test(this.meant) &&
+      this.firstTime('split')
+    )
+      problems.push({
+        once: true,
+        why: 'number',
+        text: `Slide ${number(alone.slideIds[0])} would become ${alone.made.slides.length} slides, and nobody asked for that. Give one slide in "as", unless it can’t hold what the old one says.`,
       });
     const fills = !question && changes.some(({ kind }) => kind === 'background');
     if (fills && !LOOK.test(this.meant) && this.firstTime('background'))

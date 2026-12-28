@@ -1957,6 +1957,31 @@ describe('a background that nobody asked about', () => {
   });
 });
 
+describe('one slide that would become two', () => {
+  const slide = (title: string) => ({ title, layout: 'statement', subtitle: 'Up 12%' });
+  const made = (...titles: string[]) => ({
+    say: 'Slide 1 has cards now.',
+    changes: [{ op: 'rebuild', slides: [1], as: titles.map(slide) }],
+  });
+
+  it('is asked about once, unless it is to be split or too full', async () => {
+    const { asked, said, deck } = await run('Show the first one as cards', [
+      made('Revenue', 'Next steps'),
+      made('Revenue'),
+    ]);
+    expect(asked).toHaveLength(2);
+    expect(said(1)).toContain('Slide 1 would become 2 slides');
+    expect(deck.now.slides).toHaveLength(3);
+    for (const words of [
+      'Split slide 1',
+      '第 1 页太挤了',
+      'This slide is too full',
+      '第 1 页拆成两页',
+    ])
+      expect((await run(words, [made('Revenue', 'Costs')])).asked).toHaveLength(1);
+  });
+});
+
 describe('slides that are to change places', () => {
   it('do, whatever the model makes of “after”', async () => {
     const swap = { say: 'Done.', changes: [{ op: 'move', slides: [3], after: 2 }] };
