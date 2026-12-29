@@ -1177,6 +1177,30 @@ describe('a conversation', () => {
     expect(first.turn.canUndo).toBe(true);
   });
 
+  it('keeps what was there when it is stopped before something takes its place', async () => {
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    const book = bookWith(shops());
+    const first = await run('Sum up', [{ say: 'Done.', changes: [summary] }], { book });
+    const stop = new AbortController();
+    const turn = new BookTurn({
+      ...{ words: 'Only with visits', automatic: true, access: book },
+      ...{ turns: [first.turn.past()], earlier: [first.turn] },
+      context: { materials: [], includeImages: false },
+      request: () =>
+        Promise.resolve(
+          JSON.stringify({ say: 'Done.', changes: [{ ...summary, where: 'Visits > 0' }] }),
+        ),
+      onChange: () => undefined,
+    });
+    book.refuse = (step) => {
+      if (step.do === 'removeSheet') stop.abort();
+      return undefined;
+    };
+    await expect(turn.run(stop.signal)).rejects.toThrow();
+    expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+    expect([first.turn.canUndo, turn.state.rounds]).toEqual([true, []]);
+  });
+
   it('takes something back and makes something else in one answer', async () => {
     const before = async () => {
       const book = bookWith(shops());

@@ -1560,8 +1560,8 @@ export class BookTurn {
     let earlier = 0;
     if (back) {
       const { shifts: moved = [] } = (await this.without(back, read)) ?? {};
+      // Stopped after this, nothing takes its place, and it comes again below.
       await this.takeBackEarlier(back.requests, { isAlone: false, bare: back.bare });
-      check(signal);
       read = this.read!;
       since = { shifts: [...since.shifts, ...moved], edited: since.edited };
       earlier = since.shifts.length;
