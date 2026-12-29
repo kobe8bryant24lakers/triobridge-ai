@@ -60,6 +60,8 @@ Cells are named as in Excel: `Sales!B2:B40`.
 | `replace` | Words within cells |
 | `compute` | Numbers in place: times, plus, rounded. Formulas stay |
 | `sort`, `dedupe` | Rows of a block. The total row stays at the end |
+| `total` | A row below a table: sums of the columns that add up, rates worked out from those sums, or averages and the like. The total row of a native table |
+| `copy` | Rows that meet a condition, or the largest ones, on a new sheet, with their formulas |
 | `delete`, `insert` | Rows (by number or by a condition), columns; `delete` a sheet as well |
 | `format` | Number format, font, size, color, bold, fill, alignment, wrapping, borders, column width, or the looks of another range |
 | `highlight` | A rule that colors cells: below zero, above, containing, duplicate, empty, largest, a formula |
@@ -124,3 +126,9 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A workbook that was saved under another name** is still the same one for Undo.
 - **On a Mac, rules other than plain comparisons are formulas** (`=COUNTIF(…)>1` for duplicates): Excel's scripting has no way to make its own kinds.
 - **A dropdown takes no other data validation away.** What it would replace couldn't be had back.
+- **Totals below a table and copies of rows** are operations of their own. Without them a small model wrote sums into the wrong columns, or a new sheet with nothing but the header.
+- **Columns go by their names.** Models count letters badly: a margin came out of cost and staff instead of revenue and cost. A formula says `=([Revenue]-[Cost])/[Revenue]`, and a range `Sales!Revenue`. Both become cells here.
+- **What a model forgets in a formula is put right:** the `$` of a range that every row looks into, the format of a date that a formula gives.
+- **What is like that already is no error.** An operation that would change nothing is left out, and when nothing else is left the answer says that nothing had to change.
+- **Some things are asked about once:** a formula that gives nothing in any row, a rule that colors nothing though the column beside has such values, and an answer to a question that only tells what it is going to do.
+- **Rows put in right before the total** go to the end of the table, so that its sums take them in. Totals below a native table belong to it.
