@@ -32,6 +32,7 @@ import { ASKS, DONE, YES } from '../shared/words';
 import { applyChanges, followed, takeBack, type Applied, type Back } from './apply';
 import {
   fieldsOf,
+  operationsIn,
   resolveChanges,
   type BookAbilities,
   type BookChange,
@@ -468,6 +469,8 @@ export class BookTurn {
   private readonly carried = new Set<string>();
   /** The operations of the proposal, or those that are being carried out. */
   private operations: unknown[] = [];
+  /** How many changes they came to. */
+  private count = 0;
   /** What the person left out of a proposal. */
   private readonly leftOut: string[] = [];
   /** What is proposed and not applied, as later requests know it. */
@@ -1137,6 +1140,7 @@ export class BookTurn {
     });
     if (!changes.length) return false;
     this.operations = take.operations;
+    this.count = changes.length;
     if (this.options.automatic && !asks) {
       try {
         await this.carryOut(changes, signal);
@@ -1170,6 +1174,7 @@ export class BookTurn {
   /** Changes wait for the person, and why they do. */
   private propose({ operations }: Attempt, changes: BookChange[], asks?: Asks) {
     this.operations = operations;
+    this.count = changes.length;
     // “Yes, but in blue” is made of the same operations.
     const all = JSON.stringify(operations);
     this.offered = all.length > MOST_OFFERED ? changes.map(noted).join('; ') : all;
@@ -1511,10 +1516,6 @@ export class BookTurn {
     return done.length || next || problems.length ? { done, next, problems } : undefined;
   }
 
-  /** Whether the operations take something back first. */
-  private get takesBack(): boolean {
-    return this.operations.some((one) => fieldsOf(one).op === 'undo');
-  }
   /** What this Excel can do, and whether there is something to take back. */
   private get abilities(): BookAbilities {
     return { undo: this.takeable.length > 0 };
@@ -1594,13 +1595,13 @@ export class BookTurn {
     this.set({ phase: 'changing', progress: { done: 0, all: changes.length } });
     const { access } = this.options;
     const { info } = this.read!;
-    const wanted = new Set(changes.map(({ op }) => op));
+    const wanted = operationsIn(changes);
     const only = (some: Set<number>) =>
       this.operations.map((one, i) => (some.has(i) ? one : undefined));
     let { shifts } = since;
     const same = !back && !shifts.length && !since.edited.length;
-    const asked = this.operations.filter((one) => one !== undefined && fieldsOf(one).op !== 'undo');
-    const all = wanted.size === asked.length && Boolean(back) === this.takesBack;
+    // Nothing of it was left out.
+    const all = chosen.length === this.count;
     /** Operations worked out once more. What some of them need may be left out, or gone by now. */
     const again = (some: Set<number>, moved: { shifts: Shift[]; keep?: Area[] }) => {
       const { changes: now, refused } = this.resolve(only(some), read, moved);
@@ -1635,7 +1636,7 @@ export class BookTurn {
       shifts = [...shifts, ...applied.shifts];
       stopped = Boolean(applied.stopped);
       // It is known and can be taken back, whatever comes next.
-      const ids = new Set(made.map(({ op }) => op));
+      const ids = operationsIn(made);
       this.operations.forEach((one, i) => {
         if (ids.has(i)) this.carried.add(JSON.stringify(one));
       });
@@ -1650,7 +1651,7 @@ export class BookTurn {
       if (!applied.left.length) break;
       // Those after it, where their cells are now.
       read = await this.look();
-      next = again(new Set(applied.left.map(({ op }) => op)), { shifts });
+      next = again(operationsIn(applied.left), { shifts });
     }
     if (missed.length)
       this.note(

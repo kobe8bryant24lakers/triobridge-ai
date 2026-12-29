@@ -287,6 +287,47 @@ describe('changes to the workbook', () => {
     ]);
   });
 
+  it('are made with all the operations that went into them', async () => {
+    // Values for a row that the same answer puts in, and the place for a new column.
+    const row = [
+      { op: 'insert', rows: '3:3' },
+      { op: 'set', range: 'Shops!A3:B3', values: [['Ost', 600]] },
+    ];
+    const made = await run('Add Ost with 600', [{ say: 'Done.', changes: row }]);
+    expect(shown(made.book, 'A2:B5')).toEqual([
+      ...[
+        ['Mitte', 1200],
+        ['Ost', 600],
+      ],
+      ...[
+        ['Nord', 800],
+        ['West', 500],
+      ],
+    ]);
+    const column = [
+      { op: 'insert', columns: 'B:B' },
+      { op: 'column', table: 'Shops', name: 'City', value: 'Berlin' },
+      { op: 'format', range: 'A1', bold: true },
+    ];
+    // Also when some other change is left out, or the workbook has changed since.
+    const asks = await run('Add the city, Berlin', [{ say: 'Done.', changes: column }], {
+      automatic: false,
+    });
+    asks.turn.leave(['c3']);
+    asks.book.type('Shops!D2', 310);
+    await asks.turn.apply(asks.turn.chosen, signal());
+    expect(shown(asks.book, 'A1:E2')).toEqual([
+      ['Shop', 'City', 'Revenue', 'Cost', 'Visits'],
+      ['Mitte', 'Berlin', 1200, 900, 310],
+    ]);
+    const both = await run('Add Ost with 600', [{ say: 'Done.', changes: row }], {
+      automatic: false,
+    });
+    both.book.type('Shops!D2', 310);
+    await both.turn.apply(both.turn.chosen, signal());
+    expect(shown(both.book, 'A3:B3')).toEqual([['Ost', 600]]);
+  });
+
   it('go back when they would give errors, and keep what was right', async () => {
     const { state, said, book } = await run('Add revenue per visit and a chart', [
       {

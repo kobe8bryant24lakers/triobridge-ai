@@ -38,8 +38,9 @@ export interface CellChange {
 }
 export type BookChange = {
   id: string;
-  /** Which operation of the answer it is, counted from 0. */
+  /** Which operation of the answer it is, counted from 0, and others that went into it. */
   op: number;
+  also?: number[];
   /** What is done, a step at a time, each with the places that cells have by then. */
   steps: Step[];
   /** The cells it is about, as they are called once all changes are made. */
@@ -388,10 +389,14 @@ const RANK: Record<string, number> = {
 };
 interface Asked {
   op: Fields;
-  /** Its place in the answer. */
+  /** Its place in the answer, and those of others that go with it. */
   i: number;
+  also?: number[];
   rank: number;
 }
+/** All the operations that changes came from. */
+export const operationsIn = (changes: BookChange[]): Set<number> =>
+  new Set(changes.flatMap(({ op, also = [] }) => [op, ...also]));
 /** Rows such as Sales!3:5, or columns such as C:C. */
 const ROWS = /^(?:.*!)?\$?\d+:\$?\d+$/;
 const COLUMNS = /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i;
@@ -487,7 +492,7 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
   }
   // An empty column that is put in for one that comes anyway: that makes its own room there.
   const taken = new Set<Asked>();
-  const rooms = asked.filter(({ op }) => {
+  const rooms = asked.filter(({ op, i }) => {
     if (op.op !== 'insert' || op.columns === undefined || op.values !== undefined) return false;
     const room = linesOf(op, info.active);
     if (!room || room.left !== room.right) return false;
@@ -511,6 +516,7 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
       ({ area }) => room.left >= area.left && room.left <= area.right,
     );
     if (!isPlaced && isWithin) own.op = { ...own.op, before: columnName(room.left) };
+    own.also = [...(own.also ?? []), i];
     return true;
   });
   // A sheet that is made twice is one: a summary says more than the same written out.
@@ -540,8 +546,10 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
       const lines = linesOf(op, info.active);
       return lines && contains({ ...lines, sheet: area.sheet }, area) && lines.sheet === area.sheet;
     });
-    if (rows) rows.op = { ...rows.op, sets: [...((rows.op.sets as Fields[]) ?? []), one.op] };
-    return !rows;
+    if (!rows) return true;
+    rows.op = { ...rows.op, sets: [...((rows.op.sets as Fields[]) ?? []), one.op] };
+    rows.also = [...(rows.also ?? []), one.i];
+    return false;
   });
   // What is about a sheet that is made here comes after it, and one that others refer to first.
   const news = own.filter(({ rank }) => rank === 5);
@@ -660,7 +668,7 @@ export function resolveChanges(
   const beyond: BookChange[] = [];
   const refused: { i: number; why: string }[] = [];
   const idle: string[] = [];
-  for (const { op, i } of arranged(given, read)) {
+  for (const { op, i, also } of arranged(given, read)) {
     const name = String(op.op ?? '');
     const number = (part: number) => `c${i + 1}${part ? String.fromCharCode(97 + part) : ''}`;
     try {
@@ -679,7 +687,7 @@ export function resolveChanges(
         undo: can.undo,
       };
       [run(desk, op)].flat().forEach((made, part) => {
-        const change = { ...made, id: number(part), op: i } as BookChange;
+        const change = { ...made, id: number(part), op: i, ...(also && { also }) } as BookChange;
         const allowed = only?.flatMap((area) => areaNow(area, draft.shifts) ?? []);
         if (allowed && !touched(change).every((area) => allowed.some((one) => contains(one, area))))
           return void beyond.push(change);
