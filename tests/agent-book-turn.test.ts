@@ -130,13 +130,22 @@ describe('a question about the workbook', () => {
     expect(said(1)).toContain('This is a question');
     expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200 (Shops!B2).' });
     expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['question'] }, {}]);
+    // A summary that it would make is what it has to see to answer.
     const made = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Totals' };
-    const { said: told, book } = await run('Compare the shops', [
+    const compared = await run('Compare the shops', [
       { say: 'I’ve created a sheet that compares them.', changes: [made] },
       { say: 'Mitte sells most with 1,200, West least with 500.', changes: [] },
     ]);
-    expect(told(1)).toContain('This is a question');
-    expect(book.log).toEqual([]);
+    expect(compared.asked[1]).toHaveLength(2);
+    expect(compared.said(1)).toContain('Shop | sum Revenue\nMitte | 1200\nNord | 800\nWest | 500');
+    expect(compared.state.steps.map(({ kind }) => kind)).toEqual([
+      ...['read', 'thought', 'looked', 'thought'],
+    ]);
+    expect(compared.book.log).toEqual([]);
+    // Where it insists, the sheet waits for a click, and nothing says that it is there.
+    const insists = { say: 'I’ve created a sheet that compares them.', changes: [made] };
+    const { state: waits } = await run('Compare the shops', [insists, insists]);
+    expect(waits).toMatchObject({ phase: 'waiting', say: '', asks: { kind: 'question' } });
   });
 
   it('goes back when it says that something was made', async () => {

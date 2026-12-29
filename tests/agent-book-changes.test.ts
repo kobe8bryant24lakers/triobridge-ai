@@ -488,7 +488,7 @@ describe('what a model writes loosely', () => {
       { op: 'format', sheet, range: 'A1:C1', bold: true },
       { op: 'column', sheet, name: 'Half', formula: '=[Units]/2' },
       { op: 'delete', sheet, columns: ['Notes'] },
-      { op: 'delete', sheet, column: 'Extra' },
+      { op: 'delete', from: sheet, column: 'Extra' },
       { op: 'delete', sheet, row: 4 },
     ]);
     expect(shown(book, 'Now!A1:B1')).toEqual([['a', 'Units']]);

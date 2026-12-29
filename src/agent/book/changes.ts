@@ -412,7 +412,15 @@ function onSheet(op: Fields, { info }: BookRead): Fields {
  * An operation under the names that it has here: a table with rows of its own is a new sheet, and
  * rows to be put in have their place and their values.
  */
-function plainly(op: Fields): Fields {
+function plainly(given: Fields): Fields {
+  const { from, in: within, on, ...others } = given;
+  // “from”, “in” or “on” for the table, where that isn’t what they are for.
+  const table = from ?? within ?? on;
+  const isNamed = ['table', 'range', 'cell', 'data', 'sheet'].some(
+    (one) => given[one] !== undefined,
+  );
+  const hasOwn = ['summarize', 'copy', 'chart', 'rename', 'view'].includes(String(given.op));
+  const op = typeof table === 'string' && !isNamed && !hasOwn ? { ...others, table } : given;
   if (op.op === 'table' && (op.rows !== undefined || op.headers !== undefined))
     return { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet };
   if (op.op === 'delete') {

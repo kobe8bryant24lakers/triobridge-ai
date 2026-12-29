@@ -580,6 +580,17 @@ export class BookTurn {
         operations.length > 0
           ? WILL.test(answer.say) || DONE.test(answer.say)
           : DONE.test(answer.say) && IN_BOOK.test(answer.say);
+      // What it would put together on a sheet is what it has to see to answer.
+      const figures = operations
+        .map(fieldsOf)
+        .flatMap(({ op, to: _to, name: _name, ...one }) =>
+          op === 'summarize' || op === 'copy' ? [one] : [],
+        );
+      if (answers && figures.length && this.looks < MOST_LOOKS && this.firstTime('question')) {
+        await this.lookFor(figures);
+        check(signal);
+        continue;
+      }
       if (answers && announces && this.firstTime('question')) {
         const text =
           'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
@@ -597,7 +608,10 @@ export class BookTurn {
         }
         // The second answer is no better with such figures, or when it says it did something.
         if (this.doubted && (take.unknown.length || DONE.test(answer.say))) take = this.doubted;
-        this.speak(take.answer.say);
+        const { say } = take.answer;
+        // Nothing of what waits for a click is there yet.
+        const waits = take.resolved.changes.length > 0 && !take.problems.length;
+        this.speak(waits && DONE.test(say) && IN_BOOK.test(say) ? '' : say);
         const { unknown } = take;
         if (unknown.length) this.note(() => pleaseCheck(unknown));
         const { changes: proposed } = take.resolved;
