@@ -240,6 +240,12 @@ const BY_NAME: [words: RegExp, kinds: BookChange['kind'][]][] = [
   [/图表?|\b(?:charts?|graphs?|plots?)\b/i, ['chart', 'rechart']],
   [/筛选|过滤|\bfilter\w*\b/i, ['view']],
 ];
+/** To leave something as it is doesn’t turn it down. */
+const LEAVES =
+  /(?:不要|别|不用|不必|无需)(?:再)?(?:改|动|变|调)|\b(?:don['’]?t|do not|without) (?:chang|touch|alter|modif|edit)/i;
+/** Words for what is in a workbook, where an answer says that it was made. */
+const IN_BOOK =
+  /工作表|新表|表里|表格|单元格|列|图表|\b(?:sheet|tab|table|column|chart|cells?|rows?)\b/i;
 /** Words that mean rows that come twice, and rows with nothing in them. */
 const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
 const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
@@ -253,7 +259,7 @@ const COLUMN =
   /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
 const ROW = /行|\b(?:rows?|lines?)\b/i;
 /** Words that only add something, and words that change what is there. */
-const ADDS = /(?:加|添|补|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
+const ADDS = /(?:加|添|补(?!全|齐)|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
 const ALTERS =
   /改|换|替|更新|修|填|译|转|统一|整理|清|覆盖|重|调整|乘|除|减|四舍五入|\b(?:update|change|replace|fill|translate|convert|fix|correct|clean|standardi[sz]e|overwrite|rewrite|edit|round|turn|adjust|swap|rename|make|set|put)\b/i;
 /** What has numbers of its own, before anybody knows the real ones. */
@@ -292,6 +298,9 @@ const madeBy = (one: BookChange): string | undefined =>
   one.kind === 'sheet' ? one.name : one.kind === 'summary' ? one.onNew : undefined;
 const sheetOf = (one: BookChange): string | undefined =>
   madeBy(one) ?? ('sheet' in one ? one.sheet : one.at?.sheet);
+/** An operation that gives a chart that is there another kind or title. */
+const changesChart = ({ op, name, data, values }: Fields) =>
+  op === 'chart' && name !== undefined && data === undefined && values === undefined;
 /** Operations that make a sheet. */
 const isMaker = ({ op }: Fields) => ['summarize', 'copy', 'sheet'].includes(String(op));
 /**
@@ -304,7 +313,7 @@ function onceMore(one: Fields, sheets: string[]): Fields | undefined {
     const named = String(one.data ?? '');
     const data = parseArea(named, '')?.sheet ?? named;
     // All of the new table, however long it is.
-    return one.data === undefined ? one : { ...one, data: data || sheets[0] };
+    return changesChart(one) ? one : { ...one, data: data || sheets[0] };
   }
   const ranges = [one.range].flat().map((range) => parseArea(String(range ?? ''), ''));
   // A column by its name, or the names of all.
@@ -401,8 +410,8 @@ export class BookTurn {
   private readonly askedAbout = new Set<Why>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
-  /** Earlier requests whose changes this one took back, the latest first. */
-  private readonly tookBack: BookTurn[] = [];
+  /** Earlier requests whose changes this one took back, the latest first, and in which way. */
+  private tookBack: { turn: BookTurn; bare: boolean }[] = [];
   /** The workbook right before the first change. */
   private base?: BookRead;
   /** Charts that go with what an answer takes back, and that it doesn’t make again. */
@@ -517,9 +526,12 @@ export class BookTurn {
     this.step({ kind: 'read', ...book });
     // Nothing but Undo in words: that is what the button does, too.
     const back = undoAsked(words);
-    const { length } = this.takeable;
-    if (back && length && !this.state.rounds.length) {
-      await this.takeBackEarlier(Math.min(back, length));
+    // Each may have taken the place of others, which come again and can go as well.
+    const count = (turns: BookTurn[]): number =>
+      turns.reduce((sum, one) => sum + 1 + count(one.tookBack.map(({ turn }) => turn)), 0);
+    const { takeable } = this;
+    if (back && takeable.length && !this.state.rounds.length) {
+      await this.takeBackEarlier(Math.min(back, count(takeable)));
       return this.set({ phase: 'done' });
     }
     await this.goOn(signal);
@@ -564,8 +576,10 @@ export class BookTurn {
         answer.more = undefined;
       }
       const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
-      const claimed = DONE.test(answer.say);
-      const announces = claimed || (operations.length > 0 && WILL.test(answer.say));
+      const announces =
+        operations.length > 0
+          ? WILL.test(answer.say) || DONE.test(answer.say)
+          : DONE.test(answer.say) && IN_BOOK.test(answer.say);
       if (answers && announces && this.firstTime('question')) {
         const text =
           'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
@@ -662,7 +676,7 @@ export class BookTurn {
   ): Promise<{ operations: unknown[]; resolved: Resolved }> {
     this.lostCharts = [];
     const { broken } = answer;
-    if (!broken.length)
+    if (!broken.length && !turnsDown)
       for (const { operations, requests } of this.anew(given)) {
         const resolved = await this.afterUndo(operations, { requests, bare: true });
         if (resolved) return { operations, resolved };
@@ -710,14 +724,16 @@ export class BookTurn {
       if (changes.some(madeBy)) break;
       if (requests === this.takeable.length) return [];
     }
+    // A chart that is only changed is the one that was there.
+    const given = asked.filter((one) => !changesChart(one));
     const others = before.filter(
-      (one) => !isMaker(one) && one.op !== 'undo' && !asked.some(({ op }) => op === one.op),
+      (one) => !isMaker(one) && one.op !== 'undo' && !given.some(({ op }) => op === one.op),
     );
     const again: Fields[] = [];
-    for (const one of others) {
+    for (const one of [...others, ...asked.filter(changesChart)]) {
       const next = onceMore(one, made);
       if (!next) return [];
-      if (next.op !== 'chart' || next.data !== undefined) {
+      if (!changesChart(next)) {
         again.push(next);
         continue;
       }
@@ -734,7 +750,7 @@ export class BookTurn {
       };
     }
     if (!requests) return [];
-    const all = [{ op: 'undo' }, ...asked];
+    const all = [{ op: 'undo' }, ...given];
     return [
       ...(again.length ? [{ operations: [...all, ...again], requests }] : []),
       { operations: all, requests },
@@ -777,10 +793,16 @@ export class BookTurn {
       run: (steps: BookStep[]) => Promise.resolve({ replies: draft.make(steps) }),
     };
     try {
-      for (const turn of this.takeable.slice(0, requests)) {
-        await takeBack(access, now.info.id, turn.takingBack(draft.read).undo);
-        if (!bare)
-          for (const one of [...turn.tookBack].reverse())
+      const all = this.takeable.map((turn) => ({ turn, isThere: true }));
+      for (let left = requests; left > 0 && all.length; left--) {
+        const { turn, isThere } = all.shift()!;
+        if (isThere) await takeBack(access, now.info.id, turn.takingBack(draft.read).undo);
+        if (bare) continue;
+        const before = turn.tookBack.map((one) => ({ turn: one.turn, isThere: false }));
+        // With more of them to go, what this one took back is the next, and isn’t there.
+        if (left > 1) all.unshift(...before);
+        else
+          for (const { turn: one } of before.reverse())
             if (one.fits(draft.read))
               for (const round of one.state.rounds)
                 one.onceMore(round, draft.read).forEach(({ steps }) => draft.make(steps));
@@ -1179,8 +1201,11 @@ export class BookTurn {
     const { words } = this.options;
     const [last] = this.takeable;
     const kinds = last?.state.rounds.flatMap(({ changes }) => changes.map(({ kind }) => kind));
-    return BY_NAME.some(
-      ([named, some]) => named.test(words) && kinds?.every((kind) => some.includes(kind)),
+    return (
+      !LEAVES.test(words) &&
+      BY_NAME.some(
+        ([named, some]) => named.test(words) && kinds?.every((kind) => some.includes(kind)),
+      )
     );
   }
   /** Values that would take the place of formulas, though nobody asked for that. */
@@ -1370,10 +1395,14 @@ export class BookTurn {
   }
   private async takeBackEarlier(requests: number, { isAlone = true, bare = false } = {}) {
     this.set({ phase: 'changing', progress: undefined });
-    const turns = this.takeable.slice(0, requests);
-    for (const turn of turns) {
+    const turns: BookTurn[] = [];
+    while (turns.length < requests) {
+      const [turn] = this.takeable;
+      if (!turn) break;
+      // What it had taken the place of comes again, and may be the next one to go.
       await turn.undo(bare);
-      this.tookBack.push(turn);
+      turns.push(turn);
+      this.tookBack.push({ turn, bare });
     }
     // What comes after it is held against the workbook as it is now.
     this.read = this.first = await this.look();
@@ -1493,6 +1522,12 @@ export class BookTurn {
               notMade(changeText(change), why, halfway),
         ),
       );
+    if (back && !made.length) {
+      // Nothing came in its place: what was there comes again.
+      this.set({ rounds });
+      await this.putBack();
+      this.tookBack = [];
+    }
     this.read = await this.look();
     this.behind = false;
     // What was looked up may be different by now.
@@ -1585,8 +1620,16 @@ export class BookTurn {
   private onceMore({ from }: Round, read: BookRead): BookChange[] {
     return from ? this.resolve(from.operations, read, { shifts: from.shifts }).changes : [];
   }
+  /** Makes again what this request took back, the earliest first. It says whether all of it came. */
+  private async putBack(): Promise<boolean> {
+    let whole = true;
+    for (const { turn } of [...this.tookBack].reverse()) whole = (await turn.makeAgain()) && whole;
+    return whole;
+  }
   /** Makes the changes again that a later request took back. */
   private async makeAgain(): Promise<boolean> {
+    // They took the place of something themselves, which may be there again.
+    for (const { turn, bare } of this.tookBack) if (turn.canUndo) await turn.undo(bare);
     let read = await this.look();
     if (!this.fits(read)) return false;
     const rounds: Round[] = [];
@@ -1595,6 +1638,7 @@ export class BookTurn {
       const own = this.onceMore(round, read);
       if (!own.length) {
         rounds.push(round);
+        whole &&= round.changes.every(isUndo);
         continue;
       }
       const { done, undo } = await applyChanges(this.options.access, own, read);
@@ -1620,9 +1664,7 @@ export class BookTurn {
     const { left, stays } = await takeBack(access, id, back.undo);
     back.left += left;
     back.stays.push(...stays);
-    let lost = false;
-    if (!bare)
-      for (const turn of [...this.tookBack].reverse()) lost = !(await turn.makeAgain()) || lost;
+    const lost = !bare && !(await this.putBack());
     // What was still proposed was about the workbook with those changes.
     this.settled({
       phase: 'done',

@@ -634,6 +634,8 @@ describe('changes that wait for a click in Auto-edit, too', () => {
     for (const [request, change] of [
       ['Rename Mitte and add a chart later', { op: 'set', range: 'A2', value: 'Center' }],
       ['Add a note', { op: 'set', range: 'F1', value: 'Checked' }],
+      // What was there is still in it.
+      ['在每个店名后面加上“店”', { op: 'set', range: 'A2:A3', values: [['Mitte店'], ['Nord店']] }],
     ] as [string, object][]) {
       const other = await run(request, [{ say: 'Done.', changes: [change] }, answer]);
       expect(other.state.phase).toBe('done');
@@ -808,6 +810,10 @@ describe('a conversation', () => {
     await waits.turn.apply(waits.turn.chosen, signal());
     expect(stateOf(asks.book)[0].rules).toEqual([]);
     expect(waits.turn.state.say).toBe('West, with 500 (Shops!B4).');
+    // To leave the format alone is no wish to have the old one back.
+    const alone = await start(colored);
+    const words2 = 'Don’t change the colors, just tell me which shop sells least';
+    expect((await run(words2, [answer], alone)).state.rounds).toEqual([]);
     // Something else that the last request made isn’t what they turn down.
     const more = await start(colored, margin);
     const kept = await run(words, [answer], more);
@@ -1011,6 +1017,14 @@ describe('a conversation', () => {
     expect(sums()).toEqual([4, ['column']]);
     await before[1].undo();
     expect(sums()).toEqual([4, []]);
+    // Another kind of chart in the same answer is one for the new sheet.
+    await say('Add a chart', { op: 'chart', data: 'Sums', values: ['Revenue'], title: 'Sales' });
+    const bars = { op: 'chart', name: 'Sales', type: 'bar' };
+    await say('Only with visits, and as bars', visited, bars);
+    expect(sums()).toEqual([3, ['bar']]);
+    await before[5].undo();
+    await before[4].undo();
+    expect(sums()).toEqual([4, []]);
     // A column of its own would be lost: the model has to say what becomes of it.
     await say('The share', { op: 'column', table: 'Sums', name: 'Share', formula: '=B2/B$5' });
     const { asked } = await run(
@@ -1023,6 +1037,61 @@ describe('a conversation', () => {
     );
     expect(asked).toHaveLength(2);
     expect(sums()).toEqual([4, []]);
+  });
+
+  it('goes back as many requests as it is told, whatever they had taken the place of', async () => {
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    const visited = { ...summary, where: 'Visits > 0' };
+    const start = async () => {
+      const book = bookWith(shops());
+      const first = await run('Sum up', [{ say: 'Done.', changes: [summary] }], { book });
+      const second = await run('Only with visits', [{ say: 'Done.', changes: [visited] }], {
+        ...{ book, before: [first.turn] },
+      });
+      return { book, before: [first.turn, second.turn] };
+    };
+    const names = (book: MemoryWorkbook) => book.info().sheets.map(({ name }) => name);
+    const own = await start();
+    const both = await run('Undo the last two changes', [], own);
+    expect(both.state.say).toBe('The workbook is as it was before that.');
+    expect(names(own.book)).toEqual(['Shops', 'Notes']);
+    // Taken back itself, all of it is there again.
+    const more = await start();
+    const { turn } = await run(
+      'Take back both, and make the header bold',
+      [
+        {
+          say: 'Bold.',
+          changes: [
+            { op: 'undo', requests: 2 },
+            { op: 'format', range: 'Shops!A1:D1', bold: true },
+          ],
+        },
+      ],
+      more,
+    );
+    expect(names(more.book)).toEqual(['Shops', 'Notes']);
+    await turn.undo();
+    expect(shown(more.book, 'Sums!A2:A5').flat()).toEqual(['Mitte', 'West', 'Total', null]);
+    await more.before[1].undo();
+    expect(shown(more.book, 'Sums!A2:A5').flat()).toEqual(['Mitte', 'Nord', 'West', 'Total']);
+  });
+
+  it('keeps what was there when nothing can take its place', async () => {
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    const book = bookWith(shops());
+    const first = await run('Sum up', [{ say: 'Done.', changes: [summary] }], { book });
+    let adds = 0;
+    book.refuse = (step) =>
+      step.do === 'addSheet' && ++adds === 1 ? 'Excel 没有接受这个操作。' : undefined;
+    await expect(
+      run('Only with visits', [{ say: 'Done.', changes: [{ ...summary, where: 'Visits > 0' }] }], {
+        ...{ book, before: [first.turn] },
+      }),
+    ).rejects.toThrow('Excel');
+    expect(adds).toBe(2);
+    expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+    expect(first.turn.canUndo).toBe(true);
   });
 
   it('takes something back and makes something else in one answer', async () => {

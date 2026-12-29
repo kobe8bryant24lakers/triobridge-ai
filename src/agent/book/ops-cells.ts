@@ -340,7 +340,8 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
       const plain = entry !== null && !(typeof entry === 'string' && entry.startsWith('='));
       const there = grid.value(at, column);
       if (grid.formula(at, column)) lost += plain ? 1 : 0;
-      else if (entry !== null && there !== null && entry !== there) over++;
+      // What was there may be a part of it: 12 becomes 12 kg.
+      else if (entry !== null && there !== null && !String(entry).includes(String(there))) over++;
     }),
   );
   return {
