@@ -4,17 +4,19 @@ import type { BlockInfo } from '../../workbook/profile';
 import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
 import {
   addressOf,
+  cellAt,
   columnsOf,
   overlaps,
   referencesIn,
   rowsOf,
   type Area,
 } from '../../workbook/refs';
-import type { Filtered, Look, Rule, Step } from '../../workbook/types';
+import type { Cell, Filtered, Look, Rule, Step } from '../../workbook/types';
 import {
   areaIn,
   blockIn,
   fieldsOf,
+  needless,
   refuse,
   stepOn,
   writable,
@@ -28,21 +30,43 @@ import { sheetNamed } from './read';
 
 const COLORS: Record<string, string> = {
   ...{ red: '#C00000', orange: '#ED7D31', yellow: '#FFC000', green: '#00803C', blue: '#2447A8' },
-  ...{ purple: '#7030A0', black: '#000000', white: '#FFFFFF', grey: '#7F7F7F', gray: '#7F7F7F' },
+  ...{ purple: '#7030A0', black: '#000000', white: '#FFFFFF', grey: '#7F7F7F', pink: '#D63384' },
+  ...{ teal: '#008080', brown: '#833C0B', gold: '#BF9000', navy: '#1F2A44', cyan: '#00A3C4' },
+  // Light ones for cells with dark letters, and dark ones the other way round.
+  ...{ 'light red': '#FBE3E3', 'light orange': '#FCE4D6', 'light yellow': '#FFF2CC' },
+  ...{ 'light green': '#E2EFDA', 'light blue': '#E9EEF8', 'light purple': '#EFE6F7' },
+  ...{ 'light grey': '#F2F2F2', 'light pink': '#FBE4F0', 'light teal': '#DDF1F1' },
+  ...{ 'dark red': '#8B0000', 'dark green': '#00572A', 'dark blue': '#1F2A44' },
+  ...{ 'dark grey': '#404040', 'dark orange': '#C55A11', 'dark purple': '#4B1F6F' },
 };
+/** What Chinese calls them, with a 浅 or 深 before it or a 色 after it. */
+const HUES: Record<string, string> = {
+  ...{ 红: 'red', 橙: 'orange', 黄: 'yellow', 绿: 'green', 蓝: 'blue', 紫: 'purple', 黑: 'black' },
+  ...{ 白: 'white', 灰: 'grey', 粉: 'pink', 粉红: 'pink', 棕: 'brown', 青: 'teal', 金: 'gold' },
+};
+function colorNamed(text: string): string | undefined {
+  const [, light, dark, hue] = /^(?:([浅淡])|([深暗]))?(.{1,2}?)色?$/.exec(text) ?? [];
+  if (hue && HUES[hue]) return COLORS[`${light ? 'light ' : dark ? 'dark ' : ''}${HUES[hue]}`];
+  const parts = text
+    .toLowerCase()
+    .replace(/[\s_-]+/g, '')
+    .replace('gray', 'grey');
+  const [, tone, own] = /^(light|pale|soft|dark|deep)?(.+)$/.exec(parts) ?? [];
+  return COLORS[`${!tone ? '' : /^[dD]/.test(tone) ? 'dark ' : 'light '}${own}`];
+}
 function colorIn(given: unknown, name: string): string | undefined {
   if (given === undefined || given === null) return undefined;
   const text = String(given).trim();
+  const parts = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(text)?.slice(1);
+  if (parts?.every((one) => Number(one) < 256))
+    return `#${parts.map((one) => Number(one).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
   if (/^#?[0-9a-f]{6}$/i.test(text)) return `#${text.replace('#', '').toUpperCase()}`;
   if (/^#[0-9a-f]{3}$/i.test(text))
     return `#${[...text.slice(1)]
       .map((one) => one + one)
       .join('')
       .toUpperCase()}`;
-  return (
-    COLORS[text.toLowerCase()] ??
-    refuse(`${name} has to be a color like #2447A8, and not “${text}”`)
-  );
+  return colorNamed(text) ?? refuse(`${name} has to be a color like #2447A8, and not “${text}”`);
 }
 const yes = (given: unknown): boolean | undefined =>
   typeof given === 'boolean' ? given : undefined;
@@ -269,6 +293,51 @@ function valuesIn(desk: Desk, op: Fields): Area {
     ? { ...area, top: block.body.top }
     : area;
 }
+/** Whether a value is one that a rule colors. Of others than limits and words nothing is told. */
+function isLike(when: Rule['when'], value: Cell): boolean | undefined {
+  const own = typeof value === 'number' ? value : undefined;
+  const limit = 'value' in when && typeof when.value === 'number' ? when.value : undefined;
+  switch (when.is) {
+    case 'below':
+      return limit === undefined ? undefined : own !== undefined && own < limit;
+    case 'above':
+      return limit === undefined ? undefined : own !== undefined && own > limit;
+    case 'at least':
+      return limit === undefined ? undefined : own !== undefined && own >= limit;
+    case 'at most':
+      return limit === undefined ? undefined : own !== undefined && own <= limit;
+    case 'equal':
+      return limit === undefined
+        ? String(value ?? '').toLowerCase() === String(when.value).toLowerCase()
+        : own === limit;
+    case 'between':
+      return own !== undefined && own >= when.from && own <= when.to;
+    case 'containing':
+      return String(value ?? '')
+        .toLowerCase()
+        .includes(when.text.toLowerCase());
+    default:
+      return undefined;
+  }
+}
+/** Says so when a rule colors nothing now, and would in another column: that one may be meant. */
+function nothingLike({ read }: Desk, area: Area, when: Rule['when']): string | undefined {
+  const grid = read.grids.get(area.sheet);
+  const block = read.blocks.get(area.sheet)?.find((one) => overlaps(one.body, area));
+  if (!grid || !block) return undefined;
+  const { body } = block;
+  const other: string[] = [];
+  for (let row = body.top; row <= body.bottom; row++)
+    for (let column = body.left; column <= body.right; column++) {
+      if (!isLike(when, grid.value(row, column))) continue;
+      const cell = cellAt(area.sheet, row, column);
+      if (overlaps(cell, area)) return undefined;
+      other.push(addressOf(cell, false));
+    }
+  if (!other.length) return undefined;
+  const some = other.slice(0, 5).join(', ');
+  return `no cell of ${addressOf(area)} is like that now, and ${some}${other.length > 5 ? ' and others are' : other.length > 1 ? ' are' : ' is'}`;
+}
 export function highlight(desk: Desk, op: Fields): Made {
   const own = valuesIn(desk, op);
   const when = whenIn(desk, op.when, own);
@@ -284,11 +353,13 @@ export function highlight(desk: Desk, op: Fields): Made {
   };
   const grid = desk.read.grids.get(own.sheet);
   const code = grid?.format(own.top, own.left) ?? '';
+  const none = nothingLike(desk, own, when);
   return {
     kind: 'highlight',
     area: own,
     rule,
     at: own,
+    ...(none && { none }),
     ...((code.includes('%') || isDateFormat(code)) && { code }),
     steps: [{ do: 'addRule', ...stepOn(own), rule }],
   };
@@ -319,7 +390,7 @@ export function options(desk: Desk, op: Fields): Made {
 
 export function table(desk: Desk, op: Fields): Made {
   const block = blockIn(desk, op.range ?? op.table);
-  if (block.table) refuse(`${addressOf(block.area)} is a table already, “${block.table}”`);
+  if (block.table) needless(`${addressOf(block.native!)} is a table already, “${block.table}”`);
   if (block.header === undefined)
     refuse(`${addressOf(block.area)} has no header row, which a table needs`);
   // Its own total row would become a row like the others.
@@ -403,8 +474,11 @@ export function view(desk: Desk, op: Fields): Made {
   let by: Filtered[] = [];
   let rows: number | undefined;
   const where = op.where ?? (typeof op.filter === 'object' && op.filter ? op.filter : undefined);
-  if (!where && (op.filter === false || op.filter === null)) filter = null;
-  else if (where || op.filter !== undefined) {
+  if (!where && (op.filter === false || op.filter === null)) {
+    const { filter: there } = read.info.sheets.find((sheet) => sheet.name === name)!;
+    if (!there && !frozen) needless(`there is no filter on “${name}”`);
+    filter = there ? null : undefined;
+  } else if (where || op.filter !== undefined) {
     const table = typeof op.filter === 'string' ? op.filter : (op.table ?? op.range ?? name);
     const block = blockIn(desk, table);
     filter = { ...block.body, top: block.header ?? block.body.top };

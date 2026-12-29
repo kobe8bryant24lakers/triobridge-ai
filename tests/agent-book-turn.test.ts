@@ -128,6 +128,13 @@ describe('a question about the workbook', () => {
     expect(said(1)).toContain('This is a question');
     expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200 (Shops!B2).' });
     expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['question'] }, {}]);
+    const made = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Totals' };
+    const { said: told, book } = await run('Compare the shops', [
+      { say: 'I’ve created a sheet that compares them.', changes: [made] },
+      { say: 'Mitte sells most with 1,200, West least with 500.', changes: [] },
+    ]);
+    expect(told(1)).toContain('This is a question');
+    expect(book.log).toEqual([]);
   });
 
   it('goes back when a figure is from nowhere', async () => {
@@ -293,6 +300,61 @@ describe('changes to the workbook', () => {
     );
     expect(kept.state.rounds).toHaveLength(1);
     expect(written(plan, 'E2:E3')).toEqual([['=IF(D2="","",C2-D2)'], ['=IF(D3="","",C3-D3)']]);
+  });
+
+  it('are nothing to make where it is like that already, and that is said', async () => {
+    const clean = { op: 'clean', range: 'Shops' };
+    const { state, said, notes, asked } = await run('Fix the spellings', [
+      { say: 'I fixed the spellings.', changes: [clean] },
+      { say: 'I checked all rows: each shop is spelled in one way now.', changes: [] },
+    ]);
+    expect(said(1)).toContain('nothing to tidy like that');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['needless'] }, {}]);
+    expect(state.say).toBe('I checked all rows: each shop is spelled in one way now.');
+    expect(notes()).toEqual(['It is like that already: there was nothing to change.']);
+    expect(asked).toHaveLength(2);
+    // Beside something that is to be done it is no matter.
+    const other = await run('Fix the spellings, and Mitte is called Center', [
+      { say: 'Done.', changes: [clean, { op: 'set', range: 'A2', value: 'Center' }] },
+    ]);
+    expect(other.state).toMatchObject({ phase: 'done', say: 'Done.' });
+    expect([other.asked.length, other.notes()]).toEqual([1, []]);
+  });
+
+  it('go back when a rule is about the wrong column, and say what stays empty', async () => {
+    const profit = () =>
+      bookWith({
+        S: [
+          ['Month', 'Cost', 'Profit'],
+          ['Jan', 5, 9],
+          ['Feb', 7, -2],
+          ['Mar', 6, 1],
+        ],
+      });
+    const red = (range: string) => ({ op: 'highlight', range, when: '< 0', color: 'red' });
+    const { said, state, book } = await run(
+      'Color the losses red',
+      [
+        { say: 'Losses are red.', changes: [red('S!B2:B4')] },
+        { say: 'Losses are red.', changes: [red('S!C2:C4')] },
+      ],
+      { book: profit() },
+    );
+    expect(said(1)).toContain('no cell of S!B2:B4 is like that now, and C3 is');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['idle'] }, {}, {}]);
+    expect(book.sheets[0].rules).toMatchObject([{ range: 'C2:C4' }]);
+    const empty = { op: 'column', name: 'Code', formula: '=IF(C2>100,"x","")' };
+    const kept = await run(
+      'Mark what is above 100',
+      [
+        { say: 'Marked.', changes: [empty] },
+        { say: 'Marked.', changes: [empty] },
+      ],
+      { book: profit() },
+    );
+    expect(kept.notes()).toEqual([
+      '“Code” is empty in every row for now. Check whether its formula is right.',
+    ]);
   });
 
   it('are put right when the result has errors nobody could foresee', async () => {

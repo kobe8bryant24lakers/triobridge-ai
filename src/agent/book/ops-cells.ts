@@ -28,6 +28,7 @@ import {
   blockIn,
   columnIn,
   fieldsOf,
+  needless,
   refuse,
   stepOn,
   writable,
@@ -291,6 +292,14 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
         return null;
       }),
     );
+  const isSame = entries.every((row, r) =>
+    row.every((entry, c) => {
+      const [at, column] = [area.top + r, area.left + c];
+      const there = grid.formula(at, column) ?? grid.value(at, column);
+      return entry === null || entry === there || (entry === '' && there === null);
+    }),
+  );
+  if (isSame && !code && !formats.length && !stay) needless(`${addressOf(area)} has that already`);
   // Formulas that become what they gave, or something else.
   let lost = 0;
   entries.forEach((row, r) =>
@@ -313,6 +322,9 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   };
 }
 
+/** Formulas that put texts together or take them apart. */
+const TEXTS =
+  /&|^=\s*(?:IFERROR\s*\(\s*)?(?:LEFT|RIGHT|MID|TEXT|UPPER|LOWER|PROPER|TRIM|SUBSTITUTE|REPLACE|CONCAT\w*|TEXTJOIN|REPT)\s*\(/i;
 /**
  * What stands in a row of totals under a new column: a sum as under the others, or the same formula
  * for the totals. `formula` is that of the first row before there was room for the column.
@@ -325,6 +337,8 @@ function totalFor(
   formula: string | undefined,
   code: string,
 ): { entry: Entry; ofOthers?: boolean } {
+  // Texts have no sum.
+  if (formula && TEXTS.test(formula.replace(/"[^"]*"/g, ''))) return { entry: null };
   const { body, columns, area } = block;
   const sums = columns.filter((one) => FIGURE.test(grid.formula(total, one.column) ?? ''));
   if (!sums.length) return { entry: null };
@@ -345,7 +359,7 @@ function totalFor(
 
 export function column(desk: Desk, op: Fields): Made {
   const block = blockIn(desk, op.table ?? op.range ?? op.beside);
-  const { area, body, header, table } = block;
+  const { area, body, header, table, native = area } = block;
   const { sheet } = area;
   const grid = gridOf(desk, sheet);
   const name =
@@ -442,7 +456,7 @@ export function column(desk: Desk, op: Fields): Made {
               do: 'resizeTable' as const,
               sheet,
               name: table,
-              range: addressOf({ ...area, right: area.right + 1 }, false),
+              range: addressOf({ ...native, right: native.right + 1 }, false),
             },
           ]
         : []),
@@ -494,7 +508,7 @@ export const append = (desk: Desk, op: Fields): Made =>
   appended(desk, blockIn(desk, op.table ?? op.range ?? op.to), op.rows ?? op.row);
 /** Rows at the end of a table, above its total. */
 export function appended(desk: Desk, block: BlockInfo, wanted: unknown): Made {
-  const { area, body, total, table, columns } = block;
+  const { area, body, total, table, columns, native = area } = block;
   const { sheet, left, right } = area;
   const grid = gridOf(desk, sheet);
   const given = Array.isArray(wanted) ? wanted : wanted === undefined ? [] : [wanted];
@@ -543,14 +557,14 @@ export function appended(desk: Desk, block: BlockInfo, wanted: unknown): Made {
     ...{ area: own, entries, at: own },
     steps: [
       ...(room ? [{ do: 'insert' as const, ...stepOn(room), move: 'down' as const }] : []),
-      // Between its last row and its total they are in the table by themselves.
-      ...(table && total === undefined
+      // Between its last row and a total of its own they are in the table by themselves.
+      ...(table && native.bottom === body.bottom
         ? [
             {
               do: 'resizeTable' as const,
               sheet,
               name: table,
-              range: addressOf({ ...area, bottom }, false),
+              range: addressOf({ ...native, bottom }, false),
             },
           ]
         : []),
@@ -660,15 +674,16 @@ export function clean(desk: Desk, op: Fields): Made {
       else if (dates.length) styles.push(numberStep(whole, usual ?? 'yyyy-mm-dd'));
       else if (all && several) styles.push(numberStep(whole, info.formats[0][0]));
     }
-  if (!cells.length && !styles.length)
-    refuse(
-      unclear.length
-        ? `${unclear
-            .map((one) => addressOf(one, false))
-            .slice(0, 5)
-            .join(', ')} could be read with the day or the month first. Ask the person which it is`
-        : `all of ${addressOf(area)} was checked, and there is nothing to tidy like that. Leave it out, and say that it is tidy`,
-    );
+  if (!cells.length && !styles.length) {
+    if (unclear.length)
+      refuse(
+        `${unclear
+          .map((one) => addressOf(one, false))
+          .slice(0, 5)
+          .join(', ')} could be read with the day or the month first. Ask the person which it is`,
+      );
+    needless(`all of ${addressOf(area)} was checked, and there is nothing to tidy like that`);
+  }
   return {
     kind: 'clean',
     ...{ area, cells, unclear, at: area },

@@ -74,8 +74,10 @@ export type Why =
   | 'left'
   /** A formula gives nothing in any row. */
   | 'idle'
-  /** Instead of an answer it says what it is going to do. */
-  | 'question';
+  /** Instead of an answer it says what it is going to do, or has done. */
+  | 'question'
+  /** It is like that already. */
+  | 'needless';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -478,9 +480,10 @@ export class BookTurn {
         answer.more = undefined;
       }
       const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
-      if (question && operations.length && WILL.test(answer.say) && this.firstTime('question')) {
+      const announces = WILL.test(answer.say) || DONE.test(answer.say);
+      if (question && operations.length && announces && this.firstTime('question')) {
         const text =
-          'This is a question, and say only tells what you are going to do. Answer it there, from what you are shown, and leave changes empty. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10}.';
+          'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
         this.sendBack(answer, [{ why: 'question', text }]);
         continue;
       }
@@ -642,7 +645,7 @@ export class BookTurn {
 
   /** What is wrong with changes before any of them is made. */
   private foreseen(
-    { changes, refused, beyond, after, shifts }: Resolved,
+    { changes, refused, needless, beyond, after, shifts }: Resolved,
     answer: GivenAnswer,
     question: boolean,
   ): Problem[] {
@@ -657,6 +660,12 @@ export class BookTurn {
         text: `Only the selected cells may change (${only.map((area) => addressOf(area)).join(', ')}), but these go further: ${beyond.map(noted).join('; ')}. Leave them out.`,
       });
     if (undoes(changes)) return problems;
+    const isDone = !changes.length && !problems.length && needless.length > 0;
+    if (isDone && !this.more && this.firstTime('needless'))
+      problems.push({
+        ...{ once: true, why: 'needless' },
+        text: `There is nothing to do: ${needless.join('; ')}. Say so, and leave changes empty.`,
+      });
     const broken = brokenCells(this.read!, after, shifts);
     if (broken.length) {
       const cause = (one: Broken) =>
@@ -675,7 +684,12 @@ export class BookTurn {
       });
     }
     const { rounds } = this.state;
-    if (!rounds.length && claims(answer) && this.firstTime('empty'))
+    if (
+      !rounds.length &&
+      claims(answer) &&
+      !this.askedAbout.has('needless') &&
+      this.firstTime('empty')
+    )
       problems.push({
         once: true,
         why: 'empty',
@@ -683,10 +697,23 @@ export class BookTurn {
       });
     if (question) return problems;
     const idle = idleFormulas(changes, after);
-    if (idle.length && this.firstTime('idle'))
+    const aside = changes.flatMap((one) =>
+      one.kind === 'highlight' && one.none ? [{ op: one.op, why: one.none }] : [],
+    );
+    if (idle.length + aside.length && this.firstTime('idle'))
       problems.push({
-        ...{ once: true, why: 'idle', about: idle.map(({ op }) => op) },
-        text: `This formula gives nothing in any row: ${idle.map(({ why }) => why).join('; ')}. Look whether it is about the right cells, such as the criterion it looks for. Keep it only if empty cells are right here, and say so.`,
+        ...{ once: true, why: 'idle', about: [...idle, ...aside].map(({ op }) => op) },
+        text: [
+          ...(idle.length
+            ? [
+                `This formula gives nothing in any row: ${idle.map(({ why }) => why).join('; ')}. Look whether it is about the right cells, such as the criterion it looks for. Keep it only if empty cells are right here, and say so.`,
+              ]
+            : []),
+          ...aside.map(
+            ({ why }) =>
+              `The rule colors nothing: ${why}. Look whether it is about the right column. Call it by its name, such as Sales!Revenue. Keep it only if it is.`,
+          ),
+        ].join(' '),
       });
     const lost = this.lostFormulas(changes);
     if (lost.length && this.firstTime('values'))
@@ -724,19 +751,22 @@ export class BookTurn {
     this.best = undefined;
     // Nothing is done, whatever the answer says.
     const nothing = !changes.length && !this.state.rounds.length;
+    const isDone = nothing && !refused.length && !beyond.length && this.askedAbout.has('needless');
     // What the person has to say first is no work that is left.
     this.more = nothing && ASKS.test(answer.say) ? undefined : answer.more;
     const failed =
       nothing &&
       !this.more &&
-      (refused.length > 0 || beyond.length > 0 || (DONE.test(answer.say) && claims(answer)));
+      (refused.length > 0 ||
+        beyond.length > 0 ||
+        (!isDone && DONE.test(answer.say) && claims(answer)));
     // What is put right afterwards is seen in the thought process. The answer stays the answer.
     if (!this.repairing)
       this.speak(failed ? t('这次没有改动工作簿。', 'Nothing was changed in the workbook.') : say);
     const asks = this.asksFirst(changes);
     this.tell(resolved, {
-      nothing: nothing && !this.more && (failed || asksForChanges(answer)),
-      claimed: claims(answer),
+      nothing: nothing && !this.more && (failed || isDone || asksForChanges(answer)),
+      claimed: !isDone && claims(answer),
       asked: asks?.kind === 'unknown',
     });
     if (!changes.length) return false;
@@ -759,7 +789,7 @@ export class BookTurn {
     const gone = this.unasked(changes);
     if (gone.length) return { kind: 'gone' };
     const names = changes.flatMap((one) =>
-      one.kind === 'drop' || one.kind === 'unchart' ? [one.name] : [],
+      one.kind === 'drop' ? [one.name] : one.kind === 'unchart' ? [one.called] : [],
     );
     if (names.length) return { kind: 'final', names };
     if (this.repairing) return undefined;
@@ -780,7 +810,7 @@ export class BookTurn {
 
   /** Tells the person what became of changes the model asked for, where it isn't as they read. */
   private tell(
-    { changes, refused, beyond }: Resolved,
+    { changes, refused, beyond, after }: Resolved,
     { nothing = false, claimed = false, asked = false } = {},
   ) {
     const notes: (() => string)[] = [];
@@ -828,6 +858,17 @@ export class BookTurn {
       });
     const unknown = asked ? [] : this.fromNowhere(changes);
     if (unknown.length) notes.push(() => pleaseCheck(unknown));
+    const idle = idleFormulas(changes, after).flatMap(({ op }) =>
+      changes.flatMap((one) => (one.op === op && one.kind === 'column' ? [one.name] : [])),
+    );
+    if (idle.length)
+      notes.push(() => {
+        const names = idle.map((name) => `“${name}”`);
+        return t(
+          `${names.join('、')}现在每行都是空的，请看看公式对不对。`,
+          `${names.join(' and ')} ${idle.length > 1 ? 'are' : 'is'} empty in every row for now. Check whether ${idle.length > 1 ? 'their formulas are' : 'its formula is'} right.`,
+        );
+      });
     const { sources } = this;
     const made = sources && this.mayInvent && hasExamples(changes, sources, this.read!);
     if (made && !EXAMPLES.test(this.state.say))

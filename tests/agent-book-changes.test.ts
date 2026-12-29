@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { changeText } from '../src/agent/book/wording';
 import { setUiLanguage } from '../src/i18n';
+import { addressOf } from '../src/workbook/refs';
 import type { Cell, Entry } from '../src/workbook/types';
 import {
   asked,
@@ -79,6 +80,25 @@ describe('what the model asks to have written', () => {
       [9, '=B3*C3', '=B3*C3'],
       [9, '=B4*C4', '=B4*C4'],
       [null, '=SUM(D2:D4)', null],
+    ]);
+  });
+
+  it('finds the cells of a column by its name, on any sheet', async () => {
+    const book = bookWith({
+      ...sales(),
+      'Old ones': [
+        ['Name', 'Units'],
+        ['a', 1],
+        ['b', 2],
+      ],
+    });
+    const { changes } = await asked(book, [
+      { op: 'compute', range: 'Sales!Price', times: 2 },
+      { op: 'compute', range: 'Sales[Units]', plus: 1 },
+      { op: 'compute', range: "'Old ones'!Units", plus: 1 },
+    ]);
+    expect(changes.map(({ at }) => at && addressOf(at))).toEqual([
+      ...['Sales!C2:C4', 'Sales!B2:B4', "'Old ones'!B2:B3"],
     ]);
   });
 
@@ -437,6 +457,97 @@ describe('what a model writes loosely', () => {
   });
 });
 
+describe('rows of a table on a sheet of their own', () => {
+  const orders = (): SheetsGiven => ({
+    Orders: {
+      cells: [
+        ['No.', 'Date', 'Units', 'Price', 'Amount', 'State'],
+        ['0012', 46030, 10, 4, '=C2*D2', 'Open'],
+        ['0013', 46040, 5, 4, '=C3*D3', 'Paid'],
+        ['0014', 46050, 8, 5, '=C4*D4', 'open'],
+        ['0015', 46051, 1, 9, '=C5*D5', 'Open'],
+        ['Total', null, '=SUM(C2:C5)', null, '=SUM(E2:E5)', null],
+      ],
+      formats: { 'B2:B5': 'yyyy-mm-dd', 'D2:E6': '$#,##0.00' },
+    },
+  });
+
+  it('are those that meet a condition, with their formulas', async () => {
+    const book = bookWith(orders());
+    const { changes } = await change(book, [
+      { op: 'copy', from: 'Orders', where: { column: 'State', is: 'Open' }, to: 'Open orders' },
+    ]);
+    expect(changes).toMatchObject([
+      { kind: 'sheet', name: 'Open orders', area: { bottom: 4, right: 6 } },
+    ]);
+    expect(written(book, 'Open orders!A1:F4')).toEqual([
+      ['No.', 'Date', 'Units', 'Price', 'Amount', 'State'],
+      ['0012', 46030, 10, 4, '=C2*D2', 'Open'],
+      ['0014', 46050, 8, 5, '=C3*D3', 'open'],
+      ['0015', 46051, 1, 9, '=C4*D4', 'Open'],
+    ]);
+    expect(cellsOf(book, 'Open orders!B2:E2').formats).toEqual([
+      { range: 'B2', code: 'yyyy-mm-dd' },
+      { range: 'C2', code: 'General' },
+      { range: 'D2:E2', code: '$#,##0.00' },
+    ]);
+  });
+
+  it('can be the largest ones, and only some of their columns', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      {
+        ...{ op: 'copy', from: 'Orders', columns: ['No.', 'Amount'], sort: '-Amount', first: 2 },
+        to: 'Top 2',
+      },
+    ]);
+    // Without the cells it needs a formula is what it gave.
+    expect(written(book, 'Top 2!A1:B3')).toEqual([
+      ['No.', 'Amount'],
+      ['0012', 40],
+      ['0014', 40],
+    ]);
+    expect(
+      await only(orders(), { op: 'copy', from: 'Orders', where: { column: 'State', is: 'x' } }),
+    ).toContain('no row');
+    expect(await only(orders(), { op: 'copy', from: 'Orders', to: 'orders' })).toContain('already');
+  });
+});
+
+describe('what needs no change', () => {
+  const nothing = async (sheets: SheetsGiven, ...operations: unknown[]) => {
+    const { changes, refused, needless } = await asked(bookWith(sheets), operations);
+    expect([changes, refused]).toEqual([[], []]);
+    return needless.join('\n');
+  };
+  it('is told apart from what can’t be done', async () => {
+    const tidy = {
+      S: [
+        ['Name', 'Units'],
+        ['a', 1],
+        ['b', 2],
+        ['c', 3],
+      ],
+    };
+    expect(await nothing(tidy, { op: 'clean', range: 'S' })).toContain('S!A1:B4');
+    expect(await nothing(tidy, { op: 'dedupe', table: 'S' })).toContain('twice');
+    expect(await nothing(tidy, { op: 'delete', rows: 'empty' })).toContain('no empty row');
+    expect(await nothing(sales(), { op: 'set', range: 'D2:D4', formula: '=B2*C2' })).toContain(
+      'has that already',
+    );
+    expect(await nothing(sales(), { op: 'set', range: 'A2:B2', values: ['North', 10] })).toContain(
+      'has that already',
+    );
+    expect(await nothing(sales(), { op: 'view', filter: false })).toContain('no filter');
+    expect(await nothing(sales(), { op: 'rename', sheet: 'Sales', name: 'Sales' })).toContain(
+      'name already',
+    );
+    const native = bookWith(tidy);
+    await change(native, [{ op: 'table', range: 'S', name: 'T' }]);
+    expect((await asked(native, [{ op: 'table', range: 'S' }])).needless[0]).toContain('already');
+  });
+});
+
 describe('totals', () => {
   const orders = (more: Entry[][] = []): SheetsGiven => ({
     Orders: {
@@ -546,7 +657,7 @@ describe('totals', () => {
       [null, null, null, null, null, null, null],
     ]);
     const again = await asked(book, [{ op: 'total', table: 'Orders' }]);
-    expect(again.refused[0]).toContain('has its totals already, in row 5');
+    expect(again.needless[0]).toContain('has its totals already, in row 5');
     expect(await only({ T: [['Name'], ['a'], ['b'], ['c']] }, { op: 'total' })).toContain(
       'no column',
     );
@@ -620,6 +731,27 @@ describe('totals', () => {
       { op: 'total', table: 'Orders' },
     ]);
     expect(shown(book, 'Sum!B1')).toEqual([[23]]);
+  });
+
+  it('that stand below a native table are its own', async () => {
+    const sheets = orders([['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)']]);
+    const book = bookWith(sheets);
+    await change(book, [{ op: 'table', range: 'Orders', name: 'Orders' }]);
+    // The table ends above them.
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Orders', range: 'A1:H4' }]);
+    await change(book, [
+      { op: 'column', table: 'Orders', name: 'Profit', formula: '=[Revenue]-[Cost]' },
+      { op: 'append', table: 'Orders', rows: [{ 'No.': 4, Units: 1, Price: 9 }] },
+      { op: 'total', table: 'Orders', show: ['sum Cost'] },
+    ]);
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Orders', range: 'A1:I5' }]);
+    expect(written(book, 'A6:I6')).toEqual([
+      ['Total', null, '=SUM(C2:C5)', null, '=SUM(E2:E5)', '=SUM(F2:F5)', null, null, null].map(
+        (entry, i) => (i === 8 ? '=SUM(I2:I5)' : entry),
+      ),
+    ]);
+    const { changes } = await asked(book, [{ op: 'view', sheet: 'Orders', filter: true }]);
+    expect(changes).toMatchObject([{ kind: 'view', filter: { top: 1, bottom: 5 } }]);
   });
 
   it('are the total row of a native table, which stays one', async () => {
@@ -703,7 +835,8 @@ describe('contents', () => {
     ]);
     expect(shown(book, 'B2:B5')).toEqual([['N'], ['N'], ['N'], ['S']]);
     expect(cellsOf(book, 'A2:A5').formats).toEqual([{ range: 'A2:A5', code: 'yyyy-mm-dd' }]);
-    expect(await only(sales(), { op: 'clean', range: 'Sales' })).toContain('nothing to tidy');
+    const { needless } = await asked(bookWith(sales()), [{ op: 'clean', range: 'Sales' }]);
+    expect(needless[0]).toContain('nothing to tidy');
   });
   it('are left alone in columns of a table where nothing of the kind is wrong', async () => {
     const book = bookWith({
@@ -809,6 +942,33 @@ describe('looks', () => {
     expect(book.sheets[0].frozen).toEqual({ rows: 1, columns: 0 });
     expect(book.sheets[0].filter?.range).toBe('A1:D4');
     expect(changes).toHaveLength(7);
+    const colors = await asked(bookWith(sales()), [
+      { op: 'format', range: 'A1', fill: 'light green', color: 'darkblue' },
+      { op: 'format', range: 'A2', fill: '浅红色', color: 'rgb(0, 128, 0)' },
+    ]);
+    expect(colors.changes).toMatchObject([
+      { look: { fill: '#E2EFDA', color: '#1F2A44' } },
+      { look: { fill: '#FBE3E3', color: '#008000' } },
+    ]);
+    // A rule that colors nothing may be about the wrong column.
+    const wrong = {
+      S: [
+        ['Month', 'Cost', 'Profit'],
+        ['Jan', 5, 9],
+        ['Feb', 7, -2],
+        ['Mar', 6, 1],
+      ],
+    };
+    const aside = await asked(bookWith(wrong), [
+      { op: 'highlight', range: 'S!B2:B4', when: '< 0' },
+    ]);
+    expect(aside.changes).toMatchObject([
+      { kind: 'highlight', none: 'no cell of S!B2:B4 is like that now, and C3 is' },
+    ]);
+    const right = await asked(bookWith(wrong), [
+      { op: 'highlight', range: 'S!B2:B4', when: '> 90' },
+    ]);
+    expect(right.changes[0]).not.toHaveProperty('none');
     expect(await only(sales(), { op: 'format', range: 'A1' })).toContain('how the cells');
     // A share of 25% isn't 0.3.
     const shares = {
@@ -838,7 +998,7 @@ describe('looks', () => {
     const book = bookWith(sales());
     await change(book, [{ op: 'table', range: 'Sales', name: 'Sales 2026' }]);
     expect(book.info().sheets[0].tables).toEqual([{ name: 'Sales_2026', range: 'A1:D4' }]);
-    expect((await asked(book, [{ op: 'table', range: 'Sales!A1:D4' }])).refused[0]).toContain(
+    expect((await asked(book, [{ op: 'table', range: 'Sales!A1:D4' }])).needless[0]).toContain(
       'already',
     );
   });
@@ -1217,7 +1377,30 @@ describe('several changes in one answer', () => {
   });
 });
 
+describe('a column of texts', () => {
+  it('has no sum', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'column', name: 'Label', formula: '=A2&": "&B2' },
+      { op: 'column', name: 'Start', formula: '=IFERROR(LEFT(A2,2),"")' },
+    ]);
+    expect(written(book, 'E5:F5')).toEqual([[null, null]]);
+  });
+});
+
 describe('what is there already', () => {
+  it('is made anew after Undo, when it came from the last changes', async () => {
+    const op = { op: 'summarize', from: 'Sales', by: 'Region', show: 'sum Total', to: 'Notes' };
+    expect(await only(sales(), op)).not.toContain('undo');
+    const { refused } = await asked(bookWith(sales()), [op], { can: { undo: true } });
+    expect(refused[0]).toContain('{"op":"undo"}');
+  });
+  it('is called by the title that is seen', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'chart', data: 'Sales', values: ['Units'], title: 'Units sold' }]);
+    const { changes } = await asked(book, [{ op: 'chart', name: 'Units sold', type: 'line' }]);
+    expect(changeText(changes[0])).toBe('图表“Units sold”改成折线图');
+  });
   it('can be a chart that gets another kind, or goes', async () => {
     const book = bookWith(sales());
     await change(book, [{ op: 'chart', data: 'Sales', title: 'Units' }]);

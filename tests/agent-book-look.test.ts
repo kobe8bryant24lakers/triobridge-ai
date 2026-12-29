@@ -72,6 +72,30 @@ describe('what the model asks to see', () => {
     ]);
   });
 
+  it('puts spellings together that only differ in what nobody sees', async () => {
+    const own = await readBook(
+      bookWith({
+        S: [
+          ['Region', 'Month', 'Amount'],
+          ['North', 10, 100],
+          ['north ', 2, 50],
+          ['South', 2, 70],
+          ['Ｎorth', 1, 5],
+        ],
+      }),
+      { words: '' },
+    );
+    const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);
+    expect(look({ from: 'S', by: 'Region', show: ['sum Amount', 'count'] })).toEqual([
+      ...['Region | sum Amount | count', 'North | 155 | 3', 'South | 70 | 1'],
+      'Put together: North, north , Ｎorth',
+    ]);
+    // Numbers that name the groups come in their order.
+    expect(look({ from: 'S', by: 'Month', show: 'sum Amount' })).toEqual([
+      ...['Month | sum Amount', '1 | 5', '2 | 120', '10 | 100'],
+    ]);
+  });
+
   it('is answered as far as it can be read', async () => {
     const own = await read();
     const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);

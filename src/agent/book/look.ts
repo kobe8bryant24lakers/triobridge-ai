@@ -4,6 +4,7 @@ import {
   inOrder,
   readCondition,
   readOrder,
+  rowsBy,
   rowsWhere,
 } from '../../workbook/query';
 import {
@@ -83,13 +84,7 @@ function firstOf(lines: string[], own: Fields, most: number): string[] {
 }
 /** The rows of a table that meet a condition, in the order that is asked for. */
 function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
-  let rows = rowsWhere(grid, block, readCondition(own.where, block));
-  for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
-    const { name, down } = readOrder(one, (words) => columnNamed(block, words) !== undefined);
-    const column = columnNamed(block, name);
-    if (column === undefined) throw new Error(`there is no column “${name}” to sort by`);
-    rows = inOrder(rows, (row) => grid.value(row, column), down);
-  }
+  const rows = rowsBy(grid, block, { where: own.where, sort: own.sort ?? own.order });
   if (!rows.length) return ['no such rows'];
   const named = [own.columns ?? []].flat().map((one) => columnNamed(block, one));
   const some = block.columns.filter(({ column }) => named.includes(column));
@@ -105,7 +100,7 @@ function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
 }
 /** Groups or figures of a table. The largest comes first, unless another order is asked for. */
 function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
-  const { headers, rows, left } = grouped(grid, block, own);
+  const { headers, rows, left } = grouped(grid, block, own, true);
   let sorted = rows;
   for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
     const { name, down } = readOrder(one, (words) => headers.includes(words));

@@ -16,6 +16,7 @@ import {
   areaIn,
   blockIn,
   fieldsOf,
+  needless,
   refuse,
   stepOn,
   writable,
@@ -99,10 +100,13 @@ function rateOf(
   );
   return needs.length && needs.every(({ left }) => sums.includes(left)) ? own : undefined;
 }
-const formulaOf = ({ body, table }: BlockInfo, column: number, as: As): string => {
-  const own = addressOf({ ...body, left: column, right: column }, false);
+/** Whether the totals are, or would be, the total row of a native table. */
+const isNative = ({ table, total, native }: BlockInfo) =>
+  table !== undefined && (total === undefined || total <= native!.bottom);
+const formulaOf = (block: BlockInfo, column: number, as: As): string => {
+  const own = addressOf({ ...block.body, left: column, right: column }, false);
   const { by, code } = FIGURES[as];
-  return table ? `=SUBTOTAL(${code},${own})` : `=${by}(${own})`;
+  return isNative(block) ? `=SUBTOTAL(${code},${own})` : `=${by}(${own})`;
 };
 
 /** What is asked for, or the sums that suggest themselves, with the rates that follow from them. */
@@ -186,7 +190,8 @@ const namesOf = ({ columns }: BlockInfo, figures: Figure[]) =>
     .map(({ name, column }) => name || columnName(column));
 /** Rows of figures below a table and what is under it already, with room for them. */
 function below(desk: Desk, block: BlockInfo, rows: Entry[][], figures: Figure[][]): Made[] {
-  const { area, body, table, total } = block;
+  const { area, body, total } = block;
+  const table = isNative(block) ? block.table : undefined;
   const grid = gridOf(desk, area.sheet);
   const top = area.bottom + 1;
   const own = writable(desk, { ...area, top, bottom: area.bottom + rows.length });
@@ -278,9 +283,11 @@ function figureFor(block: BlockInfo, { column, as }: Figure, row: number, sums: 
   return rateOf(block, own, row, sums) ?? formulaOf(block, column, 'average');
 }
 
-export function total(desk: Desk, op: Fields): Made[] {
-  const block = blockIn(desk, op.table ?? op.range ?? op.data ?? op.to);
-  const { columns, table, area, body } = block;
+export const total = (desk: Desk, op: Fields): Made[] =>
+  totalOf(desk, blockIn(desk, op.table ?? op.range ?? op.data ?? op.to), op);
+function totalOf(desk: Desk, block: BlockInfo, op: Fields): Made[] {
+  const { columns, area, body } = block;
+  const table = isNative(block) ? block.table : undefined;
   const grid = gridOf(desk, area.sheet);
   const figures = figuresOf(desk, block, op.show);
   if (!figures.length)
@@ -315,7 +322,7 @@ export function total(desk: Desk, op: Fields): Made[] {
   if (!news.length)
     return changes.length
       ? changes
-      : refuse(
+      : needless(
           `${addressOf(area)} has its totals already, in row ${there[0]}. Change one of its cells with set`,
         );
   const heads = columns.map(({ name }) => name);
@@ -376,7 +383,8 @@ export function givenAsTotal(desk: Desk, op: Fields): Made[] | undefined {
     : tableOver(desk, op, all);
   if (!found) return undefined;
   const { block } = found;
-  const { columns, area, body, table } = block;
+  const { columns, area, body } = block;
+  const table = isNative(block) ? block.table : undefined;
   const { left = area.left } = found;
   const own = { ...area, top: area.bottom + 1, bottom: area.bottom + all.length };
   const rows = all.map((row) =>
@@ -447,7 +455,7 @@ export function givenAsTotal(desk: Desk, op: Fields): Made[] | undefined {
   });
   // Nothing but the word: what adds up is found here.
   const [[label]] = entries.map((row) => row.filter((one) => one !== null));
-  if (!figures.flat().length) return total(desk, { table: addressOf(area), label });
+  if (!figures.flat().length) return totalOf(desk, block, { label });
   checkTexts(block, figures.flat());
   return below(desk, block, entries, figures);
 }

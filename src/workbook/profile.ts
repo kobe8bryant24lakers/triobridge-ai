@@ -2,7 +2,7 @@
 // column say of it, and what looks wrong there.
 import type { Grid } from './grid';
 import { dateIn, isDateFormat, numberIn } from './numbers';
-import { contains, parseArea, referencesIn, relativeTo, type Area } from './refs';
+import { cellAt, contains, parseArea, referencesIn, relativeTo, type Area } from './refs';
 import { isError, type Cell, type SheetInfo } from './types';
 
 export type ColumnKind = 'number' | 'date' | 'text' | 'yes or no' | 'mixed' | 'empty';
@@ -42,8 +42,9 @@ export interface BlockInfo {
   body: Area;
   /** The first row of totals. There may be others below it, down to the end of the block. */
   total?: number;
-  /** The native table it is. */
+  /** The native table it is, and its own cells: totals may stand right below them. */
   table?: string;
+  native?: Area;
   columns: Column[];
   /** Rows that repeat an earlier one, and rows with nothing in them. */
   duplicates: number[];
@@ -256,7 +257,11 @@ function columnOf(
   return found;
 }
 
-function blockOf(grid: Grid, area: Area, table?: SheetInfo['tables'][number]): BlockInfo {
+function blockOf(grid: Grid, own: Area, table?: SheetInfo['tables'][number]): BlockInfo {
+  let area = own;
+  // Totals that somebody has written below a native table go with it.
+  if (table && !table.totals && !isTotal(grid, own.bottom, own))
+    while (isTotal(grid, area.bottom + 1, own)) area = { ...area, bottom: area.bottom + 1 };
   const { sheet, left, right, bottom } = area;
   let { top } = area;
   let title: string | undefined;
@@ -304,7 +309,7 @@ function blockOf(grid: Grid, area: Area, table?: SheetInfo['tables'][number]): B
     ...(header !== undefined && { header }),
     body,
     ...(total && { total }),
-    ...(table && { table: table.name }),
+    ...(table && { table: table.name, native: own }),
     columns: columns.map((column) => ({
       ...column,
       blanks: column.blanks.filter((row) => !emptyRows.includes(row)),
@@ -341,13 +346,18 @@ export function blocksOn(
     const area = parseArea(table.range, sheet);
     return area ? [{ table, area }] : [];
   });
+  const natives = own.map(({ table, area }) => blockOf(grid, area, table));
   const covered = [
-    ...own.map(({ area }) => area),
+    ...natives.map(({ area }) => area),
     ...pivots.map((range) => parseArea(range, sheet)!),
   ];
-  const parts = partsOf(grid, grid.area).filter(
-    (part) => !covered.some((area) => contains(area, part)),
-  );
+  // What is left once those are taken out, even where it stands right beside them.
+  const rest = covered.length
+    ? grid.part(
+        (row, column) => !covered.some((area) => contains(area, cellAt(sheet, row, column))),
+      )
+    : grid;
+  const parts = partsOf(rest, rest.area);
   const joined: Area[] = [];
   for (const part of parts) {
     const before = joined.findIndex((one) => one.bottom < part.top && goesOn(grid, one, part));
@@ -370,8 +380,7 @@ export function blocksOn(
         right: Math.max(joined[at].right, part.right),
       };
   }
-  return [
-    ...own.map(({ table, area }) => blockOf(grid, area, table)),
-    ...joined.map((area) => blockOf(grid, area)),
-  ].sort((a, b) => a.area.top - b.area.top || a.area.left - b.area.left);
+  return [...natives, ...joined.map((area) => blockOf(rest, area))].sort(
+    (a, b) => a.area.top - b.area.top || a.area.left - b.area.left,
+  );
 }

@@ -223,14 +223,14 @@ export function changeText(change: BookChange): string {
       return `${change.sheet}${colon()}${t(`${CHARTS[type]()}“${title}”`, `${CHARTS[type]()} “${title}”`)}`;
     }
     case 'rechart': {
-      const { name, type, title } = change;
+      const { called: name, type, title } = change;
       return t(
         `图表“${name}”${type ? `改成${CHARTS[type]()}` : ''}${title !== undefined ? `${type ? '，' : ''}标题“${title}”` : ''}`,
         `Chart “${name}”: ${[type && `now a ${CHARTS[type]()}`, title !== undefined && `title “${title}”`].filter(Boolean).join(', ')}`,
       );
     }
     case 'unchart':
-      return t(`删除图表“${change.name}”`, `Chart “${change.name}” deleted`);
+      return t(`删除图表“${change.called}”`, `Chart “${change.called}” deleted`);
     case 'sheet':
       return t(
         `新工作表“${change.name}”：${rowsOf(change.area)} 行 ${columnsOf(change.area)} 列`,
@@ -284,6 +284,7 @@ export function reason(why: Why, some: string[] = []): string {
     errors: t('公式会出错', 'a formula would give an error'),
     idle: t('公式没有结果', 'a formula would give nothing'),
     question: t('没有回答问题', 'it didn’t answer the question'),
+    needless: t('没有需要改的地方', 'there is nothing to change'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

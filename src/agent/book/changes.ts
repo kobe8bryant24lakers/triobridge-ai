@@ -73,7 +73,14 @@ export type BookChange = {
   | { kind: 'insert'; area: Area }
   | { kind: 'format'; areas: Area[]; look: Look; width?: 'fit' | number; like?: Area }
   /** With the format of its cells, where the limits of the rule are shares or dates. */
-  | { kind: 'highlight'; area: Area; rule: Rule; code?: string }
+  | {
+      kind: 'highlight';
+      area: Area;
+      rule: Rule;
+      code?: string;
+      /** It colors nothing now, though it would in the column beside. */
+      none?: string;
+    }
   | { kind: 'options'; area: Area; list: string[] }
   | { kind: 'table'; area: Area; name?: string }
   | {
@@ -96,8 +103,16 @@ export type BookChange = {
     }
   | { kind: 'chart'; sheet: string; chart: ChartSpec }
   /** Another kind or title for a chart that is there. */
-  | { kind: 'rechart'; sheet: string; name: string; type?: ChartType; title?: string }
-  | { kind: 'unchart'; sheet: string; name: string }
+  | {
+      kind: 'rechart';
+      sheet: string;
+      name: string;
+      type?: ChartType;
+      title?: string;
+      /** The title that is seen until then. */
+      called: string;
+    }
+  | { kind: 'unchart'; sheet: string; name: string; called: string }
   | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
   | { kind: 'rename'; from: string; to: string }
   | { kind: 'drop'; name: string }
@@ -120,6 +135,8 @@ export interface Resolved {
   changes: BookChange[];
   /** What can't be made: its place in the list, its op and why. */
   refused: string[];
+  /** What is like that already, and why. */
+  needless: string[];
   /** Changes to more than the selected cells, when a request is only about those. */
   beyond: BookChange[];
   /** The workbook as it will be, as far as that can be told here. */
@@ -142,6 +159,8 @@ export interface Desk {
   currency: string;
   /** Cells that the person has written into since the model saw the workbook. */
   keep: Area[];
+  /** What was changed before can be taken back. */
+  undo?: boolean;
 }
 /** A change before it has its number. */
 export type Made = BookChange extends infer One
@@ -154,7 +173,13 @@ export type Made = BookChange extends infer One
 export const refuse = (why: string): never => {
   throw new Refusal(why);
 };
-export class Refusal extends Error {}
+/** Why there is nothing to do: it is like that already. */
+export const needless = (why: string): never => {
+  throw Object.assign(new Refusal(why), { needless: true });
+};
+export class Refusal extends Error {
+  needless = false;
+}
 
 const OF_TABLE = /^([\p{L}_][\p{L}\p{N}_.]*)(?:\[\[?([^\]]+)\]?\])?$/u;
 /**
@@ -184,9 +209,19 @@ export function areaIn({ read, shifts }: Desk, given: unknown, needed = 'range')
       ...(right === MOST_COLUMNS && area.left === 1 && { left: whole.left }),
     };
   }
-  const [onSheet, name] = text.includes('!')
-    ? [text.slice(0, text.lastIndexOf('!')), text.slice(text.lastIndexOf('!') + 1)]
-    : [undefined, text];
+  // Sales[Revenue] is a column of a native table, or else of the table on the sheet Sales.
+  const [, before, inside] = /^([^[\]!]+)\[\[?([^[\]]+)\]?\]$/.exec(text) ?? [];
+  const isSheet =
+    inside !== undefined &&
+    sheetNamed(info, before.replace(/^'|'$/g, '')) !== undefined &&
+    !info.sheets.some(({ tables }) =>
+      tables.some((one) => one.name.toLowerCase() === before.toLowerCase()),
+    );
+  const [onSheet, name] = isSheet
+    ? [before, inside]
+    : text.includes('!')
+      ? [text.slice(0, text.lastIndexOf('!')), text.slice(text.lastIndexOf('!') + 1)]
+      : [undefined, text];
   const sheet = sheetNamed(info, (onSheet ?? text).replace(/^'|'$/g, ''));
   if (sheet && !onSheet) {
     const blocks = read.blocks.get(sheet.name) ?? [];
@@ -288,13 +323,14 @@ const OPERATIONS: Record<string, Operation> = {
   summarize: made.summarize,
   chart: made.chart,
   sheet: made.sheet,
+  copy: made.copy,
   rename: made.rename,
 };
 /** What is done first: cells in their places, then rows that come and go, and what is made of it. */
 const RANK: Record<string, number> = {
   ...{ set: 1, column: 1, clean: 1, replace: 1, compute: 1, format: 1, highlight: 1, options: 1 },
   ...{ delete: 2, insert: 2, append: 2, dedupe: 2, sort: 3, total: 3.5, table: 4, sheet: 5 },
-  ...{ summarize: 5, chart: 6, view: 7, rename: 8 },
+  ...{ summarize: 5, copy: 5, chart: 6, view: 7, rename: 8 },
 };
 interface Asked {
   op: Fields;
@@ -413,6 +449,7 @@ export function resolveChanges(
   const changes: { change: BookChange; from: number; probes: ReturnType<typeof probesOf> }[] = [];
   const beyond: BookChange[] = [];
   const refused: { i: number; why: string }[] = [];
+  const idle: string[] = [];
   for (const { op, i } of arranged(given, read)) {
     const name = String(op.op ?? '');
     const number = (part: number) => `c${i + 1}${part ? String.fromCharCode(97 + part) : ''}`;
@@ -427,7 +464,10 @@ export function resolveChanges(
       const run = Object.prototype.hasOwnProperty.call(OPERATIONS, name)
         ? OPERATIONS[name]
         : refuse(`there is no such operation. There are ${Object.keys(OPERATIONS).join(', ')}`);
-      const desk: Desk = { read: draft.read, shifts: draft.shifts, currency, keep };
+      const desk: Desk = {
+        ...{ read: draft.read, shifts: draft.shifts, currency, keep },
+        undo: can.undo,
+      };
       [run(desk, op)].flat().forEach((made, part) => {
         const change = { ...made, id: number(part), op: i } as BookChange;
         const allowed = only?.flatMap((area) => areaNow(area, draft.shifts) ?? []);
@@ -438,6 +478,10 @@ export function resolveChanges(
         changes.push({ change, from: draft.shifts.length, probes });
       });
     } catch (error) {
+      if (error instanceof Refusal && error.needless) {
+        idle.push(`${name}: ${error.message}`);
+        continue;
+      }
       refused.push({
         i,
         why: `${i + 1}. ${name || 'an operation'}: ${(error as Error).message}`,
@@ -456,6 +500,7 @@ export function resolveChanges(
       return { ...change, at, ...(preview && { preview }) } as BookChange;
     }),
     refused: refused.sort((a, b) => a.i - b.i).map(({ why }) => why),
+    needless: idle,
     beyond,
     after: draft.read,
     shifts: draft.shifts,

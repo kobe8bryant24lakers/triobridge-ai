@@ -8,6 +8,7 @@ import {
   readBy,
   readCondition,
   readShow,
+  rowsBy,
   type By,
   type Show,
   type Unit,
@@ -17,6 +18,7 @@ import {
   cellAt,
   columnName,
   columnsOf,
+  mapped,
   overlaps,
   parseArea,
   referencesIn,
@@ -37,6 +39,7 @@ import {
   areaIn,
   blockIn,
   fieldsOf,
+  needless,
   refuse,
   stepOn,
   writable,
@@ -77,7 +80,11 @@ function sheetName(desk: Desk, given: unknown, but?: string): string {
   const { sheets } = desk.read.info;
   if (sheets.some((one) => one.name !== but && one.name.toLowerCase() === name.toLowerCase()))
     return refuse(
-      `there is a sheet “${name}” already. Choose another name, or change the cells of that one`,
+      `there is a sheet “${name}” already. Choose another name, or change the cells of that one${
+        desk.undo
+          ? '. If your last changes made it, and it is wanted otherwise now, take them back with {"op":"undo"}, and say in more what is to be made instead'
+          : ''
+      }`,
     );
   return name;
 }
@@ -253,6 +260,66 @@ export function sheet(desk: Desk, op: Fields): Made {
       ),
       ...dropdowns,
       ...(headers.length ? [{ do: 'freeze' as const, sheet: name, rows: 1, columns: 0 }] : []),
+      { do: 'width', ...stepOn(area), to: 'fit' },
+    ],
+  };
+}
+
+/** As many cells as are copied in one change. */
+const MOST_COPIED = 100_000;
+/** Rows of a table on a new sheet: those that meet a condition, in an order, or the first ones. */
+export function copy(desk: Desk, op: Fields): Made {
+  const block = blockIn(desk, op.from ?? op.table ?? op.range);
+  const { sheet } = block.body;
+  const grid = desk.read.grids.get(sheet)!;
+  const heads = block.columns.map(({ name, column }) => name || columnName(column));
+  const columns = [op.columns ?? heads]
+    .flat()
+    .map(
+      (one) =>
+        columnNamed(block, one) ??
+        refuse(`there is no column “${String(one)}”. The columns are ${heads.join(', ')}`),
+    );
+  const found = rowsBy(grid, block, { where: op.where, sort: op.sort ?? op.order });
+  const first = Number(op.first ?? op.top ?? op.limit);
+  const rows = first >= 1 ? found.slice(0, Math.floor(first)) : found;
+  if (!rows.length) refuse(`no row of ${addressOf(block.area)} is like that`);
+  if (rows.length * columns.length > MOST_COPIED)
+    refuse(`${rows.length} rows are too many for one copy. Take a filter with view instead`);
+  const name = sheetName(desk, op.to ?? op.name ?? word(['筛选结果', 'Selection'], heads));
+  // A formula goes along when all that it needs does. Of any other there is what it gives.
+  const entryAt = (row: number, column: number, to: number): Entry => {
+    const value = grid.value(row, column);
+    const formula = grid.formula(row, column);
+    if (!formula) return isError(value) ? value : (kept(value) as Entry);
+    let whole = !formula.includes('!') && referencesIn(formula, sheet).length > 0;
+    const own = mapped(formula, sheet, (one) => {
+      const at = columns.indexOf(one.left);
+      whole &&= one.top === row && one.bottom === row && one.left === one.right && at >= 0;
+      return whole ? { ...one, top: to, bottom: to, left: at + 1, right: at + 1 } : one;
+    });
+    if (whole) return own;
+    return grid.isUnknown(row, column) || isError(value)
+      ? `=${addressOf(cellAt(sheet, row, column))}`
+      : (kept(value) as Entry);
+  };
+  const entries: Entry[][] = [
+    columns.map((one) => kept(heads[one - block.area.left]) as Entry),
+    ...rows.map((row, r) => columns.map((column) => entryAt(row, column, r + 2))),
+  ];
+  const area: Area = { ...cellAt(name, 1, 1), bottom: entries.length, right: columns.length };
+  return {
+    kind: 'sheet',
+    ...{ name, area, entries, at: area },
+    steps: [
+      { ...{ do: 'addSheet', name }, after: sheet },
+      ...columns.flatMap((column, c) => {
+        const number = codeOf(block, column);
+        return number ? [style(bodyColumn(area, c + 1, 2), { number })] : [];
+      }),
+      { do: 'write', ...stepOn(area), cells: entries },
+      style(lineOf(area, 1), HEADER),
+      { do: 'freeze', sheet: name, rows: 1, columns: 0 },
       { do: 'width', ...stepOn(area), to: 'fit' },
     ],
   };
@@ -561,12 +628,15 @@ export function chart(desk: Desk, op: Fields): Made {
     (given === undefined || (known && wanted && wanted !== known.type))
   ) {
     // One that is there gets another kind or title, though a model may describe all of it anew.
-    const { sheet, name } = known ?? chartNamed(desk, op, op.name);
+    const { sheet, name, title: before } = known ?? chartNamed(desk, op, op.name);
     const type = wanted;
     const title = typeof op.title === 'string' ? op.title.trim().slice(0, 120) : undefined;
     if (!type && title === undefined) refuse('it needs another type or title for that chart');
     const next = { sheet, name, ...(type && { type }), ...(title !== undefined && { title }) };
-    return { kind: 'rechart', ...next, steps: [{ do: 'changeChart', ...next }] };
+    return {
+      ...{ kind: 'rechart', ...next, called: before || name },
+      steps: [{ do: 'changeChart', ...next }],
+    };
   }
   const type = wanted ?? 'column';
   const block = blockIn(desk, given);
@@ -691,6 +761,6 @@ export function rename(desk: Desk, op: Fields): Made {
   const given = String(op.sheet ?? op.from ?? info.active);
   const from = sheetNamed(info, given)?.name ?? refuse(`there is no sheet “${given}”`);
   const to = sheetName(desk, op.name ?? op.to, from);
-  if (to === from) refuse('it has that name already');
+  if (to === from) needless('it has that name already');
   return { kind: 'rename', from, to, steps: [{ do: 'renameSheet', name: from, to }] };
 }

@@ -22,6 +22,7 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - An error or a figure that looks wrong: follow its formula to the cells it needs. Say in plain words which cell is the cause and what puts it right. Change it only when they ask for that.
 - "Clean up", "tidy", "standardize": put right what the listing says is wrong (TEXT, NO NUMBER; TEXT, NO DATE; SPELLINGS; STRAY SPACES; SEVERAL FORMATS; REPEATED ROWS; EMPTY ROWS) with clean, dedupe and delete, and give every column one format and the header row a look of its own.
 - Something for every row: a column with a formula. Sums or averages below a table: total. A single figure: a formula in a free cell, with its name in the cell before it.
+- Some of the rows on a sheet of their own, such as the open ones or the ten largest: copy.
 - Sums or counts by region, month and the like: summarize. A picture of them: a chart of that summary.
 - A new plan, budget, list or tracker: a sheet for each table, with formulas for all that can be worked out, and a chart where it says more than the figures.
 - Looks: format for cells as they are, highlight for colors that go by the values, such as "negative numbers in red".${undo ? '\n- "Undo that", "put it back": undo takes back what your last changes did. When something you made is wanted otherwise ("only for 2026"), undo it and say in more what is to be made instead. Another kind of chart is only {"op":"chart","name":…,"type":…}.' : ''}
@@ -45,28 +46,29 @@ Reply with one JSON object and nothing else:
 - more: only for a request that is too big for one answer: what is left of it. The changes are applied, and you are shown the workbook again. When the request is done, leave it out: it isn't for remarks or ideas.
 
 OPERATIONS
-Cells are named as they are shown here, before any of these changes: Sales!B2:B40, or without the sheet for the active one. "table" and "data" are a range, a sheet's name or a table's name. Columns are named by their header or letter. Dates are written 2026-03-05.
-A formula begins with =, uses English function names and commas, and only functions that Excel 2016 has: SUMIFS, INDEX and MATCH, IFERROR; no FILTER, LET, XLOOKUP or others that spill, unless the workbook uses them. A cell that may be empty or 0 isn't divided by without IF or IFERROR.
+Cells are named as they are shown here, before any of these changes: Sales!B2:B40, or without the sheet for the active one. A column goes best by the name in its header, which is safer than counting letters: Sales!Revenue is all values of that column. "table" and "data" are a range, a sheet's name or a table's name. Dates are written 2026-03-05.
+A formula begins with =. In one for the rows of a table [Revenue] is the cell of that column in the row: "=([Revenue]-[Cost])/[Revenue]". Alone in SUM, COUNTIFS, MATCH and the like it is the whole column: "=[Revenue]/SUM([Revenue])". Cells elsewhere go by their addresses, with $ where every row needs the same ones: Rates!$A$2:$B$9. A formula uses English function names and commas, and only functions that Excel 2016 has: SUMIFS, INDEX and MATCH, IFERROR; no FILTER, LET, XLOOKUP or others that spill, unless the workbook uses them. A cell that may be empty or 0 isn't divided by without IF or IFERROR.
 where is one condition or a list that all have to be met: {"column":"State","is":"Paid"}, or with "not", "contains", "above", "below", "from", "to", "blank":true, "error":true.
-{"op":"set","range":"Sales!F1:G2","values":[["Rate",0.19],["Tax","=F3*G1"]]}: writes cells; null leaves one as it is, "" empties it. Only for cells that change: never write out a table that is there. "value" is one for all of them, and "formula" is that of the first cell, filled over the range: {"op":"set","range":"D2:D40","formula":"=B2*C2"}. Optional "format".
-{"op":"column","table":"Sales","name":"Margin","formula":"=(C2-D2)/C2","format":"percent"}: a new column at the end of a table, or "after" one, with the formula of its first row, or "values" for all rows. It gets the looks beside it, and its total where the others have one.
+{"op":"set","range":"Sales!F1:G2","values":[["Rate",0.19],["Tax","=F3*G1"]]}: writes cells; null leaves one as it is, "" empties it. Only for cells that change: never write out a table that is there. "value" is one for all of them, and "formula" is that of the first cell, filled over the range: {"op":"set","range":"Sales!Amount","formula":"=[Units]*[Price]"}. Optional "format".
+{"op":"column","table":"Sales","name":"Margin","formula":"=([Revenue]-[Cost])/[Revenue]","format":"percent"}: a new column at the end of a table, or "after" or "before" another, with a formula, or "values" for all rows. Numbers for the rows are {"name":"No.","before":"Date","formula":"=ROW()-1"}. It gets the looks beside it, and its total where the others have one.
 {"op":"append","table":"Sales","rows":[{"Date":"2026-03-05","Region":"North"}]}: rows at the end, above a total.
 {"op":"total","table":"Sales"}: a row below the table with the sums of all columns that add up. Or only what you name: "show":["sum Revenue","average Price"], also with min, max and count.
 {"op":"clean","range":"Sales"}: puts right what looks wrong in every row: stray spaces, spellings, texts that are numbers or dates, several formats. Or only what you name: "do":["spaces","upper","lower","title","sentence","number","date"], "map":{"N.":"North"} for labels, "format" for the whole range.
 {"op":"replace","range":"all","find":"2025","with":"2026"}: words within cells; "whole":true only where nothing else is in the cell. Formulas stay.
-{"op":"compute","range":"C2:C40","times":1.05,"plus":0,"round":2}: numbers in place, such as 5% more. Formulas stay and follow.
+{"op":"compute","range":"Sales!Price","times":1.05,"plus":0,"round":2}: numbers in place, such as 5% more. Formulas stay and follow.
 {"op":"sort","table":"Sales","by":[{"column":"Revenue","descending":true}]}
 {"op":"dedupe","table":"Sales","by":["Order no."]}: takes out rows that come again; without by only those that are the same in every column.
 {"op":"delete","rows":[7,"12:15"]}, or "rows":"empty", or "table":"Sales","where":{…}, or "columns":["Notes"], or "sheet":"Old" for a whole sheet, or "chart":"Units".
-{"op":"insert","rows":"5:6","values":[[…],[…]]}, or "columns":"C:C": new lines before the one that has this number now. The values are for the new lines.
-{"op":"format","range":"A1:F1","bold":true,"fill":"#E9EEF8","color":"#1F2A44","align":"center"}: also "number" (general, integer, number, percent, currency, date, text or a code such as "#,##0.0"), italic, underline, size, font, wrap, "border":"all|outline|top|bottom|none", "width":"auto", or "like":"A1:F1" for the looks of other cells. Give only what the request is about.
-{"op":"highlight","range":"D2:D40","when":"< 0","color":"#C00000"}: colors that follow the values, with color, fill or bold. when is "< 0", ">= 100", "between 1 and 5", "= Paid", "contains late", "duplicate", "empty", "error", "top 10", or a formula for the first cell such as "=$D2>$E2".
-{"op":"options","range":"C2:C40","list":["Open","Paid"]}: a dropdown.
+{"op":"insert","rows":"5:6","values":[[…],[…]]}, or "columns":"C:C": new lines before the one that has this number now. The values are for the new lines. Rows at the end of a table are append, and a column with a name is column.
+{"op":"copy","from":"Sales","where":{"column":"State","is":"Open"},"to":"Open orders"}: rows of a table on a new sheet. Optional "columns":["Date","Revenue"], "sort":"-Revenue" and "first":10; without where all of them.
+{"op":"format","range":"A1:F1","bold":true,"fill":"#E9EEF8","color":"#1F2A44","align":"center"}, or "range":"Sales!Revenue": also "number" (general, integer, number, percent, currency, date, text or a code such as "#,##0.0"), italic, underline, size, font, wrap, "border":"all|outline|top|bottom|none", "width":"auto", or "like":"A1:F1" for the looks of other cells. Give only what the request is about.
+{"op":"highlight","range":"Sales!Margin","when":"< 0","color":"#C00000"}: colors that follow the values, with color, fill or bold. when is "< 0", ">= 100", "< 10%", "between 1 and 5", "= Paid", "contains late", "duplicate", "empty", "error", "top 10", or a formula, which can color whole rows: "range":"Sales","when":"=[Actual]>[Plan]".
+{"op":"options","range":"Sales!State","list":["Open","Paid"]}: a dropdown.
 {"op":"table","range":"Sales","name":"Sales"}: a native Excel table of a range.
 {"op":"view","sheet":"Sales","freeze":true,"filter":true}: keeps the header in sight, adds filter buttons; "where" shows only such rows, false takes one of them off.
 {"op":"summarize","from":"Sales","by":"Region","show":["sum Revenue","count"],"to":"By region"}: a table with formulas on a new sheet of that name, or in free cells such as "Sales!H1". by is a column, "Date by month" or a list of two; optional where.
 {"op":"chart","type":"column","data":"By region","labels":"Region","values":["Revenue"],"title":"Revenue by region"}: placed beside the data. type is column, bar, line, area, pie, doughnut, scatter, stacked column or stacked bar. "by":"rows" makes a line of each row, where the columns are months. {"op":"chart","name":"Revenue by region","type":"line"} changes one that is there.
-{"op":"sheet","name":"Budget","headers":["Item","Plan","Actual","Left"],"rows":[["Rent",1200,1150,"=B2-C2"],["Power",90,100,"=B3-C3"]],"formats":[null,"currency","currency","currency"],"total":true,"options":{"State":["Open","Done"]}}: a new sheet with one table. The headers are row 1, the first of rows is row 2, and total adds a row of sums. A row with nothing but a name heads a part of the table.
+{"op":"sheet","name":"Budget","headers":["Item","Plan","Actual","Left"],"rows":[["Rent",1200,1150,"=[Plan]-[Actual]"],["Power",90,100,"=[Plan]-[Actual]"]],"formats":[null,"currency","currency","currency"],"total":true,"options":{"State":["Open","Done"]}}: a new sheet with one table. The headers are row 1, and total adds a row of sums. A row with nothing but a name heads a part of the table.
 {"op":"rename","sheet":"Sheet1","name":"Sales"}${undo ? '\n{"op":"undo"}: takes back all that the last request changed; {"op":"undo","requests":2} what the last two did. What else is wanted goes in more: you will be shown the workbook as it is then.' : ''}
 Later operations can use what earlier ones make: a new column, a summary or a sheet, by its name.
 
@@ -74,7 +76,7 @@ EXAMPLES, from another workbook
 "Which shop sold most in March?"
 {"think":"You want one name, not a change. The rows are single sales, so I have them added up for each shop.","say":"","changes":[],"read":[{"from":"Sales","by":"Shop","show":"sum Amount","where":{"column":"Date","from":"2026-03-01","to":"2026-03-31"}}]}
 "Add the margin and show it"
-{"think":"You want the margin of each shop and a picture of it. Revenue and cost are in C and D, so the margin is a formula in a new column, and a column chart compares the shops.","say":"Each shop has its margin now, as a share of revenue, and a chart beside the table compares them.","changes":[{"op":"column","table":"Shops","name":"Margin","formula":"=IFERROR((C2-D2)/C2,\\"\\")","format":"percent"},{"op":"chart","type":"column","data":"Shops","labels":"Shop","values":["Margin"],"title":"Margin by shop"}]}
+{"think":"You want the margin of each shop and a picture of it. Revenue and cost are there, so the margin is a formula in a new column, and a column chart compares the shops.","say":"Each shop has its margin now, as a share of revenue, and a chart beside the table compares them.","changes":[{"op":"column","table":"Shops","name":"Margin","formula":"=IFERROR(([Revenue]-[Cost])/[Revenue],\\"\\")","format":"percent"},{"op":"chart","type":"column","data":"Shops","labels":"Shop","values":["Margin"],"title":"Margin by shop"}]}
 "Why is F9 an error?"
 {"think":"You want to know the cause. F9 divides by E9, and that cell is empty.","say":"Shops!F9 divides the revenue by the number of visits in Shops!E9, which is empty, and nothing can be divided by 0. Fill in E9, or let the formula stay empty until then: \`=IF(E9=0,\\"\\",D9/E9)\`. Shall I change it like that?","changes":[]}
 
@@ -132,7 +134,7 @@ export function bookMessages(question: Question): ChatMessage[] {
   const named = cellsNamed(words, seen);
   const last = turns[turns.length - 1]?.places ?? [];
   const hint = question.question
-    ? '\n(This is a question. Answer it in say, and leave changes empty.)'
+    ? '\n(This is a question. Answer it in say, and leave changes empty. What is wrong with the data doesn’t have to be put right first.)'
     : '';
   const listing = only
     ? only.map((area) => rangeListing(seen, area)).join('\n\n')

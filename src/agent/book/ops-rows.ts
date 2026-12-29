@@ -20,6 +20,7 @@ import {
   blockIn,
   columnIn,
   linesOf,
+  needless,
   refuse,
   stepOn,
   writable,
@@ -138,7 +139,7 @@ export function dedupe(desk: Desk, op: Fields): Made {
     seen.add(key);
   }
   if (!again.length)
-    refuse(
+    needless(
       `no row of ${addressOf(block.area)} comes twice${op.by === undefined ? '' : ` by ${[op.by].flat().join(', ')}`}`,
     );
   const areas = rowsOut(desk, block, body.sheet, again);
@@ -172,8 +173,14 @@ export function remove(desk: Desk, op: Fields): Made {
       refuse(
         'a line of a chart can’t be taken out by itself. Make a new chart, with the lines to keep in values',
       );
-    const { sheet, name } = chartNamed(desk, op, op.chart);
-    return { kind: 'unchart', sheet, name, steps: [{ do: 'removeChart', sheet, name }] };
+    const { sheet, name, title } = chartNamed(desk, op, op.chart);
+    return {
+      kind: 'unchart',
+      sheet,
+      name,
+      called: title || name,
+      steps: [{ do: 'removeChart', sheet, name }],
+    };
   }
   if (op.columns !== undefined) {
     const block =
@@ -217,7 +224,7 @@ export function remove(desk: Desk, op: Fields): Made {
   const rows = op.rows;
   if (typeof rows === 'string' && /^(?:empty|blank)/i.test(rows)) {
     const block = blockIn(desk, op.table ?? op.range ?? op.sheet);
-    if (!block.emptyRows.length) refuse(`there is no empty row in ${addressOf(block.area)}`);
+    if (!block.emptyRows.length) needless(`there is no empty row in ${addressOf(block.area)}`);
     const areas = rowsOut(desk, block, block.area.sheet, block.emptyRows);
     return {
       kind: 'delete',

@@ -213,6 +213,22 @@ export function rowsWhere(
   return rows;
 }
 
+/** The rows of a block that meet a condition, in the order that is asked for. */
+export function rowsBy(
+  grid: Grid,
+  block: BlockInfo,
+  { where, sort }: { where?: unknown; sort?: unknown },
+): number[] {
+  let rows = rowsWhere(grid, block, readCondition(where, block));
+  for (const one of [sort ?? []].flat().reverse()) {
+    const { name, down } = readOrder(one, (words) => columnNamed(block, words) !== undefined);
+    const column = columnNamed(block, name);
+    if (column === undefined) throw new Error(`there is no column “${name}” to sort by`);
+    rows = inOrder(rows, (row) => grid.value(row, column), down);
+  }
+  return rows;
+}
+
 /** Reads an order: “Amount”, “-Amount”, “Amount descending” or {"column":"Amount","descending":true}. */
 export function readOrder(
   given: unknown,
@@ -302,6 +318,8 @@ export function grouped(
   grid: Grid,
   block: BlockInfo,
   query: Query,
+  /** Spellings that only differ in spaces, case or width are one group. To Excel they aren’t. */
+  together = false,
 ): { headers: string[]; rows: Cell[][]; left?: string } {
   const by = [query.by ?? []].flat().map((one) => readBy(one, block));
   const left: string[] = [];
@@ -324,11 +342,20 @@ export function grouped(
   const nameOf = (column: number) =>
     block.columns.find((one) => one.column === column)?.name || columnName(column);
   const groups = new Map<string, { key: Cell[]; rows: number[] }>();
+  const spelled = new Map<string, Map<string, number>>();
   for (const row of rowsWhere(grid, block, readCondition(query.where, block))) {
     const key = by.map(({ column, unit }) => {
       const value = grid.value(row, column);
       return unit && typeof value === 'number' ? periodOf(value, unit) : value;
     });
+    if (together)
+      key.forEach((value, i) => {
+        if (typeof value !== 'string') return;
+        const all = spelled.get(plainly(value)) ?? new Map<string, number>();
+        all.set(value, (all.get(value) ?? 0) + 1);
+        spelled.set(plainly(value), all);
+        key[i] = plainly(value);
+      });
     const id = JSON.stringify(key.map(keyOf));
     const group = groups.get(id);
     if (group) group.rows.push(row);
@@ -338,11 +365,16 @@ export function grouped(
   const dated = by.map(
     ({ column }) => block.columns.find((one) => one.column === column)?.kind === 'date',
   );
+  // Of several spellings the most common one stands for all.
+  const shownKey = (value: Cell): Cell => {
+    const all = together && typeof value === 'string' ? spelled.get(value) : undefined;
+    return all ? [...all].sort((a, b) => b[1] - a[1])[0][0] : value;
+  };
   const rows = [...groups.values()].map(({ key, rows: own }) => [
     ...key.map((value, i) =>
       dated[i] && typeof value === 'number' && isDateFormat(grid.format(own[0], by[i].column))
         ? isoOf(value)
-        : value,
+        : shownKey(value),
     ),
     ...show.map(({ as, column }) =>
       column === undefined
@@ -353,23 +385,35 @@ export function grouped(
           ),
     ),
   ]);
-  // Those without a name come last.
-  const periods = by.some(({ unit }, i) => unit || dated[i]);
+  // Those without a name come last, and periods and numbers in their order.
+  const periods =
+    by.some(({ unit }, i) => unit || dated[i]) ||
+    (by.length > 0 && rows.every(([key]) => key === null || typeof key === 'number'));
   rows.sort(
     (a, b) =>
       Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null) ||
       (periods
-        ? String(a[0]).localeCompare(String(b[0]))
+        ? typeof a[0] === 'number' && typeof b[0] === 'number'
+          ? a[0] - b[0]
+          : String(a[0]).localeCompare(String(b[0]))
         : (Number(b[by.length]) || 0) - (Number(a[by.length]) || 0)),
   );
+  const merged = [...spelled.values()].filter(({ size }) => size > 1).map((all) => [...all.keys()]);
   return {
     headers: [
       ...by.map(({ column, unit }) => (unit ? `${nameOf(column)} by ${unit}` : nameOf(column))),
       ...show.map(({ as, column }) => (column === undefined ? 'count' : `${as} ${nameOf(column)}`)),
     ],
     rows,
-    ...(left.length && {
-      left: `${left.join(' and ')} isn’t in it: the columns are ${columnsOf(block)}`,
+    ...((left.length > 0 || merged.length > 0) && {
+      left: [
+        ...(left.length
+          ? [`${left.join(' and ')} isn’t in it: the columns are ${columnsOf(block)}`]
+          : []),
+        ...(merged.length
+          ? [`Put together: ${merged.map((all) => all.join(', ')).join('; ')}`]
+          : []),
+      ].join('\n'),
     }),
   };
 }
