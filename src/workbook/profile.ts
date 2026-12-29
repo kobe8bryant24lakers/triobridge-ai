@@ -253,11 +253,21 @@ function columnOf(
     found.variants = [...alike.values()]
       .filter((spellings) => spellings.length > 1)
       .map((spellings) => {
-        // The most common spelling, and of those the one without stray spaces, as a name.
-        const tidy = ([text]: [string, number]) =>
-          (text === text.trim() ? 0 : 2) + (/^(?:\p{Lu}\p{Ll}|[^\p{L}])/u.test(text) ? 0 : 1);
-        const [[to], ...from] = [...spellings].sort((a, b) => b[1] - a[1] || tidy(a) - tidy(b));
-        return { to, from: from.map(([text]) => text) };
+        // The most common spelling, never with a stray space, however many have one. Of several
+        // that are as common the one written as a name.
+        const counts = new Map<string, number>();
+        for (const [text, times] of spellings) {
+          const own = text.replace(/\s+/g, ' ').trim();
+          counts.set(own, (counts.get(own) ?? 0) + times);
+        }
+        const looks = (text: string) => (/^(?:\p{Lu}\p{Ll}|[^\p{L}])/u.test(text) ? 0 : 1);
+        const split = (text: string) => Number(/\p{Script=Han} \p{Script=Han}/u.test(text));
+        const [[to]] = [...counts].sort(
+          ([a, some], [b, others]) => split(a) - split(b) || others - some || looks(a) - looks(b),
+        );
+        const others = spellings.filter(([text]) => text !== to);
+        others.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+        return { to, from: others.map(([text]) => text) };
       });
   }
   return found;

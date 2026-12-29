@@ -130,6 +130,40 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'H2:H3')).toEqual([['=Rate*2'], ['=IF(D3="Paid","A","B")']]);
   });
 
+  it('takes the plain spelling for all, even where most cells have a space too many', async () => {
+    const book = () =>
+      bookWith({
+        S: [
+          ['区域', '状态', 'Units'],
+          ...[
+            ['华东 ', '进行 中', 1],
+            ['华东 ', '进行 中', 2],
+            ['华东', '进行中', 3],
+          ],
+          ...[
+            ['华南', '北京 上海', 4],
+            ['华南', '完成', 5],
+          ],
+        ],
+      });
+    const tidy = [
+      ['华东', '进行中'],
+      ['华东', '进行中'],
+      ['华东', '进行中'],
+      // A space between two words of a label that nobody writes without it is meant.
+      ['华南', '北京 上海'],
+      ['华南', '完成'],
+    ];
+    for (const op of [
+      { op: 'clean', range: 'S' },
+      { op: 'clean', range: 'S', do: ['spaces'] },
+    ]) {
+      const one = book();
+      await change(one, [op]);
+      expect(shown(one, 'A2:B6')).toEqual(tidy);
+    }
+  });
+
   it('leaves what is in quotes as it is, brackets and dates too', async () => {
     const wide = ['Time', 'B', 'C', 'D', 'E', 'F', 'G', 'Hours'];
     const book = bookWith({ S: [wide, wide.map((_, i) => i + 1), wide.map((_, i) => i + 2)] });

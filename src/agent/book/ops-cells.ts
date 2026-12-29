@@ -727,10 +727,16 @@ export function clean(desk: Desk, op: Fields): Made {
       const how: Tidy[] = all
         ? (['spaces', 'number', 'date'] as const).filter(isWrong)
         : (asked as Tidy[]).filter((one) => own.left === own.right || isWrong(one));
+      // Of spellings that differ in spaces only, the one without counts for the others as well.
+      const spaceless = (text: string) => text.replace(/\s/g, '');
       const spelled = new Map(
-        all
-          ? info.variants.flatMap(({ to, from }) => from.map((one) => [plainly(one), to] as const))
-          : [],
+        info.variants.flatMap(({ to, from }) =>
+          from.flatMap((one) =>
+            all || (how.includes('spaces') && spaceless(one) === spaceless(to))
+              ? [[all ? plainly(one) : one, to] as const]
+              : [],
+          ),
+        ),
       );
       const dates: number[] = [];
       let above: Cell = null;
@@ -746,7 +752,7 @@ export function clean(desk: Desk, op: Fields): Made {
         if (value === null || grid.formula(row, number) || isError(value)) continue;
         const mapped =
           map.get(plainly(String(value))) ??
-          (typeof value === 'string' ? spelled.get(plainly(value)) : undefined);
+          (typeof value === 'string' ? spelled.get(all ? plainly(value) : value) : undefined);
         const {
           value: to,
           format,

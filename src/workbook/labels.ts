@@ -2,12 +2,13 @@ import type { Cell } from './types';
 
 // Labels of a column, such as regions or states: whether two of them can mean the same.
 
-/** A label without stray spaces, wide letters and capitals. */
+/** A label without stray spaces, wide letters and capitals. Chinese words have none within. */
 export const plainly = (value: Cell): string =>
   String(value ?? '')
     .normalize('NFKC')
     .trim()
     .replace(/\s+/g, ' ')
+    .replace(/(\p{Script=Han}) (?=\p{Script=Han})/gu, '$1')
     .toLowerCase();
 const wordsOf = (text: string) =>
   text.split(/[^\p{L}\p{N}.+]+/u).filter((word) => /[^.]/.test(word));
