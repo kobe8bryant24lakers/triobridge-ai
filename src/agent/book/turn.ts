@@ -751,6 +751,8 @@ export class BookTurn {
     // To leave everything as it is does less harm, unless that is only what can't be made.
     const { resolved, problems } = harms ? other : one;
     if (harms !== harmed && (resolved.changes.length || !problems.length)) return harms;
+    // What can't be made says at least why, and may be right the next time.
+    if (!one.resolved.changes.length && !other.resolved.changes.length) return false;
     const [lacks, lacked] = [one, other].map((own) => this.lacking(own));
     if (lacks !== lacked) return lacks > lacked;
     const refused = (own: Attempt) => own.resolved.refused.length + own.resolved.beyond.length;

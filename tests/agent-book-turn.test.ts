@@ -998,6 +998,18 @@ describe('changes to the workbook', () => {
     expect((await run('Double the units', twice, { book: book() })).asked).toHaveLength(1);
   });
 
+  it('may come at the third try, when the second one only names something wrong', async () => {
+    const sort = (table: string) => ({ op: 'sort', table, by: ['-Revenue'] });
+    const { said, state, book } = await run('Sort by revenue, the smallest last', [
+      { say: 'I’ve sorted the table.', changes: [] },
+      { say: 'I’ve sorted the table.', changes: [sort('Sales')] },
+      { say: 'I’ve sorted the table.', changes: [{ ...sort('Shops'), by: ['Revenue'] }] },
+    ]);
+    expect(said(2)).toContain('“Sales”');
+    expect(state).toMatchObject({ phase: 'done', say: 'I’ve sorted the table.' });
+    expect(shown(book, 'B2:B4').flat()).toEqual([500, 800, 1200]);
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },

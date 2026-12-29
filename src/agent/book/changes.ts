@@ -489,6 +489,14 @@ function plainly(given: Fields): Fields {
     typeof table === 'string' && !isNamed && !hasOwn.includes(String(given.op))
       ? { ...others, table }
       : given;
+  // “position”: “after”, “column”: “Units” for a new column of another name.
+  if (op.op === 'column' && op.position !== undefined && op.name !== undefined) {
+    const { position, column, of, ...rest } = op;
+    const [, side, name] = /^\s*(before|after)\b\s*(.*)$/i.exec(String(position)) ?? [];
+    const beside = name || (column ?? of);
+    if (rest.before === undefined && rest.after === undefined)
+      return side && beside ? { ...rest, [side.toLowerCase()]: beside } : { ...rest, at: position };
+  }
   // Nothing to write but a format is one.
   const isEmpty = [op.value, op.values, op.formula].every(
     (one) => one === undefined || one === null,

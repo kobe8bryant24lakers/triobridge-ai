@@ -200,6 +200,22 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'H2:H3')).toEqual([['00123'], [5]]);
   });
 
+  it('puts a new column where it is said to go, however that is said', async () => {
+    for (const where of [
+      { after: 'Units' },
+      { position: 'after', column: 'Units' },
+      { position: 'before Price' },
+      { position: 'after', of: 'Units' },
+    ]) {
+      const book = bookWith(sales());
+      await change(book, [{ op: 'column', table: 'Sales', name: 'New', value: 1, ...where }]);
+      expect([where, shown(book, 'A1:E1')]).toEqual([
+        where,
+        [['Region', 'Units', 'New', 'Price', 'Total']],
+      ]);
+    }
+  });
+
   it('looks up for the table at hand when none is named', async () => {
     const book = bookWith({
       Orders: [
