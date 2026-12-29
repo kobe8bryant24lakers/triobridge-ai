@@ -95,7 +95,25 @@ describe('what the model asks to see', () => {
     expect(look({ from: 'S', by: 'Region', show: ['sum Amount', 'count'] })).toEqual([
       ...['Region | sum Amount | count', 'North | 155 | 3', 'South | 70 | 1'],
       'All together | 225 | 4',
-      'Put together: North, north , Ｎorth',
+      'North also stands for “north ” and “Ｎorth”, which are in its figures',
+    ]);
+    // The name is the plain one, even where most cells have a space too many.
+    const spaced = await readBook(
+      bookWith({
+        S: [
+          ['Region', 'Amount'],
+          ['North ', 100],
+          ['North ', 50],
+          ['North', 70],
+          ['South ', 5],
+        ],
+      }),
+      { words: '' },
+    );
+    expect(lookUp(spaced, [{ from: 'S', by: 'Region', show: 'sum Amount' }]).split('\n')).toEqual([
+      '{"from":"S","by":"Region","show":"sum Amount"}, from S!A1:B5, 4 of 4 rows, the largest sum Amount first',
+      ...['Region | sum Amount', 'North | 220', 'South | 5', 'All together | 225'],
+      'North also stands for “North ”, which is in its figures',
     ]);
     // Numbers that name the groups come in their order.
     expect(look({ from: 'S', by: 'Month', show: 'sum Amount' })).toEqual([

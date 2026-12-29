@@ -395,10 +395,15 @@ export function grouped(
   const dated = by.map(
     ({ column }) => block.columns.find((one) => one.column === column)?.kind === 'date',
   );
-  // Of several spellings the most common one stands for all.
+  // Of several spellings the most common one stands for all, without stray spaces.
+  const plainest = (all: Map<string, number>) =>
+    [...all]
+      .sort((a, b) => b[1] - a[1])[0][0]
+      .trim()
+      .replace(/\s+/g, ' ');
   const shownKey = (value: Cell): Cell => {
     const all = together && typeof value === 'string' ? spelled.get(value) : undefined;
-    return all ? [...all].sort((a, b) => b[1] - a[1])[0][0] : value;
+    return all ? plainest(all) : value;
   };
   const rows = [...groups.values()].map(({ key, rows: own }) => [
     ...key.map((value, i) =>
@@ -425,7 +430,13 @@ export function grouped(
   const figureIn = (row: Cell[]) => Number(row[by.length]) || 0;
   const last = (row: Cell[]) => Number(by.length > 0 && row[0] === null);
   rows.sort((a, b) => (order ? order(a[0], b[0]) : last(a) - last(b)) || figureIn(b) - figureIn(a));
-  const merged = [...spelled.values()].filter(({ size }) => size > 1).map((all) => [...all.keys()]);
+  const merged = [...spelled.values()]
+    .filter(({ size }) => size > 1)
+    .map((all) => {
+      const name = plainest(all);
+      const others = [...all.keys()].filter((one) => one !== name).map((one) => `“${one}”`);
+      return `${name} also stands for ${others.join(' and ')}, which ${others.length > 1 ? 'are' : 'is'} in its figures`;
+    });
   return {
     headers: [
       ...by.map(({ column, unit }) => (unit ? `${nameOf(column)} by ${unit}` : nameOf(column))),
@@ -438,9 +449,7 @@ export function grouped(
         ...(left.length
           ? [`${left.join(' and ')} isn’t in it: the columns are ${columnsOf(block)}`]
           : []),
-        ...(merged.length
-          ? [`Put together: ${merged.map((all) => all.join(', ')).join('; ')}`]
-          : []),
+        ...merged,
       ].join('\n'),
     }),
   };
