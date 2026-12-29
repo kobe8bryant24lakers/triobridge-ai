@@ -164,16 +164,23 @@ function groupsAsked(
     ],
   };
 }
-/** Answers what the model asks to see, one after the other. */
-export function lookUp(read: BookRead, wanted: unknown[]): string {
-  const desk: Desk = { read, shifts: [], currency: '', keep: [] };
-  // The same of several tables is asked for of each.
-  const all = wanted.flatMap((one) => {
+/** What the model asks to see: the same of several tables is asked for of each. */
+export const eachOf = (wanted: unknown[]): unknown[] =>
+  wanted.flatMap((one) => {
     const { from } = fieldsOf(one);
     return Array.isArray(from)
       ? from.map((name) => ({ ...fieldsOf(one), from: name as unknown }))
       : [one];
   });
+/** Tells what is asked for from anything else, whatever order it is said in. */
+export const askedFor = (one: unknown): string =>
+  typeof one === 'string'
+    ? one
+    : JSON.stringify(Object.entries(fieldsOf(one)).sort(([a], [b]) => (a < b ? -1 : 1)));
+/** Answers what the model asks to see, one after the other. */
+export function lookUp(read: BookRead, wanted: unknown[]): string {
+  const desk: Desk = { read, shifts: [], currency: '', keep: [] };
+  const all = eachOf(wanted);
   const answers = all.slice(0, MOST_LOOKS).map((one): string => {
     const own = fieldsOf(one);
     const about = typeof one === 'string' ? one : JSON.stringify(one);

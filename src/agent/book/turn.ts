@@ -43,7 +43,7 @@ import {
 } from './changes';
 import { Draft } from './draft';
 import { hasExamples, numbersIn, unfounded, unheardNumbers } from './figures';
-import { lookUp, onlySeen, sheetsNeeded } from './look';
+import { askedFor, eachOf, lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
 import { changeText } from './wording';
@@ -613,7 +613,7 @@ export class BookTurn {
         this.more = undefined;
         break;
       }
-      const wanted = answer.read.filter((one) => !this.shown.has(JSON.stringify(one)));
+      const wanted = eachOf(answer.read).filter((one) => !this.shown.has(askedFor(one)));
       if (wanted.length && !operations.length && this.looks < MOST_LOOKS) {
         await this.lookFor(wanted);
         check(signal);
@@ -916,7 +916,7 @@ export class BookTurn {
     this.looks++;
     // Seen again, wrong figures would be given once more in place of those it is shown now.
     if (this.doubted) this.extra = [];
-    wanted.forEach((one) => this.shown.add(JSON.stringify(one)));
+    eachOf(wanted).forEach((one) => this.shown.add(askedFor(one)));
     await this.complete(sheetsNeeded(wanted, this.read!));
     const { only } = this;
     const looked = lookUp(only ? onlySeen(this.read!, only) : this.read!, wanted);

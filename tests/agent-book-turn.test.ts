@@ -111,6 +111,15 @@ describe('a question about the workbook', () => {
     ]);
     expect([asked.length, left]).toEqual([2, 0]);
     expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200.' });
+    // Asked for in another way it is the same: a list of tables, or its parts in another order.
+    const all = { from: ['Shops', 'Notes'], show: 'count' };
+    const each = ['Shops', 'Notes'].map((from) => ({ show: 'count', from }));
+    const twice = await run('Which shop sells most?', [
+      { say: '', changes: [], read: [all] },
+      { say: 'Mitte, with 1,200.', changes: [], read: each },
+    ]);
+    expect(twice.asked).toHaveLength(2);
+    expect(twice.state.say).toBe('Mitte, with 1,200.');
     // Without an answer it has to give one.
     const silent = await run('Which shop sells most?', [
       { say: '', changes: [], read: ['Shops!A1:B2'] },
