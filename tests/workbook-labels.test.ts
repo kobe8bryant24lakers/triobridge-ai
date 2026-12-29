@@ -18,6 +18,12 @@ describe('two labels', () => {
       ['上海', '上海市'],
       ['华东', '华东区'],
       ['进行', '进行中'],
+      ['完成', '已完成'],
+      ['已经完成', '已完成'],
+      ['正在进行', '进行中'],
+      ['没完成', '未完成'],
+      ['没有付款', '未付款'],
+      ['中国北京', '北京'],
       ['-', 'North'],
     ])
       expect([one, other, isSameLabel(one, other)]).toEqual([one, other, true]);
@@ -42,6 +48,9 @@ describe('two labels', () => {
       ['上半年', '下半年'],
       ['周一', '周二'],
       ['甲方', '乙方'],
+      ['副经理', '经理'],
+      ['已付款', '未付款'],
+      ['东北', '北'],
     ])
       expect([one, other, isSameLabel(one, other)]).toEqual([one, other, false]);
   });

@@ -107,6 +107,29 @@ describe('what the model asks to have written', () => {
     );
   });
 
+  it('means the table that the cell is beside, and a name of the workbook before a column', async () => {
+    const book = bookWith({
+      S: [
+        ['Item', 'Amount', null, 'Item', 'Amount', null, null],
+        ['a', 1, null, 'c', 10, null, null],
+        ['b', 2, null, 'd', 20, null, null],
+        [],
+        [null, null, null, null, null, null, '=IF(B2>1,"Paid",Rate)'],
+      ],
+    });
+    const overview = await book.overview();
+    book.overview = async () => ({ ...overview, names: [{ name: 'Item', refers: '=S!$A$1' }] });
+    await change(book, [
+      { op: 'set', cell: 'F2', value: '=[Amount]*2' },
+      { op: 'set', cell: 'F3', value: '=IF(Item="Item",[Amount],0)' },
+      // It stands in a formula, so there is one. In quotes it is a text.
+      { op: 'set', cell: 'H2', value: '=Rate*2' },
+      { op: 'set', cell: 'H3', value: '=IF(D3=Paid,A,B)' },
+    ]);
+    expect(written(book, 'F2:F3')).toEqual([['=E2*2'], ['=IF(Item="Item",E3,0)']]);
+    expect(written(book, 'H2:H3')).toEqual([['=Rate*2'], ['=IF(D3="Paid","A","B")']]);
+  });
+
   it('leaves what is in quotes as it is, brackets and dates too', async () => {
     const wide = ['Time', 'B', 'C', 'D', 'E', 'F', 'G', 'Hours'];
     const book = bookWith({ S: [wide, wide.map((_, i) => i + 1), wide.map((_, i) => i + 2)] });
@@ -662,12 +685,15 @@ describe('what a model writes loosely', () => {
     await change(book, [{ op: 'format', range: 'A2:A3', number: 'date' }]);
     await change(book, [
       { op: 'column', name: 'Late', formula: '=IF([Date]>=2026-03-15,"late","")' },
-      { op: 'column', name: 'Early', formula: '=IF([Date]<"2026-03-15","early","")' },
+      { op: 'column', name: 'Early', formula: '=IF([Date]<"2026/3/15","early","")' },
       // What is a text there is held against a text.
       { op: 'column', name: 'Same', formula: '=IF([Said]="2026-03-01",1,0)' },
       { op: 'set', range: 'G1', formula: '=SUMIFS(C2:C3,A2:A3,">="&2026-03-15)' },
       { op: 'set', range: 'G2', formula: '=SUMIFS(C2:C3,A2:A3,">=2026-03-15")' },
+      // With slashes it is one only where a date is held against it.
+      { op: 'set', range: 'H1', formula: '=IF(A2>=2026/3/15,2000/12/30,1)' },
     ]);
+    expect(written(book, 'H1')).toEqual([['=IF(A2>=DATE(2026,3,15),2000/12/30,1)']]);
     expect(written(book, 'D2:F2')).toEqual([
       [
         '=IF(A2>=DATE(2026,3,15),"late","")',

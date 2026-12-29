@@ -20,7 +20,7 @@ import {
 import { isSameLabel } from '../../workbook/labels';
 import { columnNamed } from '../../workbook/query';
 import { noColumn, refuse, type Desk } from './changes';
-import { sheetNamed } from './read';
+import { sheetNamed, type BookRead } from './read';
 
 /** Signs of other languages and of books, as Excel writes them. */
 const SIGNS: Record<string, string> = {
@@ -134,15 +134,16 @@ const COMPARED =
   /((?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\[@?[^[\]]+\])\s*(?:[<>]=?|=|<>)\s*$/iu;
 /**
  * Dates as Excel takes them: 2026-03-15 would be a sum there, and beside a date "2026-03-15" a
- * text, which is always more than that.
+ * text, which is always more than that. 2026/3/15 can also be meant as it is.
  */
 function withDates({ read }: Desk, formula: string, { sheet, top }: Area): string {
+  const day = '\\d{4}([-/])\\d{1,2}';
   const dates = new RegExp(
-    `"(\\d{4}-\\d{1,2}-\\d{1,2})"|${CLOSED}|([\\p{L}\\p{N}_.$]?)(\\d{4}-\\d{1,2}-\\d{1,2})(?![\\p{L}\\p{N}_.])`,
+    `"(${day}\\2\\d{1,2})"|${CLOSED}|([\\p{L}\\p{N}_.$]?)(${day}\\5\\d{1,2})(?![\\p{L}\\p{N}_.])`,
     'giu',
   );
   const written = (text: string) => {
-    const [year, month, day] = text.split('-').map(Number);
+    const [year, month, day] = text.split(/[-/]/).map(Number);
     const isDate = year >= 1900 && year < 2200 && month >= 1 && month <= 12 && day >= 1 && day < 32;
     return isDate ? `DATE(${year},${month},${day})` : undefined;
   };
@@ -159,15 +160,18 @@ function withDates({ read }: Desk, formula: string, { sheet, top }: Area): strin
         ),
     );
   };
-  return formula.replace(
-    dates,
-    (all, quoted?: string, before?: string, bare?: string, at?: number) => {
-      if (bare) return before ? all : (written(bare) ?? all);
-      const [, cell] = (quoted && COMPARED.exec(formula.slice(0, at))) || [];
-      return (cell && isDated(cell) && written(quoted!)) || all;
-    },
-  );
+  return formula.replace(dates, (all, ...parts: (string | number | undefined)[]) => {
+    const [quoted, , before, bare, sign, at] = parts as (string | undefined)[];
+    if (before) return all;
+    const text = quoted ?? bare;
+    if (!text || (bare && sign === '-')) return (text && written(text)) || all;
+    const [, cell] = COMPARED.exec(formula.slice(0, Number(at))) ?? [];
+    return (cell && isDated(cell) && written(text)) || all;
+  });
 }
+/** The names that the workbook gives cells or numbers. */
+const namesIn = ({ info }: BookRead): string[] =>
+  (info.names ?? []).map(({ name }) => name.replace(/^.*!/, '').toLowerCase());
 /**
  * The words of a formula that are nothing in this workbook. One that a cell is held against, or
  * that a function takes a text for, only lacks its quotes. Excel would give #NAME? for any.
@@ -175,13 +179,10 @@ function withDates({ read }: Desk, formula: string, { sheet, top }: Area): strin
 function withQuotes({ read }: Desk, formula: string): string {
   if (/\b(?:LET|LAMBDA)\s*\(/i.test(formula)) return formula;
   const { info, blocks, grids } = read;
-  const known = new Set(
-    [
-      ...['true', 'false'],
-      ...(info.names ?? []).map(({ name }) => name.replace(/^.*!/, '')),
-      ...info.sheets.flatMap(({ tables }) => tables.map(({ name }) => name)),
-    ].map((name) => name.toLowerCase()),
-  );
+  const known = new Set([
+    ...['true', 'false', ...namesIn(read)],
+    ...info.sheets.flatMap(({ tables }) => tables.map(({ name }) => name.toLowerCase())),
+  ]);
   const words = new RegExp(
     `${CLOSED}|#[A-Z\\d/]+[!?]?|\\$?[A-Z]{1,3}(?:\\$?\\d+|:\\$?[A-Z]{1,3})(?![\\p{L}\\p{N}_.(])|([\\p{L}_][\\p{L}\\p{N}_.]*(?: +[\\p{L}\\p{N}_.]+)*)`,
     'giu',
@@ -194,7 +195,7 @@ function withQuotes({ read }: Desk, formula: string): string {
     const ends = /^\s*(?:[,)]|$)/.test(after);
     // Not for the sign that the formula begins with.
     if (ends && /[^\s=<>(,;]\s*(?:=|<>)\s*$/.test(before)) return `"${word}"`;
-    const column = [...blocks.values()]
+    const column = (word.length > 2 ? [...blocks.values()] : [])
       .flat()
       .flatMap((block) =>
         block.columns.flatMap(({ name }) =>
@@ -284,9 +285,10 @@ export function tableNear(desk: Desk, formula: string, place: Area): BlockInfo |
     name && !before && !name.startsWith('#') ? [name] : [],
   );
   const has = (block: BlockInfo) => names.every((name) => columnNamed(block, name) !== undefined);
-  const beside = (desk.read.blocks.get(place.sheet) ?? []).filter(
-    ({ area }) => place.top >= area.top && place.top <= area.bottom,
-  );
+  const far = ({ area }: BlockInfo) => Math.max(area.left - place.left, place.left - area.right);
+  const beside = (desk.read.blocks.get(place.sheet) ?? [])
+    .filter(({ area }) => place.top >= area.top && place.top <= area.bottom)
+    .sort((a, b) => far(a) - far(b));
   return beside.find(has) ?? beside[0] ?? mainOf(desk, place.sheet);
 }
 /**
@@ -298,7 +300,8 @@ function withNear(desk: Desk, formula: string, place: Area): string {
   // In a native table Excel knows them itself.
   if (!near || (near.table && contains(near.area, place))) return formula;
   const inRow = place.top >= near.body.top && place.top <= near.body.bottom;
-  return withCells(formula, near, place.top, { onlyWhole: !inRow, ofOthers: true });
+  const taken = namesIn(desk.read);
+  return withCells(formula, near, place.top, { onlyWhole: !inRow, ofOthers: true, taken });
 }
 const TOTAL = /^(?:(?:grand|sub)\s*)?totals?$|^(?:合计|总计|小计|总和|总额)$/i;
 /** Refuses names in brackets that are nowhere: Excel would take none of them. */
@@ -337,7 +340,10 @@ export const withNames = (
   block: BlockInfo,
   row: number,
   { fixed = false } = {},
-): string => withCells(withOthers(desk, formula, block, fixed), block, row, { fixed });
+): string =>
+  withCells(withOthers(desk, formula, block, fixed), block, row, {
+    ...{ fixed, taken: namesIn(desk.read) },
+  });
 
 /**
  * A formula in which columns stand by their names, [Revenue] or just Revenue, with the cells of a
@@ -354,6 +360,8 @@ export function withCells(
     onlyWhole = false,
     /** Sales[Revenue] is another table's, and stays. */
     ofOthers = false,
+    /** Names of the workbook, which come before those of columns where there are no brackets. */
+    taken = [] as string[],
   } = {},
 ): string {
   const names = columns
@@ -389,7 +397,9 @@ export function withCells(
     },
   );
   // Without brackets only what can’t be a number or a cell.
-  const bare = names.filter(({ name }) => /\p{L}/u.test(name) && !parseArea(name, ''));
+  const bare = names.filter(
+    ({ name }) => /\p{L}/u.test(name) && !parseArea(name, '') && !taken.includes(name),
+  );
   if (!bare.length) return bracketed;
   const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const any = new RegExp(

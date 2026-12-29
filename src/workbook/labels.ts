@@ -13,12 +13,29 @@ const wordsOf = (text: string) =>
   text.split(/[^\p{L}\p{N}.+]+/u).filter((word) => /[^.]/.test(word));
 /** Without what isn't said: signs and spaces. */
 const bare = (text: string) => text.replace(/[^\p{L}\p{N}]/gu, '');
+/** Chinese words for “not”, “already” and “now”, each in one way. */
+const inOneWay = (text: string) =>
+  text
+    .replace(/没有|[不无非没]/g, '未')
+    .replace(/已经/g, '已')
+    .replace(/正在/g, '');
+/** Single characters that make another label of one, as in 东北 and 副经理, and numbers. */
+const OTHER = /^[东南西北上下左右前后内外大小新旧老高低男女正副半总分]$|[第一二三四五六七八九十]/;
+/** Whether a Chinese label begins or ends with another one, and says nothing else besides. */
+function isWithin(short: string, long: string): boolean {
+  const rest = long.startsWith(short)
+    ? long.slice(short.length)
+    : long.endsWith(short)
+      ? long.slice(0, -short.length)
+      : undefined;
+  return rest !== undefined && !OTHER.test(rest);
+}
 /**
  * What makes two labels out of one, however little it is: a number, one letter as in “Team A”, a
  * grade’s + or −, and a “not”.
  */
 function marksOf(text: string): string {
-  const some = text.match(/\d+|[+-]$|[未不无非没]|\b(?:not|no|non|never|without)\b/g) ?? [];
+  const some = text.match(/\d+|[+-]$|未|\b(?:not|no|non|never|without)\b/g) ?? [];
   const words = wordsOf(text);
   const single = words.length > 1 ? words.filter((word) => /^(?:[a-z]|[ivx]+)$/.test(word)) : [];
   return JSON.stringify([...some, ...single]);
@@ -47,8 +64,6 @@ function isSameWord(one: string, other: string): boolean {
   const [part, whole] = [bare(short), bare(long)];
   if (part === whole) return true;
   if (whole.startsWith(part) && (part.length > 2 || short.endsWith('.'))) return true;
-  // In Chinese another character is another word.
-  if (/[^\p{Script=Latin}\p{N}]/u.test(part + whole)) return false;
   return part.length > 2 && slips(part, whole) <= (whole.length > 7 ? 2 : whole.length > 3 ? 1 : 0);
 }
 
@@ -57,12 +72,13 @@ function isSameWord(one: string, other: string): boolean {
  * “North” and “South” are two, and so are “Phase 1” and “Phase 2”.
  */
 export function isSameLabel(one: string, other: string): boolean {
-  const [a, b] = [plainly(one), plainly(other)];
+  const [a, b] = [one, other].map((text) => inOneWay(plainly(text)));
   if (bare(a) === bare(b) && marksOf(a) === marksOf(b)) return true;
   // “-” says that there is none.
   if (!bare(a) || !bare(b)) return true;
   if (marksOf(a) !== marksOf(b)) return false;
   const [short, long] = [a, b].sort((x, y) => bare(x).length - bare(y).length);
+  if (/\p{Script=Han}/u.test(long)) return isWithin(bare(short), bare(long));
   if (bare(long).startsWith(bare(short)) || long.endsWith(` ${short}`)) return true;
   const [some, all] = [wordsOf(short), wordsOf(long)];
   if (all.length > 1 && bare(short) === all.map((word) => word[0]).join('')) return true;

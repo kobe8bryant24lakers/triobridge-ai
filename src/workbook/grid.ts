@@ -55,15 +55,11 @@ export class Grid {
   isEmpty(row: number, column: number): boolean {
     return this.value(row, column) === null && !this.formula(row, column);
   }
-  /** Whether a word stands in one of its formulas, such as a name that nothing else tells of. */
+  /** Whether a word stands in one of its formulas as a name, which nothing else may tell of. */
   uses(word: string): boolean {
-    const own = word.toLowerCase();
-    return this.read.formulas.some(([, , formula]) =>
-      formula
-        .toLowerCase()
-        .split(/[^\p{L}\p{N}_.]+/u)
-        .includes(own),
-    );
+    const own = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const name = new RegExp(`(?:^|[^\\p{L}\\p{N}_.])${own}(?![\\p{L}\\p{N}_.(!])`, 'iu');
+    return this.read.formulas.some(([, , formula]) => name.test(formula.replace(/"[^"]*"/g, '""')));
   }
   /** Whether nothing stands in these cells, as far as was read. */
   isFree({ top, left, bottom, right }: Area): boolean {
