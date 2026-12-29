@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { evaluate, malformed, type Sheets } from '../src/workbook/calc';
+import { dateFormatOf, evaluate, malformed, type Sheets } from '../src/workbook/calc';
 import type { Cell } from '../src/workbook/types';
 
 const cells: Record<string, Cell[][]> = {
@@ -30,6 +30,19 @@ describe('formulas worked out here', () => {
     // Excel takes the sign first.
     ['=-2^2', 4],
     ['=10%*50', 5],
+    ['=ROW()-1', 1],
+    ['=ROW(A7)+COLUMN()+ROWS(A2:A6)+COLUMNS(A:C)', 7 + 7 + 5 + 3],
+    ['=DATEDIF(DATE(2024,1,31),DATE(2026,3,1),"y")', 2],
+    ['=DATEDIF(DATE(2024,1,31),DATE(2026,3,1),"m")', 25],
+    ['=DATEDIF(DATE(2026,1,5),DATE(2026,1,9),"d")', 4],
+    ['=DAYS(DATE(2026,1,9),DATE(2026,1,5))', 4],
+    // Monday the 5th to Friday the 16th, and ten working days after the 5th.
+    ['=NETWORKDAYS(DATE(2026,1,5),DATE(2026,1,16))', 10],
+    ['=WORKDAY(DATE(2026,1,5),10)-DATE(2026,1,5)', 14],
+    ['=TRUNC(-2.78,1)', -2.7],
+    ['=CEILING(12.1,5)+FLOOR(12.9,5)', 25],
+    ['=ROUND(PMT(0.06/12,12,-1000),2)', 86.07],
+    ['=ROUND(STDEV(D2:D6),3)', 2.074],
     ['=7-2-1', 4],
     ['="a"&1+1&"b"', 'a2b'],
     ['=C2*D2', 40],
@@ -77,6 +90,25 @@ describe('formulas worked out here', () => {
     ['=TEXT(0.256,"0.0%")', '25.6%'],
     ['=ISBLANK(C5)', true],
   ])('%s is %s', (formula, value) => expect(gives(formula)).toBe(value));
+
+  it('tells which formulas give a date, and how that one looks', () => {
+    // Column B holds dates here, and the third column of the sheet Tasks.
+    const formatAt = ({ sheet, left }: { sheet: string; left: number }) =>
+      (sheet === 'Tasks' ? left === 3 : left === 2) ? 'd.m.yyyy' : undefined;
+    const format = (formula: string) => dateFormatOf(formula, 'S', formatAt);
+    for (const formula of [
+      ...['=B2', '=B2+C2', '=C2+B2-1', '=IF(B2="","",B2+C2)', '=MAX(B2:B9)', '=EDATE(B2,3)'],
+      ...['=IFERROR(VLOOKUP(A2,Tasks!A:C,3,0),"")', '=INDEX(Tasks!C:C,MATCH(A2,Tasks!A:A,0))'],
+    ])
+      expect([formula, format(formula)]).toEqual([formula, 'd.m.yyyy']);
+    for (const formula of ['=TODAY()+7', '=DATE(2026,1,C2)'])
+      expect([formula, format(formula)]).toEqual([formula, 'yyyy-mm-dd']);
+    for (const formula of [
+      ...['=B3-B2', '=YEAR(B2)', '=C2*D2', '=COUNT(B2:B9)', '=TEXT(B2,"mmm")', '=B2>C2', '=NOW('],
+      '=SUMIFS(C:C,B:B,">="&B2)',
+    ])
+      expect([formula, format(formula)]).toEqual([formula, undefined]);
+  });
 
   it('leaves to Excel what it doesn’t know', () => {
     for (const formula of ['=XIRR(A1:A2,B1:B2)', '=Table1[Units]', '=MyRate*2', '=FILTER(A1:A6,1)'])

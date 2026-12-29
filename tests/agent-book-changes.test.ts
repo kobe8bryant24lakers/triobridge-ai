@@ -297,6 +297,146 @@ describe('rows', () => {
   });
 });
 
+describe('what a model writes loosely', () => {
+  const orders = (): SheetsGiven => ({
+    Orders: [
+      ['No.', 'Item', 'Units', 'Price'],
+      ['D1', 'Beans', 12, null],
+      ['D2', 'Filters', 150, null],
+      ['D3', 'Beans', 130, null],
+    ],
+    Prices: [
+      ['Item', 'Price'],
+      ['Beans', 88],
+      ['Filters', 25],
+    ],
+  });
+
+  it('is a lookup that finds the same cells from every row', async () => {
+    const book = bookWith(orders());
+    const { changes } = await change(book, [
+      { op: 'set', range: 'D2:D4', formula: '=IFERROR(VLOOKUP(B2,Prices!A2:B3,2,0),"")' },
+      { op: 'column', name: 'Share', formula: '=C2/SUM(C2:C4)' },
+      // A window that moves along stays one.
+      { op: 'set', range: 'H3:H4', formula: '=SUM(C2:C3)' },
+    ]);
+    expect(changes[0]).toMatchObject({
+      formula: '=IFERROR(VLOOKUP(B2,Prices!A$2:B$3,2,0),"")',
+    });
+    expect(shown(book, 'D2:D4')).toEqual([[88], [25], [88]]);
+    expect(written(book, 'E4')).toEqual([['=C4/SUM(C$2:C$4)']]);
+    expect(written(book, 'H3:H4')).toEqual([['=SUM(C2:C3)'], ['=SUM(C3:C4)']]);
+  });
+
+  it('is a date where a formula gives one', async () => {
+    const book = bookWith({
+      Plan: {
+        cells: [
+          ['Task', 'Start', 'Days'],
+          ['a', 46030, 5],
+          ['b', 46040, 3],
+        ],
+        formats: { 'B2:B3': 'd.m.yyyy' },
+      },
+    });
+    await change(book, [
+      { op: 'column', name: 'End', formula: '=[Start]+[Days]' },
+      { op: 'column', name: 'Took', formula: '=[End]-[Start]' },
+      { op: 'set', range: 'G2:G3', formula: '=IF(B2="","",EDATE(B2,1))' },
+      { op: 'set', range: 'H2', formula: '=MAX(B2:B3)' },
+    ]);
+    expect(cellsOf(book, 'D2:H2').formats).toEqual([
+      { range: 'D2', code: 'd.m.yyyy' },
+      { range: 'E2:F2', code: 'General' },
+      { range: 'G2:H2', code: 'd.m.yyyy' },
+    ]);
+    const plan = bookWith({ S: [] });
+    await change(plan, [
+      {
+        ...{ op: 'sheet', name: 'Plan', headers: ['Task', 'Start', 'Days', 'End'], total: true },
+        rows: [
+          ['a', '2026-01-05', '5', '=[Start]+[Days]'],
+          ['b', '2026-01-10', '3', '=[Start]+[Days]'],
+        ],
+      },
+    ]);
+    // Numbers in quotes are some, and dates don't add up.
+    expect(written(plan, 'Plan!A2:D4')).toEqual([
+      ['a', 46027, 5, '=B2+C2'],
+      ['b', 46032, 3, '=B3+C3'],
+      ['Total', null, '=SUM(C2:C3)', null],
+    ]);
+    expect(cellsOf(plan, 'Plan!B2:D2').formats).toEqual([
+      { range: 'B2', code: 'yyyy-mm-dd' },
+      { range: 'C2', code: 'General' },
+      { range: 'D2', code: 'yyyy-mm-dd' },
+    ]);
+  });
+
+  it('is rows as objects, and a new table as a table', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      { op: 'set', range: 'B2:C3', values: [{ Item: 'Tea', Units: 1 }, { Units: 2 }] },
+      { op: 'set', range: 'F1', values: [{ any: 'x', other: 2 }] },
+      { op: 'table', name: 'Team', headers: ['Who', 'Role'], rows: [['Ann', 'Lead']] },
+    ]);
+    expect(written(book, 'B2:C3')).toEqual([
+      ['Tea', 1],
+      ['Filters', 2],
+    ]);
+    expect(written(book, 'F1:G1')).toEqual([['x', 2]]);
+    expect(written(book, 'Team!A1:B2')).toEqual([
+      ['Who', 'Role'],
+      ['Ann', 'Lead'],
+    ]);
+  });
+
+  it('is a column before the first one, or before another', async () => {
+    const book = bookWith(orders());
+    await change(book, [{ op: 'table', range: 'Orders', name: 'Orders' }]);
+    const { changes } = await change(book, [
+      { op: 'column', table: 'Orders', name: 'Row', before: 'No.', formula: '=ROW()-1' },
+      { op: 'column', table: 'Orders', name: 'Unit', before: 'Price', value: 'kg' },
+    ]);
+    expect(changes).toMatchObject([
+      { kind: 'column', at: { left: 1 } },
+      { kind: 'column', at: { left: 5 } },
+    ]);
+    expect(shown(book, 'A1:F2')).toEqual([
+      ['Row', 'No.', 'Item', 'Units', 'Unit', 'Price'],
+      [1, 'D1', 'Beans', 12, 'kg', null],
+    ]);
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Orders', range: 'A1:F4' }]);
+  });
+
+  it('is a row put in before the total, which goes with the table', async () => {
+    const budget = (): SheetsGiven => ({
+      Budget: [
+        ['Item', 'Plan', 'Actual', 'Left'],
+        ['Rent', 1200, 1150, '=B2-C2'],
+        ['Food', 400, 420, '=B3-C3'],
+        ['Total', '=SUM(B2:B3)', '=SUM(C2:C3)', '=SUM(D2:D3)'],
+      ],
+    });
+    const rows = { op: 'insert', rows: '4:5', values: [['Insurance', 80, 80, '=B5-C5']] };
+    const book = bookWith(budget());
+    await change(book, [rows]);
+    const now = [
+      ['Food', 400, 420, '=B3-C3'],
+      ['Insurance', 80, 80, '=B4-C4'],
+      ['Total', '=SUM(B2:B4)', '=SUM(C2:C4)', '=SUM(D2:D4)'],
+    ];
+    expect(written(book, 'A3:D5')).toEqual(now);
+    expect(shown(book, 'A6')).toEqual([[null]]);
+    // The same when the table is a native one, whose total stands below it.
+    const native = bookWith(budget());
+    await change(native, [{ op: 'table', range: 'Budget', name: 'Budget' }]);
+    await change(native, [rows]);
+    expect(written(native, 'A3:D5')).toEqual(now);
+    expect(native.info().sheets[0].tables).toEqual([{ name: 'Budget', range: 'A1:D4' }]);
+  });
+});
+
 describe('totals', () => {
   const orders = (more: Entry[][] = []): SheetsGiven => ({
     Orders: {
@@ -650,6 +790,19 @@ describe('looks', () => {
       { range: 'A2:D4', rule: { when: { is: 'formula', formula: '=$B2>8' }, fill: '#FFF2CC' } },
     ]);
     expect(book.sheets[0].options).toMatchObject([{ range: 'A2:A4' }]);
+    const rules = async (when: string, range = 'B2:D4') =>
+      (await asked(bookWith(sales()), [{ op: 'highlight', range, when }])).changes.map(
+        (one) => one.kind === 'highlight' && one.rule.when,
+      );
+    // With the names of columns the whole row can be colored.
+    expect(await rules('=[Units]>8')).toEqual([{ is: 'formula', formula: '=$B2>8' }]);
+    expect(await rules('< 70%')).toEqual([{ is: 'below', value: 0.7 }]);
+    expect(await rules('>= 2026-03-01')).toEqual([{ is: 'at least', value: 46082 }]);
+    expect(await rules('between 10% and 20%')).toEqual([{ is: 'between', from: 0.1, to: 0.2 }]);
+    expect(await rules('between 2026-01-01 and 2026-01-31')).toEqual([
+      { is: 'between', from: 46023, to: 46053 },
+    ]);
+    expect(await rules('= Paid')).toEqual([{ is: 'equal', value: 'Paid' }]);
     // The name of a column is nothing to choose.
     const below = await asked(book, [{ op: 'options', range: 'A:A', list: ['x'] }]);
     expect(below.changes).toMatchObject([{ kind: 'options', area: { top: 2, left: 1, right: 1 } }]);
@@ -869,6 +1022,26 @@ describe('what is made of a table', () => {
 });
 
 describe('a new sheet from a model that counts badly', () => {
+  it('can have formulas with the names of its columns', async () => {
+    const book = bookWith({ S: [] });
+    await change(book, [
+      {
+        ...{ op: 'sheet', name: 'Budget', headers: ['Item', 'Plan', 'Actual', 'Left'] },
+        rows: [
+          ['Home', null, null, null],
+          ['Rent', 1200, 1150, '=[Plan]-[Actual]'],
+          ['Power', 90, 100, '=[Plan]-[Actual]'],
+        ],
+        total: true,
+      },
+    ]);
+    expect(written(book, 'Budget!A3:D5')).toEqual([
+      ['Rent', 1200, 1150, '=B3-C3'],
+      ['Power', 90, 100, '=B4-C4'],
+      ['Total', '=SUM(B2:B4)', '=SUM(C2:C4)', '=SUM(D2:D4)'],
+    ]);
+  });
+
   const years = (): SheetsGiven => ({
     '2025': [
       ['Month', 'Revenue', 'Cost'],

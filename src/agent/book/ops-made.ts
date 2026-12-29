@@ -1,5 +1,6 @@
+import { dateFormatOf } from '../../workbook/calc';
 import { dateIn, fromParts, isDateFormat, kept, numberIn } from '../../workbook/numbers';
-import type { BlockInfo } from '../../workbook/profile';
+import { CODES, type BlockInfo } from '../../workbook/profile';
 import {
   columnNamed,
   grouped,
@@ -44,8 +45,8 @@ import {
   type Made,
 } from './changes';
 import { Draft } from './draft';
-import { formulaFor, formulaIn } from './formula';
-import { formatOf } from './ops-cells';
+import { formulaFor, formulaIn, withCells } from './formula';
+import { dateCode, formatOf } from './ops-cells';
 import { TOTAL } from './ops-total';
 import { sheetNamed } from './read';
 import { word } from './words';
@@ -142,8 +143,45 @@ export function sheet(desk: Desk, op: Fields): Made {
   const first = headers.length ? 2 : 1;
   const last = first + rows.length - 1;
   const columnOf = (column: number) => rows.map((row) => row[column]);
-  const hasNumbers = (column: number) =>
-    columnOf(column).some((one) => typeof one === 'number' || isFormula(one));
+  const isDay = (value: unknown) =>
+    typeof value === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(value.trim());
+  // Numbers in quotes are some as well, but for those that name something, as the first ones do.
+  const hasNumbers = (column: number) => {
+    const own = columnOf(column).filter((one) => one !== null && one !== undefined && one !== '');
+    return (
+      own.some((one) => typeof one === 'number' || isFormula(one)) ||
+      (own.length > 0 &&
+        column > 0 &&
+        !CODES.test(headers[column] ?? '') &&
+        own.every((one) => !isDay(one) && numberIn(String(one))))
+    );
+  };
+  // Its columns can stand by their names in formulas.
+  const named = {
+    columns: headers.map((head, c) => ({ name: head, column: c + 1 })),
+    body: { sheet: name, top: first, bottom: last, left: 1, right: width },
+  };
+  rows.forEach((row, r) =>
+    row.forEach((value, c) => {
+      if (isFormula(value) && headers.length) row[c] = withCells(value, named, first + r);
+    }),
+  );
+  // What a formula makes of a date is one, and dates don't add up.
+  for (let pass = 0; pass < 2; pass++)
+    for (let c = 0; c < width; c++) {
+      const own = columnOf(c);
+      if (formats[c]) continue;
+      if (own.some(isDay)) formats[c] = 'yyyy-mm-dd';
+      const formula = own.find(isFormula);
+      const dated =
+        formula &&
+        dateFormatOf(formula, name, (area) => {
+          if (area.sheet !== name) return dateCode(desk, `=${addressOf(area)}`, name);
+          const code = formats[area.left - 1];
+          return code && isDateFormat(code) ? code : undefined;
+        });
+      if (dated) formats[c] = dated;
+    }
   if (op.total === true && !rows.some((row) => TOTAL_ROW.test(String(row[0] ?? '')))) {
     const amounts = (column: number) => {
       const code = formats[column] ?? 'General';
@@ -163,7 +201,6 @@ export function sheet(desk: Desk, op: Fields): Made {
   aligned(rows, name, first);
   const sums = sumsIn(desk);
   const area: Area = { ...cellAt(name, 1, 1), bottom: first + rows.length - 1, right: width };
-  const dates: Step[] = [];
   const entries: Entry[][] = rows.map((row, r) =>
     Array.from({ length: width }, (_, c): Entry => {
       const value = row[c] ?? null;
@@ -171,10 +208,7 @@ export function sheet(desk: Desk, op: Fields): Made {
       if (isFormula(value)) return formulaFor(desk, formulaIn(desk, value, name), place);
       if (typeof value === 'number') return sums.get(value) ?? value;
       if (typeof value !== 'string') return value as Entry;
-      if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(value)) {
-        if (!formats[c]) dates.push(style(place, { number: 'yyyy-mm-dd' }));
-        return (dateIn(value) as { value: number }).value;
-      }
+      if (isDay(value)) return (dateIn(value.trim()) as { value: number }).value;
       // “1,200” among numbers is one.
       const number = formats[c] !== '@' && hasNumbers(c) ? numberIn(value) : undefined;
       return number ? number.value : kept(value);
@@ -208,7 +242,6 @@ export function sheet(desk: Desk, op: Fields): Made {
       ...formats.flatMap((number, c) =>
         number && c < width ? [style(bodyColumn(area, c + 1, first), { number })] : [],
       ),
-      ...dates,
       { do: 'write', ...stepOn(area), cells },
       ...(headers.length ? [style(lineOf(area, 1), HEADER)] : []),
       ...rows.flatMap((row, r) =>

@@ -223,6 +223,18 @@ export const shifted = (formula: string, rows: number, columns: number): string 
     })
     .join('');
 
+/** A formula in which the ranges over several rows that `keeps` names stay when it is filled down. */
+export const anchored = (formula: string, sheet: string, keeps: (area: Area) => boolean): string =>
+  piecesOf(formula)
+    .map(({ text, prefix, ends }) => {
+      if (!ends) return text;
+      const moves = ends.every(({ row, rowStays }) => row !== undefined && !rowStays);
+      const own = areaOf(prefix ? unquoted(prefix.slice(0, -1)) : sheet, ends);
+      if (!moves || own.top === own.bottom || !keeps(own)) return text;
+      return `${prefix}${ends.map((end) => moved({ ...end, rowStays: true }, 0, 0)).join(':')}`;
+    })
+    .join('');
+
 /** Cells that came or went: whole rows or columns, or a part of them. */
 export interface Shift {
   area: Area;

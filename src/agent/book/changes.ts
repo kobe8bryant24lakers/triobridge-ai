@@ -302,12 +302,17 @@ interface Asked {
   i: number;
   rank: number;
 }
+/** An operation under the name that it has here: a table with rows of its own is a new sheet. */
+const plainly = (op: Fields): Fields =>
+  op.op === 'table' && (op.rows !== undefined || op.headers !== undefined)
+    ? { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet }
+    : op;
 /** The operations in the order they are made. */
 function arranged(given: unknown[], { info }: BookRead): Asked[] {
   const asked = given.flatMap((one, i): Asked[] => {
     // What is left out keeps its place, so that the others keep theirs.
     if (one === undefined || one === null) return [];
-    const op = fieldsOf(one);
+    const op = plainly(fieldsOf(one));
     const name = String(op.op ?? '');
     const lines = op.rows ?? op.columns ?? op.where;
     const drops = name === 'delete' && lines === undefined && op.range === undefined;

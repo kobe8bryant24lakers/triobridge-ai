@@ -28,4 +28,23 @@ describe('a formula with the names of columns', () => {
     expect(withCells('=RATE(1,2,3)+Rates', own, 2)).toBe('=RATE(1,2,3)+Rates');
     expect(withCells('=[2026]*[Other]', own, 2)).toBe('=B2*[Other]');
   });
+  it('gets the whole column where a function takes many cells', async () => {
+    const own = await block(['Region', 'Revenue', 'Q1', 'Q2']);
+    const all = (formula: string) => withCells(formula, own, 3);
+    expect(all('=[Revenue]/SUM([Revenue])')).toBe('=B3/SUM($B$2:$B$3)');
+    expect(all('=SUMIFS([Revenue],[Region],[@Region])')).toBe('=SUMIFS($B$2:$B$3,$A$2:$A$3,A3)');
+    // Said without the sign for the row, what is looked for is that of the row all the same.
+    expect(all('=SUMIFS([Revenue], [Region], [Region], [Q1], ">0")')).toBe(
+      '=SUMIFS($B$2:$B$3, $A$2:$A$3, A3, $C$2:$C$3, ">0")',
+    );
+    expect(all('=RANK([Revenue],[Revenue])')).toBe('=RANK(B3,$B$2:$B$3)');
+    expect(all('=COUNTIF(Region,Region)>1')).toBe('=COUNTIF($A$2:$A$3,A3)>1');
+    expect(all('=INDEX([Revenue],MATCH("North",[Region],0))')).toBe(
+      '=INDEX($B$2:$B$3,MATCH("North",$A$2:$A$3,0))',
+    );
+    // Several columns are added up in each row, and so is what is worked out.
+    expect(all('=SUM([Q1],[Q2])')).toBe('=SUM(C3,D3)');
+    expect(all('=IF([Q1]=0,"",MAX([Q1]-[Q2],0))')).toBe('=IF(C3=0,"",MAX(C3-D3,0))');
+    expect(all('=AVERAGE([@Revenue])')).toBe('=AVERAGE(B3)');
+  });
 });

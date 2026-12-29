@@ -29,7 +29,7 @@ import {
 } from './changes';
 import { Draft } from './draft';
 import { around } from './formula';
-import { looksAround, set } from './ops-cells';
+import { appended, looksAround, set } from './ops-cells';
 import { chartNamed } from './ops-made';
 import { sheetNamed } from './read';
 
@@ -277,8 +277,17 @@ export function insert(desk: Desk, op: Fields): Made {
     linesOf(op, read.info.active) ?? refuse('rows can be like 5:6, and columns like C:D');
   const known = sheetNamed(read.info, shown.sheet) ?? refuse(`there is no sheet “${shown.sheet}”`);
   const { name: sheet } = known;
-  // Before the line that was called so when the model saw it.
-  const lines = columns ? columnsOf(shown) : rowsOf(shown);
+  // Before the line that was called so when the model saw it. No more rows than there is something
+  // for: models count them loosely.
+  const given = Array.isArray(op.values) ? op.values : [];
+  const filledRows = given.every((one) => typeof one !== 'object' || one === null)
+    ? 1
+    : given.length;
+  const lines = columns
+    ? columnsOf(shown)
+    : given.length
+      ? Math.min(rowsOf(shown), filledRows)
+      : rowsOf(shown);
   const first = columns
     ? { ...shown, sheet, right: shown.left }
     : { ...shown, sheet, bottom: shown.top };
@@ -288,6 +297,14 @@ export function insert(desk: Desk, op: Fields): Made {
     desk,
     columns ? { ...now, right: now.left + lines - 1 } : { ...now, bottom: now.top + lines - 1 },
   );
+  // Right after the last row of a table they belong to it, and its sums take them in.
+  const over =
+    !columns && given.length && !op.sets
+      ? (read.blocks.get(sheet) ?? []).find(
+          ({ body, header }) => header !== undefined && body.bottom === own.top - 1,
+        )
+      : undefined;
+  if (over) return appended(desk, over, given);
   const step: Step = { do: 'insert', ...stepOn(own), move: columns ? 'right' : 'down' };
   const shift = shiftOf(step)!;
   // With what goes into them, in the columns of the table there.

@@ -235,15 +235,79 @@ export function malformed(formula: string): boolean {
 /** As many cells as are looked at for one formula. */
 const MOST_CELLS = 300_000;
 
+/** The cell whose formula is worked out: ROW() and COLUMN() tell where it is. */
+let here: Place = { sheet: '', row: 1, column: 1 };
 /** What a formula gives where it stands, or undefined when that can't be told here. */
 export function evaluate(formula: string, at: Place, book: Sheets): Cell | undefined {
+  const before = here;
   try {
+    here = at;
     const value = work(new Parser(tokensOf(formula), at.sheet).whole(), book);
     return single(value) ?? 0;
   } catch (error) {
     if (error instanceof Unknown || error instanceof Malformed) return undefined;
     if (isError((error as { code?: string }).code)) return (error as { code: string }).code;
     throw error;
+  } finally {
+    // The cells it needs may have been worked out on the way.
+    here = before;
+  }
+}
+
+/** Functions that give a date. */
+const DATES = /^(?:DATE|EDATE|EOMONTH|WORKDAY(?:\.INTL)?|TODAY|DATEVALUE)$/;
+/**
+ * The number format that shows what a formula gives, when that is a date: the one of the date it
+ * starts from. `formatAt` says how cells with dates look, and nothing of others.
+ */
+export function dateFormatOf(
+  formula: string,
+  sheet: string,
+  formatAt: (area: Area) => string | undefined,
+): string | undefined {
+  const any = (...nodes: (Node | undefined)[]) => nodes.map(of).find(Boolean);
+  const of = (node: Node | undefined): string | undefined => {
+    if (node?.kind === 'area') return formatAt(node.area);
+    if (node?.kind === 'both') {
+      const [left, right] = [of(node.left), of(node.right)];
+      // A day and some more are a day. What is between two days is none.
+      if (node.operator === '+') return left && right ? undefined : (left ?? right);
+      return node.operator === '-' && !right ? left : undefined;
+    }
+    if (node?.kind !== 'call') return undefined;
+    const { name, args } = node;
+    if (DATES.test(name)) return any(...args) ?? 'yyyy-mm-dd';
+    switch (name) {
+      case 'IF':
+      case 'CHOOSE':
+        return any(...args.slice(1));
+      case 'IFS':
+        return any(...args.filter((_, i) => i % 2 === 1));
+      case 'IFERROR':
+      case 'IFNA':
+      case 'MAX':
+      case 'MIN':
+        return any(...args);
+      case 'MAXIFS':
+      case 'MINIFS':
+      case 'INDEX':
+        return of(args[0]);
+      case 'LOOKUP':
+      case 'XLOOKUP':
+        return of(args[2] ?? args[1]);
+      case 'VLOOKUP': {
+        const [, table, column] = args;
+        if (table?.kind !== 'area' || column?.kind !== 'value') return undefined;
+        const left = table.area.left + Number(column.value) - 1;
+        return formatAt({ ...table.area, left, right: left });
+      }
+    }
+    return undefined;
+  };
+  try {
+    return of(new Parser(tokensOf(formula), sheet).whole());
+  } catch {
+    return undefined;
   }
 }
 
@@ -681,7 +745,87 @@ const FUNCTIONS: Record<string, (args: Result[]) => Result> = {
     const { year, month } = partsOf(number(single(value)));
     return fromParts(year, month + number(single(months)) + 1, 0);
   },
+  TODAY: () => today(),
+  NOW: () => {
+    const now = new Date();
+    return today() + (now.getHours() * 60 + now.getMinutes()) / 1440;
+  },
+  DAYS: ([end, start]) => Math.floor(number(single(end))) - Math.floor(number(single(start))),
+  DATEDIF: ([start, end, unit]) => {
+    const [from, to] = [start, end].map((one) => Math.floor(number(single(one))));
+    if (from > to) return fail('#NUM!');
+    const [one, other] = [partsOf(from), partsOf(to)];
+    const months =
+      (other.year - one.year) * 12 + other.month - one.month - (other.day < one.day ? 1 : 0);
+    switch (text(single(unit)).toLowerCase()) {
+      case 'd':
+        return to - from;
+      case 'm':
+        return months;
+      case 'y':
+        return Math.floor(months / 12);
+      default:
+        throw new Unknown();
+    }
+  },
+  NETWORKDAYS: ([start, end, free]) => {
+    if (free !== undefined) throw new Unknown();
+    const [from, to] = [start, end].map((one) => Math.floor(number(single(one))));
+    return from <= to ? workdays(from, to) : -workdays(to, from);
+  },
+  WORKDAY: ([start, days, free]) => {
+    if (free !== undefined) throw new Unknown();
+    let day = Math.floor(number(single(start)));
+    const count = Math.trunc(number(single(days)));
+    if (Math.abs(count) > 10_000) throw new Unknown();
+    for (let left = Math.abs(count); left > 0;) {
+      day += Math.sign(count);
+      if (isWorkday(day)) left--;
+    }
+    return day;
+  },
+  TRUNC: ([value, digits]) => rounded(number(single(value)), digitsIn(digits), Math.floor),
+  SIGN: ([value]) => Math.sign(number(single(value))),
+  CEILING: ([value, step]) => stepped(value, step, Math.ceil),
+  FLOOR: ([value, step]) => stepped(value, step, Math.floor),
+  STDEV: (args) => spread(args, 1),
+  'STDEV.S': (args) => spread(args, 1),
+  STDEVP: (args) => spread(args, 0),
+  'STDEV.P': (args) => spread(args, 0),
+  PMT: ([rate, count, now, later]) => {
+    const [r, n, pv] = [rate, count, now].map((one) => number(single(one)));
+    const fv = later === undefined ? 0 : number(single(later));
+    if (!n) return fail('#NUM!');
+    if (!r) return tidy(-(pv + fv) / n);
+    const grown = (1 + r) ** n;
+    return tidy((-r * (pv * grown + fv)) / (grown - 1));
+  },
 };
+const digitsIn = (value: Result | undefined) => (value === undefined ? 0 : number(single(value)));
+const today = () => {
+  const now = new Date();
+  return fromParts(now.getFullYear(), now.getMonth() + 1, now.getDate());
+};
+/** Monday to Friday. The day 1 was a Sunday. */
+const isWorkday = (day: number) => ![0, 1].includes(day % 7);
+function workdays(from: number, to: number): number {
+  const weeks = Math.floor((to - from + 1) / 7);
+  let count = weeks * 5;
+  for (let day = from + weeks * 7; day <= to; day++) if (isWorkday(day)) count++;
+  return count;
+}
+function stepped(value: Result, step: Result | undefined, how: (value: number) => number) {
+  const [own, by] = [number(single(value)), step === undefined ? 1 : number(single(step))];
+  return by === 0 ? 0 : tidy(how(tidy(own / by)) * by);
+}
+/** The standard deviation, of a sample (1) or of all there is (0). */
+function spread(args: Result[], sample: number): number {
+  const all = numbersIn(args);
+  if (all.length <= sample) return fail('#DIV/0!');
+  const middle = sum(all) / all.length;
+  const squares = all.reduce((before, one) => before + (one - middle) ** 2, 0);
+  return tidy(Math.sqrt(squares / (all.length - sample)));
+}
 
 function call(name: string, args: (Node | undefined)[], book: Sheets): Result {
   const value = (node?: Node) => (node ? work(node, book) : null);
@@ -697,8 +841,20 @@ function call(name: string, args: (Node | undefined)[], book: Sheets): Result {
       throw error;
     }
   };
-  // These don't look at all of their arguments, or not at their errors.
+  // These don't look at all of their arguments, or not at their errors, or only at where they are.
   switch (name) {
+    case 'ROW':
+    case 'COLUMN': {
+      const own = args[0]?.kind === 'area' ? args[0].area : undefined;
+      if (args[0] && !own) throw new Unknown();
+      return name === 'ROW' ? (own?.top ?? here.row) : (own?.left ?? here.column);
+    }
+    case 'ROWS':
+    case 'COLUMNS': {
+      const own = args[0]?.kind === 'area' ? args[0].area : undefined;
+      if (!own) throw new Unknown();
+      return name === 'ROWS' ? own.bottom - own.top + 1 : own.right - own.left + 1;
+    }
     case 'IF':
       return truth(single(value(args[0])))
         ? (value(args[1]) ?? 0)

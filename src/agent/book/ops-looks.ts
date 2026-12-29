@@ -1,8 +1,15 @@
 import type { Grid } from '../../workbook/grid';
-import { dateIn, isDateFormat, shownAs } from '../../workbook/numbers';
+import { dateIn, isDateFormat, numberIn, shownAs } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
 import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
-import { addressOf, columnsOf, overlaps, rowsOf, type Area } from '../../workbook/refs';
+import {
+  addressOf,
+  columnsOf,
+  overlaps,
+  referencesIn,
+  rowsOf,
+  type Area,
+} from '../../workbook/refs';
 import type { Filtered, Look, Rule, Step } from '../../workbook/types';
 import {
   areaIn,
@@ -15,7 +22,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { formulaFor, formulaIn } from './formula';
+import { formulaFor, formulaIn, withCells } from './formula';
 import { formatOf } from './ops-cells';
 import { sheetNamed } from './read';
 
@@ -188,34 +195,41 @@ function likeSteps(area: Area, like: Area): Step[] {
   return steps;
 }
 
-const NUMBER = '(-?[\\d.,]+)';
+/** A limit as a number: 1,000, 70% or 2026-03-01. */
+function limitIn(words: string): number | undefined {
+  const text = words.trim().replace(/^["“]|["”]$/g, '');
+  const date = /^\d{4}\D\d/.test(text) ? dateIn(text) : undefined;
+  return date && 'value' in date ? date.value : numberIn(text)?.value;
+}
 /** Reads when a rule colors a cell: “< 0”, “between 1 and 5”, “contains late”, “top 10”. */
 function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
   const text = String(given ?? '').trim();
-  const value = (one: string) => Number(one.replace(/,/g, ''));
   if (/^(?:negative|below zero|<\s*0|负数?)$/i.test(text)) return { is: 'below', value: 0 };
   if (/^(?:positive|above zero|正数?)$/i.test(text)) return { is: 'above', value: 0 };
   if (/^dup|repeat|重复/i.test(text)) return { is: 'duplicate' };
   if (/^(?:empty|blank|空)/i.test(text)) return { is: 'empty' };
   if (/^errors?$/i.test(text)) return { is: 'error' };
-  if (/^=/.test(text) && !/^=\s*[-\d."]/.test(text))
-    return {
-      is: 'formula',
-      formula: formulaFor(desk, formulaIn(desk, text, area.sheet), area, true),
-    };
-  const between = new RegExp(
-    `^(?:between\\s*)?${NUMBER}\\s*(?:and|to|-|–|到)\\s*${NUMBER}$`,
-    'i',
-  ).exec(text);
-  if (between) return { is: 'between', from: value(between[1]), to: value(between[2]) };
+  // “= Paid” is a value. A formula has cells, names of columns, functions or signs in it.
+  if (/^=/.test(text) && (referencesIn(text, area.sheet).length > 0 || /^=.*[[(<>]/.test(text))) {
+    const block = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
+    const own = formulaIn(desk, text, area.sheet);
+    // The names of columns mean the same ones for every cell of a row.
+    const formula = block ? withCells(own, block, area.top, { fixed: true }) : own;
+    return { is: 'formula', formula: formulaFor(desk, formula, area, true) };
+  }
+  const [, one, other] =
+    /^(?:between\s*)?(\S+?)\s*(?:and|to|–|到|至)\s*(\S+)$/i.exec(text) ??
+    /^(?:between\s*)?(-?[\d.,]+%?)\s*-\s*(-?[\d.,]+%?)$/i.exec(text) ??
+    [];
+  const [from, to] = [one, other].map((words) => (words ? limitIn(words) : undefined));
+  if (from !== undefined && to !== undefined) return { is: 'between', from, to };
   const compared =
     /^(<=|>=|<|>|==?|below|above|less than|more than|greater than|at least|at most|equals?|is)\s*(.+)$/i.exec(
       text,
     );
   if (compared) {
     const [, sign, rest] = compared;
-    const plain = value(rest);
-    const own = Number.isNaN(plain) ? rest.replace(/^["“]|["”]$/g, '') : plain;
+    const own = limitIn(rest) ?? rest.replace(/^["“]|["”]$/g, '');
     const SIGNS: Record<string, 'below' | 'above' | 'equal' | 'at least' | 'at most'> = {
       ...{
         '<': 'below',
