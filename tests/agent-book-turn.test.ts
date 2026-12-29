@@ -929,6 +929,17 @@ describe('changes to the workbook', () => {
     );
     expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['selection'] });
     expect(shown(book, 'B2:D2')).toEqual([[12000, 9000, 300]]);
+    // All of what is selected is meant, and not a part of it.
+    const part = await run(
+      'All times 10',
+      [
+        { say: 'Done.', changes: [times('Shops!B2:B4')] },
+        { say: 'Done.', changes: [times('Shops!B2:C4')] },
+      ],
+      { book: start() },
+    );
+    expect(part.said(1)).toContain('Shops!C2:C4 is selected as well, and nothing changes there');
+    expect(shown(part.book, 'B2:C2')).toEqual([[12000, 9000]]);
     // It may be about something that is named, about the whole table, or about what is new.
     for (const [words, change] of [
       ['Visits times 10', times('Shops!D2:D4')],
@@ -954,6 +965,36 @@ describe('changes to the workbook', () => {
     const view = [{ say: 'Done.', changes: [{ op: 'view', sheet: 'Shops', where }] }];
     const here = await run('Show the shops above 600, but not on a new sheet', view);
     expect(here.left).toBe(0);
+  });
+
+  it('wait for the person when they write over a column that isn’t the one that was named', async () => {
+    const plan = () =>
+      bookWith({
+        Plan: [
+          ['Task', 'Start', 'Days', 'End', 'State'],
+          ...[1, 2, 3].map((i) => [`T${i}`, 46022 + i, i * 2, null, 'Open']),
+        ],
+      });
+    const wrong = { op: 'set', range: 'Plan!E2:E4', formula: '=[Start]+[Days]' };
+    const answer = { say: 'The end is worked out from the start and the days.', changes: [wrong] };
+    const { said, state, book } = await run('Work out the end with a formula', [answer, answer], {
+      book: plan(),
+    });
+    // What the formula only reads isn't meant.
+    expect(said(1)).toContain('is the column “State”, and you speak of “End”, which is Plan!D2:D4');
+    expect(state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'other', column: 'State', named: 'End', count: 3 },
+    });
+    expect(book.log).toEqual([]);
+    const right = { op: 'set', range: 'Plan!End', formula: '=[Start]+[Days]' };
+    const other = await run(
+      'Work out the end with a formula',
+      [answer, { ...answer, changes: [right] }],
+      { book: plan() },
+    );
+    expect(other.state.phase).toBe('done');
+    expect(shown(other.book, 'D2:E2')).toEqual([[46025, 'Open']]);
   });
 
   it('go back when they are about another column than what is said', async () => {

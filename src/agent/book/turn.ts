@@ -13,6 +13,7 @@ import {
   MOST_COLUMNS,
   overlaps,
   parseArea,
+  referencesIn,
   sheetPrefix,
   shifted,
   sizeOf,
@@ -122,6 +123,8 @@ export type Asks =
   | { kind: 'values'; count: number }
   /** What is there would be written over, where something is only to be added. */
   | { kind: 'over'; count: number }
+  /** A column would be written over, and the request names another one. */
+  | { kind: 'other'; column: string; named: string; count: number }
   /** One label would become another, in so many cells, and so many others would as well. */
   | { kind: 'labels'; from: string; to: string; count: number; others: number }
   /** Numbers are from nowhere. */
@@ -206,7 +209,7 @@ interface Attempt {
   problems: Problem[];
 }
 /** What the person loses, and is asked about first. */
-const HARMS: Asks['kind'][] = ['gone', 'values', 'over', 'labels'];
+const HARMS: Asks['kind'][] = ['gone', 'values', 'over', 'other', 'labels'];
 /** What is wrong with a part of an answer only: the rest of it is right as it is. */
 const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'idle', 'values', 'unknown'];
 /** What an operation is about, to tell whether another one is meant to take its place. */
@@ -744,8 +747,8 @@ export class BookTurn {
    * is left of it.
    */
   private isWorse(one: Attempt, other: Attempt): boolean {
-    const [harms, harmed] = [one, other].map(({ resolved }) => {
-      const asks = this.asksFirst(resolved);
+    const [harms, harmed] = [one, other].map((own) => {
+      const asks = this.asksFirst(own);
       return asks !== undefined && HARMS.includes(asks.kind);
     });
     // To leave everything as it is does less harm, unless that is only what can't be made.
@@ -1156,6 +1159,12 @@ export class BookTurn {
             '; ',
           )}. A request that names no cells is about the selected ones, and only those. Keep the others only if it means them.`,
       });
+    const rest = beside.length || shifts.length ? [] : this.leftOfSelection(changes);
+    if (rest.length && this.firstTime('selection'))
+      problems.push({
+        ...{ once: true, why: 'selection' },
+        text: `${rest.map((area) => addressOf(area)).join(' and ')} is selected as well, and nothing changes there. The request is about all of the selected cells, unless it names some of them.`,
+      });
     if (this.lacksSheet(changes, operations, answer) && this.firstTime('sheet'))
       problems.push({
         ...{ once: true, why: 'sheet' },
@@ -1263,7 +1272,7 @@ export class BookTurn {
     // What is put right afterwards is seen in the thought process. The answer stays the answer.
     if (!this.repairing)
       this.speak(failed ? t('这次没有改动工作簿。', 'Nothing was changed in the workbook.') : say);
-    const asks = this.asksFirst(resolved);
+    const asks = this.asksFirst(take);
     this.tell(resolved, {
       nothing: nothing && !this.more && (failed || isDone || asksForChanges(answer)),
       claimed: !isDone && claims(answer),
@@ -1287,7 +1296,10 @@ export class BookTurn {
     return true;
   }
   /** Why changes wait for a click, whatever the mode is. */
-  private asksFirst({ changes, before }: Resolved): Asks | undefined {
+  private asksFirst({
+    resolved: { changes, before },
+    operations,
+  }: Pick<Attempt, 'resolved' | 'operations'>): Asks | undefined {
     const gone = this.unasked(changes, before);
     if (gone.length) return { kind: 'gone' };
     const names = changes.flatMap((one) =>
@@ -1299,6 +1311,12 @@ export class BookTurn {
     if (count) return { kind: 'values', count };
     const over = this.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
     if (over) return { kind: 'over', count: over };
+    for (const one of changes) {
+      const cells = one.kind === 'set' ? (one.over ?? 0) + (one.lost ?? 0) : 0;
+      const wrong = cells && this.meantColumn(one, operations, this.options.words, before);
+      if (wrong)
+        return { kind: 'other', column: wrong.own.name, named: wrong.other.name, count: cells };
+    }
     const [label, ...others] = this.mergedLabels(changes);
     if (label) {
       const { from, to, count: cells } = label;
@@ -1541,26 +1559,14 @@ export class BookTurn {
     changes: BookChange[],
     operations: unknown[],
     { say, think }: GivenAnswer,
-    { blocks }: BookRead,
+    read: BookRead,
   ): { op: number; text: string }[] {
     const words = [this.options.words, think, say].join('\n');
     return changes.flatMap((one) => {
-      const { range } = fieldsOf(operations[one.op]);
-      const [area, ...more] = 'areas' in one ? one.areas : 'area' in one ? [one.area] : [];
-      if (!OF_CELLS.includes(one.kind) || typeof range !== 'string' || !parseArea(range, ''))
-        return [];
-      if (!area || more.length || area.left !== area.right || area.top === area.bottom) return [];
-      const block = blocks.get(area.sheet)?.find(({ body }) => overlaps(body, area));
-      const own = block?.columns.find(({ column }) => column === area.left);
-      const letter = columnName(area.left);
-      const isMeant = new RegExp(`(?:^|[^A-Za-z])${letter}(?:\\s*列|\\d|:|\\b)`);
-      if (!block || !own?.name || speaksOf(words, own.name) || isMeant.test(this.options.words))
-        return [];
-      const [other] = block.columns.filter(
-        ({ name, column }) => name && column !== own.column && speaksOf(words, name),
-      );
-      if (!other) return [];
-      const there = addressOf({ ...block.body, left: other.column, right: other.column });
+      const found = this.meantColumn(one, operations, words, read);
+      if (!found) return [];
+      const { area, own, other, body } = found;
+      const there = addressOf({ ...body, left: other.column, right: other.column });
       return [
         {
           op: one.op,
@@ -1568,6 +1574,38 @@ export class BookTurn {
         },
       ];
     });
+  }
+  /**
+   * The column that some words mean, where a change goes by letters and is about one that they
+   * don't speak of. What its formula reads is no place for what that gives.
+   */
+  private meantColumn(one: BookChange, operations: unknown[], words: string, { blocks }: BookRead) {
+    const { range } = fieldsOf(operations[one.op]);
+    const [area, ...more] = 'areas' in one ? one.areas : 'area' in one ? [one.area] : [];
+    if (!OF_CELLS.includes(one.kind) || typeof range !== 'string' || !parseArea(range, ''))
+      return undefined;
+    if (!area || more.length || area.left !== area.right || area.top === area.bottom)
+      return undefined;
+    const block = blocks.get(area.sheet)?.find(({ body }) => overlaps(body, area));
+    const own = block?.columns.find(({ column }) => column === area.left);
+    const letter = columnName(area.left);
+    const isMeant = new RegExp(`(?:^|[^A-Za-z])${letter}(?:\\s*列|\\d|:|\\b)`);
+    if (!block || !own?.name || speaksOf(words, own.name) || isMeant.test(this.options.words))
+      return undefined;
+    const formula = one.kind === 'set' ? one.formula : undefined;
+    const reads = formula
+      ? referencesIn(formula, area.sheet).flatMap(({ sheet, left }) =>
+          sheet === area.sheet ? [left] : [],
+        )
+      : [];
+    const spoken = (all: string) =>
+      block.columns
+        .filter(({ name, column }) => name && column !== own.column && speaksOf(all, name))
+        .filter(({ column }) => !reads.includes(column))
+        // “Date” is in “End date” as well.
+        .sort((a, b) => b.name.length - a.name.length)[0];
+    const other = spoken(this.options.words) ?? spoken(words);
+    return other && { area, own, other, body: block.body };
   }
   /**
    * How a summary of an earlier request is had otherwise, for an answer that changes it by hand:
@@ -1611,8 +1649,8 @@ export class BookTurn {
       .filter(({ from, to }) => !namesLabel(words, from) && !namesLabel(words, to))
       .sort((a, b) => b.count - a.count);
   }
-  /** Changes that leave the selected cells for others, where the request names none at all. */
-  private besideSelection(changes: BookChange[]): BookChange[] {
+  /** The selected cells that a request is about: several, and it names no others. */
+  private get aboutSelection(): Area[] {
     const { words } = this.options;
     const { grids, blocks, info } = this.read!;
     if (this.only || this.state.rounds.length || PLACES.test(words)) return [];
@@ -1625,7 +1663,32 @@ export class BookTurn {
       ...info.sheets.flatMap(({ name, tables }) => [name, ...tables.map((one) => one.name)]),
       ...all.flatMap(({ columns }) => columns.map(({ name }) => name)),
     ];
-    if (names.some((name) => speaksOf(words, name))) return [];
+    return names.some((name) => speaksOf(words, name)) ? [] : areas;
+  }
+  /** Columns of the selected cells with numbers that a calculation leaves out. */
+  private leftOfSelection(changes: BookChange[]): Area[] {
+    const cells = changes.flatMap((one) => (one.kind === 'compute' ? [one.area] : []));
+    const { grids } = this.read!;
+    const areas = this.aboutSelection;
+    if (!cells.some((one) => areas.some((area) => overlaps(area, one)))) return [];
+    return areas.flatMap((area) => {
+      const grid = grids.get(area.sheet)!;
+      return Array.from({ length: area.right - area.left + 1 }, (_, i) => {
+        const column = area.left + i;
+        return { ...area, left: column, right: column };
+      }).filter((own) => {
+        const { top, bottom, left } = own;
+        const isNumber = (row: number) =>
+          typeof grid.value(row, left) === 'number' && !grid.formula(row, left);
+        const rows = Array.from({ length: Math.min(bottom, grid.area.bottom) - top + 1 });
+        return !cells.some((one) => overlaps(one, own)) && rows.some((_, i) => isNumber(top + i));
+      });
+    });
+  }
+  /** Changes that leave the selected cells for others, where the request names none at all. */
+  private besideSelection(changes: BookChange[]): BookChange[] {
+    const areas = this.aboutSelection;
+    if (!areas.length) return [];
     return changes.filter((one) => {
       const isOther =
         one.kind === 'set'

@@ -103,6 +103,11 @@ function whyAsked(asks: Asks): string {
         `这样会盖住 ${asks.count} 格已有的内容，而你只是要添加，所以还没有改。确定要盖住就点“应用”。`,
         `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} with something in ${asks.count > 1 ? 'them' : 'it'}, and you only asked to add something, so nothing was changed yet. Apply it if you want that.`,
       );
+    case 'other':
+      return t(
+        `这样会改写“${asks.column}”列里的 ${asks.count} 格，而你说的是“${asks.named}”，所以还没有改。确定要改就点“应用”。`,
+        `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} in “${asks.column}”, and you spoke of “${asks.named}”, so nothing was changed yet. Apply it if you want that.`,
+      );
     case 'labels': {
       const { from, to, count, others } = asks;
       return t(
