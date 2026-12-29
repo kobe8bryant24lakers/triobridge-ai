@@ -39,6 +39,7 @@ import {
   type BookAbilities,
   type BookChange,
   type Fields,
+  type Found,
   type Resolved,
 } from './changes';
 import { Draft } from './draft';
@@ -1304,6 +1305,7 @@ export class BookTurn {
               'It is like that already: there was nothing to change.',
             ),
       );
+    for (const { found } of changes) if (found) notes.push(...lookedUp(found));
     const unclear = changes.flatMap((one) => (one.kind === 'clean' ? one.unclear : []));
     if (unclear.length)
       notes.push(() => {
@@ -1983,6 +1985,37 @@ export class BookTurn {
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
   `These figures are in no cell, file or message: ${figures.join(', ')}. Don’t work figures out in your head: ask for them in read, such as {"from":"Sales","by":"Region","show":"sum Revenue"}, and answer once you have them. Or leave them out.`;
+/** What a look-up in another table left open, for the person. */
+function lookedUp({ from, missing, several, none }: Found): (() => string)[] {
+  const named = (names: string[]) => {
+    const [some, more] = [names.slice(0, 3), names.length - 3];
+    return t(
+      `“${some.join('”“')}”${more > 0 ? `等 ${names.length} 项` : ''}`,
+      `${some.map((name) => `“${name}”`).join(', ')}${more > 0 ? ` and ${more} more` : ''}`,
+    );
+  };
+  const [one, own] = [missing.length === 1, several.length === 1];
+  return [
+    ...(missing.length
+      ? [
+          () =>
+            t(
+              `“${from}”里没有${named(missing)}，那几行${none ? `显示“${none}”` : '是空的'}。`,
+              `${named(missing)} ${one ? 'isn’t' : 'aren’t'} in “${from}”, so ${none ? `${one ? 'its' : 'their'} rows show “${none}”` : `there is nothing in ${one ? 'its' : 'their'} rows`}.`,
+            ),
+        ]
+      : []),
+    ...(several.length
+      ? [
+          () =>
+            t(
+              `${named(several)}在“${from}”里不止一行，内容不同，取的是第一行。`,
+              `${named(several)} ${own ? 'has' : 'have'} several rows in “${from}” that differ. The first one is taken.`,
+            ),
+        ]
+      : []),
+  ];
+}
 function pleaseCheck(figures: string[]): string {
   const [some, more] = [figures.slice(0, 5).join(t('、', ', ')), figures.length - 5];
   return t(

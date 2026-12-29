@@ -5,6 +5,7 @@ import { ModelError } from '../src/core/model-client';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import type { MemoryWorkbook } from '../src/workbook/memory';
+import type { Entry } from '../src/workbook/types';
 import { bookWith, rows, shown, stateOf, written, type SheetsGiven } from './helpers/book';
 
 beforeEach(() => setUiLanguage('en'));
@@ -490,6 +491,40 @@ describe('changes to the workbook', () => {
       { say: 'Done.', changes: [list, west] },
     ]);
     expect(right.notes()).toEqual([]);
+  });
+
+  it('say what another table doesn’t have, and what it has more than once', async () => {
+    const book = (prices: Entry[][]) =>
+      bookWith({
+        Orders: [
+          ['No.', 'Item', 'Units'],
+          ...[
+            ['D1', 'Beans', 2],
+            ['D2', 'Cup', 1],
+            ['D3', 'beans', 3],
+            ['D4', 'Kettle', 1],
+          ],
+        ],
+        Prices: [['Item', 'Price'], ...prices],
+      });
+    const add = { op: 'lookup', table: 'Orders', name: 'Price', from: 'Prices', by: 'Item' };
+    const say = async (prices: Entry[][], change: object = add) => {
+      const { notes, state } = await run('Add the prices', [{ say: 'Done.', changes: [change] }], {
+        book: book(prices),
+      });
+      expect(state.phase).toBe('done');
+      return notes();
+    };
+    // The same price twice makes no difference.
+    const beans = ['Beans', 12];
+    expect(await say([beans, ['Kettle', 49], ['Cup', 3], beans])).toEqual([]);
+    expect(await say([beans, ['Kettle', 49], ['Mug', 4]])).toEqual([
+      '“Cup” isn’t in “Prices”, so there is nothing in its rows.',
+    ]);
+    expect(await say([beans, ['Beans', 14]], { ...add, none: 'no price' })).toEqual([
+      '“Cup”, “Kettle” aren’t in “Prices”, so their rows show “no price”.',
+      '“Beans” has several rows in “Prices” that differ. The first one is taken.',
+    ]);
   });
 
   it('go back when a rule is about the wrong column, and say what stays empty', async () => {

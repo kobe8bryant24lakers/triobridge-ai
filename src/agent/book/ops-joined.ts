@@ -20,6 +20,7 @@ import {
   mapped,
   parseArea,
   referencesIn,
+  rowsOf,
   sheetPrefix,
   type Area,
 } from '../../workbook/refs';
@@ -34,10 +35,12 @@ import {
   writable,
   type Desk,
   type Fields,
+  type Found,
   type Made,
 } from './changes';
 import { Draft } from './draft';
-import { column, set } from './ops-cells';
+import { shownValue } from './map';
+import { column, gridOf, set } from './ops-cells';
 import { bodyColumn, HEADER, lineOf, sheetName, style } from './ops-made';
 import { TOTAL } from './ops-total';
 import { word } from './words';
@@ -541,10 +544,11 @@ export function lookup(desk: Desk, op: Fields): Made {
   const formula = `=IFERROR(INDEX(${range(value)},MATCH($${columnName(here)}${block.body.top},${range(there)},0)),${none})`;
   const name = String(wanted ?? from.columns.find((one) => one.column === value)!.name);
   const there_is = block.columns.find((one) => plain(one.name) === plain(name));
+  const found = foundIn(desk, { block, column: here }, { block: from, column: there, value });
   const format = codeOf(from, value);
   // Its cells are called what they are called by now.
   const now: Desk = { ...desk, shifts: [] };
-  return there_is
+  const made = there_is
     ? set(now, {
         range: addressOf({ ...block.body, left: there_is.column, right: there_is.column }),
         ...{ formula, format },
@@ -554,4 +558,39 @@ export function lookup(desk: Desk, op: Fields): Made {
         ...(op.before !== undefined && { before: op.before }),
         ...(op.after !== undefined && { after: op.after }),
       });
+  return found.missing.length || found.several.length
+    ? { ...made, found: { ...found, none: String(missing) } }
+    : made;
+}
+/** Which of a column's names another table lacks, and of which it has rows that differ. */
+function foundIn(
+  desk: Desk,
+  own: { block: BlockInfo; column: number },
+  other: { block: BlockInfo; column: number; value: number },
+): Pick<Found, 'from' | 'missing' | 'several'> {
+  // As MATCH compares: capitals don't count, spaces do.
+  const key = (value: Cell) => (typeof value === 'string' ? value.toLowerCase() : value);
+  const rowsIn = ({ block: { body, emptyRows } }: { block: BlockInfo }) =>
+    Array.from({ length: rowsOf(body) }, (_, i) => body.top + i).filter(
+      (row) => !emptyRows.includes(row),
+    );
+  const [here, there] = [own, other].map(({ block }) => gridOf(desk, block.body.sheet));
+  const known = new Map<Cell, Set<Cell>>();
+  for (const row of rowsIn(other)) {
+    const name = key(there.value(row, other.column));
+    known.set(name, (known.get(name) ?? new Set()).add(key(there.value(row, other.value))));
+  }
+  const names = new Map<Cell, string>();
+  for (const row of rowsIn(own)) {
+    const value = here.value(row, own.column);
+    if (value !== null && !names.has(key(value)))
+      names.set(key(value), shownValue(value, here.format(row, own.column)));
+  }
+  const those = (is: (values: Set<Cell> | undefined) => boolean) =>
+    [...names].filter(([name]) => is(known.get(name))).map(([, shown]) => shown);
+  return {
+    from: other.block.table ?? other.block.body.sheet,
+    missing: those((values) => values === undefined),
+    several: those((values) => (values?.size ?? 0) > 1),
+  };
 }

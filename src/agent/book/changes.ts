@@ -38,6 +38,14 @@ export interface CellChange {
   from: Cell;
   to: Cell;
 }
+/** What of the names in a column isn't in the table it was looked up in, or has several rows. */
+export interface Found {
+  from: string;
+  missing: string[];
+  several: string[];
+  /** What cells show for one that is missing. */
+  none: string;
+}
 /** A label of a column that becomes another one that is there as well, and in how many cells. */
 export interface Merged {
   from: string;
@@ -57,6 +65,8 @@ export type BookChange = {
   preview?: Preview;
   /** Two labels that say different things, such as North and South, become one. */
   merged?: Merged[];
+  /** What was looked up in another table: what it doesn’t have, and what it has several of. */
+  found?: Found;
 } & (
   | {
       kind: 'set';
