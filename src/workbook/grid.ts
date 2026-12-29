@@ -1,4 +1,4 @@
-import { columnsOf, parseArea, rowsOf, type Area } from './refs';
+import { columnName, columnsOf, parseArea, rowsOf, type Area } from './refs';
 import type { Cell, CellsRead } from './types';
 
 /** The cells of a sheet as they were read, by the rows and columns they have there. */
@@ -62,6 +62,20 @@ export class Grid {
       for (let column = Math.max(left, area.left); column <= Math.min(right, area.right); column++)
         if (!this.isEmpty(row, column)) return false;
     return true;
+  }
+  /** The same cells with other values in some of them, and the formats these need. */
+  with(others: { row: number; column: number; value: Cell; code?: string }[]): Grid {
+    const { top, left } = this.area;
+    const values = this.read.values.map((row) => [...row]);
+    for (const { row, column, value } of others) values[row - top][column - left] = value;
+    const formats = others.flatMap(({ row, column, code }) =>
+      code ? [{ range: `${columnName(column)}${row}`, code }] : [],
+    );
+    return new Grid(this.area, {
+      ...this.read,
+      values,
+      formats: [...formats, ...this.read.formats],
+    });
   }
   /** The same sheet with nothing but the cells that `seen` tells. */
   part(seen: (row: number, column: number) => boolean): Grid {

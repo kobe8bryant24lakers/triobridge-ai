@@ -7,10 +7,12 @@ import type { MaterialContext } from '../../presentation/types';
 import {
   addressOf,
   cellAt,
+  columnName,
   isColumns,
   MOST_COLUMNS,
   overlaps,
   parseArea,
+  sheetPrefix,
   sizeOf,
   type Area,
   type Shift,
@@ -89,7 +91,9 @@ export type Why =
   | 'chart'
   | 'column'
   /** Something is only to be added, and it would be written over what is there. */
-  | 'over';
+  | 'over'
+  /** It is about another column than what the answer speaks of. */
+  | 'other';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -258,6 +262,23 @@ const NO_CHART =
 const COLUMN =
   /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
 const ROW = /行|\b(?:rows?|lines?)\b/i;
+/** Changes of cells that are there. */
+const OF_CELLS: BookChange['kind'][] = [
+  'set',
+  'compute',
+  'format',
+  'highlight',
+  'options',
+  'clean',
+];
+/** Whether words speak of a column, in the singular or the plural. */
+function speaksOf(words: string, name: string): boolean {
+  const own = name.trim().toLowerCase();
+  if (own.length < 2) return false;
+  if (!/^[\w .-]+$/.test(own)) return words.toLowerCase().includes(own);
+  const plain = own.replace(/s$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?:^|\\W)${plain}(?:s|es)?(?:\\W|$)`, 'i').test(words);
+}
 /** Words that only add something, and words that change what is there. */
 const ADDS = /(?:加|添|补(?!全|齐)|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
 const ALTERS =
@@ -575,7 +596,9 @@ export class BookTurn {
         Object.assign(resolved, { refused: [], beyond: [] });
         answer.more = undefined;
       }
-      const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
+      const problems = this.repairing
+        ? []
+        : this.foreseen(resolved, { answer, operations, question });
       const announces =
         operations.length > 0
           ? WILL.test(answer.say) || DONE.test(answer.say)
@@ -918,8 +941,11 @@ export class BookTurn {
   /** What is wrong with changes before any of them is made. */
   private foreseen(
     { changes, refused, needless, beyond, before, after, shifts }: Resolved,
-    answer: GivenAnswer,
-    question: boolean,
+    {
+      answer,
+      operations,
+      question,
+    }: { answer: GivenAnswer; operations: unknown[]; question: boolean },
   ): Problem[] {
     const { only } = this;
     const problems: Problem[] = refused.map((text) => ({
@@ -1015,6 +1041,12 @@ export class BookTurn {
         text: `The request asks for a new column, and no operation makes one. Instead of one there is this: ${noted(row)}. A column at the front is ${first}, and without before it goes to the end. Numbers for the rows are "=ROW()-1".`,
       });
     }
+    const other = this.otherColumns(changes, operations, answer, before);
+    if (other.length && this.firstTime('other'))
+      problems.push({
+        ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
+        text: other.map(({ text }) => text).join(' '),
+      });
     const over = this.writtenOver(changes);
     if (over.length && this.firstTime('over')) {
       const places = over.map(({ area }) => {
@@ -1295,6 +1327,42 @@ export class BookTurn {
     const isNew = (one: BookChange) =>
       makes.includes(one.kind) && !rows.includes(one) && !(one.kind === 'set' && one.over);
     return changes.some(isNew) ? undefined : (rows[0] ?? this.writtenOver(changes)[0]);
+  }
+  /**
+   * Changes of a column that goes by its letter, where the request and the answer speak of another
+   * one: a model counts letters badly.
+   */
+  private otherColumns(
+    changes: BookChange[],
+    operations: unknown[],
+    { say, think }: GivenAnswer,
+    { blocks }: BookRead,
+  ): { op: number; text: string }[] {
+    const words = [this.options.words, think, say].join('\n');
+    return changes.flatMap((one) => {
+      const { range } = fieldsOf(operations[one.op]);
+      const [area, ...more] = 'areas' in one ? one.areas : 'area' in one ? [one.area] : [];
+      if (!OF_CELLS.includes(one.kind) || typeof range !== 'string' || !parseArea(range, ''))
+        return [];
+      if (!area || more.length || area.left !== area.right || area.top === area.bottom) return [];
+      const block = blocks.get(area.sheet)?.find(({ body }) => overlaps(body, area));
+      const own = block?.columns.find(({ column }) => column === area.left);
+      const letter = columnName(area.left);
+      const isMeant = new RegExp(`(?:^|[^A-Za-z])${letter}(?:\\s*列|\\d|:|\\b)`);
+      if (!block || !own?.name || speaksOf(words, own.name) || isMeant.test(this.options.words))
+        return [];
+      const [other] = block.columns.filter(
+        ({ name, column }) => name && column !== own.column && speaksOf(words, name),
+      );
+      if (!other) return [];
+      const there = addressOf({ ...block.body, left: other.column, right: other.column });
+      return [
+        {
+          op: one.op,
+          text: `${addressOf(area)} is the column “${own.name}”, and you speak of “${other.name}”, which is ${there}. Call a column by its name, such as ${sheetPrefix(area.sheet)}${other.name}. Keep it only if “${own.name}” is meant.`,
+        },
+      ];
+    });
   }
   /** What is written over other contents, though the request only wants something added. */
   private writtenOver(changes: BookChange[]) {

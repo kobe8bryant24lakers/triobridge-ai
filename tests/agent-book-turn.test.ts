@@ -618,6 +618,48 @@ describe('changes to the workbook', () => {
     }
   });
 
+  it('go back when they are about another column than what is said', async () => {
+    const book = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Item', 'Units', 'Price'],
+          ['D1', 'Beans', 12, null],
+          ['D2', 'Filters', 150, null],
+        ],
+        Prices: [
+          ['Item', 'Price'],
+          ['Beans', 88],
+          ['Filters', 25],
+        ],
+      });
+    const formula = '=VLOOKUP([Item],Prices!$A$2:$B$3,2,FALSE)';
+    const words = 'Bring the prices into the orders';
+    const say = 'Each order has its price now.';
+    const right = { say, changes: [{ op: 'set', range: 'Orders!Price', formula }] };
+    const {
+      state,
+      said,
+      book: own,
+    } = await run(
+      words,
+      [{ say, changes: [{ op: 'set', range: 'Orders!C2:C3', formula }] }, right],
+      { book: book() },
+    );
+    expect(said(1)).toContain(
+      'Orders!C2:C3 is the column “Units”, and you speak of “Price”, which is Orders!D2:D3',
+    );
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['other'] });
+    expect(shown(own, 'C2:D3')).toEqual([
+      [12, 88],
+      [150, 25],
+    ]);
+    // Called by its name it is the one that is meant, and so is one that is spoken of.
+    expect((await run(words, [right], { book: book() })).asked).toHaveLength(1);
+    const units = { op: 'compute', range: 'Orders!C2:C3', times: 2 };
+    const twice = [{ say: 'The units are doubled; the price stays.', changes: [units] }];
+    expect((await run('Double the units', twice, { book: book() })).asked).toHaveLength(1);
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },

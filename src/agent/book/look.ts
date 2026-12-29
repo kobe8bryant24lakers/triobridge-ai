@@ -17,6 +17,7 @@ import {
   type Area,
 } from '../../workbook/refs';
 import { Grid } from '../../workbook/grid';
+import { dateIn, isDateFormat, numberIn } from '../../workbook/numbers';
 import { blocksOn } from '../../workbook/profile';
 import type { Cell } from '../../workbook/types';
 import { areaIn, blockIn, fieldsOf, type Desk, type Fields } from './changes';
@@ -70,7 +71,7 @@ export function onlySeen(read: BookRead, only: Area[]): BookRead {
 }
 
 /** A group or a figure. A period such as 2026-03 needs no quotes. */
-const told = (value: Cell) =>
+const shownIn = (value: Cell) =>
   typeof value === 'string' && /^\d{4}[-\dQ]*$/.test(value)
     ? value
     : shownValue(value, 'General') || '(empty)';
@@ -81,6 +82,38 @@ function firstOf(lines: string[], own: Fields, most: number): string[] {
   const count = Math.min(asked >= 1 ? Math.floor(asked) : most, MOST_LINES);
   const more = lines.length - count;
   return [...lines.slice(0, count), ...(more > 0 ? [`… and ${more} more`] : [])];
+}
+/**
+ * A table whose dates and numbers count as such where they stand as texts, and what those are. In
+ * Excel they would be left out of a sum or a month, and the answer would be wrong.
+ */
+function asSaid(grid: Grid, { columns }: BlockInfo): { grid: Grid; told: string[] } {
+  const said = (rows: number[], column: number, read: (text: string) => number | undefined) =>
+    rows.flatMap((row) => {
+      const value = read(String(grid.value(row, column)));
+      return value === undefined ? [] : [{ row, column, value }];
+    });
+  const dates = columns.flatMap(({ column, datesAsText, formats }) => {
+    const code = formats.find(([own]) => isDateFormat(own))?.[0] ?? 'yyyy-mm-dd';
+    return said(datesAsText, column, (text) => {
+      const date = dateIn(text);
+      return date && 'value' in date ? date.value : undefined;
+    }).map((one) => ({ ...one, code }));
+  });
+  const numbers = columns.flatMap(({ column, numbersAsText }) =>
+    said(numbersAsText, column, (text) => numberIn(text)?.value),
+  );
+  const tell = (some: { row: number; column: number }[], are: string, is: string) =>
+    some.length
+      ? [
+          `${some.length} text${some.length > 1 ? `s that are ${are}` : ` that is ${is}`}, such as ${columnName(some[0].column)}${some[0].row} “${String(grid.value(some[0].row, some[0].column))}”`,
+        ]
+      : [];
+  const all = [...tell(dates, 'dates', 'a date'), ...tell(numbers, 'numbers', 'a number')];
+  return {
+    grid: all.length ? grid.with([...dates, ...numbers]) : grid,
+    told: all.length ? [`Counted as what they say: ${all.join('; ')}`] : [],
+  };
 }
 /** The rows of a table that meet a condition, in the order that is asked for. */
 function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
@@ -107,12 +140,12 @@ function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
     const at = headers.findIndex((head) => head === name || head.endsWith(` ${name}`));
     if (at >= 0) sorted = inOrder(sorted, (row) => row[at], down);
   }
-  const lines = sorted.map((row) => row.map(told).join(' | '));
+  const lines = sorted.map((row) => row.map(shownIn).join(' | '));
   // With what they are together: a model adds them up in its head, and goes wrong.
   const { length: keys } = [own.by ?? []].flat();
   const [whole] =
     keys && rows.length > 1 ? grouped(grid, block, { ...own, by: undefined }).rows : [];
-  const all = whole && ['All together', ...Array<string>(keys - 1).fill(''), ...whole.map(told)];
+  const all = whole && ['All together', ...Array<string>(keys - 1).fill(''), ...whole.map(shownIn)];
   return [
     headers.join(' | '),
     ...firstOf(lines, own, MOST_LINES),
@@ -136,7 +169,7 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
       )
         return rangeListing(read, areaIn(desk, range, 'read'));
       const block = blockIn(desk, own.from ?? own.range ?? own.table);
-      const grid = read.grids.get(block.area.sheet)!;
+      const { grid, told } = asSaid(read.grids.get(block.area.sheet)!, block);
       // With the names of columns rows are meant, whatever else it says.
       const isRows = own.columns !== undefined || (own.show === undefined && own.by === undefined);
       if (isRows && !own.where && !own.sort && !own.order && !own.columns)
@@ -145,6 +178,7 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
       return [
         `${about}, from ${addressOf(block.area)}, ${count} of ${rowsOf(block.body)} rows`,
         ...(isRows ? rowsAsked(grid, block, own) : groupsAsked(grid, block, own)),
+        ...told,
       ].join('\n');
     } catch (error) {
       return `${about}: ${(error as Error).message}`;

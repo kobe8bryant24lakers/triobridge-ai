@@ -103,6 +103,48 @@ describe('what the model asks to see', () => {
     ]);
   });
 
+  it('counts dates and numbers that are texts, and says so', async () => {
+    const own = await readBook(
+      bookWith({
+        Sales: {
+          cells: [
+            ['Date', 'State', 'Amount'],
+            [46023, 'Open', 100],
+            ['2026/1/5', 'Open', 20],
+            [46060, 'Paid', 70],
+            ['2026/2/3', 'Open', '1,200'],
+            [46061, 'Open', 9],
+            [46062, 'Open', 8],
+          ],
+          formats: { 'A2:A7': 'yyyy-mm-dd' },
+        },
+      }),
+      { words: '' },
+    );
+    const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);
+    const told =
+      'Counted as what they say: 2 texts that are dates, such as A3 “2026/1/5”; 1 text that is a number, such as C5 “1,200”';
+    expect(look({ from: 'Sales', by: 'Date by month', show: 'sum Amount' })).toEqual([
+      ...['Date by month | sum Amount', '2026-01 | 120', '2026-02 | 1287', 'All together | 1407'],
+      told,
+    ]);
+    const open = {
+      from: 'Sales',
+      show: ['sum Amount', 'count'],
+      where: { column: 'State', is: 'Open' },
+    };
+    expect(look(open)).toEqual(['sum Amount | count', '1337 | 5', told]);
+    const late = {
+      from: 'Sales',
+      where: { column: 'Date', from: '2026-02-01' },
+      columns: ['Date'],
+    };
+    expect(look(late)).toContain('5 | 2026-02-03');
+    // Without any there is nothing to say.
+    const paid = await read();
+    expect(lookUp(paid, [{ from: 'Orders', show: 'sum Amount' }])).not.toContain('Counted as');
+  });
+
   it('may call the only dates of a table “Date”, whatever their column is called', async () => {
     const cells = [
       ['单号', '日期', '金额'],
