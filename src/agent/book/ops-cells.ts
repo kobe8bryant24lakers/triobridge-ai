@@ -16,8 +16,10 @@ import {
   MOST_ROWS,
   overlaps,
   referencesIn,
+  parseArea,
   relativeTo,
   rowsOf,
+  sheetPrefix,
   shifted,
   stretched,
   type Area,
@@ -411,6 +413,14 @@ export function column(desk: Desk, op: Fields): Made {
   const name =
     typeof op.name === 'string' && op.name.trim() ? op.name.trim() : refuse('name is missing');
   const same = block.columns.find((one) => one.name.toLowerCase() === name.toLowerCase());
+  if (same && !same.filled) {
+    // It has its name, and nothing else yet. Where it is by now, that name tells.
+    const named = sheetPrefix(sheet) + same.name.trim();
+    const own = { ...body, left: same.column, right: same.column };
+    return desk.shifts.length && !parseArea(named, sheet)
+      ? set(desk, { ...op, range: named })
+      : set({ ...desk, shifts: [] }, { ...op, range: addressOf(own) });
+  }
   if (same) refuse(`there is a column “${name}” already. Change its cells with set`);
   // Before the first one there is none that it comes after.
   const isFirst = /^(?:start|front|first|beginning)$/i.test(String(op.at ?? op.after ?? ''));

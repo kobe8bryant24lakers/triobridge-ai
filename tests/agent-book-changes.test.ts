@@ -564,6 +564,29 @@ describe('what a model writes loosely', () => {
     ]);
   });
 
+  it('is the formula of a column that has a name and nothing else', async () => {
+    const book = bookWith({ Sheet1: [] });
+    const { changes } = await change(book, [
+      {
+        ...{ op: 'table', name: 'Tasks', headers: ['Task', 'Start', 'Days', 'End', 'State'] },
+        rows: [
+          ['Plan', '2026-01-05', '5'],
+          ['Build', '2026-01-12', '10'],
+        ],
+      },
+      { op: 'column', table: 'Tasks', name: 'End', formula: '=[Start]+[Days]', format: 'date' },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['sheet', 'set']);
+    expect(written(book, 'Tasks!A2:E3')).toEqual([
+      ['Plan', 46027, 5, '=B2+C2', null],
+      ['Build', 46034, 10, '=B3+C3', null],
+    ]);
+    expect(cellsOf(book, 'Tasks!D2:D3').formats).toEqual([{ range: 'D2:D3', code: 'yyyy-mm-dd' }]);
+    // One that has something in it stays.
+    const again = { op: 'column', table: 'Tasks', name: 'Days', value: 1 };
+    expect((await asked(book, [again])).refused[0]).toContain('there is a column “Days” already');
+  });
+
   it('is a table on an empty sheet, row by row, and what is done with it', async () => {
     const book = bookWith({ Sheet1: [] });
     const { changes } = await change(book, [
