@@ -108,7 +108,17 @@ function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
     if (at >= 0) sorted = inOrder(sorted, (row) => row[at], down);
   }
   const lines = sorted.map((row) => row.map(told).join(' | '));
-  return [headers.join(' | '), ...firstOf(lines, own, MOST_LINES), ...(left ? [left] : [])];
+  // With what they are together: a model adds them up in its head, and goes wrong.
+  const { length: keys } = [own.by ?? []].flat();
+  const [whole] =
+    keys && rows.length > 1 ? grouped(grid, block, { ...own, by: undefined }).rows : [];
+  const all = whole && ['All together', ...Array<string>(keys - 1).fill(''), ...whole.map(told)];
+  return [
+    headers.join(' | '),
+    ...firstOf(lines, own, MOST_LINES),
+    ...(all ? [all.join(' | ')] : []),
+    ...(left ? [left] : []),
+  ];
 }
 /** Answers what the model asks to see, one after the other. */
 export function lookUp(read: BookRead, wanted: unknown[]): string {

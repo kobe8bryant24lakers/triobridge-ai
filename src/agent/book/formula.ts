@@ -20,10 +20,14 @@ import { columnNamed } from '../../workbook/query';
 import { noColumn, refuse, type Desk } from './changes';
 import { sheetNamed } from './read';
 
-/** Full-width signs, which a model that writes Chinese may use, as Excel knows them. */
+/** Signs that a model may use as Excel knows them: full-width ones, and == of other languages. */
 const ascii = (formula: string) =>
-  formula.replace(/"[^"]*"|[＝（），；：＋－＊／＜＞％＆！]/g, (one) =>
-    one.startsWith('"') ? one : String.fromCharCode(one.charCodeAt(0) - 0xfee0),
+  formula.replace(/"[^"]*"|==|[＝（），；：＋－＊／＜＞％＆！]/g, (one) =>
+    one.startsWith('"')
+      ? one
+      : one === '=='
+        ? '='
+        : String.fromCharCode(one.charCodeAt(0) - 0xfee0),
   );
 
 /** A formula on `sheet` once cells have come or gone. Those of `own` are new, and stay. */
@@ -120,6 +124,7 @@ function withOthers(
     },
   );
 }
+const TOTAL = /^(?:(?:grand|sub)\s*)?totals?$|^(?:合计|总计|小计|总和|总额)$/i;
 /** Refuses names in brackets that are nowhere: Excel would take none of them. */
 function checkNames(desk: Desk, formula: string, place: Area) {
   if (/\[\s*#|\[\[/.test(formula)) return;
@@ -136,6 +141,16 @@ function checkNames(desk: Desk, formula: string, place: Area) {
       );
       if (!isTable) refuse(`${text} is no column: there is no table “${before}”`);
     } else if (!near) refuse(`${text} is no column: there is no table on “${place.sheet}”`);
+    else if (near.total && TOTAL.test(name)) {
+      const about = referencesIn(formula, place.sheet).find(({ left }) =>
+        near.columns.some(({ column, kind }) => column === left && kind === 'number'),
+      );
+      const own = near.columns.find(({ column }) => column === about?.left);
+      const cell = `${columnName(own?.column ?? near.area.right)}$${near.total}`;
+      refuse(
+        `${text} is no column. The totals are in row ${near.total}: write ${cell}${own ? ` for the one of ${own.name}` : ''}`,
+      );
+    }
     // In a native table [@Amount] is a cell of its row.
     else if (!near.table || !contains(near.area, place) || !columnNamed(near, name))
       noColumn(desk, near, name);
@@ -165,9 +180,17 @@ export function withCells(
     .filter(({ name }) => name)
     .map(({ name, column }) => ({ name: name.trim().toLowerCase(), letter: columnName(column) }))
     .sort((a, b) => b.name.length - a.name.length);
+  const letters = columns.map(({ column }) => columnName(column));
   const cellOf = (name: string, from: number, to: number, text: string) => {
-    const letter = names.find((one) => one.name === name.trim().toLowerCase())?.letter;
-    if (!letter) return undefined;
+    const plain = name.trim();
+    const letter =
+      names.find((one) => one.name === plain.toLowerCase())?.letter ??
+      // [C] is the column C, and [C2] the cell.
+      letters.find((one) => one === plain.toUpperCase());
+    if (!letter)
+      return /^\$?[A-Z]{1,3}\$?\d+$/i.test(plain)
+        ? plain.toUpperCase().replace(/^(?!\$)/, fixed ? '$' : '')
+        : undefined;
     return isColumn(text, from, to)
       ? `$${letter}$${body.top}:$${letter}$${body.bottom}`
       : `${fixed ? '$' : ''}${letter}${row}`;

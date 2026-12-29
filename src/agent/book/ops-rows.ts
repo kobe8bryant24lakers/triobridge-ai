@@ -320,6 +320,10 @@ export function insert(desk: Desk, op: Fields): Made {
         )
       : undefined;
   if (over) return appended(desk, over, given, own.top);
+  // Where nothing stands below there is nothing to make room for: they go where they are said to.
+  const below = { ...own, bottom: MOST_ROWS, left: 1, right: MOST_COLUMNS };
+  if (!columns && isFilled && !op.sets && (read.grids.get(sheet)?.isFree(below) ?? true))
+    return set(desk, { range: addressOf(cellAt(sheet, own.top, 1)), values: op.values });
   const step: Step = { do: 'insert', ...stepOn(own), move: columns ? 'right' : 'down' };
   const shift = shiftOf(step)!;
   // With what goes into them, in the columns of the table there.

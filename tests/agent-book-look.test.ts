@@ -33,9 +33,9 @@ describe('what the model asks to see', () => {
     ]);
     expect(text.split('\n\n')).toEqual([
       'Orders!B2:C3\n2 | North | 1234567\n3 | South | 50',
-      '{"from":"Orders","by":"Region","show":["sum Amount","count"]}, from Orders!A1:C5, 4 of 4 rows\nRegion | sum Amount | count\nNorth | 1234592.5 | 2\nSouth | 50 | 1\nEast | 5 | 1',
+      '{"from":"Orders","by":"Region","show":["sum Amount","count"]}, from Orders!A1:C5, 4 of 4 rows\nRegion | sum Amount | count\nNorth | 1234592.5 | 2\nSouth | 50 | 1\nEast | 5 | 1\nAll together | 1234647.5 | 4',
       '{"from":"Orders","show":"average Amount","where":{"column":"Amount","below":1000}}, from Orders!A1:C5, 3 of 4 rows\naverage Amount\n26.8333333333',
-      '{"from":"Orders","by":"Date by month","show":"count"}, from Orders!A1:C5, 4 of 4 rows\nDate by month | count\n2026-01 | 2\n2026-02 | 1\n2026-03 | 1',
+      '{"from":"Orders","by":"Date by month","show":"count"}, from Orders!A1:C5, 4 of 4 rows\nDate by month | count\n2026-01 | 2\n2026-02 | 1\n2026-03 | 1\nAll together | 4',
       'Costs!A1: there is no sheet “Costs”. The sheets are “Orders”, “Price list”',
     ]);
   });
@@ -65,11 +65,17 @@ describe('what the model asks to see', () => {
     expect(lookUp(own, [{ from: 'Orders' }])).toContain('5 | 2026-03-19 | East | 5');
     // Groups as well, unless they are in an order of their own.
     expect(look({ from: 'Orders', by: 'Region', show: 'max Amount', first: 1 })).toEqual([
-      ...['Region | max Amount', 'North | 1234567', '… and 2 more'],
+      ...['Region | max Amount', 'North | 1234567', '… and 2 more', 'All together | 1234567'],
     ]);
     expect(look({ from: 'Orders', by: 'Region', show: 'sum Amount', sort: 'Region' })).toEqual([
       ...['Region | sum Amount', 'East | 5', 'North | 1234592.5', 'South | 50'],
+      'All together | 1234647.5',
     ]);
+    // Of one group there is nothing to put together, and two names stand beside each other.
+    expect(look({ from: 'Orders', by: 'Region', where: 'Region = East' })).toHaveLength(2);
+    expect(look({ from: 'Orders', by: ['Region', 'Date by month'], show: 'count' })[5]).toBe(
+      'All together |  | 4',
+    );
   });
 
   it('puts spellings together that only differ in what nobody sees', async () => {
@@ -88,11 +94,12 @@ describe('what the model asks to see', () => {
     const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);
     expect(look({ from: 'S', by: 'Region', show: ['sum Amount', 'count'] })).toEqual([
       ...['Region | sum Amount | count', 'North | 155 | 3', 'South | 70 | 1'],
+      'All together | 225 | 4',
       'Put together: North, north , Ｎorth',
     ]);
     // Numbers that name the groups come in their order.
     expect(look({ from: 'S', by: 'Month', show: 'sum Amount' })).toEqual([
-      ...['Month | sum Amount', '1 | 5', '2 | 120', '10 | 100'],
+      ...['Month | sum Amount', '1 | 5', '2 | 120', '10 | 100', 'All together | 225'],
     ]);
   });
 
@@ -114,6 +121,7 @@ describe('what the model asks to see', () => {
       'South | 50 | 1',
       'North | 25.5 | 1',
       'East | 5 | 1',
+      'All together | 80.5 | 3',
     ]);
     expect(look({ from: 'Orders', show: ['sum Profit', 'max Amount'] })).toEqual([
       ...[

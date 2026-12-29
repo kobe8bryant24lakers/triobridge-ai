@@ -61,6 +61,33 @@ describe('sums over all rows', () => {
     ).toEqual([[135]]);
   });
 
+  it('put names of months, quarters and days in their order', async () => {
+    const order = async (names: string[]) => {
+      const book = memoryWorkbook([
+        { name: 'S', cells: [['When', 'N'], ...names.map((name, i) => [name, i + 1])] },
+      ]);
+      const { id, sheets } = await book.overview();
+      const { replies } = await book.run([{ do: 'cells', sheet: 'S', range: sheets[0].used! }], id);
+      const grid = new Grid(parseArea(sheets[0].used!, 'S')!, replies[0] as CellsRead);
+      const [block] = blocksOn(grid, sheets[0]);
+      return grouped(grid, block, { by: 'When', show: 'sum N' }).rows.map(([name]) => name);
+    };
+    expect(await order(['May', 'Feb', 'Sept', 'Jan'])).toEqual(['Jan', 'Feb', 'May', 'Sept']);
+    expect(await order(['March', 'December', 'August'])).toEqual(['March', 'August', 'December']);
+    expect(await order(['10月', '2月', '11月', '1月'])).toEqual(['1月', '2月', '10月', '11月']);
+    expect(await order(['十二月', '三月', '十月'])).toEqual(['三月', '十月', '十二月']);
+    expect(await order(['2026年1月', '2025年12月', '2025年2月'])).toEqual([
+      ...['2025年2月', '2025年12月', '2026年1月'],
+    ]);
+    expect(await order(['Jan 2026', 'Dec 2025'])).toEqual(['Dec 2025', 'Jan 2026']);
+    expect(await order(['Q3', 'Q1', 'Q2'])).toEqual(['Q1', 'Q2', 'Q3']);
+    expect(await order(['第四季度', '第二季度'])).toEqual(['第二季度', '第四季度']);
+    expect(await order(['Wed', 'Mon', 'Sunday'])).toEqual(['Mon', 'Wed', 'Sunday']);
+    expect(await order(['周日', '周三', '周一'])).toEqual(['周一', '周三', '周日']);
+    // Anything else among them, and the largest comes first.
+    expect(await order(['May', 'Jan', 'Ann'])).toEqual(['Ann', 'Jan', 'May']);
+  });
+
   it('find rows by what is in them', async () => {
     const { grid, block } = await sales();
     const rows = (where: unknown) => rowsWhere(grid, block, readCondition(where, block)!);

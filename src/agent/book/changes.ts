@@ -211,7 +211,12 @@ export function areaIn({ read, shifts }: Desk, given: unknown, needed = 'range')
   const text = given.trim();
   const found = parseArea(text, info.active);
   if (found) {
-    const sheet = sheetNamed(info, found.sheet);
+    // With the name of a native table its sheet is meant.
+    const sheet =
+      sheetNamed(info, found.sheet) ??
+      info.sheets.find(({ tables }) =>
+        tables.some(({ name }) => name.toLowerCase() === found.sheet.toLowerCase()),
+      );
     if (!sheet)
       return refuse(`there is no sheet “${found.sheet}”. The sheets are ${sheetsOf(read)}`);
     const area =
@@ -478,8 +483,17 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
         ))
     );
   };
-  for (const one of own)
+  // The same with a native table that gets a name of its own.
+  const isThere = (name: string) =>
+    sheetNamed(info, name) !== undefined ||
+    info.sheets.some(({ tables }) =>
+      tables.some((one) => one.name.toLowerCase() === name.toLowerCase()),
+    );
+  const tables = own.filter((one) => one.rank === 4 && !isThere(nameOf(one)));
+  for (const one of own) {
+    if (one.rank < 4 && tables.some((other) => needs(one, other))) one.rank = 4.5;
     if (one.rank < 5 && news.some((other) => needs(one, other))) one.rank = 5.5;
+  }
   const sorted: Asked[] = [];
   const add = (one: Asked, under: Asked[] = []) => {
     if (sorted.includes(one) || under.includes(one)) return;

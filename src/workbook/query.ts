@@ -1,4 +1,5 @@
 // Sums, counts and averages over all rows of a block, in groups or not, and rows by a condition.
+import { placeInTime } from './calendar';
 import type { Grid } from './grid';
 import { dateIn, isDateFormat, isoOf, partsOf } from './numbers';
 import type { BlockInfo } from './profile';
@@ -385,13 +386,19 @@ export function grouped(
           ),
     ),
   ]);
-  // Those without a name come last, and periods and numbers in their order.
+  // Those without a name come last, and periods, numbers and months in their order.
   const periods =
     by.some(({ unit }, i) => unit || dated[i]) ||
     (by.length > 0 && rows.every(([key]) => key === null || typeof key === 'number'));
+  const names = by.length ? rows.flatMap(([key]) => (key === null ? [] : [key])) : [];
+  const times = new Map(names.map((name) => [name, placeInTime(name)]));
+  const [first] = times.values();
+  const inTime = first !== undefined && [...times.values()].every((one) => one?.of === first.of);
+  const timeOf = (name: Cell) => (inTime && name !== null ? times.get(name as string)!.at : 0);
   rows.sort(
     (a, b) =>
       Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null) ||
+      timeOf(a[0]) - timeOf(b[0]) ||
       (periods
         ? typeof a[0] === 'number' && typeof b[0] === 'number'
           ? a[0] - b[0]

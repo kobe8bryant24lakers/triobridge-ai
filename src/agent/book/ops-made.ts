@@ -1,6 +1,6 @@
 import { dateFormatOf } from '../../workbook/calc';
 import { dateIn, fromParts, isDateFormat, kept, numberIn } from '../../workbook/numbers';
-import { CODES, type BlockInfo } from '../../workbook/profile';
+import type { BlockInfo } from '../../workbook/profile';
 import {
   columnNamed,
   grouped,
@@ -50,7 +50,7 @@ import {
 } from './changes';
 import { Draft } from './draft';
 import { formulaFor, formulaIn, withCells } from './formula';
-import { dateCode, formatOf } from './ops-cells';
+import { dateCode, formatOf, hasNumbers, isDay } from './ops-cells';
 import { TOTAL } from './ops-total';
 import { sheetNamed } from './read';
 import { word } from './words';
@@ -151,19 +151,8 @@ export function sheet(desk: Desk, op: Fields): Made {
   const first = headers.length ? 2 : 1;
   const last = first + rows.length - 1;
   const columnOf = (column: number) => rows.map((row) => row[column]);
-  const isDay = (value: unknown) =>
-    typeof value === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(value.trim());
-  // Numbers in quotes are some as well, but for those that name something, as the first ones do.
-  const hasNumbers = (column: number) => {
-    const own = columnOf(column).filter((one) => one !== null && one !== undefined && one !== '');
-    return (
-      own.some((one) => typeof one === 'number' || isFormula(one)) ||
-      (own.length > 0 &&
-        column > 0 &&
-        !CODES.test(headers[column] ?? '') &&
-        own.every((one) => !isDay(one) && numberIn(String(one))))
-    );
-  };
+  const isNumeric = (column: number) =>
+    hasNumbers(columnOf(column), headers[column] ?? '', column === 0);
   // Its columns can stand by their names in formulas.
   const named = {
     columns: headers.map((head, c) => ({ name: head, column: c + 1 })),
@@ -196,7 +185,7 @@ export function sheet(desk: Desk, op: Fields): Made {
       // Shares and rates don't add up.
       const own = columnOf(column).filter(isFormula);
       const isRate = own.length > 0 && own.every((one) => one.includes('/'));
-      return !isRate && !/%|@/.test(code) && !isDateFormat(code) && hasNumbers(column);
+      return !isRate && !/%|@/.test(code) && !isDateFormat(code) && isNumeric(column);
     };
     rows.push(
       Array.from({ length: width }, (_, c) => {
@@ -218,7 +207,7 @@ export function sheet(desk: Desk, op: Fields): Made {
       if (typeof value !== 'string') return value as Entry;
       if (isDay(value)) return (dateIn(value.trim()) as { value: number }).value;
       // “1,200” among numbers is one.
-      const number = formats[c] !== '@' && hasNumbers(c) ? numberIn(value) : undefined;
+      const number = formats[c] !== '@' && isNumeric(c) ? numberIn(value) : undefined;
       return number ? number.value : kept(value);
     }),
   );
@@ -653,7 +642,8 @@ export function chart(desk: Desk, op: Fields): Made {
   const { header } = block;
   const names = columns.map(({ name, column }) => name || columnName(column)).join(', ');
   const find = (name: unknown, what: string) => {
-    const column = columnNamed(block, name) ?? columnOfRange(name, sheet);
+    const column =
+      columnNamed(block, name) ?? columnOfRange(name, sheet) ?? columnShown(block, name);
     return (
       block.columns.find((one) => one.column === column) ??
       refuse(`there is no column “${String(name)}” for the ${what}. There are ${names}`)
@@ -752,6 +742,13 @@ export function chart(desk: Desk, op: Fields): Made {
 }
 /** So many rows a chart is high, with a little room below it. */
 const CHART_ROWS = 17;
+/** The column of a summary in the words it was asked for: “sum Revenue”, or “count”. */
+function columnShown(block: BlockInfo, name: unknown): number | undefined {
+  const own = readShow(name, block);
+  return own?.as === 'count' && own.column === undefined
+    ? block.columns.find(({ formula }) => /^=COUNT/i.test(formula?.text ?? ''))?.column
+    : own?.column;
+}
 function columnOfRange(name: unknown, sheet: string): number | undefined {
   const area = typeof name === 'string' ? parseArea(name, sheet) : undefined;
   return area && area.left === area.right ? area.left : undefined;

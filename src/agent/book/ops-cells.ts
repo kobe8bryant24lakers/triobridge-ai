@@ -2,7 +2,7 @@ import { dateOrder, TIDIES, tidied, type Tidy } from '../../workbook/clean';
 import { dateFormatOf } from '../../workbook/calc';
 import type { Grid } from '../../workbook/grid';
 import { codeFor, dateIn, isDateFormat, kept, numberIn } from '../../workbook/numbers';
-import { FIGURE, type BlockInfo } from '../../workbook/profile';
+import { CODES, FIGURE, type BlockInfo } from '../../workbook/profile';
 import { columnNamed } from '../../workbook/query';
 import {
   addressOf,
@@ -124,6 +124,22 @@ function namedRow(row: object, area: Area, block: BlockInfo | undefined): unknow
   return Array.from(
     { length: columnsOf(area) },
     (_, c) => cells.find(({ column }) => column === area.left + c)?.value ?? null,
+  );
+}
+export const isDay = (value: unknown): value is string =>
+  typeof value === 'string' && /^\d{4}-\d{1,2}-\d{1,2}$/.test(value.trim());
+/**
+ * Whether a column of a new table has numbers. Those in quotes are some as well, but for what names
+ * something, as the first column does.
+ */
+export function hasNumbers(values: unknown[], header: string, isFirst: boolean): boolean {
+  const own = values.filter((one) => one !== null && one !== undefined && one !== '');
+  return (
+    own.some((one) => typeof one === 'number' || /^\s*[=＝]/.test(String(one))) ||
+    (own.length > 0 &&
+      !isFirst &&
+      !CODES.test(header) &&
+      own.every((one) => !isDay(one) && numberIn(String(one))))
   );
 }
 /** Rows of values as they are given: rows of cells, one row, or one column. */
@@ -265,6 +281,19 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     }
     if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
       refuse(`${addressOf(area)} has too many cells for one change`);
+    // A table that is new, with its names above it.
+    const [heads, ...others] = (!block && given) || [];
+    const isTable = others.length > 0 && heads.every((one) => typeof one === 'string');
+    const kindOf = (r: number, c: number) =>
+      isTable &&
+      r > 0 &&
+      hasNumbers(
+        others.map((row) => row[c]),
+        String(heads[c]),
+        c === 0,
+      )
+        ? { kind: 'number' }
+        : {};
     entries = Array.from({ length: rowsOf(area) }, (_, r) =>
       Array.from({ length: columnsOf(area) }, (_one, c) => {
         const [row, column] = [area.top + r, area.left + c];
@@ -272,7 +301,7 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
           desk,
           given ? given[r][c] : op.value,
           cellAt(sheet, row, column),
-          nearOf(row, column),
+          { ...nearOf(row, column), ...kindOf(r, c) },
         );
         if (format && !code) formats.push(numberStep(cellAt(sheet, row, column), format));
         return entry;

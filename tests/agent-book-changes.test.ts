@@ -550,6 +550,61 @@ describe('what a model writes loosely', () => {
     ]);
   });
 
+  it('is a table on an empty sheet, row by row, and what is done with it', async () => {
+    const book = bookWith({ Sheet1: [] });
+    const { changes } = await change(book, [
+      {
+        ...{ op: 'insert', rows: '1:3' },
+        values: [
+          ['Task', 'Start', 'Days', 'Code'],
+          ['Plan', '2026-01-05', '5', '007'],
+          ['Build', '2026-01-12', '10', '008'],
+        ],
+      },
+      { op: 'table', range: 'Sheet1!A1:D3', name: 'Tasks' },
+      { op: 'column', table: 'Tasks', name: 'End', formula: '=[Start]+[Days]', format: 'date' },
+      { op: 'format', range: 'Tasks!A1:E1', bold: true },
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['set', 'table', 'column', 'format']);
+    expect(written(book, 'A1:E3')).toEqual([
+      ['Task', 'Start', 'Days', 'Code', 'End'],
+      ['Plan', 46027, 5, '007', '=B2+C2'],
+      ['Build', 46034, 10, '008', '=B3+C3'],
+    ]);
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Tasks', range: 'A1:E3' }]);
+  });
+
+  it('is a cell or a letter in brackets, and a sign that Excel doesn’t have', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      { op: 'column', table: 'Orders', name: 'Amount', formula: '=[C]*[D2]' },
+      { op: 'column', table: 'Orders', name: 'Big', formula: '=IF([C2]==12,"yes","a==b")' },
+      { op: 'highlight', range: 'Orders', when: '=[C2]=="x"', fill: 'green' },
+    ]);
+    expect(written(book, 'E3:F3')).toEqual([['=C3*D3', '=IF(C3=12,"yes","a==b")']]);
+    expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
+      { is: 'formula', formula: '=$C2="x"' },
+    ]);
+    // A total isn’t a column.
+    await change(book, [{ op: 'total', table: 'Orders', show: 'sum Amount' }]);
+    const share = { op: 'column', table: 'Orders', name: 'Share', formula: '=[Amount]/[Total]' };
+    const { refused } = await asked(book, [share]);
+    expect(refused[0]).toContain('The totals are in row 5: write E$5 for the one of Amount');
+  });
+
+  it('is a column of a summary in the words it was asked for', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'summarize', from: 'Sales', by: 'Region', show: ['sum Units', 'count'], to: 'Sums' },
+      { op: 'chart', data: 'Sums', labels: 'Region', values: ['sum Units', 'count'], title: 'A' },
+    ]);
+    const sums = book.sheets.find(({ name }) => name === 'Sums')!;
+    expect(sums.charts[0].series?.map(({ values }) => values)).toEqual([
+      'Sums!B2:B4',
+      'Sums!C2:C4',
+    ]);
+  });
+
   it('is a row put in before the total, which goes with the table', async () => {
     const budget = (): SheetsGiven => ({
       Budget: [
