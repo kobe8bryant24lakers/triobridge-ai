@@ -83,7 +83,7 @@ function sheetName(desk: Desk, given: unknown, but?: string): string {
     return refuse(
       `there is a sheet “${name}” already. Choose another name, or change the cells of that one${
         desk.undo
-          ? '. If your last changes made it, and it is wanted otherwise now, take them back with {"op":"undo"}, and say in more what is to be made instead'
+          ? '. If your last changes made it, and it is wanted otherwise now, take them back with {"op":"undo"} before this'
           : ''
       }`,
     );

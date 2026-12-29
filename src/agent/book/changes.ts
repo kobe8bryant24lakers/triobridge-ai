@@ -140,7 +140,8 @@ export interface Resolved {
   needless: string[];
   /** Changes to more than the selected cells, when a request is only about those. */
   beyond: BookChange[];
-  /** The workbook as it will be, as far as that can be told here. */
+  /** The workbook they are made on, and as it will be, as far as that can be told here. */
+  before: BookRead;
   after: BookRead;
   /** What will have come and gone by then. */
   shifts: Shift[];
@@ -600,8 +601,9 @@ export function resolveChanges(
     refused: refused.sort((a, b) => a.i - b.i).map(({ why }) => why),
     needless: idle,
     beyond,
+    before: read,
     after: draft.read,
-    shifts: draft.shifts,
+    shifts: draft.shifts.slice(shifts.length),
   };
 }
 

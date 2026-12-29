@@ -6,6 +6,7 @@ import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
 import {
   addressOf,
+  cellAt,
   isColumns,
   MOST_COLUMNS,
   overlaps,
@@ -13,7 +14,7 @@ import {
   type Area,
   type Shift,
 } from '../../workbook/refs';
-import type { WorkbookAccess } from '../../workbook/types';
+import type { Step as BookStep, WorkbookAccess } from '../../workbook/types';
 import { readGiven, type GivenAnswer } from '../shared/answer';
 import {
   correction,
@@ -33,6 +34,7 @@ import {
   type BookChange,
   type Resolved,
 } from './changes';
+import { Draft } from './draft';
 import { hasExamples, numbersIn, unfounded, unheardNumbers } from './figures';
 import { lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
@@ -262,7 +264,13 @@ const operationsOf = ({ changes }: GivenAnswer): unknown[] =>
 const asksForChanges = (answer: GivenAnswer) =>
   answer.broken.length > 0 || operationsOf(answer).length > 0;
 const claims = (answer: GivenAnswer) => !asksForChanges(answer) && DONE.test(answer.say);
-const undoes = (changes: BookChange[]) => changes.some(({ kind }) => kind === 'undo');
+type Undone = Extract<BookChange, { kind: 'undo' }>;
+const isUndo = (one: BookChange): one is Undone => one.kind === 'undo';
+/** The sheet that a change makes, and the one it is on. */
+const madeBy = (one: BookChange): string | undefined =>
+  one.kind === 'sheet' ? one.name : one.kind === 'summary' ? one.onNew : undefined;
+const sheetOf = (one: BookChange): string | undefined =>
+  madeBy(one) ?? (one.kind === 'view' ? one.sheet : one.at?.sheet);
 const leftOut = (change: string) => `left out by the person: ${change}`;
 
 /** The sign that amounts of money have in this workbook, or where nothing tells, that of the language. */
@@ -304,6 +312,19 @@ function filledCells(read: BookRead): Area[] {
   return areas;
 }
 
+/** Cells of a dropdown with something else in them than it offers. */
+function notListed(list: string[], { sheet, top, left, bottom, right }: Area, read: BookRead) {
+  const grid = read.grids.get(sheet);
+  const found: Area[] = [];
+  if (!grid) return found;
+  for (let row = top; row <= Math.min(bottom, grid.area.bottom); row++)
+    for (let column = left; column <= Math.min(right, grid.area.right); column++) {
+      const value = grid.value(row, column);
+      if (value !== null && !list.includes(String(value))) found.push(cellAt(sheet, row, column));
+    }
+  return found;
+}
+
 /** As much of what was proposed as goes along for later requests. */
 const MOST_OFFERED = 6000;
 
@@ -340,6 +361,8 @@ export class BookTurn {
   private readonly askedAbout = new Set<Why>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
+  /** Charts that go with what an answer takes back, and that it doesn’t make again. */
+  private lostCharts: string[] = [];
   /** An answer to a question that went back for its figures. */
   private doubted?: Attempt & { unknown: string[] };
   /** The answer that went back last. */
@@ -486,21 +509,11 @@ export class BookTurn {
       operations = completed(operations, this.best);
       await this.complete(sheetsNeeded(operations, this.read!));
       check(signal);
-      let resolved = this.resolve(operations);
-      resolved.refused.push(...answer.broken);
-      const back = resolved.changes.find(
-        (one): one is Extract<BookChange, { kind: 'undo' }> => one.kind === 'undo',
-      );
-      if (back) {
-        if (!undoesMore(words)) back.requests = 1;
-        if (resolved.changes.length + resolved.refused.length > 1) {
-          // The rest is about cells as they are once that is taken back.
-          resolved = { ...resolved, changes: [back], refused: [], beyond: [] };
-          answer.more ??= 'the rest of the request';
-        }
-        if (turnsDown) answer.more ??= 'the question';
-      }
-      const answers = question && !(back && turnsDown);
+      const made = await this.workOut(operations, answer, turnsDown);
+      check(signal);
+      const { resolved } = made;
+      ({ operations } = made);
+      const answers = question && !(turnsDown && resolved.changes.some(isUndo));
       if (this.repairing) {
         // Only what is seen to be wrong counts, and a look at the result follows anyway.
         Object.assign(resolved, { refused: [], beyond: [] });
@@ -587,10 +600,109 @@ export class BookTurn {
     });
   }
 
+  /** What an answer changes, together with what is taken back before that. */
+  private async workOut(
+    given: unknown[],
+    answer: GivenAnswer,
+    turnsDown: boolean,
+  ): Promise<{ operations: unknown[]; resolved: Resolved }> {
+    this.lostCharts = [];
+    const { broken } = answer;
+    if (!broken.length)
+      for (const operations of this.anew(given)) {
+        const resolved = await this.afterUndo(operations, 1);
+        if (resolved) return { operations, resolved };
+      }
+    const resolved = this.resolve(given);
+    resolved.refused.push(...broken);
+    const back = resolved.changes.find(isUndo);
+    if (!back) return { operations: given, resolved };
+    if (!undoesMore(this.options.words)) back.requests = 1;
+    const isAlone = resolved.changes.length + resolved.refused.length === 1;
+    const all =
+      isAlone || turnsDown || broken.length
+        ? undefined
+        : await this.afterUndo(given, back.requests);
+    if (all) return { operations: given, resolved: all };
+    // The rest is about cells as they are once that is taken back.
+    if (!isAlone) answer.more ??= 'the rest of the request';
+    if (turnsDown) answer.more ??= 'the question';
+    return {
+      operations: given,
+      resolved: { ...resolved, changes: [back], refused: [], beyond: [] },
+    };
+  }
+  /**
+   * An answer that makes a sheet once more which the last request made, such as a summary of only
+   * some of the rows: the new one takes its place. What the last request changed is taken back
+   * first, and a chart of it is made again, where the answer has none.
+   */
+  private anew(operations: unknown[]): unknown[][] {
+    const [last] = this.takeable;
+    const nameOf = (one: unknown) =>
+      String(one ?? '')
+        .trim()
+        .toLowerCase();
+    const asked = operations.map(fieldsOf);
+    if (!last || this.state.rounds.length || asked.some(({ op }) => op === 'undo')) return [];
+    const changes = last.state.rounds.flatMap((round) => round.changes);
+    const names = changes.flatMap((one) => madeBy(one) ?? []).map(nameOf);
+    const isAgain = asked.some(
+      ({ op, to, name }) =>
+        ['summarize', 'copy', 'sheet'].includes(String(op)) && names.includes(nameOf(to ?? name)),
+    );
+    // With anything else that it changed, only the person or the model can tell what is to stay.
+    if (!isAgain || !changes.every((one) => names.includes(nameOf(sheetOf(one))))) return [];
+    const all = [{ op: 'undo' }, ...operations];
+    const charts = asked.some(({ op }) => op === 'chart')
+      ? []
+      : [...last.carried]
+          .map((one) => JSON.parse(one) as unknown)
+          .filter((one) => fieldsOf(one).op === 'chart');
+    return charts.length ? [[...all, ...charts], all] : [all];
+  }
+  /**
+   * The changes of an answer that takes something back first, worked out on the workbook as it will
+   * be then. The cells are called what they are called now. Nothing when some of it can’t be made.
+   */
+  private async afterUndo(operations: unknown[], requests: number): Promise<Resolved | undefined> {
+    const at = operations.findIndex((one) => fieldsOf(one).op === 'undo');
+    const later = await this.without(requests, this.read!);
+    if (!later) return undefined;
+    const rest = operations.map((one) => (fieldsOf(one).op === 'undo' ? undefined : one));
+    const resolved = this.resolve(rest, later.read, { shifts: later.shifts });
+    if (resolved.refused.length || !resolved.changes.length) return undefined;
+    const back: BookChange = { id: `c${at + 1}`, op: at, kind: 'undo', requests, steps: [] };
+    // A chart that doesn’t fit what is there now is missed.
+    if (!operations.some((one) => fieldsOf(one).op === 'chart'))
+      this.lostCharts = this.takeable
+        .slice(0, requests)
+        .flatMap(({ state }) => state.rounds.flatMap((round) => round.changes))
+        .flatMap((one) => (one.kind === 'chart' ? [one.chart.title ?? one.sheet] : []));
+    return { ...resolved, changes: [back, ...resolved.changes] };
+  }
+  /** The workbook as it would be without what the last requests changed. */
+  private async without(requests: number, now: BookRead): Promise<Draft | undefined> {
+    const draft = new Draft(now);
+    const access = {
+      overview: () => Promise.resolve(draft.read.info),
+      run: (steps: BookStep[]) => Promise.resolve({ replies: draft.make(steps) }),
+    };
+    try {
+      for (const turn of this.takeable.slice(0, requests))
+        await takeBack(access, now.info.id, turn.takingBack(draft.read).undo);
+      return draft;
+    } catch {
+      return undefined;
+    }
+  }
+
   /** Answers what the model wants to see before it goes on. */
   private async lookFor(wanted: unknown[]) {
     this.set({ phase: 'looking' });
     this.looks++;
+    // Seen again, wrong figures would be given once more in place of those it is shown now.
+    if (this.doubted) this.extra = [];
     wanted.forEach((one) => this.shown.add(JSON.stringify(one)));
     await this.complete(sheetsNeeded(wanted, this.read!));
     const { only } = this;
@@ -675,7 +787,7 @@ export class BookTurn {
 
   /** What is wrong with changes before any of them is made. */
   private foreseen(
-    { changes, refused, needless, beyond, after, shifts }: Resolved,
+    { changes, refused, needless, beyond, before, after, shifts }: Resolved,
     answer: GivenAnswer,
     question: boolean,
   ): Problem[] {
@@ -689,14 +801,14 @@ export class BookTurn {
         why: 'beyond',
         text: `Only the selected cells may change (${only.map((area) => addressOf(area)).join(', ')}), but these go further: ${beyond.map(noted).join('; ')}. Leave them out.`,
       });
-    if (undoes(changes)) return problems;
+    if (changes.length === 1 && changes.some(isUndo)) return problems;
     const isDone = !changes.length && !problems.length && needless.length > 0;
     if (isDone && !this.more && this.firstTime('needless'))
       problems.push({
         ...{ once: true, why: 'needless' },
         text: `There is nothing to do: ${needless.join('; ')}. Say so, and leave changes empty.`,
       });
-    const broken = brokenCells(this.read!, after, shifts);
+    const broken = brokenCells(before, after, shifts);
     if (broken.length) {
       const cause = (one: Broken) =>
         changes.filter(
@@ -756,6 +868,13 @@ export class BookTurn {
         ...{ once: true, why: 'chart' },
         text: 'The request speaks of a chart, and no operation makes one. If one is wanted, add {"op":"chart","type":"column","data":"…","labels":"…","values":["…"],"title":"…"} to what you gave.',
       });
+    const { lostCharts } = this;
+    const wantsNone = NO_CHART.test(this.options.words);
+    if (lostCharts.length && !answer.more && !wantsNone && this.firstTime('chart'))
+      problems.push({
+        ...{ once: true, why: 'chart' },
+        text: `${lostCharts.map((title) => `The chart “${title}”`).join(' and ')} of the last request goes with what is taken back. Add one of what is made instead, unless it isn’t wanted any more.`,
+      });
     const row = this.rowsForColumn(changes);
     if (row && this.firstTime('column')) {
       const { area, columns } = this.read!.blocks.get(row.at!.sheet)?.[0] ?? {};
@@ -769,7 +888,7 @@ export class BookTurn {
     const left = this.stillThere(changes, answer.say);
     if (left.length && this.firstTime('left'))
       problems.push({ once: true, why: 'left', text: left.join(' ') });
-    const gone = this.unasked(changes);
+    const gone = this.unasked(changes, before);
     if (gone.length && this.firstTime('gone'))
       problems.push({
         ...{ once: true, why: 'gone', about: gone.map(({ op }) => op) },
@@ -808,7 +927,7 @@ export class BookTurn {
     // What is put right afterwards is seen in the thought process. The answer stays the answer.
     if (!this.repairing)
       this.speak(failed ? t('这次没有改动工作簿。', 'Nothing was changed in the workbook.') : say);
-    const asks = this.asksFirst(changes);
+    const asks = this.asksFirst(resolved);
     this.tell(resolved, {
       nothing: nothing && !this.more && (failed || isDone || asksForChanges(answer)),
       claimed: !isDone && claims(answer),
@@ -831,8 +950,8 @@ export class BookTurn {
     return true;
   }
   /** Why changes wait for a click, whatever the mode is. */
-  private asksFirst(changes: BookChange[]): Asks | undefined {
-    const gone = this.unasked(changes);
+  private asksFirst({ changes, before }: Resolved): Asks | undefined {
+    const gone = this.unasked(changes, before);
     if (gone.length) return { kind: 'gone' };
     const names = changes.flatMap((one) =>
       one.kind === 'drop' ? [one.name] : one.kind === 'unchart' ? [one.called] : [],
@@ -902,6 +1021,18 @@ export class BookTurn {
           `The day and the month can’t be told apart in ${some.join(', ')}${more > 0 ? ` and ${more} more` : ''}, so ${unclear.length > 1 ? 'they stay' : 'it stays'} as ${unclear.length > 1 ? 'they are' : 'it is'}.`,
         );
       });
+    const strange = changes.flatMap((one) =>
+      one.kind === 'options' ? notListed(one.list, one.at!, after) : [],
+    );
+    if (strange.length)
+      notes.push(() => {
+        const some = strange.slice(0, 5).map((area) => addressOf(area, false));
+        const more = strange.length - some.length;
+        return t(
+          `${some.join('、')}${more > 0 ? ` 等 ${strange.length} 格` : ''} 的内容不在选项里，保持原样。`,
+          `${some.join(', ')}${more > 0 ? ` and ${more} more` : ''} ${strange.length > 1 ? 'have' : 'has'} something that isn’t in the list, and ${strange.length > 1 ? 'stay as they are' : 'stays as it is'}.`,
+        );
+      });
     const unknown = asked ? [] : this.fromNowhere(changes);
     // Large figures that it says of the result, and that aren’t there: it adds up in its head.
     const { length: any } = changes;
@@ -938,7 +1069,7 @@ export class BookTurn {
     return changes.flatMap((one) => (one.kind === 'set' && one.lost ? [one] : []));
   }
   /** What would be deleted though nobody asked for something to go. */
-  private unasked(changes: BookChange[]): BookChange[] {
+  private unasked(changes: BookChange[], read: BookRead): BookChange[] {
     const { meant } = this;
     // “Clean up” and “remove duplicates” mean no column that has something in it.
     const said = meant.replace(OF_CLUTTER, ' ');
@@ -947,19 +1078,19 @@ export class BookTurn {
       words.test(meant.replace(OF_LOOKS, ' ')),
     );
     return changes.filter((one) => {
-      if (GONE.test(said) && (one.kind === 'unchart' || this.isNamed(one))) return false;
-      if (one.kind === 'delete') return !mayTidy || !this.isClutter(one);
+      if (GONE.test(said) && (one.kind === 'unchart' || this.isNamed(one, read))) return false;
+      if (one.kind === 'delete') return !mayTidy || !this.isClutter(one, read);
       return one.kind === 'drop' || one.kind === 'unchart';
     });
   }
   /** Whether the request names the columns or the sheet that a change deletes. */
-  private isNamed(one: BookChange): boolean {
+  private isNamed(one: BookChange, { blocks }: BookRead): boolean {
     const words = this.meant.toLowerCase();
     const names =
       one.kind === 'drop'
         ? [one.name]
         : one.kind === 'delete' && one.what === 'columns'
-          ? (this.read!.blocks.get(one.sheet) ?? []).flatMap(({ columns }) =>
+          ? (blocks.get(one.sheet) ?? []).flatMap(({ columns }) =>
               columns
                 .filter(({ column }) =>
                   one.areas.some(({ left, right }) => column >= left && column <= right),
@@ -970,10 +1101,13 @@ export class BookTurn {
     return names.length > 0 && names.every((name) => name && words.includes(name.toLowerCase()));
   }
   /** Whether nothing is lost with some rows or columns: they are empty, or come twice. */
-  private isClutter({ what, sheet, areas }: Extract<BookChange, { kind: 'delete' }>): boolean {
+  private isClutter(
+    { what, sheet, areas }: Extract<BookChange, { kind: 'delete' }>,
+    { grids, blocks }: BookRead,
+  ): boolean {
     if (what === 'repeated' || what === 'empty') return true;
-    const grid = this.read!.grids.get(sheet);
-    const header = this.read!.blocks.get(sheet)?.[0]?.header ?? 0;
+    const grid = grids.get(sheet);
+    const header = blocks.get(sheet)?.[0]?.header ?? 0;
     return Boolean(
       grid &&
       areas.every((area) => grid.isFree(what === 'columns' ? { ...area, top: header + 1 } : area)),
@@ -1091,6 +1225,10 @@ export class BookTurn {
     return done.length || next || problems.length ? { done, next, problems } : undefined;
   }
 
+  /** Whether the operations take something back first. */
+  private get takesBack(): boolean {
+    return this.operations.some((one) => fieldsOf(one).op === 'undo');
+  }
   /** What this Excel can do, and whether there is something to take back. */
   private get abilities(): BookAbilities {
     return { undo: this.takeable.length > 0 };
@@ -1104,7 +1242,7 @@ export class BookTurn {
     const { rounds, undone } = this.state;
     return !undone && rounds.some(({ undo }) => undo.length > 0);
   }
-  private async takeBackEarlier(requests: number) {
+  private async takeBackEarlier(requests: number, isAlone = true) {
     this.set({ phase: 'changing', progress: undefined });
     const turns = this.takeable.slice(0, requests);
     for (const turn of turns) await turn.undo();
@@ -1112,6 +1250,9 @@ export class BookTurn {
     this.read = this.first = await this.look();
     this.shifts = [];
     const { length } = turns;
+    // Given once more, it doesn’t take back what was before that.
+    for (const one of this.operations)
+      if (fieldsOf(one).op === 'undo') this.carried.add(JSON.stringify(one));
     const change: BookChange = { id: 'u1', op: 0, kind: 'undo', requests: length, steps: [] };
     this.set({
       phase: 'checking',
@@ -1122,7 +1263,7 @@ export class BookTurn {
     const left = all.reduce((sum, one) => sum + one.left, 0);
     const stays = all.flatMap((one) => one.stays);
     // The model hasn't seen what came back, and it may say anything of it.
-    if (!this.more)
+    if (!this.more && isAlone)
       this.set({
         say:
           left || stays.length
@@ -1133,26 +1274,47 @@ export class BookTurn {
   }
 
   /** Makes changes on the workbook as it is now, and looks at the result. */
-  private async carryOut(changes: BookChange[], signal: AbortSignal) {
-    for (const one of changes) if (one.kind === 'undo') return this.takeBackEarlier(one.requests);
+  private async carryOut(chosen: BookChange[], signal: AbortSignal) {
+    const back = chosen.find(isUndo);
+    if (back && chosen.length === 1) return this.takeBackEarlier(back.requests);
+    // The person may have gone on working while the model thought.
+    let read = await this.look();
+    check(signal);
+    let since = drift(this.read!, read);
+    if (!since) throw new Error(tooDifferent());
+    /** What moved before there was a look at the workbook that the result is held against. */
+    let earlier = 0;
+    if (back) {
+      const { shifts: moved = [] } = (await this.without(back.requests, read)) ?? {};
+      await this.takeBackEarlier(back.requests, false);
+      check(signal);
+      read = this.read!;
+      since = { shifts: [...since.shifts, ...moved], edited: since.edited };
+      earlier = since.shifts.length;
+    }
+    const changes = chosen.filter((one) => one !== back);
     this.set({ phase: 'changing', progress: { done: 0, all: changes.length } });
     const { access } = this.options;
     const { info } = this.read!;
     const wanted = new Set(changes.map(({ op }) => op));
     const only = (some: Set<number>) =>
       this.operations.map((one, i) => (some.has(i) ? one : undefined));
-    // The person may have gone on working while the model thought.
-    let read = await this.look();
-    check(signal);
-    const since = drift(this.read!, read);
-    if (!since) throw new Error(tooDifferent());
-    let shifts = since.shifts;
-    const same = !shifts.length && !since.edited.length;
-    const all = wanted.size === this.operations.filter((one) => one !== undefined).length;
-    let next =
-      same && all
-        ? changes
-        : this.resolve(only(wanted), read, { shifts, keep: since.edited }).changes;
+    let { shifts } = since;
+    const same = !back && !shifts.length && !since.edited.length;
+    const asked = this.operations.filter((one) => one !== undefined && fieldsOf(one).op !== 'undo');
+    const all = wanted.size === asked.length && Boolean(back) === this.takesBack;
+    /** Operations worked out once more. What some of them need may be left out, or gone by now. */
+    const again = (some: Set<number>, moved: { shifts: Shift[]; keep?: Area[] }) => {
+      const { changes: now, refused } = this.resolve(only(some), read, moved);
+      const lost = refused.map((text) => parseInt(text, 10) - 1);
+      this.note(
+        ...changes
+          .filter(({ op }) => lost.includes(op))
+          .map((one) => () => notMade(changeText(one), all ? isGone() : isLeftOut())),
+      );
+      return now;
+    };
+    let next = same && all ? changes : again(wanted, { shifts, keep: since.edited });
     const made: BookChange[] = [];
     const undo: Back[] = [];
     let stopped = false;
@@ -1181,8 +1343,7 @@ export class BookTurn {
       if (!applied.left.length) break;
       // Those after it, where their cells are now.
       read = await this.look();
-      const left = new Set(applied.left.map(({ op }) => op));
-      next = this.resolve(only(left), read, { shifts }).changes;
+      next = again(new Set(applied.left.map(({ op }) => op)), { shifts });
     }
     if (missed.length)
       this.note(
@@ -1196,7 +1357,7 @@ export class BookTurn {
     this.behind = false;
     // What was looked up may be different by now.
     this.shown.clear();
-    this.shifts = [...this.shifts, ...shifts];
+    this.shifts = [...this.shifts, ...shifts.slice(earlier)];
     if (made.length) this.set({ phase: 'checking', progress: undefined });
     const kept = made.reduce((sum, one) => sum + ((one.kind === 'set' && one.kept) || 0), 0);
     if (kept)
@@ -1265,17 +1426,18 @@ export class BookTurn {
     this.offered = offered;
   }
 
+  /** What there is to take back in the workbook as it is now. */
+  private takingBack(now: BookRead): { undo: Back[]; left: number } {
+    const undo = [...this.state.rounds].reverse().flatMap((round) => round.undo);
+    // Rows may have come and gone since.
+    const since = this.behind ? undefined : drift(this.read!, now);
+    return followed(undo, since?.shifts ?? []);
+  }
   /** Takes back all that this request changed. */
   async undo(): Promise<void> {
     const { access } = this.options;
     const { id } = this.read!.info;
-    if (!this.back) {
-      const undo = [...this.state.rounds].reverse().flatMap((round) => round.undo);
-      // Rows may have come and gone since.
-      const now = await this.look();
-      const since = this.behind ? undefined : drift(this.read!, now);
-      this.back = { ...followed(undo, since?.shifts ?? []), stays: [] };
-    }
+    this.back ??= { ...this.takingBack(await this.look()), stays: [] };
     const { back } = this;
     const { left, stays } = await takeBack(access, id, back.undo);
     back.left += left;
@@ -1349,6 +1511,8 @@ const notMade = (place: string, reason: string, halfway = false): string => {
     : t(`没有改成：${place}。${why}`, `Not done: ${place}. ${why}`);
   return text.trim();
 };
+const isLeftOut = () => t('它需要没有勾选的改动。', 'It needs a change that you left out.');
+const isGone = () => t('它需要的内容不在。', 'What it needs isn’t there.');
 const otherBook = () =>
   t(
     '当前是另一个工作簿，没有改动。请回到原来的工作簿再试。',

@@ -63,7 +63,7 @@ export function languageOf(words: string): string {
   // “Translate it into German” is English.
   if (/\b(?:the|this|these|it|and|with|make|slides?|to|what|how|is|are|can|my|all)\b/i.test(words))
     return 'English';
-  return 'the language of this request';
+  return 'the language of the request';
 }
 /** Sends an answer back that can't be carried out as it is. */
 export const correction = (raw: string, problems: string[]): ChatMessage[] => [

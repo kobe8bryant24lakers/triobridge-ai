@@ -3,7 +3,7 @@ import { draftOf, type MemoryWorkbook } from '../../workbook/memory';
 import { blocksOn, type BlockInfo } from '../../workbook/profile';
 import { addressOf, parseArea, type Shift } from '../../workbook/refs';
 import { shiftOf } from '../../workbook/steps';
-import type { CellsRead, Step } from '../../workbook/types';
+import type { CellsRead, Reply, Step } from '../../workbook/types';
 import type { BookRead } from './read';
 
 /** A map whose entries are made when somebody asks for them. */
@@ -71,9 +71,9 @@ export class Draft {
       this.known.set(name, { version: 0, grid, blocks: read.blocks.get(name) });
   }
 
-  /** Makes a change. It throws what Excel couldn’t do. */
-  make(steps: Step[]) {
-    this.book.carryOut(steps);
+  /** Makes a change, or reads something. It throws what Excel couldn’t do. */
+  make(steps: Step[]): Reply[] {
+    const replies = this.book.carryOut(steps);
     this.shifts.push(...steps.flatMap((step) => shiftOf(step) ?? []));
     const info = this.book.info();
     const { unread } = this.read;
@@ -90,6 +90,7 @@ export class Draft {
         ));
       }),
     };
+    return replies;
   }
   private sheet(name: string): Known {
     const version = this.book.versionOf(name);

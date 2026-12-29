@@ -149,6 +149,25 @@ describe('a question about the workbook', () => {
     expect(notes()).toEqual(['Please check: 912 is in none of the cells, files and messages.']);
   });
 
+  it('is answered from what it asked for, without the figures that were wrong', async () => {
+    const { state, asked, notes } = await run('What is the average revenue?', [
+      { say: 'It is 912.', changes: [] },
+      { say: 'I look it up.', changes: [], read: [{ from: 'Shops', show: 'average Revenue' }] },
+      { say: 'It is 833.33.', changes: [] },
+    ]);
+    expect(asked[2].map(({ role }) => role)).toEqual(['system', 'user']);
+    expect(String(asked[2][1].content)).toContain('average Revenue\n833.333333333');
+    expect(state.say).toBe('It is 833.33.');
+    expect(notes()).toEqual([]);
+  });
+
+  it('is in the language of the request, which is said last', async () => {
+    const { said } = await run('哪家店卖得最好？', [{ say: 'Mitte，1,200。', changes: [] }]);
+    expect(said(0)).toMatch(/\(Write think and say in Chinese\. .*\)$/);
+    const other = await run('Welcher Laden verkauft am meisten?', [{ say: 'Mitte.', changes: [] }]);
+    expect(other.said(0)).toMatch(/\(Write think and say in the language of the request\. .*\)$/);
+  });
+
   it('may bring up a change, which waits for a click', async () => {
     const { turn, state, book } = await run('Is there a margin column?', [
       { say: 'No. I can add one.', changes: [margin] },
@@ -221,6 +240,30 @@ describe('changes to the workbook', () => {
       places: ['the column “Profit”, Shops!E1:E4'],
       proposed: expect.stringContaining('Notes!A1'),
     });
+  });
+
+  it('are told when they need one that was left out', async () => {
+    const { turn, book, notes } = await run(
+      'Add the profit, and a chart of it',
+      [
+        {
+          say: 'Two things.',
+          changes: [
+            { op: 'column', name: 'Profit', formula: '=B2-C2' },
+            { op: 'format', range: 'A1:D1', bold: true },
+            { op: 'chart', data: 'Shops', values: ['Profit'], title: 'Profit' },
+          ],
+        },
+      ],
+      { automatic: false },
+    );
+    turn.leave(['c1']);
+    await turn.apply(turn.chosen, signal());
+    expect(book.info().sheets[0].charts).toEqual([]);
+    expect(turn.state.rounds[0].changes.map(({ kind }) => kind)).toEqual(['format']);
+    expect(notes()).toEqual([
+      'Not done: Shops: column chart “Profit”. It needs a change that you left out.',
+    ]);
   });
 
   it('go back when they would give errors, and keep what was right', async () => {
@@ -353,6 +396,18 @@ describe('changes to the workbook', () => {
     ]);
     expect(other.state).toMatchObject({ phase: 'done', say: 'Done.' });
     expect([other.asked.length, other.notes()]).toEqual([1, []]);
+  });
+
+  it('say which cells have something that isn’t in the list of a dropdown', async () => {
+    const list = { op: 'options', range: 'Shops!A2:A4', list: ['Mitte', 'Nord'] };
+    const { notes } = await run('A dropdown for the shops', [{ say: 'Done.', changes: [list] }]);
+    expect(notes()).toEqual(['A4 has something that isn’t in the list, and stays as it is.']);
+    // What the same answer puts right is right.
+    const west = { op: 'replace', range: 'Shops!A2:A4', find: 'West', with: 'Nord' };
+    const right = await run('A dropdown, and West is Nord', [
+      { say: 'Done.', changes: [list, west] },
+    ]);
+    expect(right.notes()).toEqual([]);
   });
 
   it('go back when a rule is about the wrong column, and say what stays empty', async () => {
@@ -732,6 +787,134 @@ describe('a conversation', () => {
     );
     expect(kept.state).toMatchObject({ phase: 'waiting', asks: { kind: 'question' } });
     expect(shown(book, 'A2:A4')).toEqual([['Mitte'], ['Nord'], ['West']]);
+  });
+
+  it('makes a summary anew in the place of the one before, with its chart', async () => {
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    const chart = {
+      op: 'chart',
+      data: 'Sums',
+      labels: 'Shop',
+      values: ['Revenue'],
+      title: 'Sales',
+    };
+    const answer = {
+      say: 'Only shops with visits.',
+      changes: [{ ...summary, where: 'Visits > 0' }],
+    };
+    const before = async () => {
+      const book = bookWith(shops());
+      const { turn } = await run('Sum up', [{ say: 'Done.', changes: [summary, chart] }], { book });
+      return { book, before: [turn] };
+    };
+    const visited = [
+      ['Mitte', 1200],
+      ['West', 500],
+      ['Total', 1700],
+    ];
+    const words = 'Only those with visits';
+    const made = await run(words, [answer], await before());
+    expect(made.asked).toHaveLength(1);
+    expect(shown(made.book, 'Sums!A2:B5')).toEqual([...visited, [null, null]]);
+    const [{ charts }] = made.book.sheets.filter(({ name }) => name === 'Sums');
+    expect(charts.map(({ title, series }) => [title, series?.[0].values])).toEqual([
+      ['Sales', 'Sums!B2:B3'],
+    ]);
+    expect(made.state).toMatchObject({ phase: 'done', say: 'Only shops with visits.' });
+    expect(made.state.steps.map(({ kind }) => kind)).toEqual(['read', 'thought', 'undone', 'made']);
+    await made.turn.undo();
+    expect(made.book.info().sheets.map(({ name }) => name)).toEqual(['Shops', 'Notes']);
+
+    // In Ask first all of it is one proposal, and nothing is done before.
+    const asks = await run(words, [answer], { ...(await before()), automatic: false });
+    expect(asks.state.proposal?.changes.map(({ kind }) => kind)).toEqual([
+      ...['undo', 'summary', 'chart'],
+    ]);
+    expect(shown(asks.book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+    await asks.turn.apply(asks.turn.chosen, signal());
+    expect(shown(asks.book, 'Sums!A2:B5')).toEqual([...visited, [null, null]]);
+
+    // Another chart takes the place of the old one.
+    const line = await run(
+      'As lines, and only with visits',
+      [{ ...answer, changes: [...answer.changes, { ...chart, type: 'line', title: 'Lines' }] }],
+      await before(),
+    );
+    const sums = line.book.sheets.find(({ name }) => name === 'Sums')!;
+    expect(sums.charts.map(({ title }) => title)).toEqual(['Lines']);
+
+    // A chart that doesn’t fit what is made instead is missed.
+    const byVisits = { ...summary, by: 'Visits' };
+    const other = await run(
+      'By visits instead',
+      [
+        { say: 'By visits.', changes: [byVisits] },
+        { say: 'By visits.', changes: [byVisits, { ...chart, labels: 'Visits' }] },
+      ],
+      await before(),
+    );
+    expect(other.said(1)).toContain(
+      'The chart “Sales” of the last request goes with what is taken',
+    );
+    expect(other.state.steps[2]).toMatchObject({ kind: 'returned', why: ['chart'] });
+    const own = other.book.sheets.find(({ name }) => name === 'Sums')!;
+    expect(own.charts.map(({ labels }) => labels)).toEqual(['Sums!A2:A4']);
+
+    // Where the last request did more than that, nothing goes by itself.
+    const book = bookWith(shops());
+    const first = await run('Sum up', [{ say: 'Done.', changes: [summary, margin] }], { book });
+    const kept = await run(words, [answer, { say: 'Which name?', changes: [] }], {
+      ...{ book, before: [first.turn] },
+    });
+    expect(kept.said(1)).toContain('there is a sheet “Sums” already');
+    expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+  });
+
+  it('takes something back and makes something else in one answer', async () => {
+    const before = async () => {
+      const book = bookWith(shops());
+      const { turn } = await run(
+        'Number the shops',
+        [
+          {
+            say: 'Done.',
+            changes: [{ op: 'column', name: 'No.', at: 'start', formula: '=ROW()-1' }],
+          },
+        ],
+        { book },
+      );
+      return { book, before: [turn] };
+    };
+    // Cells are called as they were when the model saw them.
+    const bold = { op: 'format', range: 'C1:C4', bold: true };
+    const words = 'No numbers, make the revenue bold instead';
+    const made = await run(
+      words,
+      [{ say: 'Bold.', changes: [{ op: 'undo' }, bold] }],
+      await before(),
+    );
+    expect(made.asked).toHaveLength(1);
+    expect(shown(made.book, 'A1:B1')).toEqual([['Shop', 'Revenue']]);
+    const [{ blocks = [] }] = made.book.carryOut([
+      { do: 'looks', sheet: 'Shops', range: 'A1:C4', keys: ['bold'] },
+    ]);
+    expect(blocks.filter(({ look }) => look.bold).map(({ range }) => range)).toEqual(['B1:B4']);
+    expect(made.state.say).toBe('Bold.');
+    // What can’t be made then is asked for again, once that is taken back.
+    const again = await run(
+      words,
+      [
+        {
+          say: 'Bold.',
+          changes: [{ op: 'undo' }, { op: 'format', range: 'Sales!B1', bold: true }],
+        },
+        { say: 'Bold now.', changes: [{ op: 'format', range: 'B1:B4', bold: true }] },
+      ],
+      await before(),
+    );
+    expect(again.said(1)).toContain('took back what the request before changed');
+    expect(again.said(1)).toContain('STILL TO DO');
+    expect(again.state.say).toBe('Bold now.');
   });
 
   it('says how much there was to do when it ends early', async () => {

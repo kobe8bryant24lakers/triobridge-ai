@@ -580,7 +580,7 @@ export interface TakenBack {
  * second try goes on where the first one failed.
  */
 export async function takeBack(
-  access: WorkbookAccess,
+  access: Pick<WorkbookAccess, 'overview' | 'run'>,
   book: string,
   undo: Back[],
 ): Promise<TakenBack> {

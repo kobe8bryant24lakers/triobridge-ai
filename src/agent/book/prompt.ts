@@ -25,7 +25,7 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - Some of the rows on a sheet of their own, such as the open ones or the ten largest: copy.
 - Sums or counts by region, month and the like: summarize. A picture of them: a chart of that summary.
 - A new plan, budget, list or tracker: a sheet for each table, with formulas for all that can be worked out, and a chart where it says more than the figures.
-- Looks: format for cells as they are, highlight for colors that go by the values, such as "negative numbers in red".${undo ? '\n- "Undo that", "put it back": undo takes back what your last changes did. When something you made is wanted otherwise ("only for 2026"), undo it and say in more what is to be made instead. Another kind of chart is only {"op":"chart","name":…,"type":…}.' : ''}
+- Looks: format for cells as they are, highlight for colors that go by the values, such as "negative numbers in red".${undo ? '\n- "Undo that", "put it back": undo takes back what your last changes did. When something you made is wanted otherwise ("only for 2026", "by month instead"), give undo first, and after it what is to be made instead. Another kind of chart is only {"op":"chart","name":…,"type":…}.' : ''}
 Do all that is asked and nothing else. What is there keeps its place, formulas and formats, and what is new looks like what is around it.
 "This", "it" and "here" are what is selected. With a single cell selected that is mostly the table it is in, and with nothing in it the sheet. A short follow-up such as "as a line chart", "sort it" or "in percent" goes on with what is under LAST CHANGED, whatever is selected. What you proposed and wasn't applied is still to be done: when they agree to it, to a part of it or with a change, give those operations again as they want them.
 What no operation does you can't do: pivot tables, macros, links to other files, merged cells, comments, pictures, protection, printing. Then change nothing, say so, and where Excel has it.
@@ -69,7 +69,7 @@ where is one condition or a list that all have to be met: {"column":"State","is"
 {"op":"summarize","from":"Sales","by":"Region","show":["sum Revenue","count"],"to":"By region"}: a table with formulas on a new sheet of that name, or in free cells such as "Sales!H1". by is a column, "Date by month" or a list of two; optional where.
 {"op":"chart","type":"column","data":"By region","labels":"Region","values":["Revenue"],"title":"Revenue by region"}: placed beside the data. type is column, bar, line, area, pie, doughnut, scatter, stacked column or stacked bar. "by":"rows" makes a line of each row, where the columns are months. {"op":"chart","name":"Revenue by region","type":"line"} changes one that is there.
 {"op":"sheet","name":"Budget","headers":["Item","Plan","Actual","Left"],"rows":[["Rent",1200,1150,"=[Plan]-[Actual]"],["Power",90,100,"=[Plan]-[Actual]"]],"formats":[null,"currency","currency","currency"],"total":true,"options":{"State":["Open","Done"]}}: a new sheet with one table. The headers are row 1, and total adds a row of sums. A row with nothing but a name heads a part of the table.
-{"op":"rename","sheet":"Sheet1","name":"Sales"}${undo ? '\n{"op":"undo"}: takes back all that the last request changed; {"op":"undo","requests":2} what the last two did. What else is wanted goes in more: you will be shown the workbook as it is then.' : ''}
+{"op":"rename","sheet":"Sheet1","name":"Sales"}${undo ? '\n{"op":"undo"}: takes back all that the last request changed; {"op":"undo","requests":2} what the last two did. Any others are made after it, on cells called as they are shown here now.' : ''}
 Later operations can use what earlier ones make: a new column, a summary or a sheet, by its name.
 
 EXAMPLES, from another workbook
@@ -142,7 +142,7 @@ export function bookMessages(question: Question): ChatMessage[] {
     ? only.map((area) => rangeListing(seen, area)).join('\n\n')
     : bookListing(read, { most: BOOK_ROOM, asked: wanted });
   const parts = [
-    `REQUEST\n${words}${hint}\n(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
+    `REQUEST\n${words}${hint}`,
     `SELECTED\n${selection(read, only)}`,
     ...(named ? [`CELLS THAT THE REQUEST NAMES\n${named}`] : []),
     ...(last.length ? [`LAST CHANGED\n${last.join('\n')}`] : []),
@@ -161,6 +161,8 @@ export function bookMessages(question: Question): ChatMessage[] {
     `WORKBOOK “${read.info.name}”${progress ? ' AS IT IS NOW' : ''}\n${listing}`,
     ...(looked ? [`YOU ASKED TO SEE\n${looked}`] : []),
     ...(files ? [`ATTACHED FILES\n${files}`] : []),
+    // What comes last counts most: after a long listing models fall back on the language of it.
+    `(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
   ];
   const images = context.includeImages ? context.materials.filter((m) => m.image) : [];
   const content = parts.join('\n\n');
