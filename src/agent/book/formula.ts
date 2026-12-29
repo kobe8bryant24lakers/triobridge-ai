@@ -213,10 +213,11 @@ export function withCells(
   const letters = columns.map(({ column }) => columnName(column));
   const cellOf = (name: string, from: number, to: number, text: string) => {
     const plain = name.trim();
+    const [, ranged] = /^\$?([A-Z]{1,3})\$?\d+:\$?\1\$?\d+$/i.exec(plain) ?? [];
     const letter =
       names.find((one) => one.name === plain.toLowerCase())?.letter ??
-      // [C] is the column C, and [C2] the cell.
-      letters.find((one) => one === plain.toUpperCase());
+      // [C] and [C2:C9] are the column C, and [C2] is the cell.
+      letters.find((one) => one === (ranged ?? plain).toUpperCase());
     if (!letter)
       return /^\$?[A-Z]{1,3}\$?\d+$/i.test(plain)
         ? plain.toUpperCase().replace(/^(?!\$)/, fixed ? '$' : '')

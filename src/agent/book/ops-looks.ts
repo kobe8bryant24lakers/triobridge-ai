@@ -10,6 +10,7 @@ import {
   sheetPrefix,
   referencesIn,
   rowsOf,
+  rowWise,
   type Area,
 } from '../../workbook/refs';
 import type { Cell, Filtered, Look, Rule, Step } from '../../workbook/types';
@@ -262,9 +263,24 @@ function limitIn(words: string): number | undefined {
   const date = /^\d{4}\D\d/.test(text) ? dateIn(text) : undefined;
   return date && 'value' in date ? date.value : numberIn(text)?.value;
 }
+/** “E4 = "Paid"” or “State = Paid” as the formula it is, with the column by its name. */
+function asFormula(text: string, block: BlockInfo | undefined): string {
+  const [, left, sign, right] = /^([^=<>!]+?)\s*(<=|>=|<>|!=|==?|<|>)\s*(.+)$/.exec(text) ?? [];
+  if (!left) return text;
+  const isNamed = block?.columns.some(
+    ({ name }) => name.trim().toLowerCase() === left.toLowerCase(),
+  );
+  if (!isNamed && !/^(?:\$?[A-Z]{1,3}\$?\d+|\[[^\]]+\])$/i.test(left)) return text;
+  const limit = limitIn(right);
+  const value =
+    limit !== undefined ? limit : /^["“].*["”]$|[[(]/.test(right) ? right : `"${right}"`;
+  const signs: Record<string, string> = { '!=': '<>', '==': '=' };
+  return `=${isNamed ? `[${left}]` : left}${signs[sign] ?? sign}${String(value).replace(/[“”]/g, '"')}`;
+}
 /** Reads when a rule colors a cell: “< 0”, “between 1 and 5”, “contains late”, “top 10”. */
 function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
-  const text = String(given ?? '').trim();
+  const within = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
+  const text = asFormula(String(given ?? '').trim(), within);
   if (/^(?:negative|below zero|<\s*0|负数?)$/i.test(text)) return { is: 'below', value: 0 };
   if (/^(?:positive|above zero|正数?)$/i.test(text)) return { is: 'above', value: 0 };
   if (/^dup|repeat|重复/i.test(text)) return { is: 'duplicate' };
@@ -272,11 +288,10 @@ function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
   if (/^errors?$/i.test(text)) return { is: 'error' };
   // “= Paid” is a value. A formula has cells, names of columns, functions or signs in it.
   if (/^=/.test(text) && (referencesIn(text, area.sheet).length > 0 || /^=.*[[(<>]/.test(text))) {
-    const block = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
     const own = formulaIn(desk, text, area.sheet);
     // The names of columns mean the same ones for every cell of a row.
-    const formula = block ? withNames(desk, own, block, area.top, { fixed: true }) : own;
-    return { is: 'formula', formula: formulaFor(desk, formula, area, true) };
+    const formula = within ? withNames(desk, own, within, area.top, { fixed: true }) : own;
+    return { is: 'formula', formula: rowWise(formulaFor(desk, formula, area, true), area) };
   }
   const [, one, other] =
     /^(?:between\s*)?(\S+?)\s*(?:and|to|–|到|至)\s*(\S+)$/i.exec(text) ??

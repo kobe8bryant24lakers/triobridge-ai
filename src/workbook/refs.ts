@@ -237,6 +237,34 @@ export const anchored = (formula: string, sheet: string, keeps: (area: Area) => 
     })
     .join('');
 
+/**
+ * The formula of a rule for whole rows, with $ before its columns: =E2="Paid" colors a row by E. A
+ * model often forgets the sign. Where the formula is about the first cell of the area itself, each
+ * cell is held against its own neighbors, and it stays.
+ */
+export function rowWise(formula: string, area: Area): string {
+  const pieces = piecesOf(formula);
+  const single = ({ text, prefix = '', ends }: Piece) =>
+    ends &&
+    !text.slice(prefix.length).includes(':') &&
+    (!prefix || unquoted(prefix.slice(0, -1)) === area.sheet)
+      ? ends[0]
+      : undefined;
+  const isOwn = pieces.some((piece) => {
+    const end = single(piece);
+    return end?.row === area.top && end.column === area.left && !end.columnStays;
+  });
+  if (area.left === area.right || isOwn) return formula;
+  return pieces
+    .map((piece) => {
+      const end = single(piece);
+      return end?.row === area.top && end.column !== undefined
+        ? `${piece.prefix ?? ''}${moved({ ...end, columnStays: true }, 0, 0)}`
+        : piece.text;
+    })
+    .join('');
+}
+
 /** Cells that came or went: whole rows or columns, or a part of them. */
 export interface Shift {
   area: Area;

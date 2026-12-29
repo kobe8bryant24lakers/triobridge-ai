@@ -226,6 +226,17 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   // A whole column is meant without its name and its total.
   if (block?.header !== undefined && /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i.test(String(where)))
     area = { ...area, top: block.body.top, bottom: block.body.bottom };
+  // So is one formula, or one value, for a range that takes in the name: it begins with the values.
+  const { header, body } = block ?? {};
+  if (
+    op.values === undefined &&
+    body &&
+    header !== undefined &&
+    area.top === header &&
+    area.bottom >= body.top &&
+    overlaps(body, area)
+  )
+    area = { ...area, top: body.top };
   const nearOf = (row: number, column: number) => ({
     kind:
       block && row >= block.body.top

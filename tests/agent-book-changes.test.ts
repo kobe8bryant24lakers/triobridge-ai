@@ -469,6 +469,22 @@ describe('what a model writes loosely', () => {
     setUiLanguage('zh-CN');
   });
 
+  it('is a range with the name of the column, for the values under it', async () => {
+    const book = bookWith(orders());
+    await change(book, [{ op: 'set', range: 'D1:D4', formula: '=C2*2' }]);
+    expect(written(book, 'D1:D4').flat()).toEqual(['Price', '=C2*2', '=C3*2', '=C4*2']);
+    await change(book, [{ op: 'set', range: 'D1:D4', value: 5 }]);
+    expect(shown(book, 'D1:D4').flat()).toEqual(['Price', 5, 5, 5]);
+    // What is given for each cell goes where it is said to.
+    await change(book, [
+      { op: 'set', range: 'D1:D4', values: [['Cost'], [1], [2], [3]] },
+      { op: 'set', range: 'F1:F4', formula: '=ROW()' },
+    ]);
+    expect(shown(book, 'D1:F4').map((row) => row.join())).toEqual([
+      ...['Cost,,1', '1,,2', '2,,3', '3,,4'],
+    ]);
+  });
+
   it('is the sheet beside the cells, not with them', async () => {
     const book = bookWith({
       Now: [['a', 'Units']],
@@ -1289,6 +1305,19 @@ describe('looks', () => {
       { is: 'between', from: 46023, to: 46053 },
     ]);
     expect(await rules('= Paid')).toEqual([{ is: 'equal', value: 'Paid' }]);
+    // A formula without its sign, or with a column where a cell of it is meant.
+    const north = [{ is: 'formula', formula: '=$A2="North"' }];
+    for (const when of [
+      ...['A2 = "North"', '[Region] = "North"', 'Region = North', 'Region == "North"'],
+      '=[A2:A4]="North"',
+    ])
+      expect(await rules(when)).toEqual(north);
+    // Held against its own neighbor, each cell has another one.
+    expect(await rules('=B2>A2')).toEqual([{ is: 'formula', formula: '=B2>A2' }]);
+    expect(await rules('=A2="North"', 'A2:A4')).toEqual([
+      { is: 'formula', formula: '=A2="North"' },
+    ]);
+    expect(await rules('Units >= 10%')).toEqual([{ is: 'formula', formula: '=$B2>=0.1' }]);
     // The name of a column stands for its cells, and is nothing to choose itself.
     const named = await asked(book, [{ op: 'options', range: 'A1', list: ['x'] }]);
     expect(named.changes).toMatchObject([{ area: { top: 2, bottom: 4, left: 1, right: 1 } }]);
