@@ -862,6 +862,32 @@ describe('contents', () => {
     const { needless } = await asked(bookWith(sales()), [{ op: 'clean', range: 'Sales' }]);
     expect(needless[0]).toContain('nothing to tidy');
   });
+  it('fill what is empty, with one value or with what stands above', async () => {
+    const list = (): SheetsGiven => ({
+      S: [
+        ['Region', 'Shop', 'Units'],
+        ['North', 'a', 1],
+        [null, 'b', null],
+        ['South', 'c', 3],
+        [null, 'd', null],
+      ],
+    });
+    const book = bookWith(list());
+    const { changes } = await change(book, [
+      { op: 'clean', range: 'S!Region', empty: 'above' },
+      // What there is no such thing as is left out where the rest is known.
+      { op: 'clean', range: 'S!Units', do: ['spaces', 'fill'], empty: 0 },
+    ]);
+    expect(changes).toMatchObject([{ kind: 'clean' }, { kind: 'clean' }]);
+    expect(shown(book, 'A2:C5')).toEqual([
+      ['North', 'a', 1],
+      ['North', 'b', 0],
+      ['South', 'c', 3],
+      ['South', 'd', 0],
+    ]);
+    expect(await only(list(), { op: 'clean', range: 'S', do: ['fill'] })).toContain('do can be');
+    expect(await only(list(), { op: 'set', range: 'A2:A5', values: ['x'] })).toContain('"value"');
+  });
   it('are left alone in columns of a table where nothing of the kind is wrong', async () => {
     const book = bookWith({
       Stock: [

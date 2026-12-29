@@ -258,7 +258,7 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
           );
       } else if (rows !== rowsOf(area) || columns !== columnsOf(area))
         refuse(
-          `values has ${rows} rows and ${columns} columns, and ${addressOf(area)} has ${rowsOf(area)} and ${columnsOf(area)}`,
+          `values has ${rows} rows and ${columns} columns, and ${addressOf(area)} has ${rowsOf(area)} and ${columnsOf(area)}${rows * columns === 1 ? '. One value for all of them, in place of what is there, is "value"' : ''}`,
         );
     }
     if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
@@ -602,13 +602,17 @@ export function clean(desk: Desk, op: Fields): Made {
   const area = writable(desk, areaIn(desk, op.range ?? op.table));
   const { sheet } = area;
   const grid = gridOf(desk, sheet);
-  const asked = [op.do ?? []].flat().map(String);
-  const unknown = asked.find((one) => !TIDIES.includes(one as Tidy));
-  if (unknown) refuse(`do can be ${TIDIES.join(', ')}, and not “${unknown}”`);
+  const given = [op.do ?? []].flat().map(String);
+  const asked = given.filter((one) => TIDIES.includes(one as Tidy));
+  // Cells with nothing in them get a value, or what stands above them.
+  const fills = op.empty !== undefined && op.empty !== null && op.empty !== '';
+  const fromAbove = /^(?:above|previous|上方|上面|上一行)$/i.test(String(op.empty));
+  if (given.length && !asked.length && !fills)
+    refuse(`do can be ${TIDIES.join(', ')}, and not “${given[0]}”. "empty" fills empty cells`);
   const plainly = (text: string) =>
     text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const map = new Map(Object.entries(fieldsOf(op.map)).map(([from, to]) => [plainly(from), to]));
-  const all = !asked.length && !map.size;
+  const all = !asked.length && !map.size && !fills;
   const code = formatOf(desk, op.format);
   const cells: CellChange[] = [];
   const unclear: Area[] = [];
@@ -637,10 +641,17 @@ export function clean(desk: Desk, op: Fields): Made {
           : [],
       );
       const dates: number[] = [];
+      let above: Cell = null;
       for (let row = own.top; row <= own.bottom; row++) {
         const value = grid.value(row, number);
-        if (value === null || grid.formula(row, number) || isError(value)) continue;
         const cell = cellAt(sheet, row, number);
+        if (fills && grid.isEmpty(row, number) && !block.emptyRows.includes(row)) {
+          const to = fromAbove ? above : entryValue(op.empty);
+          if (to !== null) cells.push({ at: cell, from: null, to });
+          continue;
+        }
+        above = value ?? above;
+        if (value === null || grid.formula(row, number) || isError(value)) continue;
         const mapped =
           map.get(plainly(String(value))) ??
           (typeof value === 'string' ? spelled.get(plainly(value)) : undefined);
