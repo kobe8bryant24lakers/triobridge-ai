@@ -10,6 +10,7 @@ import {
   isColumns,
   MOST_COLUMNS,
   overlaps,
+  parseArea,
   sizeOf,
   type Area,
   type Shift,
@@ -32,6 +33,7 @@ import {
   resolveChanges,
   type BookAbilities,
   type BookChange,
+  type Fields,
   type Resolved,
 } from './changes';
 import { Draft } from './draft';
@@ -63,6 +65,8 @@ export interface Proposal {
 }
 /** Changes that were made in one go. */
 export interface Round {
+  /** The operations they came from, and what had moved since the model saw the workbook. */
+  from?: { operations: unknown[]; shifts: Shift[] };
   changes: BookChange[];
   undo: Back[];
 }
@@ -142,7 +146,7 @@ export interface TurnState {
   /** The person turned the changes down. */
   discarded?: boolean;
   /** The turn's changes were taken back, but for cells changed since and what has to stay. */
-  undone?: { left: number; stays: string[] };
+  undone?: { left: number; stays: string[]; lost?: boolean };
 }
 export interface TurnOptions {
   words: string;
@@ -270,7 +274,26 @@ const isUndo = (one: BookChange): one is Undone => one.kind === 'undo';
 const madeBy = (one: BookChange): string | undefined =>
   one.kind === 'sheet' ? one.name : one.kind === 'summary' ? one.onNew : undefined;
 const sheetOf = (one: BookChange): string | undefined =>
-  madeBy(one) ?? (one.kind === 'view' ? one.sheet : one.at?.sheet);
+  madeBy(one) ?? ('sheet' in one ? one.sheet : one.at?.sheet);
+/** Operations that make a sheet. */
+const isMaker = ({ op }: Fields) => ['summarize', 'copy', 'sheet'].includes(String(op));
+/**
+ * What an earlier request did on a sheet, for the one of that name that takes its place. Nothing
+ * where it is about cells that may be others now.
+ */
+function onceMore(one: Fields, sheets: string[]): Fields | undefined {
+  if (one.op === 'view') return one;
+  if (one.op === 'chart') {
+    const named = String(one.data ?? '');
+    const data = parseArea(named, '')?.sheet ?? named;
+    // All of the new table, however long it is.
+    return one.data === undefined ? one : { ...one, data: data || sheets[0] };
+  }
+  const ranges = [one.range].flat().map((range) => parseArea(String(range ?? ''), ''));
+  // A column by its name, or the names of all.
+  const stays = ranges.every((area) => !area || (area.top === 1 && area.bottom === 1));
+  return ['format', 'highlight'].includes(String(one.op)) && stays ? one : undefined;
+}
 const leftOut = (change: string) => `left out by the person: ${change}`;
 
 /** The sign that amounts of money have in this workbook, or where nothing tells, that of the language. */
@@ -361,6 +384,10 @@ export class BookTurn {
   private readonly askedAbout = new Set<Why>();
   /** Of answers that went back, the best so far. */
   private best?: Attempt;
+  /** Earlier requests whose changes this one took back, the latest first. */
+  private readonly tookBack: BookTurn[] = [];
+  /** The workbook right before the first change. */
+  private base?: BookRead;
   /** Charts that go with what an answer takes back, and that it doesn’t make again. */
   private lostCharts: string[] = [];
   /** An answer to a question that went back for its figures. */
@@ -609,8 +636,8 @@ export class BookTurn {
     this.lostCharts = [];
     const { broken } = answer;
     if (!broken.length)
-      for (const operations of this.anew(given)) {
-        const resolved = await this.afterUndo(operations, 1);
+      for (const { operations, requests } of this.anew(given)) {
+        const resolved = await this.afterUndo(operations, { requests, bare: true });
         if (resolved) return { operations, resolved };
       }
     const resolved = this.resolve(given);
@@ -622,7 +649,8 @@ export class BookTurn {
     const all =
       isAlone || turnsDown || broken.length
         ? undefined
-        : await this.afterUndo(given, back.requests);
+        : ((await this.afterUndo(given, back)) ??
+          (await this.afterUndo(given, { requests: back.requests, bare: true })));
     if (all) return { operations: given, resolved: all };
     // The rest is about cells as they are once that is taken back.
     if (!isAlone) answer.more ??= 'the rest of the request';
@@ -633,46 +661,76 @@ export class BookTurn {
     };
   }
   /**
-   * An answer that makes a sheet once more which the last request made, such as a summary of only
-   * some of the rows: the new one takes its place. What the last request changed is taken back
-   * first, and a chart of it is made again, where the answer has none.
+   * An answer that makes a sheet once more which a request before it made, such as a summary of only
+   * some of the rows: the new one takes its place. What was changed since then is taken back first,
+   * and made again on the new sheet, such as a chart of it. Where that can’t be done here, nothing
+   * goes by itself: only the person or the model can tell what is to stay.
    */
-  private anew(operations: unknown[]): unknown[][] {
-    const [last] = this.takeable;
-    const nameOf = (one: unknown) =>
-      String(one ?? '')
-        .trim()
-        .toLowerCase();
-    const asked = operations.map(fieldsOf);
-    if (!last || this.state.rounds.length || asked.some(({ op }) => op === 'undo')) return [];
-    const changes = last.state.rounds.flatMap((round) => round.changes);
-    const names = changes.flatMap((one) => madeBy(one) ?? []).map(nameOf);
-    const isAgain = asked.some(
-      ({ op, to, name }) =>
-        ['summarize', 'copy', 'sheet'].includes(String(op)) && names.includes(nameOf(to ?? name)),
+  private anew(operations: unknown[]): { operations: unknown[]; requests: number }[] {
+    const asked = operations.map(fieldsOf).filter(({ op }) => op !== 'undo');
+    const made = asked.filter(isMaker).map(({ to, name }) => String(to ?? name ?? '').trim());
+    const names = made.map((name) => name.toLowerCase());
+    if (!made.length || this.state.rounds.length) return [];
+    const before: Fields[] = [];
+    let requests = 0;
+    for (const turn of this.takeable) {
+      const changes = turn.state.rounds
+        .flatMap((round) => round.changes)
+        .filter((one) => !isUndo(one));
+      if (!changes.every((one) => names.includes(sheetOf(one)?.toLowerCase() ?? ''))) return [];
+      before.unshift(...[...turn.carried].map((one) => fieldsOf(JSON.parse(one))));
+      requests++;
+      if (changes.some(madeBy)) break;
+      if (requests === this.takeable.length) return [];
+    }
+    const others = before.filter(
+      (one) => !isMaker(one) && one.op !== 'undo' && !asked.some(({ op }) => op === one.op),
     );
-    // With anything else that it changed, only the person or the model can tell what is to stay.
-    if (!isAgain || !changes.every((one) => names.includes(nameOf(sheetOf(one))))) return [];
-    const all = [{ op: 'undo' }, ...operations];
-    const charts = asked.some(({ op }) => op === 'chart')
-      ? []
-      : [...last.carried]
-          .map((one) => JSON.parse(one) as unknown)
-          .filter((one) => fieldsOf(one).op === 'chart');
-    return charts.length ? [[...all, ...charts], all] : [all];
+    const again: Fields[] = [];
+    for (const one of others) {
+      const next = onceMore(one, made);
+      if (!next) return [];
+      if (next.op !== 'chart' || next.data !== undefined) {
+        again.push(next);
+        continue;
+      }
+      // Another kind or title for a chart, which has its name in Excel only once it is there.
+      const charts = again.filter(({ op }) => op === 'chart');
+      const own =
+        charts.find(({ title }) => title === next.name) ??
+        (charts.length === 1 ? charts[0] : undefined);
+      if (!own) return [];
+      again[again.indexOf(own)] = {
+        ...own,
+        type: next.type ?? own.type,
+        title: next.title ?? own.title,
+      };
+    }
+    if (!requests) return [];
+    const all = [{ op: 'undo' }, ...asked];
+    return [
+      ...(again.length ? [{ operations: [...all, ...again], requests }] : []),
+      { operations: all, requests },
+    ];
   }
   /**
    * The changes of an answer that takes something back first, worked out on the workbook as it will
    * be then. The cells are called what they are called now. Nothing when some of it can’t be made.
    */
-  private async afterUndo(operations: unknown[], requests: number): Promise<Resolved | undefined> {
+  private async afterUndo(
+    operations: unknown[],
+    { requests, bare }: Pick<Undone, 'requests' | 'bare'>,
+  ): Promise<Resolved | undefined> {
     const at = operations.findIndex((one) => fieldsOf(one).op === 'undo');
-    const later = await this.without(requests, this.read!);
+    const later = await this.without({ requests, bare }, this.read!);
     if (!later) return undefined;
     const rest = operations.map((one) => (fieldsOf(one).op === 'undo' ? undefined : one));
     const resolved = this.resolve(rest, later.read, { shifts: later.shifts });
     if (resolved.refused.length || !resolved.changes.length) return undefined;
-    const back: BookChange = { id: `c${at + 1}`, op: at, kind: 'undo', requests, steps: [] };
+    const back: BookChange = {
+      ...{ id: `c${at + 1}`, op: at, kind: 'undo', requests, steps: [] },
+      ...(bare && { bare }),
+    };
     // A chart that doesn’t fit what is there now is missed.
     if (!operations.some((one) => fieldsOf(one).op === 'chart'))
       this.lostCharts = this.takeable
@@ -682,15 +740,24 @@ export class BookTurn {
     return { ...resolved, changes: [back, ...resolved.changes] };
   }
   /** The workbook as it would be without what the last requests changed. */
-  private async without(requests: number, now: BookRead): Promise<Draft | undefined> {
+  private async without(
+    { requests, bare }: Pick<Undone, 'requests' | 'bare'>,
+    now: BookRead,
+  ): Promise<Draft | undefined> {
     const draft = new Draft(now);
     const access = {
       overview: () => Promise.resolve(draft.read.info),
       run: (steps: BookStep[]) => Promise.resolve({ replies: draft.make(steps) }),
     };
     try {
-      for (const turn of this.takeable.slice(0, requests))
+      for (const turn of this.takeable.slice(0, requests)) {
         await takeBack(access, now.info.id, turn.takingBack(draft.read).undo);
+        if (!bare)
+          for (const one of [...turn.tookBack].reverse())
+            if (one.fits(draft.read))
+              for (const round of one.state.rounds)
+                one.onceMore(round, draft.read).forEach(({ steps }) => draft.make(steps));
+      }
       return draft;
     } catch {
       return undefined;
@@ -1242,10 +1309,13 @@ export class BookTurn {
     const { rounds, undone } = this.state;
     return !undone && rounds.some(({ undo }) => undo.length > 0);
   }
-  private async takeBackEarlier(requests: number, isAlone = true) {
+  private async takeBackEarlier(requests: number, { isAlone = true, bare = false } = {}) {
     this.set({ phase: 'changing', progress: undefined });
     const turns = this.takeable.slice(0, requests);
-    for (const turn of turns) await turn.undo();
+    for (const turn of turns) {
+      await turn.undo(bare);
+      this.tookBack.push(turn);
+    }
     // What comes after it is held against the workbook as it is now.
     this.read = this.first = await this.look();
     this.shifts = [];
@@ -1262,15 +1332,16 @@ export class BookTurn {
     const all = turns.map(({ state }) => state.undone ?? { left: 0, stays: [] });
     const left = all.reduce((sum, one) => sum + one.left, 0);
     const stays = all.flatMap((one) => one.stays);
+    const lost = all.some((one) => one.lost);
     // The model hasn't seen what came back, and it may say anything of it.
     if (!this.more && isAlone)
       this.set({
         say:
-          left || stays.length
+          left || stays.length || lost
             ? ''
             : t('工作簿和那之前一样。', 'The workbook is as it was before that.'),
       });
-    if (left || stays.length) this.note(() => whatStays({ left, stays }));
+    if (left || stays.length || lost) this.note(() => whatStays({ left, stays, lost }));
   }
 
   /** Makes changes on the workbook as it is now, and looks at the result. */
@@ -1285,8 +1356,8 @@ export class BookTurn {
     /** What moved before there was a look at the workbook that the result is held against. */
     let earlier = 0;
     if (back) {
-      const { shifts: moved = [] } = (await this.without(back.requests, read)) ?? {};
-      await this.takeBackEarlier(back.requests, false);
+      const { shifts: moved = [] } = (await this.without(back, read)) ?? {};
+      await this.takeBackEarlier(back.requests, { isAlone: false, bare: back.bare });
       check(signal);
       read = this.read!;
       since = { shifts: [...since.shifts, ...moved], edited: since.edited };
@@ -1319,7 +1390,11 @@ export class BookTurn {
     const undo: Back[] = [];
     let stopped = false;
     const missed: NonNullable<Applied['refused']>[] = [];
-    const { rounds } = this.state;
+    // What was taken back stands with what is made instead.
+    const { rounds: before } = this.state;
+    const rounds = back ? before.slice(0, -1) : before;
+    const taken = back ? before.slice(-1).flatMap((round) => round.changes) : [];
+    this.base ??= read;
     this.behind = true;
     for (;;) {
       const before = made.length;
@@ -1337,7 +1412,12 @@ export class BookTurn {
       this.operations.forEach((one, i) => {
         if (ids.has(i)) this.carried.add(JSON.stringify(one));
       });
-      if (made.length) this.set({ rounds: [...rounds, { changes: [...made], undo: [...undo] }] });
+      const from = {
+        operations: this.operations.map((one, i) => (ids.has(i) ? one : undefined)),
+        shifts: since.shifts,
+      };
+      if (made.length)
+        this.set({ rounds: [...rounds, { changes: [...taken, ...made], undo: [...undo], from }] });
       if (!refused) break;
       missed.push(refused);
       if (!applied.left.length) break;
@@ -1433,8 +1513,46 @@ export class BookTurn {
     const since = this.behind ? undefined : drift(this.read!, now);
     return followed(undo, since?.shifts ?? []);
   }
-  /** Takes back all that this request changed. */
-  async undo(): Promise<void> {
+  /** Whether all is as it was before the first change, so that they can be made once more. */
+  private fits(now: BookRead): boolean {
+    const since = this.base && drift(this.base, now);
+    return since !== undefined && !since.shifts.length && !since.edited.length;
+  }
+  /**
+   * The changes of a round, worked out once more from its operations: a chart that is made again
+   * has another name in Excel.
+   */
+  private onceMore({ from }: Round, read: BookRead): BookChange[] {
+    return from ? this.resolve(from.operations, read, { shifts: from.shifts }).changes : [];
+  }
+  /** Makes the changes again that a later request took back. */
+  private async makeAgain(): Promise<boolean> {
+    let read = await this.look();
+    if (!this.fits(read)) return false;
+    const rounds: Round[] = [];
+    let whole = true;
+    for (const round of this.state.rounds) {
+      const own = this.onceMore(round, read);
+      if (!own.length) {
+        rounds.push(round);
+        continue;
+      }
+      const { done, undo } = await applyChanges(this.options.access, own, read);
+      const changes = [...round.changes.filter(isUndo), ...done];
+      rounds.push({ ...round, changes, undo });
+      whole &&= changes.length === round.changes.length;
+      read = await this.look();
+    }
+    this.read = read;
+    this.back = undefined;
+    this.set({ rounds, undone: undefined });
+    return whole;
+  }
+  /**
+   * Takes back all that this request changed. What it took back itself comes again, but not with
+   * `bare`: then something else takes its place.
+   */
+  async undo(bare = false): Promise<void> {
     const { access } = this.options;
     const { id } = this.read!.info;
     this.back ??= { ...this.takingBack(await this.look()), stays: [] };
@@ -1442,8 +1560,14 @@ export class BookTurn {
     const { left, stays } = await takeBack(access, id, back.undo);
     back.left += left;
     back.stays.push(...stays);
+    let lost = false;
+    if (!bare)
+      for (const turn of [...this.tookBack].reverse()) lost = !(await turn.makeAgain()) || lost;
     // What was still proposed was about the workbook with those changes.
-    this.settled({ phase: 'done', undone: { left: back.left, stays: back.stays } });
+    this.settled({
+      phase: 'done',
+      undone: { left: back.left, stays: back.stays, ...(lost && { lost }) },
+    });
   }
 
   /** The cells that words of the answer name. */
@@ -1488,7 +1612,7 @@ function pleaseCheck(figures: string[]): string {
   );
 }
 /** What wasn't taken back. */
-export function whatStays({ left, stays }: { left: number; stays: string[] }): string {
+export function whatStays({ left, stays, lost }: NonNullable<TurnState['undone']>): string {
   const cells = left
     ? t(
         `有 ${left} 格后来改过，保持原样。`,
@@ -1501,7 +1625,13 @@ export function whatStays({ left, stays }: { left: number; stays: string[] }): s
         `${stays.join(', ')} ${stays.length > 1 ? 'have' : 'has'} something in it that was written since, and stay${stays.length > 1 ? '' : 's'}.`,
       )
     : '';
-  return [cells, lines].filter(Boolean).join(t('', ' '));
+  const before = lost
+    ? t(
+        '再之前的那次改动没有恢复，因为工作簿后来变过。',
+        'What was there before that couldn’t be made again, because the workbook was changed since.',
+      )
+    : '';
+  return [cells, lines, before].filter(Boolean).join(t('', ' '));
 }
 const notMade = (place: string, reason: string, halfway = false): string => {
   const why = uiMessage(reason);

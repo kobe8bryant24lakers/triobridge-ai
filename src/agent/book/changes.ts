@@ -117,8 +117,11 @@ export type BookChange = {
   | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
   | { kind: 'rename'; from: string; to: string }
   | { kind: 'drop'; name: string }
-  /** What so many requests before this one changed is taken back. */
-  | { kind: 'undo'; requests: number }
+  /**
+   * What so many requests before this one changed is taken back, and what they took back themselves
+   * comes again. With `bare` it doesn't: something else is made in its place.
+   */
+  | { kind: 'undo'; requests: number; bare?: boolean }
 );
 export interface Calculation {
   times?: number;

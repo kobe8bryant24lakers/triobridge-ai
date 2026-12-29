@@ -58,7 +58,8 @@ async function run(
   await turn.run(stop.signal);
   const said = (i: number) => String(asked[i].slice(-1)[0].content);
   const notes = () => turn.state.omitted.map((note) => note());
-  return { turn, book, asked, said, states, state: turn.state, notes, left: queue.length };
+  const { state } = turn;
+  return { turn, book, before, asked, said, states, state, notes, left: queue.length };
 }
 const signal = () => new AbortController().signal;
 const margin = {
@@ -822,7 +823,22 @@ describe('a conversation', () => {
     ]);
     expect(made.state).toMatchObject({ phase: 'done', say: 'Only shops with visits.' });
     expect(made.state.steps.map(({ kind }) => kind)).toEqual(['read', 'thought', 'undone', 'made']);
+
+    // Undo brings back what was there before the request: the first one, which can go as well.
     await made.turn.undo();
+    expect(shown(made.book, 'Sums!A2:B5')).toEqual([
+      ...[
+        ['Mitte', 1200],
+        ['Nord', 800],
+        ['West', 500],
+      ],
+      ['Total', 2500],
+    ]);
+    expect(made.book.sheets.find(({ name }) => name === 'Sums')!.charts).toHaveLength(1);
+    expect(made.turn.state.undone).toEqual({ left: 0, stays: [] });
+    const [all] = made.before;
+    expect([all.state.undone, all.canUndo]).toEqual([undefined, true]);
+    await all.undo();
     expect(made.book.info().sheets.map(({ name }) => name)).toEqual(['Shops', 'Notes']);
 
     // In Ask first all of it is one proposal, and nothing is done before.
@@ -860,6 +876,36 @@ describe('a conversation', () => {
     const own = other.book.sheets.find(({ name }) => name === 'Sums')!;
     expect(own.charts.map(({ labels }) => labels)).toEqual(['Sums!A2:A4']);
 
+    // Made anew twice, each Undo goes one request back.
+    const start = await before();
+    const second = await run(words, [answer], start);
+    const third = await run(
+      'All of them, by revenue',
+      [{ say: 'All.', changes: [{ ...summary, show: ['sum Revenue', 'count'] }] }],
+      { book: start.book, before: [...start.before, second.turn] },
+    );
+    expect(shown(start.book, 'Sums!A5:C5')).toEqual([['Total', 2500, 3]]);
+    await third.turn.undo();
+    expect(shown(start.book, 'Sums!A2:B4')).toEqual(visited);
+    expect(shown(start.book, 'Sums!A5:C5')).toEqual([[null, null, null]]);
+    await second.turn.undo();
+    expect(shown(start.book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+
+    // In words it does the same, and what was changed since is told.
+    const then = await before();
+    const again = await run(words, [answer], then);
+    const back = await run('Undo that', [], {
+      ...{ book: then.book, before: [...then.before, again.turn] },
+    });
+    expect(back.state.say).toBe('The workbook is as it was before that.');
+    expect(shown(then.book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+    const late = await before();
+    const last = await run(words, [answer], late);
+    late.book.type('Shops!B2', 1300);
+    await last.turn.undo();
+    expect(last.turn.state.undone).toEqual({ left: 0, stays: [], lost: true });
+    expect(late.book.info().sheets.map(({ name }) => name)).toEqual(['Shops', 'Notes']);
+
     // Where the last request did more than that, nothing goes by itself.
     const book = bookWith(shops());
     const first = await run('Sum up', [{ say: 'Done.', changes: [summary, margin] }], { book });
@@ -868,6 +914,54 @@ describe('a conversation', () => {
     });
     expect(kept.said(1)).toContain('there is a sheet “Sums” already');
     expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+  });
+
+  it('makes a summary anew with the charts that later requests made of it', async () => {
+    const book = bookWith(shops());
+    const before: BookTurn[] = [];
+    const say = async (words: string, ...changes: object[]) => {
+      const { turn, state } = await run(words, [{ say: 'Done.', changes }], { book, before });
+      before.push(turn);
+      return state;
+    };
+    const sums = () => {
+      const { charts } = book.sheets.find(({ name }) => name === 'Sums') ?? {};
+      return [
+        shown(book, 'Sums!A2:B5').filter(([shop]) => shop).length,
+        charts?.map((c) => c.type),
+      ];
+    };
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    await say('Sum up by shop', summary);
+    await say('Add a chart', { op: 'chart', data: 'Sums', values: ['Revenue'], title: 'Sales' });
+    await say('As lines', { op: 'chart', name: 'Sales', type: 'line' });
+    expect(sums()).toEqual([4, ['line']]);
+    // An Undo of its own that is one request short is no hindrance.
+    const visited = { ...summary, where: 'Visits > 0' };
+    const { rounds, steps } = await say('Only with visits', { op: 'undo' }, visited);
+    expect(sums()).toEqual([3, ['line']]);
+    expect(rounds.map(({ changes }) => changes.map(({ kind }) => kind))).toEqual([
+      ['undo', 'summary', 'chart'],
+    ]);
+    expect(steps.map(({ kind }) => kind)).toEqual(['read', 'thought', 'undone', 'made']);
+    await before[3].undo();
+    expect(sums()).toEqual([4, ['line']]);
+    await before[2].undo();
+    expect(sums()).toEqual([4, ['column']]);
+    await before[1].undo();
+    expect(sums()).toEqual([4, []]);
+    // A column of its own would be lost: the model has to say what becomes of it.
+    await say('The share', { op: 'column', table: 'Sums', name: 'Share', formula: '=B2/B$5' });
+    const { asked } = await run(
+      'Only with visits',
+      [
+        { say: 'Done.', changes: [visited] },
+        { say: 'And the share?', changes: [] },
+      ],
+      { book, before },
+    );
+    expect(asked).toHaveLength(2);
+    expect(sums()).toEqual([4, []]);
   });
 
   it('takes something back and makes something else in one answer', async () => {

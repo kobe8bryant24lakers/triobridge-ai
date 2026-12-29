@@ -155,7 +155,7 @@ export function BookAnswer({ state, cellsIn, onGoTo, ...rest }: BookAnswerProps)
       discarded={discarded}
       undone={
         undone &&
-        (undone.left || undone.stays.length
+        (undone.left || undone.stays.length || undone.lost
           ? `${t('已撤销。', 'Undone. ')}${whatStays(undone)}`
           : t('已撤销，工作簿和之前一样。', 'Undone. The workbook is as it was.'))
       }

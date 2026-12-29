@@ -56,7 +56,7 @@ Cells are named as in Excel: `Sales!B2:B40`.
 | --- | --- |
 | `set` | Values, or one formula that is filled over the range as Excel fills it |
 | `column` | A new column in a block: name, formula or values, format. It gets the looks of its neighbor; the total row stays as it is |
-| `clean` | Texts, numbers and dates in place: spaces, case, "1,200" to 1200, "2026/3/5" to a date, one label for several spellings. The model says what, every row is done here |
+| `clean` | Texts, numbers and dates in place: spaces, case, "1,200" to 1200, "2026/3/5" to a date, one label for several spellings, empty cells filled with a value or with what stands above. The model says what, every row is done here |
 | `replace` | Words within cells |
 | `compute` | Numbers in place: times, plus, rounded. Formulas stay |
 | `sort`, `dedupe` | Rows of a block. The total row stays at the end |
@@ -69,7 +69,7 @@ Cells are named as in Excel: `Sales!B2:B40`.
 | `chart` | A native chart of a block or of some columns, placed where nothing is |
 | `sheet` | A new sheet with a table: headers, rows with formulas, formats, totals, dropdowns |
 | `table`, `options`, `view`, `rename` | A native table, a dropdown, frozen rows and filters, a sheet's name |
-| `undo` | What the last requests changed, exactly as Undo does |
+| `undo` | What the last requests changed, exactly as Undo does. Others may come after it in the same answer |
 
 **Checked before anything is written:** the sheets and ranges are there; formulas are well-formed, call nothing outside the workbook, and don't refer to themselves; nothing is written over cells the model didn't mean, over formulas, into a protected sheet or a pivot table; a filter that hides rows is named. Formulas are worked out here where that is possible (`calc.ts`), so a proposal shows what they will give and an error goes back to the model before it is in the workbook.
 
@@ -132,3 +132,13 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **What is like that already is no error.** An operation that would change nothing is left out, and when nothing else is left the answer says that nothing had to change.
 - **Some things are asked about once:** a formula that gives nothing in any row, a rule that colors nothing though the column beside has such values, and an answer to a question that only tells what it is going to do.
 - **Rows put in right before the total** go to the end of the table, so that its sums take them in. Totals below a native table belong to it.
+- **Rows put between others are rows of the table:** they get its formulas, and the sums take in a new first row.
+- **"Only for 2026" is one answer.** When earlier requests made a summary, a copy or a sheet, the same name once more puts the new one in its place, with the chart and the looks that later ones gave it. Where they did anything else, nothing goes by itself. The model may also take something back and make something else at once. What comes after `undo` is worked out on a copy of the workbook without those changes, so in Ask first the whole of it is one proposal. It used to take two or three calls, and a small model didn't manage it.
+- **Undo goes back to what was there before the request,** also when the request took something back itself: the earlier changes are made once more, unless the workbook has changed since. Then the answer says so.
+- **A wish to know something is a question.** "No colors, I just want to know which month lost money" made a small model delete the other months. The colors go, the answer is given, and anything else waits for a click. To turn down colors, charts or formulas is no longer taken for leave to delete rows.
+- **In a total row an average is worked out from the totals.** A new column that divides had the sum of its averages there. Prices have none.
+- **A name that no column has is refused,** with the table that has it. Excel wouldn't take the formula, and the cells would show it as text.
+- **A sheet may stand beside the cells** (`"sheet":"Orders","columns":["Notes"]`). It was passed over, and the active sheet was meant.
+- **A chart or a column that was asked for and isn't there** is asked for once.
+- **Groups that the model looks up come with what they are together.** It added up thirty days in its head.
+- **A change that needs one the person left out** is told under the answer. It was dropped without a word.
