@@ -629,6 +629,19 @@ describe('what a model writes loosely', () => {
     expect(refused[0]).toContain('The totals are in row 5: write E$5 for the one of Amount');
   });
 
+  it('is one sheet, where it is made twice', async () => {
+    const book = bookWith(sales());
+    const { changes, refused } = await change(book, [
+      { op: 'summarize', from: 'Sales', by: 'Region', show: 'sum Units', to: 'Sums' },
+      {
+        ...{ op: 'sheet', name: 'sums', headers: ['Region', 'Units'] },
+        rows: [['North', '=SUMIFS(Sales!Units,Sales!Region,"North")']],
+      },
+    ]);
+    expect(refused).toEqual([]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['summary']);
+  });
+
   it('is a column of a summary in the words it was asked for', async () => {
     const book = bookWith(sales());
     await change(book, [

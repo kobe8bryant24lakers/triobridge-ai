@@ -1067,6 +1067,8 @@ export class BookTurn {
         ...{ once: true, why: 'gone', about: gone.map(({ op }) => op) },
         text: `Nobody asked to delete this: ${gone.map(noted).join('; ')}. Leave it in the workbook, unless the request means it.`,
       });
+    const origin = problems.length ? this.originOf(operations) : undefined;
+    if (origin) problems.push({ why: problems[0].why, text: origin, about: [] });
     const unknown = this.fromNowhere(changes);
     if (unknown.length && this.firstTime('unknown'))
       problems.push({
@@ -1363,6 +1365,30 @@ export class BookTurn {
         },
       ];
     });
+  }
+  /**
+   * How a summary of an earlier request is had otherwise, for an answer that changes it by hand:
+   * the operation it came from, to be given once more.
+   */
+  private originOf(operations: unknown[]): string | undefined {
+    const { active } = this.read!.info;
+    const about = operations.map(fieldsOf).flatMap(({ op, range, table, sheet }) => {
+      if (!['set', 'delete', 'compute', 'column', 'clean'].includes(String(op))) return [];
+      const named = String(sheet ?? table ?? range ?? '');
+      return [(parseArea(named, active)?.sheet ?? (named || active)).toLowerCase()];
+    });
+    const made = this.takeable
+      .flatMap((turn) => [...turn.carried])
+      .find((one) => {
+        const { op, to } = fieldsOf(JSON.parse(one));
+        return (
+          ['summarize', 'copy'].includes(String(op)) && about.includes(String(to).toLowerCase())
+        );
+      });
+    return (
+      made &&
+      `“${String(fieldsOf(JSON.parse(made)).to)}” was made by ${made}. When it is wanted otherwise, give that operation once more, changed as they want it, such as with "where" for only some of the rows. The new one takes the place of the old one, with its chart. Then nothing on it has to be deleted or written.`
+    );
   }
   /** What is written over other contents, though the request only wants something added. */
   private writtenOver(changes: BookChange[]) {

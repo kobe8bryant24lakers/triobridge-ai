@@ -1034,6 +1034,34 @@ describe('a conversation', () => {
     expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
   });
 
+  it('is told what made a summary, when the model changes that by hand', async () => {
+    const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
+    const book = bookWith(shops());
+    const first = await run('Sum up', [{ say: 'Done.', changes: [summary] }], { book });
+    const byHand = [
+      { op: 'delete', rows: [3] },
+      { op: 'set', range: 'Sums!B2:B3', values: [[1200], [500]] },
+    ];
+    const { said, state } = await run(
+      'Only with visits',
+      [
+        { say: 'Done.', changes: byHand },
+        { say: 'Only those with visits.', changes: [{ ...summary, where: 'Visits > 0' }] },
+      ],
+      { book, before: [first.turn] },
+    );
+    expect(said(1)).toContain(`“Sums” was made by ${JSON.stringify(summary)}`);
+    expect(said(1)).toContain('with "where" for only some of the rows');
+    expect(state.say).toBe('Only those with visits.');
+    expect(shown(book, 'Sums!A2:B4')).toEqual([
+      ...[
+        ['Mitte', 1200],
+        ['West', 500],
+      ],
+      ['Total', 1700],
+    ]);
+  });
+
   it('makes a summary anew with the charts that later requests made of it', async () => {
     const book = bookWith(shops());
     const before: BookTurn[] = [];

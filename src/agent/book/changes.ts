@@ -468,8 +468,26 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
     if (others.some((words) => name(words, to)) && !others.some((words) => name(words, from)))
       one.rank = 0;
   }
+  // A sheet that is made twice is one: a summary says more than the same written out.
+  const makes = ({ op, rank }: Asked) =>
+    rank === 5
+      ? String((op.op === 'sheet' ? op.name : op.to) ?? '')
+          .trim()
+          .toLowerCase()
+      : '';
+  const isTwice = (one: Asked) =>
+    makes(one) !== '' &&
+    asked.some(
+      (other) =>
+        other !== one &&
+        makes(other) === makes(one) &&
+        (one.op.op === 'sheet' && other.op.op !== 'sheet'
+          ? true
+          : other.i < one.i && (one.op.op === 'sheet') === (other.op.op === 'sheet')),
+    );
   // Values for rows that this answer puts in go with them.
   const own = asked.filter((one) => {
+    if (isTwice(one)) return false;
     if (one.op.op !== 'set') return true;
     const area = parseArea(String(one.op.range ?? one.op.cell ?? ''), info.active);
     const rows = asked.find(({ op, i }) => {
