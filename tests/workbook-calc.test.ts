@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { dateFormatOf, evaluate, malformed, type Sheets } from '../src/workbook/calc';
+import { dateFormatOf, evaluate, malformed, meets, type Sheets } from '../src/workbook/calc';
 import type { Cell } from '../src/workbook/types';
 
 const cells: Record<string, Cell[][]> = {
@@ -90,6 +90,20 @@ describe('formulas worked out here', () => {
     ['=TEXT(0.256,"0.0%")', '25.6%'],
     ['=ISBLANK(C5)', true],
   ])('%s is %s', (formula, value) => expect(gives(formula)).toBe(value));
+
+  it('reads dates and shares in a condition as Excel does', () => {
+    const days: Cell[] = [46081, 46096, 46127, '2026-03-15', null];
+    const counted = (condition: string, cells = days) =>
+      cells.filter((cell) => meets(condition)(cell)).length;
+    expect(counted('>=2026-03-15')).toBe(2);
+    expect(counted('<2026/3/15')).toBe(1);
+    // A text that says it counts for “is”, as a number that is one does.
+    expect(counted('2026-03-15')).toBe(2);
+    expect(counted('<>2026-03-15')).toBe(3);
+    expect(counted('>=50%', [0.5, 0.49, 1, '60%'])).toBe(2);
+    // Months are labels of their own.
+    expect(counted('2026-03', ['2026-03', '2026-04', 46082])).toBe(1);
+  });
 
   it('tells which formulas give a date, and how that one looks', () => {
     // Column B holds dates here, and the third column of the sheet Tasks.

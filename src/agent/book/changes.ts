@@ -1,5 +1,6 @@
 import type { BlockInfo } from '../../workbook/profile';
 import { isoOf } from '../../workbook/numbers';
+import { isSameLabel, plainly as plainLabel } from '../../workbook/labels';
 import { columnNamed, plainWhere } from '../../workbook/query';
 import {
   addressOf,
@@ -37,6 +38,13 @@ export interface CellChange {
   from: Cell;
   to: Cell;
 }
+/** A label of a column that becomes another one that is there as well, and in how many cells. */
+export interface Merged {
+  from: string;
+  to: string;
+  column: string;
+  count: number;
+}
 export type BookChange = {
   id: string;
   /** Which operation of the answer it is, counted from 0, and others that went into it. */
@@ -47,6 +55,8 @@ export type BookChange = {
   /** The cells it is about, as they are called once all changes are made. */
   at?: Area;
   preview?: Preview;
+  /** Two labels that say different things, such as North and South, become one. */
+  merged?: Merged[];
 } & (
   | {
       kind: 'set';
@@ -667,6 +677,47 @@ function writtenAgain(steps: Step[], { grids }: BookRead): Step[] {
     { do: 'write', ...stepOn(at), cells: entries.map((entry) => [entry]) },
   ]);
 }
+/** The labels that a change turns into others which their columns have already. */
+function mergedBy(change: BookChange, was: BookRead, is: BookRead): Merged[] {
+  if (!['set', 'clean', 'replace'].includes(change.kind)) return [];
+  const all = new Map<string, Merged>();
+  for (const area of touched(change)) {
+    const [old, next] = [was, is].map(({ grids }) => grids.get(area.sheet));
+    for (const { body, columns } of was.blocks.get(area.sheet) ?? [])
+      for (const { column, name } of columns) {
+        if (!old || !next || column < area.left || column > area.right) continue;
+        const counts = new Map<Cell, { was: number; is: number }>();
+        const count = (value: Cell, when: 'was' | 'is') => {
+          const own = counts.get(value) ?? { was: 0, is: 0 };
+          own[when]++;
+          counts.set(value, own);
+        };
+        const turned: [from: string, to: string][] = [];
+        for (let row = body.top; row <= body.bottom; row++) {
+          const [from, to] = [old.value(row, column), next.value(row, column)];
+          count(from, 'was');
+          count(to, 'is');
+          if (from === to || next.formula(row, column) || row < area.top || row > area.bottom)
+            continue;
+          if (typeof from === 'string' && typeof to === 'string') turned.push([from, to]);
+        }
+        for (const [from, to] of turned) {
+          const [gone, more] = [counts.get(from)!, counts.get(to)!];
+          // As many as before are only in other rows. A new label takes nobody's place.
+          if (!more.was || more.is <= more.was || gone.is >= gone.was || isSameLabel(from, to))
+            continue;
+          const key = JSON.stringify([area.sheet, column, plainLabel(from), plainLabel(to)]);
+          const own = all.get(key) ?? {
+            ...{ from: from.trim(), to: to.trim() },
+            ...{ column: name || columnName(column), count: 0 },
+          };
+          own.count++;
+          all.set(key, own);
+        }
+      }
+  }
+  return [...all.values()].sort((a, b) => b.count - a.count);
+}
 /** Works out the operations of an answer, each as far as it can be made. */
 export function resolveChanges(
   operations: unknown,
@@ -721,12 +772,15 @@ export function resolveChanges(
         if (allowed && !touched(change).every((area) => allowed.some((one) => contains(one, area))))
           return void beyond.push(change);
         const probes = probesOf(change, draft.read);
+        const { read: was } = draft;
         draft.make(change.steps);
         const again = writtenAgain(change.steps, draft.read);
         if (again.length) {
           change.steps = [...change.steps, ...again];
           draft.make(again);
         }
+        const merged = mergedBy(change, was, draft.read);
+        if (merged.length) change.merged = merged;
         changes.push({ change, from: draft.shifts.length, probes });
       });
     } catch (error) {

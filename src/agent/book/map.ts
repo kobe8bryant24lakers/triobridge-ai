@@ -1,4 +1,5 @@
 import type { Grid } from '../../workbook/grid';
+import { plainly } from '../../workbook/labels';
 import { isDateFormat, isoOf } from '../../workbook/numbers';
 import type { BlockInfo, Column } from '../../workbook/profile';
 import {
@@ -320,11 +321,6 @@ export function rangeListing(read: BookRead, area: Area): string {
   ].join('\n');
 }
 
-const plainly = (value: Cell) =>
-  String(value ?? '')
-    .normalize('NFKC')
-    .trim()
-    .toLowerCase();
 /** Why a lookup may not find something that is there: another type, or stray spaces. */
 function lookAlikes(read: BookRead, value: Cell, areas: Area[]): string | undefined {
   if (value === null || isError(value)) return undefined;

@@ -1,6 +1,7 @@
 // Sums, counts and averages over all rows of a block, in groups or not, and rows by a condition.
 import { placeInTime } from './calendar';
 import type { Grid } from './grid';
+import { plainly } from './labels';
 import { dateIn, isDateFormat, isoOf, partsOf } from './numbers';
 import type { BlockInfo } from './profile';
 import { columnName, columnNumber } from './refs';
@@ -26,7 +27,6 @@ export interface Condition {
   meets: (value: Cell) => boolean;
 }
 
-const plainly = (text: string) => text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
 /** The column of a block that a name or a letter means. */
 export function columnNamed(block: BlockInfo, name: unknown): number | undefined {
   if (typeof name !== 'string' && typeof name !== 'number') return undefined;
@@ -350,7 +350,7 @@ export function grouped(
   query: Query,
   /** Spellings that only differ in spaces, case or width are one group. To Excel they aren’t. */
   together = false,
-): { headers: string[]; rows: Cell[][]; left?: string } {
+): { headers: string[]; rows: Cell[][]; left?: string; largestFirst: boolean } {
   const by = [query.by ?? []].flat().map((one) => readBy(one, block));
   const left: string[] = [];
   const show = [query.show ?? 'count'].flat().flatMap((one): Show[] => {
@@ -432,6 +432,7 @@ export function grouped(
       ...show.map(({ as, column }) => (column === undefined ? 'count' : `${as} ${nameOf(column)}`)),
     ],
     rows,
+    largestFirst: !order && by.length > 0 && rows.length > 1,
     ...((left.length > 0 || merged.length > 0) && {
       left: [
         ...(left.length

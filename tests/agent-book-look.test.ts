@@ -33,7 +33,7 @@ describe('what the model asks to see', () => {
     ]);
     expect(text.split('\n\n')).toEqual([
       'Orders!B2:C3\n2 | North | 1234567\n3 | South | 50',
-      '{"from":"Orders","by":"Region","show":["sum Amount","count"]}, from Orders!A1:C5, 4 of 4 rows\nRegion | sum Amount | count\nNorth | 1234592.5 | 2\nSouth | 50 | 1\nEast | 5 | 1\nAll together | 1234647.5 | 4',
+      '{"from":"Orders","by":"Region","show":["sum Amount","count"]}, from Orders!A1:C5, 4 of 4 rows, the largest sum Amount first\nRegion | sum Amount | count\nNorth | 1234592.5 | 2\nSouth | 50 | 1\nEast | 5 | 1\nAll together | 1234647.5 | 4',
       '{"from":"Orders","show":"average Amount","where":{"column":"Amount","below":1000}}, from Orders!A1:C5, 3 of 4 rows\naverage Amount\n26.8333333333',
       '{"from":"Orders","by":"Date by month","show":"count"}, from Orders!A1:C5, 4 of 4 rows\nDate by month | count\n2026-01 | 2\n2026-02 | 1\n2026-03 | 1\nAll together | 4',
       'Costs!A1: there is no sheet “Costs”. The sheets are “Orders”, “Price list”',

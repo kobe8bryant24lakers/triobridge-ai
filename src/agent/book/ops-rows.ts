@@ -32,7 +32,7 @@ import {
 } from './changes';
 import { Draft } from './draft';
 import { around } from './formula';
-import { appended, looksAround, set } from './ops-cells';
+import { appended, column, looksAround, set } from './ops-cells';
 import { chartNamed } from './ops-made';
 import { sheetNamed } from './read';
 
@@ -279,6 +279,8 @@ export function remove(desk: Desk, op: Fields): Made {
   return { kind: 'delete', what: 'rows', sheet, areas, steps: deletes(areas, 'up') };
 }
 
+/** Names of a column that only counts the rows. */
+const NUMBERS = /^\s*(?:序号?|编号|行号|#|no\.?|nr\.?|index|row(?: (?:no\.?|number))?)\s*$/i;
 export function insert(desk: Desk, op: Fields): Made {
   const { read, shifts } = desk;
   const columns = op.rows === undefined;
@@ -310,6 +312,15 @@ export function insert(desk: Desk, op: Fields): Made {
     desk,
     columns ? { ...now, right: now.left + lines - 1 } : { ...now, bottom: now.top + lines - 1 },
   );
+  // Numbers for the rows, given as a row above the names: that is a column at the front.
+  const cells = given.flatMap((row) => inside(row)).filter((one) => one !== null && one !== '');
+  const [number] = cells;
+  const under = (read.blocks.get(sheet) ?? []).find(({ header }) => header === own.top);
+  if (!columns && under && cells.length === 1 && typeof number === 'string' && NUMBERS.test(number))
+    return column(desk, {
+      ...{ table: addressOf(under.area), name: number.trim(), at: 'front' },
+      formula: `=ROW()-${under.header}`,
+    });
   // Among the rows of a table, or right after the last one, they belong to it: they get its
   // formulas, and its sums take them in.
   const over =

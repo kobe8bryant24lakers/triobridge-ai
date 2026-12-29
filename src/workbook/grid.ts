@@ -55,6 +55,16 @@ export class Grid {
   isEmpty(row: number, column: number): boolean {
     return this.value(row, column) === null && !this.formula(row, column);
   }
+  /** Whether a word stands in one of its formulas, such as a name that nothing else tells of. */
+  uses(word: string): boolean {
+    const own = word.toLowerCase();
+    return this.read.formulas.some(([, , formula]) =>
+      formula
+        .toLowerCase()
+        .split(/[^\p{L}\p{N}_.]+/u)
+        .includes(own),
+    );
+  }
   /** Whether nothing stands in these cells, as far as was read. */
   isFree({ top, left, bottom, right }: Area): boolean {
     const { area } = this;

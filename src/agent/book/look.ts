@@ -131,9 +131,16 @@ function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
   );
   return [['Row', ...heads].join(' | '), ...firstOf(lines, own, MOST_ROWS)];
 }
-/** Groups or figures of a table. The largest comes first, unless another order is asked for. */
-function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
-  const { headers, rows, left } = grouped(grid, block, own, true);
+/**
+ * Groups or figures of a table. The largest comes first, unless another order is asked for, and
+ * the line above says so.
+ */
+function groupsAsked(
+  grid: Grid,
+  block: BlockInfo,
+  own: Fields,
+): { order: string; lines: string[] } {
+  const { headers, rows, left, largestFirst } = grouped(grid, block, own, true);
   let sorted = rows;
   for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
     const { name, down } = readOrder(one, (words) => headers.includes(words));
@@ -143,15 +150,19 @@ function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
   const lines = sorted.map((row) => row.map(shownIn).join(' | '));
   // With what they are together: a model adds them up in its head, and goes wrong.
   const { length: keys } = [own.by ?? []].flat();
+  const isAsked = (own.sort ?? own.order) !== undefined;
   const [whole] =
     keys && rows.length > 1 ? grouped(grid, block, { ...own, by: undefined }).rows : [];
   const all = whole && ['All together', ...Array<string>(keys - 1).fill(''), ...whole.map(shownIn)];
-  return [
-    headers.join(' | '),
-    ...firstOf(lines, own, MOST_LINES),
-    ...(all ? [all.join(' | ')] : []),
-    ...(left ? [left] : []),
-  ];
+  return {
+    order: largestFirst && !isAsked ? `, the largest ${headers[keys]} first` : '',
+    lines: [
+      headers.join(' | '),
+      ...firstOf(lines, own, MOST_LINES),
+      ...(all ? [all.join(' | ')] : []),
+      ...(left ? [left] : []),
+    ],
+  };
 }
 /** Answers what the model asks to see, one after the other. */
 export function lookUp(read: BookRead, wanted: unknown[]): string {
@@ -182,9 +193,12 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
       if (isRows && !own.where && !own.sort && !own.order && !own.columns)
         return rangeListing(read, block.area);
       const count = rowsWhere(grid, block, readCondition(own.where, block)).length;
+      const { order, lines } = isRows
+        ? { order: '', lines: rowsAsked(grid, block, own) }
+        : groupsAsked(grid, block, own);
       return [
-        `${about}, from ${addressOf(block.area)}, ${count} of ${rowsOf(block.body)} rows`,
-        ...(isRows ? rowsAsked(grid, block, own) : groupsAsked(grid, block, own)),
+        `${about}, from ${addressOf(block.area)}, ${count} of ${rowsOf(block.body)} rows${order}`,
+        ...lines,
         ...told,
       ].join('\n');
     } catch (error) {

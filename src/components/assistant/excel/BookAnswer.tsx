@@ -103,6 +103,13 @@ function whyAsked(asks: Asks): string {
         `这样会盖住 ${asks.count} 格已有的内容，而你只是要添加，所以还没有改。确定要盖住就点“应用”。`,
         `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} with something in ${asks.count > 1 ? 'them' : 'it'}, and you only asked to add something, so nothing was changed yet. Apply it if you want that.`,
       );
+    case 'labels': {
+      const { from, to, count, others } = asks;
+      return t(
+        `这样会把 ${count} 格“${from}”改成“${to}”${others ? `，另有 ${others} 种内容也会并到别的里` : ''}。它们看起来不是同一个意思，所以还没有改。确定要并就点“应用”。`,
+        `This would turn ${count} cell${count > 1 ? 's' : ''} with “${from}” into “${to}”${others ? `, and ${others} other label${others > 1 ? 's' : ''} into another` : ''}. They don’t look like the same thing, so nothing was changed yet. Apply it if you want that.`,
+      );
+    }
     case 'unknown': {
       const some = asks.figures.slice(0, 5).join(t('、', ', '));
       const more = asks.figures.length - 5;

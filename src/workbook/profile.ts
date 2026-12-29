@@ -1,6 +1,7 @@
 // What stands on a sheet: its tables with their header, body and total row, what all rows of a
 // column say of it, and what looks wrong there.
 import type { Grid } from './grid';
+import { plainly } from './labels';
 import { dateIn, isDateFormat, numberIn } from './numbers';
 import { cellAt, contains, parseArea, referencesIn, relativeTo, type Area } from './refs';
 import { isError, type Cell, type SheetInfo } from './types';
@@ -121,6 +122,9 @@ function isHeader(grid: Grid, row: number, area: Area): boolean {
   const names = new Set<string>();
   let periods = 0;
   let telling = false;
+  // Names that come again below, word for word or not quite.
+  let again = 0;
+  let alike = 0;
   for (let column = left; column <= right; column++) {
     const value = grid.value(row, column);
     if (value === null) continue;
@@ -135,17 +139,19 @@ function isHeader(grid: Grid, row: number, area: Area): boolean {
     for (let at = row + 1; at <= Math.min(bottom, row + 40); at++)
       below.push(grid.value(at, column));
     const others = below.filter((one) => one !== null);
-    if (others.some((one) => isText(one) && String(one).trim().toLowerCase() === name))
-      return false;
+    const same = others.filter((one) => isText(one) && String(one).trim().toLowerCase() === name);
+    if (same.some((one) => String(one).trim() === String(value).trim())) again++;
+    else if (same.length) alike++;
     if (isText(value) && others.some((one) => typeof one === 'number')) telling = true;
   }
+  // A list whose first line comes again has no names. Above numbers a column may be called like
+  // what it marks: “Late”, with “late” in some rows.
+  if (telling ? again * 2 >= filled : again + alike) return false;
   if (periods) return periods >= filled - 1 && filled > 1;
   // A list of texts has a header when its first row is as full as any and says something else.
   return telling || (width > 1 && filled === width) || (width === 1 && bottom - row > 2);
 }
 
-const plainly = (value: Cell) =>
-  String(value).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 /** Names of columns whose digits are no amounts. */
 export const CODES =
   /编号|单号|号码|电话|手机|邮编|代码|身份证|账号|学号|工号|\b(?:id|no\.?|code|sku|zip|post(?:al)?\s?code|phone|mobile|tel|account|serial)\b/i;

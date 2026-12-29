@@ -195,6 +195,27 @@ describe('Excel’s conversation', () => {
     await idle();
     expect(button('撤销')).toBeNull();
   });
+
+  it('asks before one label becomes another, in either language', async () => {
+    const map = { op: 'clean', range: '订单!区域', map: { 华南: '华东', 华北: '华东' } };
+    const wrong = { say: '统一了。', changes: [map] };
+    answer(wrong);
+    answer(wrong);
+    const { book, user } = renderExcel({ auto: true });
+    say('区域的写法统一一下');
+    const why = await screen.findByText(
+      /这样会把 2 格“华南”改成“华东”，另有 1 种内容也会并到别的里。它们看起来不是同一个意思，所以还没有改/,
+    );
+    expect(book.log).toEqual([]);
+    act(() => setUiLanguage('en'));
+    expect(why).toHaveTextContent(
+      'This would turn 2 cells with “华南” into “华东”, and 1 other label into another. They don’t look like the same thing, so nothing was changed yet.',
+    );
+    await user.click(button(/^Thought process/)!);
+    expect(
+      within(latest()).getByText('Thought again: it would turn one label into another'),
+    ).toBeInTheDocument();
+  });
 });
 
 describe('what goes along with a request in Excel', () => {

@@ -2,7 +2,7 @@
 // give before it is made, and for the workbook in memory that the tests and the demo use. What it
 // doesn't know it leaves to Excel.
 import { addressOf, referencesIn, sizeOf, type Area } from './refs';
-import { fromParts, partsOf, shownAs } from './numbers';
+import { dateIn, fromParts, partsOf, shownAs } from './numbers';
 import { isError, type Cell } from './types';
 
 /** The cells that formulas read. */
@@ -511,16 +511,27 @@ function numbersIn(values: Result[]): number[] {
 const cellsIn = (value: Result): Matrix => (isRange(value) ? value.cells : [[value]]);
 
 const escaped = (words: string) => words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+/** The number that a text says, as Excel reads what is typed: 5, 50% or 2026-03-15. */
+function typed(text: string): number | undefined {
+  const words = text.trim();
+  if (words === '') return undefined;
+  if (!Number.isNaN(Number(words))) return Number(words);
+  const share = Number(/^(-?[\d.]+)\s*%$/.exec(words)?.[1]);
+  if (!Number.isNaN(share)) return share / 100;
+  // Which part is the day depends on the country, but not where the year comes first.
+  const date = /^\d{4}\D/.test(words) ? dateIn(words) : undefined;
+  return date && 'value' in date ? date.value : undefined;
+}
 /** What a condition of SUMIF and the others says, such as ">5", "North" or "T*". */
 export function meets(condition: Cell): (value: Cell) => boolean {
   if (typeof condition !== 'string')
     return (value) => value !== null && !isError(value) && compare(value, condition ?? 0) === 0;
   const [, sign = '=', words] = /^(<>|<=|>=|=|<|>)?(.*)$/s.exec(condition)!;
-  const plain = words.trim() !== '' && !Number.isNaN(Number(words)) ? Number(words) : undefined;
+  const plain = typed(words);
   if (plain !== undefined)
     return (value) => {
-      const own = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-      const is = typeof own === 'number' && !Number.isNaN(own);
+      const own = typeof value === 'string' ? typed(value) : value;
+      const is = typeof own === 'number';
       if (sign === '<>') return !is || tidy(own) !== plain;
       if (!is || (typeof value === 'string' && sign !== '=')) return false;
       const order = tidy(own) - plain;

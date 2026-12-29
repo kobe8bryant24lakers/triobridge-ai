@@ -142,9 +142,20 @@ describe('a question about the workbook', () => {
       ...['read', 'thought', 'looked', 'thought'],
     ]);
     expect(compared.book.log).toEqual([]);
+    // Shown the figures it has to answer, even when it wants to make a sheet of them.
+    const late = await run('Compare the shops', [
+      { say: 'I’ve created a sheet that compares them.', changes: [made] },
+      { say: 'I’ve created the sheet “Totals”.', changes: [made] },
+      { say: 'Mitte sells most with 1,200, West least with 500.', changes: [] },
+    ]);
+    expect(late.said(2)).toContain('This is a question');
+    expect(late.state).toMatchObject({
+      phase: 'done',
+      say: 'Mitte sells most with 1,200, West least with 500.',
+    });
     // Where it insists, the sheet waits for a click, and nothing says that it is there.
     const insists = { say: 'I’ve created a sheet that compares them.', changes: [made] };
-    const { state: waits } = await run('Compare the shops', [insists, insists]);
+    const { state: waits } = await run('Compare the shops', [insists, insists, insists]);
     expect(waits).toMatchObject({ phase: 'waiting', say: '', asks: { kind: 'question' } });
   });
 
@@ -634,16 +645,16 @@ describe('changes to the workbook', () => {
   });
 
   it('are complete: a column that was asked for is no row', async () => {
-    const numbers = { op: 'column', name: 'No.', at: 'start', formula: '=ROW()-1' };
-    const { state, said, book } = await run('Add a column with numbers at the front', [
-      { say: 'Numbered.', changes: [{ op: 'insert', rows: '1:1', values: [['No.']] }] },
-      { say: 'Numbered.', changes: [numbers] },
+    const rank = { op: 'column', name: 'Rank', at: 'start', formula: '=RANK([Revenue],[Revenue])' };
+    const { state, said, book } = await run('Add a column with the rank at the front', [
+      { say: 'Ranked.', changes: [{ op: 'insert', rows: '1:1', values: [['Rank']] }] },
+      { say: 'Ranked.', changes: [rank] },
     ]);
     expect(said(1)).toContain('a new column, and no operation makes one');
     expect(said(1)).toContain('"before":"Shop"');
     expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['column'] }, {}, {}]);
     expect(shown(book, 'A1:B2')).toEqual([
-      ['No.', 'Shop'],
+      ['Rank', 'Shop'],
       [1, 'Mitte'],
     ]);
     // A row is one where a row is asked for, and cells beside a table are a column as well.
@@ -672,6 +683,138 @@ describe('changes to the workbook', () => {
       ['Format the revenue with thousands', '#,##0'],
     ])
       expect((await run(words, [{ say: 'Done.', changes: [as(number)] }])).asked).toHaveLength(1);
+  });
+
+  it('go back when they turn one label into another that nobody spoke of', async () => {
+    const book = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Region', 'Units'],
+          ...[
+            ['D1', 'North', 1],
+            ['D2', 'South', 2],
+            ['D3', 'South', 3],
+            ['D4', 'north ', 4],
+          ],
+          ...[
+            ['D5', 'Noth', 5],
+            ['D6', 'North', 6],
+            ['D7', 'S.', 7],
+          ],
+        ],
+      });
+    const words = 'Make the regions consistent';
+    const wrong = { op: 'replace', range: 'Orders!B2:B8', find: 'South', with: 'North' };
+    const {
+      said,
+      state,
+      book: own,
+    } = await run(
+      words,
+      [
+        { say: 'Consistent.', changes: [wrong] },
+        { say: 'Consistent.', changes: [wrong] },
+      ],
+      { book: book() },
+    );
+    expect(said(1)).toContain('“South” and “North” are two different values of that column');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['labels'] });
+    expect(state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'labels', from: 'South', to: 'North', count: 2 },
+    });
+    expect(own.log).toEqual([]);
+    // Spellings, slips and short forms are what it is about, and so is what the person names.
+    const fine: [string, object][] = [
+      [words, { op: 'clean', range: 'Orders!B2:B8', map: { 'S.': 'South', Noth: 'North' } }],
+      [words, { op: 'set', range: 'Orders!B6', value: 'North' }],
+      ['South belongs to North now', wrong],
+      ['Correct D2: it is in the north', { op: 'set', range: 'Orders!B3', value: 'North' }],
+    ];
+    for (const [request, change] of fine) {
+      const right = await run(request, [{ say: 'Done.', changes: [change] }], { book: book() });
+      expect([request, right.state.phase]).toEqual([request, 'done']);
+    }
+    // The answer that leaves them alone counts, even when a part of it can't be made.
+    const slip = { op: 'clean', range: 'Orders!B2:B8', map: { Noth: 'North' } };
+    const nowhere = { op: 'set', range: 'Nowhere!A1', value: 1 };
+    for (const [changes, rows, omitted] of [
+      [[slip, nowhere], ['North', 'South', 'South', 'north ', 'North'], 1],
+      [[], ['North', 'South', 'South', 'north ', 'Noth'], 0],
+    ] as [object[], string[], number][]) {
+      const other = await run(
+        words,
+        [
+          { say: 'Consistent.', changes: [wrong] },
+          { say: 'They are two regions.', changes },
+          { say: 'They are two regions.', changes },
+        ],
+        { book: book() },
+      );
+      expect(other.state).toMatchObject({ phase: 'done', say: 'They are two regions.' });
+      expect(other.state.omitted).toHaveLength(omitted);
+      expect(shown(other.book, 'B2:B6').flat()).toEqual(rows);
+    }
+    // One cell of many, too.
+    const cell = { op: 'set', range: 'Orders!B3', value: 'North' };
+    const one = await run(
+      words,
+      [
+        { say: '.', changes: [cell] },
+        { say: 'No.', changes: [] },
+      ],
+      {
+        book: book(),
+      },
+    );
+    expect(one.said(1)).toContain('are two different values');
+  });
+
+  it('go back when they leave the selected cells for others', async () => {
+    const start = () => {
+      const book = bookWith(shops());
+      book.selected = ['B2:C4'];
+      return book;
+    };
+    const times = (range: string) => ({ op: 'compute', range, times: 10 });
+    const { said, state, book } = await run(
+      'All times 10',
+      [
+        { say: 'Done.', changes: [times('Shops!B2:B4'), times('Shops!D2:D4')] },
+        { say: 'Done.', changes: [times('Shops!B2:C4')] },
+      ],
+      { book: start() },
+    );
+    expect(said(1)).toContain(
+      'Shops!B2:C4 is selected, and this is about other cells: Shops!D2:D4',
+    );
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['selection'] });
+    expect(shown(book, 'B2:D2')).toEqual([[12000, 9000, 300]]);
+    // It may be about something that is named, about the whole table, or about what is new.
+    for (const [words, change] of [
+      ['Visits times 10', times('Shops!D2:D4')],
+      ['Make the whole table bold', { op: 'format', range: 'Shops!A1:D4', bold: true }],
+      ['Add the profit', { op: 'column', table: 'Shops', name: 'Profit', formula: '=B2-C2' }],
+    ] as [string, object][])
+      expect(
+        (await run(words, [{ say: 'Done.', changes: [change] }], { book: start() })).left,
+      ).toBe(0);
+  });
+
+  it('go back when nothing makes the new sheet that was asked for', async () => {
+    const where = { column: 'Revenue', above: 600 };
+    const { said, state } = await run('Put the shops above 600 on a new sheet', [
+      { say: 'Only those are shown.', changes: [{ op: 'view', sheet: 'Shops', where }] },
+      { say: 'They are there.', changes: [{ op: 'copy', from: 'Shops', where, to: 'Large' }] },
+    ]);
+    expect(said(1)).toContain('wants something on a new sheet, and no operation makes one');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['sheet'] });
+    const rename = { op: 'rename', sheet: 'Notes', name: 'Remarks' };
+    const other = await run('Give the notes sheet a new name', [{ say: '.', changes: [rename] }]);
+    expect(other.left).toBe(0);
+    const view = [{ say: 'Done.', changes: [{ op: 'view', sheet: 'Shops', where }] }];
+    const here = await run('Show the shops above 600, but not on a new sheet', view);
+    expect(here.left).toBe(0);
   });
 
   it('go back when they are about another column than what is said', async () => {

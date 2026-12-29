@@ -8,6 +8,7 @@ import {
   addressOf,
   cellAt,
   columnName,
+  contains,
   isColumns,
   MOST_COLUMNS,
   overlaps,
@@ -34,6 +35,7 @@ import {
   fieldsOf,
   operationsIn,
   resolveChanges,
+  touched,
   type BookAbilities,
   type BookChange,
   type Fields,
@@ -95,6 +97,12 @@ export type Why =
   | 'over'
   /** It is about another column than what the answer speaks of. */
   | 'other'
+  /** It is about other cells than those that are selected, though the request names none. */
+  | 'selection'
+  /** Two labels that say different things would become one. */
+  | 'labels'
+  /** The request wants something on a new sheet, and there is none. */
+  | 'sheet'
   /** Amounts were to have the sign of a currency, and don’t. */
   | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
@@ -108,6 +116,8 @@ export type Asks =
   | { kind: 'values'; count: number }
   /** What is there would be written over, where something is only to be added. */
   | { kind: 'over'; count: number }
+  /** One label would become another, in so many cells, and so many others would as well. */
+  | { kind: 'labels'; from: string; to: string; count: number; others: number }
   /** Numbers are from nowhere. */
   | { kind: 'unknown'; figures: string[] };
 
@@ -189,13 +199,8 @@ interface Attempt {
   resolved: Resolved;
   problems: Problem[];
 }
-/** Whether an answer is worse than another: more of it can't be made, or nothing is left of it. */
-function worse(one: Attempt, other: Attempt): boolean {
-  const refused = ({ resolved }: Attempt) => resolved.refused.length + resolved.beyond.length;
-  if (refused(one) !== refused(other)) return refused(one) > refused(other);
-  if (!one.resolved.changes.length && other.resolved.changes.length) return true;
-  return one.problems.length > other.problems.length;
-}
+/** What the person loses, and is asked about first. */
+const HARMS: Asks['kind'][] = ['gone', 'values', 'over', 'labels'];
 /** What is wrong with a part of an answer only: the rest of it is right as it is. */
 const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'idle', 'values', 'unknown'];
 /** What an operation is about, to tell whether another one is meant to take its place. */
@@ -275,6 +280,17 @@ const CURRENCIES: [words: RegExp, sign: string][] = [
   [/欧元|€|\beuros?\b/i, '€'],
   [/英镑|£|\bpounds?\b/i, '£'],
 ];
+/** Something that is to be on a new sheet, and that no new one is wanted. */
+const NEW_SHEET =
+  /新(?:的|建的?)?(?:一[个张])?(?:工作)?表(?![头格])|新建[^，。,.；;]{0,8}(?:工作)?表(?![头格])|(?:另|单独)[^，。,.；;]{0,6}(?:工作)?表(?![头格])|\b(?:new|separate|another) (?:work)?(?:sheet|tab)s?\b|\b(?:sheet|tab) of (?:its|their) own\b/i;
+const NO_SHEET =
+  /(?:不要|别|不用|无需|不需要|不想)[^，。,.；;]{0,6}(?:新|另|单独)|\b(?:no|not|without|don['’]t)\b[^,.;]{0,24}\b(?:new|separate|another) (?:work)?(?:sheet|tab)/i;
+/** What is to say the same everywhere: spellings, spaces and short forms. */
+const ALIKE =
+  /统一|一致|规范|标准化|归一|清理|整理|清洗|写法|错别字|拼写|\b(?:consistent\w*|consistency|standardi[sz]\w*|unif(?:y|orm)\w*|normali[sz]\w*|harmoni[sz]\w*|clean\w*|tidy\w*|typos?|(?:mis)?spell\w*)\b/i;
+/** Words for cells that aren't the selected ones, or not only those. */
+const PLACES =
+  /表头|标题|抬头|合计|总计|[首末]行|[首末]列|整[个张]?(?:工作)?[表行列簿]|全表|所有的?(?:行|列|数据|单元格|工作表|表)|第\s*[\d一二三四五六七八九十]+\s*[行列]|[A-Z]{1,2}\s*列|\b(?:headers?|headings?|totals?|whole|entire|tables?|sheets?|tabs?|workbook|rows?|columns?|every cell)\b|\ball (?:of )?(?:the )?(?:data|cells)\b|\b[A-Z]{1,3}\d+\b/i;
 /** Changes of cells that are there. */
 const OF_CELLS: BookChange['kind'][] = [
   'set',
@@ -291,6 +307,14 @@ function speaksOf(words: string, name: string): boolean {
   if (!/^[\w .-]+$/.test(own)) return words.toLowerCase().includes(own);
   const plain = own.replace(/s$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|\\W)${plain}(?:s|es)?(?:\\W|$)`, 'i').test(words);
+}
+/** Whether words name a label, however short it is. */
+function namesLabel(words: string, label: string): boolean {
+  const own = label.trim();
+  if (!/^[\w .-]+$/.test(own)) return words.toLowerCase().includes(own.toLowerCase());
+  const plain = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // “A” is no label in “a table”.
+  return new RegExp(`(?:^|\\W)${plain}(?:\\W|$)`, own.length > 1 ? 'i' : '').test(words);
 }
 /** Words that only add something, and words that change what is there. */
 const ADDS = /(?:加|添|补(?!全|齐)|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
@@ -437,6 +461,8 @@ export class BookTurn {
   private readonly needed = new Set<string>();
   private asked = 0;
   private looks = 0;
+  /** The figures that it would have put on a sheet instead of answering. */
+  private wasShown = false;
   private corrections = 0;
   private repairs = 0;
   private promises = 0;
@@ -624,7 +650,8 @@ export class BookTurn {
         .flatMap(({ op, to: _to, name: _name, ...one }) =>
           op === 'summarize' || op === 'copy' ? [one] : [],
         );
-      if (answers && figures.length && this.looks < MOST_LOOKS && this.firstTime('question')) {
+      if (answers && figures.length && this.looks < MOST_LOOKS && !this.wasShown) {
+        this.wasShown = true;
         await this.lookFor(figures);
         check(signal);
         continue;
@@ -677,7 +704,7 @@ export class BookTurn {
       let take: Attempt = { answer, operations, resolved, problems };
       // Word for word the same again: asking once more brings nothing else.
       const stuck = answer.raw === this.returned;
-      if (this.best && worse(take, this.best)) take = this.best;
+      if (this.best && this.isWorse(take, this.best)) take = this.best;
       else if (
         problems.length &&
         !stuck &&
@@ -704,6 +731,24 @@ export class BookTurn {
         ),
       );
     this.set({ phase: 'done', progress: undefined });
+  }
+
+  /**
+   * Whether an answer is worse than another: it would do harm, more of it can't be made, or nothing
+   * is left of it.
+   */
+  private isWorse(one: Attempt, other: Attempt): boolean {
+    const [harms, harmed] = [one, other].map(({ resolved }) => {
+      const asks = this.asksFirst(resolved);
+      return asks !== undefined && HARMS.includes(asks.kind);
+    });
+    // To leave everything as it is does less harm, unless that is only what can't be made.
+    const { resolved, problems } = harms ? other : one;
+    if (harms !== harmed && (resolved.changes.length || !problems.length)) return harms;
+    const refused = (own: Attempt) => own.resolved.refused.length + own.resolved.beyond.length;
+    if (refused(one) !== refused(other)) return refused(one) > refused(other);
+    if (!one.resolved.changes.length && other.resolved.changes.length) return true;
+    return one.problems.length > other.problems.length;
   }
 
   private resolve(
@@ -1062,6 +1107,41 @@ export class BookTurn {
         ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
         text: other.map(({ text }) => text).join(' '),
       });
+    const merged = this.mergedLabels(changes);
+    if (merged.length && this.firstTime('labels'))
+      problems.push({
+        ...{ once: true, why: 'labels', about: merged.map(({ op }) => op) },
+        text: `${merged
+          .slice(0, 6)
+          .map(
+            ({ from, to, column, count }) =>
+              `“${from}” and “${to}” are two different values of that column (${column}), and this turns ${count} of the first into the second.`,
+          )
+          .join(
+            ' ',
+          )} Only make those alike that mean the same: other spellings, spaces and short forms. What is another thing stays as it is.`,
+      });
+    const beside = shifts.length ? [] : this.besideSelection(changes);
+    if (beside.length && this.firstTime('selection'))
+      problems.push({
+        ...{ once: true, why: 'selection', about: beside.map(({ op }) => op) },
+        text: `${selectedAreas(this.read!)
+          .map((area) => addressOf(area))
+          .join(' and ')} is selected, and this is about other cells: ${beside
+          .map((one) =>
+            touched(one)
+              .map((area) => addressOf(area))
+              .join(', '),
+          )
+          .join(
+            '; ',
+          )}. A request that names no cells is about the selected ones, and only those. Keep the others only if it means them.`,
+      });
+    if (this.lacksSheet(changes, operations, answer) && this.firstTime('sheet'))
+      problems.push({
+        ...{ once: true, why: 'sheet' },
+        text: `The request wants something on a new sheet, and no operation makes one. Rows of a table are {"op":"copy","from":${JSON.stringify(this.read!.info.active)},"where":…,"to":"…"} there, sums and counts are summarize, and anything else is sheet. Give all operations again, with that one.`,
+      });
     const codes = changes.flatMap((one) =>
       one.kind === 'format' && one.look.number ? [{ op: one.op, code: one.look.number }] : [],
     );
@@ -1167,6 +1247,11 @@ export class BookTurn {
     if (count) return { kind: 'values', count };
     const over = this.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
     if (over) return { kind: 'over', count: over };
+    const [label, ...others] = this.mergedLabels(changes);
+    if (label) {
+      const { from, to, count: cells } = label;
+      return { kind: 'labels', from, to, count: cells, others: others.length };
+    }
     const figures = this.fromNowhere(changes);
     return figures.length && this.options.automatic ? { kind: 'unknown', figures } : undefined;
   }
@@ -1427,6 +1512,55 @@ export class BookTurn {
     const { meant } = this;
     if (!ADDS.test(meant) || ALTERS.test(meant)) return [];
     return changes.flatMap((one) => (one.kind === 'set' && one.over ? [one] : []));
+  }
+  /** Labels that become others, where they are only to be alike and the request names neither. */
+  private mergedLabels(changes: BookChange[]) {
+    const { meant } = this;
+    if (!ALIKE.test(meant)) return [];
+    const last = this.options.turns.slice(-1).map(({ words }) => words);
+    const words = [meant, ...last].join('\n');
+    return changes
+      .flatMap(({ op, merged = [] }) => merged.map((one) => ({ op, ...one })))
+      .filter(({ from, to }) => !namesLabel(words, from) && !namesLabel(words, to))
+      .sort((a, b) => b.count - a.count);
+  }
+  /** Changes that leave the selected cells for others, where the request names none at all. */
+  private besideSelection(changes: BookChange[]): BookChange[] {
+    const { words } = this.options;
+    const { grids, blocks, info } = this.read!;
+    if (this.only || this.state.rounds.length || PLACES.test(words)) return [];
+    const areas = selectedAreas(this.read!).filter((area) => !grids.get(area.sheet)?.isFree(area));
+    // One cell stands for its table, and so do all of its rows.
+    if (areas.reduce((sum, area) => sum + sizeOf(area), 0) < 2) return [];
+    const all = [...blocks.values()].flat();
+    if (areas.some((area) => all.some(({ body }) => contains(area, body)))) return [];
+    const names = [
+      ...info.sheets.flatMap(({ name, tables }) => [name, ...tables.map((one) => one.name)]),
+      ...all.flatMap(({ columns }) => columns.map(({ name }) => name)),
+    ];
+    if (names.some((name) => speaksOf(words, name))) return [];
+    return changes.filter((one) => {
+      const isOther =
+        one.kind === 'set'
+          ? Boolean(one.over ?? one.lost)
+          : one.kind === 'delete'
+            ? one.what === 'rows' || one.what === 'columns'
+            : one.kind === 'replace' || OF_CELLS.includes(one.kind);
+      return isOther && touched(one).every((area) => !areas.some((own) => overlaps(own, area)));
+    });
+  }
+  /** Whether something was to go on a new sheet that nothing makes, now or in what is left. */
+  private lacksSheet(changes: BookChange[], operations: unknown[], { more }: GivenAnswer): boolean {
+    const { words } = this.options;
+    const all = [...changes, ...this.state.rounds.flatMap((round) => round.changes)];
+    return (
+      changes.length > 0 &&
+      !more &&
+      NEW_SHEET.test(words) &&
+      !NO_SHEET.test(words) &&
+      !operations.map(fieldsOf).some(isMaker) &&
+      !all.some((one) => one.kind === 'undo' || madeBy(one) !== undefined)
+    );
   }
   /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
   private stillThere(changes: BookChange[], say: string): string[] {

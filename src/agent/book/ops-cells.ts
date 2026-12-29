@@ -1,6 +1,7 @@
 import { dateOrder, TIDIES, tidied, type Tidy } from '../../workbook/clean';
 import { dateFormatOf } from '../../workbook/calc';
 import type { Grid } from '../../workbook/grid';
+import { plainly } from '../../workbook/labels';
 import { codeFor, dateIn, isDateFormat, kept, numberIn } from '../../workbook/numbers';
 import { CODES, FIGURE, type BlockInfo } from '../../workbook/profile';
 import { columnNamed } from '../../workbook/query';
@@ -41,7 +42,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { around, formulaFor, formulaIn, rowFormula, withNames } from './formula';
+import { around, formulaFor, formulaIn, rowFormula, tableNear, withNames } from './formula';
 import { sheetNamed } from './read';
 import { figureIn, isSingle, RATE } from './totals';
 
@@ -250,10 +251,14 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   const formats: Step[] = [];
   if (typeof op.formula === 'string') {
     const own = formulaIn(desk, op.formula, sheet);
+    const place = cellAt(sheet, area.top, area.left);
+    const about = tableNear(desk, own, place) ?? block;
     formula = formulaFor(
       desk,
-      block && area.top >= block.body.top ? withNames(desk, own, block, area.top) : own,
-      cellAt(sheet, area.top, area.left),
+      about && area.top >= about.body.top && area.top <= about.body.bottom
+        ? withNames(desk, own, about, area.top)
+        : own,
+      place,
     );
     if (rowsOf(area) > 1) formula = filledDown(desk, formula, sheet);
     const dated = isDateFormat(grid.format(area.top, area.left))
@@ -698,8 +703,6 @@ export function clean(desk: Desk, op: Fields): Made {
   const fromAbove = /^(?:above|previous|上方|上面|上一行)$/i.test(String(op.empty));
   if (given.length && !asked.length && !fills)
     refuse(`do can be ${TIDIES.join(', ')}, and not “${given[0]}”. "empty" fills empty cells`);
-  const plainly = (text: string) =>
-    text.normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
   const map = new Map(Object.entries(fieldsOf(op.map)).map(([from, to]) => [plainly(from), to]));
   const all = !asked.length && !map.size && !fills;
   const code = formatOf(desk, op.format);
@@ -820,6 +823,8 @@ export function replace(desk: Desk, op: Fields): Made {
   const cells: CellChange[] = [];
   /** Cells that have it, and something else as well. */
   const within: Area[] = [];
+  /** How many say it that way already. */
+  let same = 0;
   for (const area of areas) {
     const grid = gridOf(desk, area.sheet);
     for (
@@ -849,10 +854,11 @@ export function replace(desk: Desk, op: Fields): Made {
         like.lastIndex = 0;
         const next = whole ? to : text.replace(like, () => to);
         like.lastIndex = 0;
-        if (next !== text)
-          cells.push({ at: cellAt(area.sheet, row, column), from: value, to: next });
+        if (next === text) same++;
+        else cells.push({ at: cellAt(area.sheet, row, column), from: value, to: next });
       }
   }
+  if (!cells.length && (same || find === to)) needless(`it says “${to}” already`);
   if (!cells.length && within.length) {
     const [first] = within;
     refuse(

@@ -27,7 +27,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { formulaFor, formulaIn, withNames } from './formula';
+import { formulaFor, formulaIn, plainSigns, withNames } from './formula';
 import { formatOf } from './ops-cells';
 import { sheetNamed } from './read';
 
@@ -280,7 +280,7 @@ function asFormula(text: string, block: BlockInfo | undefined): string {
 /** Reads when a rule colors a cell: “< 0”, “between 1 and 5”, “contains late”, “top 10”. */
 function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
   const within = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
-  const text = asFormula(String(given ?? '').trim(), within);
+  const text = asFormula(plainSigns(String(given ?? '').trim()), within);
   if (/^(?:negative|below zero|<\s*0|负数?)$/i.test(text)) return { is: 'below', value: 0 };
   if (/^(?:positive|above zero|正数?)$/i.test(text)) return { is: 'above', value: 0 };
   if (/^dup|repeat|重复/i.test(text)) return { is: 'duplicate' };

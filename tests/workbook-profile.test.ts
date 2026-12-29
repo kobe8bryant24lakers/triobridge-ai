@@ -79,6 +79,37 @@ describe('what stands on a sheet', () => {
     ]);
   });
 
+  it('takes a name that is a value of its own column as well', async () => {
+    for (const marks of [
+      ['Late', '', 'late', 'late'],
+      ['加急', '加急', '', '加急'],
+    ]) {
+      const [table] = await blocks(
+        [
+          ['Order', 'Shop'],
+          ['D1', 'North'],
+          ['D2', 'South'],
+          ['D3', 'North'],
+        ].map((row, i) => [...row, i ? i * 10 : 'Units', marks[i]]),
+      );
+      expect(table).toMatchObject({ header: 1 });
+    }
+    // The first line of a list without names comes again below.
+    for (const list of [
+      [
+        ['North', 'Open'],
+        ['South', 'Paid'],
+        ['North', 'Open'],
+      ],
+      [
+        ['North', 'n/a'],
+        ['South', 5],
+        ['North', 7],
+      ],
+    ])
+      expect((await blocks(list))[0].header).toBeUndefined();
+  });
+
   it('takes years and months for headers, and a list of names with one', async () => {
     const [years] = await blocks([
       [null, 2024, 2025, 2026],

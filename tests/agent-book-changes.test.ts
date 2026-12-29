@@ -83,6 +83,59 @@ describe('what the model asks to have written', () => {
     ]);
   });
 
+  it('knows the names of columns in any cell of the sheet', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', cell: 'F8', value: '=SUM([Units])' },
+      { op: 'set', range: 'F9:G9', values: [['Average', '=AVERAGE(Price)']] },
+      // Beside a row it is that row’s cell, whatever else is there without a name.
+      { op: 'set', range: 'F2:F4', formula: '=[Units]*2' },
+      { op: 'set', range: 'G2:G4', formula: '=[Units]*3' },
+      { op: 'set', cell: 'H3', value: '=[Units]*[Price]' },
+    ]);
+    expect(written(book, 'F2:H4')).toEqual([
+      ['=B2*2', '=B2*3', null],
+      ['=B3*2', '=B3*3', '=B3*C3'],
+      ['=B4*2', '=B4*3', null],
+    ]);
+    expect(written(book, 'F8:G9')).toEqual([
+      ['=SUM($B$2:$B$4)', null],
+      ['Average', '=AVERAGE($C$2:$C$4)'],
+    ]);
+    expect(await only(sales(), { op: 'set', cell: 'F9', value: '=[Units]*2' })).toContain(
+      '[Units] is the cell of a row, and F9 is beside none of Sales!A1:D5',
+    );
+  });
+
+  it('leaves what is in quotes as it is, brackets and dates too', async () => {
+    const wide = ['Time', 'B', 'C', 'D', 'E', 'F', 'G', 'Hours'];
+    const book = bookWith({ S: [wide, wide.map((_, i) => i + 1), wide.map((_, i) => i + 2)] });
+    await change(book, [
+      { op: 'column', name: 'Shown', formula: '=TEXT([Time],"[h]:mm")&"[Hours] 2026-03-15"' },
+      { op: 'set', cell: 'A5', value: '=TEXT(SUM([Time]),"[h]:mm")' },
+    ]);
+    expect(written(book, 'I2')).toEqual([['=TEXT(A2,"[h]:mm")&"[Hours] 2026-03-15"']]);
+    expect(written(book, 'A5')).toEqual([['=TEXT(SUM($A$2:$A$3),"[h]:mm")']]);
+  });
+
+  it('reads the quotes and signs of other places in a formula', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', range: 'F2:F4', formula: '=IF([Units]≥8,“很多，真的”,“少”)' },
+      { op: 'set', range: 'G2:G4', formula: "=IF([Region]='North',[Units]×2,‘Sales’!B2−1)" },
+      { op: 'set', range: 'H2', formula: '=IF(A2≠"≥ 5","a “b” c",\'Notes\'!B1)' },
+      { op: 'highlight', range: 'Sales!Units', when: '≥ 8', fill: 'green' },
+    ]);
+    expect(written(book, 'F2:H2')).toEqual([
+      [
+        '=IF(B2>=8,"很多，真的","少")',
+        '=IF(A2="North",B2*2,\'Sales\'!B2-1)',
+        '=IF(A2<>"≥ 5","a “b” c",\'Notes\'!B1)',
+      ],
+    ]);
+    expect(book.sheets[0].rules[0].rule.when).toEqual({ is: 'at least', value: 8 });
+  });
+
   it('finds the cells of a column by its name, on any sheet', async () => {
     const book = bookWith({
       ...sales(),
@@ -578,6 +631,73 @@ describe('what a model writes loosely', () => {
     expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
       { is: 'formula', formula: '=$B2>MAX(Orders!$B$2:$B$3)' },
     ]);
+  });
+
+  it('is a column of numbers, where it is put in as a row above the names', async () => {
+    const book = bookWith(orders());
+    const { changes } = await change(book, [{ op: 'insert', rows: '1:1', values: [['序号']] }]);
+    expect(changes).toMatchObject([{ kind: 'column', name: '序号' }]);
+    expect(shown(book, 'A1:C3')).toEqual([
+      ['序号', 'No.', 'Item'],
+      [1, 'D1', 'Beans'],
+      [2, 'D2', 'Filters'],
+    ]);
+    // A title is one.
+    const title = bookWith(orders());
+    await change(title, [{ op: 'insert', rows: '1:1', values: [['Orders 2026']] }]);
+    expect(shown(title, 'A1:B2')).toEqual([
+      ['Orders 2026', null],
+      ['No.', 'Item'],
+    ]);
+  });
+
+  it('has a date in it that Excel would take for a sum, or for a text', async () => {
+    const book = bookWith({
+      Sales: [
+        ['Date', 'Said', 'Units'],
+        [46082, '2026-03-01', 3],
+        [46113, '2026-04-01', 5],
+      ],
+    });
+    await change(book, [{ op: 'format', range: 'A2:A3', number: 'date' }]);
+    await change(book, [
+      { op: 'column', name: 'Late', formula: '=IF([Date]>=2026-03-15,"late","")' },
+      { op: 'column', name: 'Early', formula: '=IF([Date]<"2026-03-15","early","")' },
+      // What is a text there is held against a text.
+      { op: 'column', name: 'Same', formula: '=IF([Said]="2026-03-01",1,0)' },
+      { op: 'set', range: 'G1', formula: '=SUMIFS(C2:C3,A2:A3,">="&2026-03-15)' },
+      { op: 'set', range: 'G2', formula: '=SUMIFS(C2:C3,A2:A3,">=2026-03-15")' },
+    ]);
+    expect(written(book, 'D2:F2')).toEqual([
+      [
+        '=IF(A2>=DATE(2026,3,15),"late","")',
+        '=IF(A2<DATE(2026,3,15),"early","")',
+        '=IF(B2="2026-03-01",1,0)',
+      ],
+    ]);
+    expect(shown(book, 'D2:F3')).toEqual([
+      ['', 'early', 1],
+      ['late', '', 0],
+    ]);
+    expect(shown(book, 'G1:G2')).toEqual([[5], [5]]);
+  });
+
+  it('is a text without its quotes, or a word for the same', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      { op: 'highlight', range: 'Orders', when: '=[Item]=Beans', fill: 'green' },
+      { op: 'column', name: 'Kind', formula: '=IF([Item]=Beans,"b",COUNTIF([Item],Filters))' },
+      // Nothing to replace is nothing to refuse.
+      { op: 'replace', range: 'Item', find: 'Beans', with: 'Beans' },
+    ]);
+    expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
+      { is: 'formula', formula: '=$B2="Beans"' },
+    ]);
+    expect(shown(book, 'E2:E3')).toEqual([['b'], [1]]);
+    const { refused } = await asked(book, [{ op: 'set', range: 'G1', formula: '=Turnover*2' }]);
+    expect(refused[0]).toContain(
+      'Turnover is no function, column or name here. A text goes in quotes',
+    );
   });
 
   it('is room for a column that makes its own', async () => {

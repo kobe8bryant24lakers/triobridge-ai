@@ -8,6 +8,7 @@ import {
   contains,
   mapped,
   MOST_ROWS,
+  overlaps,
   parseArea,
   referencesIn,
   sheetPrefix,
@@ -16,19 +17,39 @@ import {
   type Area,
   type Shift,
 } from '../../workbook/refs';
+import { isSameLabel } from '../../workbook/labels';
 import { columnNamed } from '../../workbook/query';
 import { noColumn, refuse, type Desk } from './changes';
 import { sheetNamed } from './read';
 
-/** Signs that a model may use as Excel knows them: full-width ones, and == of other languages. */
-const ascii = (formula: string) =>
-  formula.replace(/"[^"]*"|==|[＝（），；：＋－＊／＜＞％＆！]/g, (one) =>
-    one.startsWith('"')
-      ? one
-      : one === '=='
-        ? '='
-        : String.fromCharCode(one.charCodeAt(0) - 0xfee0),
+/** Signs of other languages and of books, as Excel writes them. */
+const SIGNS: Record<string, string> = {
+  ...{ '==': '=', '!=': '<>', '≠': '<>', '≥': '>=', '≤': '<=' },
+  ...{ '×': '*', '÷': '/', '−': '-' },
+};
+/** “≥ 100” as “>= 100”. */
+export const plainSigns = (text: string): string => text.replace(/[≥≤≠]/g, (one) => SIGNS[one]);
+/**
+ * A formula with the signs that Excel knows. Models also use full-width ones, “these” quotes, which
+ * need no \\ in JSON, and 'those' of other languages, which are for the names of sheets here.
+ */
+function ascii(formula: string): string {
+  const quoted = (text: string) => `"${text.replace(/"/g, '""')}"`;
+  return formula.replace(
+    /"[^"]*"|[“”„＂]([^“”„＂]*)[“”＂]|(‘[^’]*’|'(?:[^']|'')*')(?=([![])?)|==|!=|[≠≥≤×÷−]|[＝（），；：＋－＊／＜＞％＆！]/g,
+    (one: string, text?: string, single?: string, ofSheet?: string) => {
+      if (text !== undefined) return quoted(text);
+      if (single !== undefined) {
+        const name = single.slice(1, -1);
+        const own = single.startsWith("'") ? name : name.replace(/'/g, "''");
+        return ofSheet ? `'${own}'` : quoted(own.replace(/''/g, "'"));
+      }
+      return one.startsWith('"')
+        ? one
+        : (SIGNS[one] ?? String.fromCharCode(one.charCodeAt(0) - 0xfee0));
+    },
   );
+}
 
 /** A formula on `sheet` once cells have come or gone. Those of `own` are new, and stay. */
 export const around = (formula: string, sheet: string, shifts: Shift[], own?: Area): string =>
@@ -61,8 +82,22 @@ function takesColumn(name: string, at: number, of: number): boolean {
     ? at === 0 || name === 'SUMPRODUCT'
     : false;
 }
-/** Whether a part of a formula is all of an argument for which a function takes many cells. */
-function isColumn(formula: string, from: number, to: number): boolean {
+/** Whether a text is what a function takes as its argument at a place, counted from 0. */
+function takesText(name: string, at: number): boolean {
+  if (/^(?:COUNT|SUM|AVERAGE)IF$/.test(name)) return at === 1;
+  if (name === 'COUNTIFS' || name === 'IFS') return at % 2 === 1;
+  if (/^(?:SUM|AVERAGE|MAX|MIN)IFS$/.test(name)) return at > 0 && at % 2 === 0;
+  if (/^(?:X?MATCH|[VHX]?LOOKUP|FIND|SEARCH)$/.test(name)) return at === 0;
+  return /^(?:IF|IFERROR|IFNA|SWITCH|SUBSTITUTE)$/.test(name)
+    ? at > 0
+    : /^(?:EXACT|CONCAT(?:ENATE)?|TEXTJOIN)$/.test(name);
+}
+/** The function that a part of a formula is an argument of, which one, and of how many. */
+function argumentAt(
+  formula: string,
+  from: number,
+  to: number,
+): { name: string; at: number; of: number } | undefined {
   const calls: { name: string; commas: number[]; open: number }[] = [];
   let own: (typeof calls)[number] | undefined;
   const parts =
@@ -80,11 +115,100 @@ function isColumn(formula: string, from: number, to: number): boolean {
       break;
     }
   }
-  if (!own) return false;
+  if (!own) return undefined;
   const at = own.commas.findIndex((comma) => comma >= to);
   const start = at ? own.commas[at - 1] : own.open;
   const alone = formula.slice(start + 1, own.commas[at]).trim() === formula.slice(from, to).trim();
-  return alone && takesColumn(own.name, at, own.commas.length);
+  return alone ? { name: own.name, at, of: own.commas.length } : undefined;
+}
+/** Whether a part of a formula is all of an argument for which a function takes many cells. */
+function isColumn(formula: string, from: number, to: number): boolean {
+  const own = argumentAt(formula, from, to);
+  return own !== undefined && takesColumn(own.name, own.at, own.of);
+}
+
+/** What isn't looked into: texts, names of sheets and what is in brackets. */
+const CLOSED = String.raw`"(?:[^"]|"")*"|'(?:[^']|'')+'!|\[(?:[^[\]]|\[[^\]]*\])*\]`;
+/** A cell or a column right before a comparison. */
+const COMPARED =
+  /((?:(?:'(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!)?\$?[A-Z]{1,3}\$?\d+(?::\$?[A-Z]{1,3}\$?\d+)?|\[@?[^[\]]+\])\s*(?:[<>]=?|=|<>)\s*$/iu;
+/**
+ * Dates as Excel takes them: 2026-03-15 would be a sum there, and beside a date "2026-03-15" a
+ * text, which is always more than that.
+ */
+function withDates({ read }: Desk, formula: string, { sheet, top }: Area): string {
+  const dates = new RegExp(
+    `"(\\d{4}-\\d{1,2}-\\d{1,2})"|${CLOSED}|([\\p{L}\\p{N}_.$]?)(\\d{4}-\\d{1,2}-\\d{1,2})(?![\\p{L}\\p{N}_.])`,
+    'giu',
+  );
+  const written = (text: string) => {
+    const [year, month, day] = text.split('-').map(Number);
+    const isDate = year >= 1900 && year < 2200 && month >= 1 && month <= 12 && day >= 1 && day < 32;
+    return isDate ? `DATE(${year},${month},${day})` : undefined;
+  };
+  const isDated = (cell: string) => {
+    const [, name] = /^\[@?([^[\]]+)\]$/.exec(cell) ?? [];
+    const area = name ? undefined : parseArea(cell.replace(/\$/g, ''), sheet);
+    const own = area && sheetNamed(read.info, area.sheet)?.name;
+    return (read.blocks.get(own ?? sheet) ?? []).some(
+      (block) =>
+        (area ? overlaps(block.area, { ...area, sheet: own! }) : top >= block.area.top) &&
+        block.columns.some(
+          ({ column, kind }) =>
+            kind === 'date' && column === (area ? area.left : columnNamed(block, name)),
+        ),
+    );
+  };
+  return formula.replace(
+    dates,
+    (all, quoted?: string, before?: string, bare?: string, at?: number) => {
+      if (bare) return before ? all : (written(bare) ?? all);
+      const [, cell] = (quoted && COMPARED.exec(formula.slice(0, at))) || [];
+      return (cell && isDated(cell) && written(quoted!)) || all;
+    },
+  );
+}
+/**
+ * The words of a formula that are nothing in this workbook. One that a cell is held against, or
+ * that a function takes a text for, only lacks its quotes. Excel would give #NAME? for any.
+ */
+function withQuotes({ read }: Desk, formula: string): string {
+  if (/\b(?:LET|LAMBDA)\s*\(/i.test(formula)) return formula;
+  const { info, blocks, grids } = read;
+  const known = new Set(
+    [
+      ...['true', 'false'],
+      ...(info.names ?? []).map(({ name }) => name.replace(/^.*!/, '')),
+      ...info.sheets.flatMap(({ tables }) => tables.map(({ name }) => name)),
+    ].map((name) => name.toLowerCase()),
+  );
+  const words = new RegExp(
+    `${CLOSED}|#[A-Z\\d/]+[!?]?|\\$?[A-Z]{1,3}(?:\\$?\\d+|:\\$?[A-Z]{1,3})(?![\\p{L}\\p{N}_.(])|([\\p{L}_][\\p{L}\\p{N}_.]*(?: +[\\p{L}\\p{N}_.]+)*)`,
+    'giu',
+  );
+  return formula.replace(words, (all, word: string | undefined, at: number) => {
+    const [before, after] = [formula.slice(0, at), formula.slice(at + all.length)];
+    if (!word || /[\p{L}\p{N}_.!$]$/u.test(before) || /^(?:\s*\(|[![:])/.test(after)) return all;
+    if (known.has(word.toLowerCase()) || [...grids.values()].some((grid) => grid.uses(word)))
+      return all;
+    const ends = /^\s*(?:[,)]|$)/.test(after);
+    // Not for the sign that the formula begins with.
+    if (ends && /[^\s=<>(,;]\s*(?:=|<>)\s*$/.test(before)) return `"${word}"`;
+    const column = [...blocks.values()]
+      .flat()
+      .flatMap((block) =>
+        block.columns.flatMap(({ name }) =>
+          name && isSameLabel(name, word) ? [{ name: name.trim(), block }] : [],
+        ),
+      )[0];
+    if (column)
+      return refuse(
+        `${word} is no name here. The column “${column.name}” of ${addressOf(column.block.area)} is ${sheetPrefix(column.block.area.sheet)}${column.name}, and "${word}" would be a text`,
+      );
+    const own = argumentAt(formula, at, at + all.length);
+    if (own && takesText(own.name, own.at)) return `"${word}"`;
+    return refuse(`${word} is no function, column or name here. A text goes in quotes: "${word}"`);
+  });
 }
 
 /** A name in brackets, with that of its table or without: Sales[Revenue], 'By month'[@Amount]. */
@@ -154,15 +278,33 @@ function withOthers(
     },
   );
 }
+/** The table that names in the formula of a cell are about: one it is beside, or the largest. */
+export function tableNear(desk: Desk, formula: string, place: Area): BlockInfo | undefined {
+  const names = [...formula.matchAll(NAMED)].flatMap(([, before, , , name]) =>
+    name && !before && !name.startsWith('#') ? [name] : [],
+  );
+  const has = (block: BlockInfo) => names.every((name) => columnNamed(block, name) !== undefined);
+  const beside = (desk.read.blocks.get(place.sheet) ?? []).filter(
+    ({ area }) => place.top >= area.top && place.top <= area.bottom,
+  );
+  return beside.find(has) ?? beside[0] ?? mainOf(desk, place.sheet);
+}
+/**
+ * The names of columns that are left in the formula of a cell. Alone in SUM and the like they mean
+ * all of it, wherever the cell is, and otherwise the cell in its row.
+ */
+function withNear(desk: Desk, formula: string, place: Area): string {
+  const near = tableNear(desk, formula, place);
+  // In a native table Excel knows them itself.
+  if (!near || (near.table && contains(near.area, place))) return formula;
+  const inRow = place.top >= near.body.top && place.top <= near.body.bottom;
+  return withCells(formula, near, place.top, { onlyWhole: !inRow, ofOthers: true });
+}
 const TOTAL = /^(?:(?:grand|sub)\s*)?totals?$|^(?:合计|总计|小计|总和|总额)$/i;
 /** Refuses names in brackets that are nowhere: Excel would take none of them. */
 function checkNames(desk: Desk, formula: string, place: Area) {
   if (/\[\s*#|\[\[/.test(formula)) return;
-  const near =
-    desk.read.blocks
-      .get(place.sheet)
-      ?.find(({ area }) => place.top >= area.top && place.top <= area.bottom) ??
-    mainOf(desk, place.sheet);
+  const near = tableNear(desk, formula, place);
   for (const [text, before, , , name] of formula.matchAll(NAMED)) {
     if (!name) continue;
     if (before) {
@@ -180,10 +322,12 @@ function checkNames(desk: Desk, formula: string, place: Area) {
       refuse(
         `${text} is no column. The totals are in row ${near.total}: write ${cell}${own ? ` for the one of ${own.name}` : ''}`,
       );
-    }
+    } else if (columnNamed(near, name) === undefined) noColumn(desk, near, name);
     // In a native table [@Amount] is a cell of its row.
-    else if (!near.table || !contains(near.area, place) || !columnNamed(near, name))
-      noColumn(desk, near, name);
+    else if (!near.table || !contains(near.area, place))
+      refuse(
+        `${text} is the cell of a row, and ${addressOf(place, false)} is beside none of ${addressOf(near.area)}. Alone in SUM, COUNTIFS or the like it is the whole column. For one cell give its address`,
+      );
   }
 }
 /** A formula with the cells for the names of columns, of the table it is about and of others. */
@@ -204,7 +348,13 @@ export function withCells(
   formula: string,
   { columns, body }: Pick<BlockInfo, 'body'> & { columns: Pick<Column, 'name' | 'column'>[] },
   row: number,
-  { fixed = false } = {},
+  {
+    fixed = false,
+    /** Only for what stands for a whole column: it is in no row of the table. */
+    onlyWhole = false,
+    /** Sales[Revenue] is another table's, and stays. */
+    ofOthers = false,
+  } = {},
 ): string {
   const names = columns
     .filter(({ name }) => name)
@@ -222,17 +372,21 @@ export function withCells(
       return /^\$?[A-Z]{1,3}\$?\d+$/i.test(plain)
         ? plain.toUpperCase().replace(/^(?!\$)/, fixed ? '$' : '')
         : undefined;
-    return isColumn(text, from, to)
-      ? `$${letter}$${body.top}:$${letter}$${body.bottom}`
-      : `${fixed ? '$' : ''}${letter}${row}`;
+    if (isColumn(text, from, to)) return `$${letter}$${body.top}:$${letter}$${body.bottom}`;
+    return onlyWhole ? undefined : `${fixed ? '$' : ''}${letter}${row}`;
   };
   const bracketed = formula.replace(
-    /(?:[\p{L}_][\p{L}\p{N}_.]*)?\[(@?)\[?([^[\]]+)\]?\]/gu,
-    (all, sign: string, name: string, from: number) =>
+    /"[^"]*"|('(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)?\[(@?)\[?([^[\]]+)\]?\]/gu,
+    (all, before: string | undefined, sign: string, name: string | undefined, from: number) => {
+      // “[h]:mm” is the format of a time.
+      if (!name || (before && ofOthers)) return all;
       // With the sign it is always the cell of the row.
-      (sign || name.startsWith('@')
-        ? cellOf(name.replace(/^@/, ''), 0, 0, '')
-        : cellOf(name, from, from + all.length, formula)) ?? all,
+      return (
+        (sign || name.startsWith('@')
+          ? cellOf(name.replace(/^@/, ''), 0, 0, '')
+          : cellOf(name, from, from + all.length, formula)) ?? all
+      );
+    },
   );
   // Without brackets only what can’t be a number or a cell.
   const bare = names.filter(({ name }) => /\p{L}/u.test(name) && !parseArea(name, ''));
@@ -286,7 +440,9 @@ export function rowFormula(desk: Desk, given: string, block: BlockInfo, place: A
  */
 export function formulaFor(desk: Desk, given: string, place: Area, ofRule = false): string {
   const { read } = desk;
-  const text = withOthers(desk, given, undefined, ofRule);
+  const named = withOthers(desk, given, undefined, ofRule);
+  const celled = ofRule ? named : withNear(desk, named, place);
+  const text = withQuotes(desk, withDates(desk, celled, place));
   let formula: string;
   try {
     formula = parseFormula(text);
