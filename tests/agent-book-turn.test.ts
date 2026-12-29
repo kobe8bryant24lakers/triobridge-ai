@@ -244,6 +244,25 @@ describe('changes to the workbook', () => {
     expect(shown(book, 'E1:E4')).toEqual([['Per visit'], [4], [''], [5]]);
     expect(book.info().sheets[0].charts).toHaveLength(1);
     expect(state.issues).toEqual([]);
+    // Another way to do it is no part of the first one.
+    const other = await run('Leave out what sells little', [
+      {
+        say: 'Done.',
+        changes: [
+          { op: 'insert', rows: '3:3', values: [['Mitte', 1200, 900, 300]] },
+          { op: 'format', range: 'Shops!B2:B4', bold: true },
+          { op: 'set', range: 'Nowhere!A1', value: 1 },
+        ],
+      },
+      {
+        say: 'West is gone.',
+        changes: [
+          { op: 'delete', table: 'Shops', where: { column: 'Revenue', below: 600 } },
+          { op: 'sort', table: 'Shops', by: [{ column: 'Revenue' }] },
+        ],
+      },
+    ]);
+    expect(shown(other.book, 'A2:A5')).toEqual([['Nord'], ['Mitte'], [null], [null]]);
   });
 
   it('go back once when a formula gives nothing in any row', async () => {
@@ -550,6 +569,10 @@ describe('changes that wait for a click in Auto-edit, too', () => {
     expect(await phase('整理这张表', twice, empty)).toBe('done');
     expect(await phase('Clean up and remove the notes', notes, twice, empty)).toBe('done');
     expect(await phase('去掉备注这一列', notes)).toBe('done');
+    // To turn down colors, charts or formulas means no rows.
+    expect(await phase('不要条件格式，按门店排序', notes)).toBe('waiting gone');
+    expect(await phase('Remove the colors and sort it by shop', notes)).toBe('waiting gone');
+    expect(await phase('Remove the colors and the notes', notes)).toBe('done');
     // Rows that come twice may be meant so.
     expect(await phase('Sort it by shop', twice)).toBe('waiting gone');
   });
@@ -649,6 +672,40 @@ describe('a conversation', () => {
     ]);
     expect(third.state.say).toBe('Only Mitte and West now.');
     expect(third.turn.canUndo).toBe(true);
+  });
+
+  it('takes back what a question turns down, and answers it', async () => {
+    const book = bookWith(shops());
+    const colored = { op: 'highlight', range: 'Shops!B2:B4', when: '< 600', color: '#C00000' };
+    const marked = await run('Color what is low', [{ say: 'Red now.', changes: [colored] }], {
+      book,
+    });
+    expect(stateOf(book)[0].rules).toHaveLength(1);
+    const words = 'No colors, I just want to know which shop sells least';
+    const { state, said } = await run(
+      words,
+      [
+        { say: 'I take the colors back.', changes: [{ op: 'undo' }] },
+        { say: 'West, with 500 (Shops!B4).', changes: [] },
+      ],
+      { book, before: [marked.turn] },
+    );
+    expect(said(0)).toContain('leave changes empty but for {"op":"undo"}');
+    expect(said(1)).toContain('STILL TO DO\nthe question');
+    expect(stateOf(book)[0].rules).toEqual([]);
+    expect(state).toMatchObject({ phase: 'done', say: 'West, with 500 (Shops!B4).' });
+    // Nothing else is done for a question without a click.
+    const gone = { op: 'delete', table: 'Shops', where: { column: 'Revenue', above: 600 } };
+    const kept = await run(
+      words,
+      [
+        { say: 'Only West is left.', changes: [gone] },
+        { say: 'Only West is left.', changes: [gone] },
+      ],
+      { book, before: [marked.turn] },
+    );
+    expect(kept.state).toMatchObject({ phase: 'waiting', asks: { kind: 'question' } });
+    expect(shown(book, 'A2:A4')).toEqual([['Mitte'], ['Nord'], ['West']]);
   });
 
   it('says how much there was to do when it ends early', async () => {

@@ -37,7 +37,7 @@ import { lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
 import { changeText } from './wording';
-import { bookMessages } from './prompt';
+import { bookMessages, type Question } from './prompt';
 import { completeSheets, readBook, selectedAreas, type BookRead } from './read';
 import { brokenCells, drift, idleFormulas, tellBroken, type Broken } from './review';
 
@@ -193,6 +193,11 @@ function completed(next: unknown[], before?: Attempt): unknown[] {
     ...problems.flatMap(({ about = [] }) => about),
     ...resolved.beyond.map(({ op }) => op),
   ]);
+  const nameOf = (operation: unknown) => fieldsOf(operation).op;
+  const names = [...wrong].map((op) => nameOf(operations[op]));
+  // More than was wrong, and nothing of its kind: that is another way to do it all.
+  if (wrong.size && next.length > wrong.size && !next.some((one) => names.includes(nameOf(one))))
+    return next;
   const again = new Set(next.map(targetOf));
   const kept = resolved.changes
     .map(({ op }) => op)
@@ -208,6 +213,12 @@ const GONE =
 /** The same said only of what is there twice, or of nothing: repeated and empty rows, spaces. */
 const OF_CLUTTER =
   /(?:删除?掉?|去掉?|去除|清除|移除|剔除|不要|\b(?:remove|delete|drop|get rid of|take out|strip|cut)\b)(?:\s|所有的?|全部的?|多余的?|the|all|any|and|extra|stray)*(?:重复|空行|空白|空格|空列|duplicat|repeated|double|empty|blank|(?:white)?spaces?\b)[^，。,.;；]*/gi;
+/** The same said of looks, pictures and formulas: no row has to go for that. */
+const OF_LOOKS =
+  /(?:不要|不需要|不用|别用|去掉|去除|删除?掉?|移除|取消|清除|\b(?:remove|delete|drop|without|no|get rid of|take (?:out|away|off)|clear|don['’]t (?:want|need|use))\b)(?:\s|那个|这个|这些|所有的?|全部的?|任何|\b(?:the|all|any|those|these|that|this|an?)\b)*(?:条件格式|格式|颜色|底色|背景色?|高亮|图表?|[柱条线饼环形]+图|公式|函数|边框|加粗|粗体|小数|千分位|货币符号|百分号|筛选|冻结|(?:conditional )?format\w*|colou?rs?|colou?ring|highlight\w*|shading|fills?|charts?|graphs?|formulas?|borders?|bold|decimals?|filters?)[^，。,.;；]*?(?=[，。,.;；]|和|并|\band\b|$)/gi;
+/** “No colors, …”, “不要条件格式，……”: what was changed last isn’t wanted. */
+const TURNS_DOWN =
+  /(?:^|[，。,；;！!.])\s*(?:请|我)?\s*(?:不要|不用|不需要|不想要|别|去掉|取消|不是[要让]|没[让要叫])|(?:^|[,.;!])\s*(?:please\s+)?(?:no\b|not (?:that|this|like|an?|the)\b|undo|remove|(?:i\s+)?(?:do|did)(?:n['’]?t| not) (?:want|need|ask|mean))/i;
 /** Words that mean rows that come twice, and rows with nothing in them. */
 const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
 const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
@@ -444,8 +455,10 @@ export class BookTurn {
   private async goOn(signal: AbortSignal): Promise<void> {
     const { words } = this.options;
     const question = asksOfBook(words);
+    // “No colors, I just want to know which one”: what was made goes, and the question stays.
+    const turnsDown = question && TURNS_DOWN.test(words) && this.takeable.length > 0;
     while (this.asked < MOST_ROUNDS) {
-      const answer = await this.ask(signal, question);
+      const answer = await this.ask(signal, { question, turnsDown });
       const given = operationsOf(answer);
       // What was carried out isn't done once more when a model gives its whole answer again.
       let operations = given.filter((one) => !this.carried.has(JSON.stringify(one)));
@@ -479,7 +492,9 @@ export class BookTurn {
           resolved = { ...resolved, changes: [back], refused: [], beyond: [] };
           answer.more ??= 'the rest of the request';
         }
+        if (turnsDown) answer.more ??= 'the question';
       }
+      const answers = question && !(back && turnsDown);
       if (this.repairing) {
         // Only what is seen to be wrong counts, and a look at the result follows anyway.
         Object.assign(resolved, { refused: [], beyond: [] });
@@ -487,13 +502,13 @@ export class BookTurn {
       }
       const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
       const announces = WILL.test(answer.say) || DONE.test(answer.say);
-      if (question && operations.length && announces && this.firstTime('question')) {
+      if (answers && operations.length && announces && this.firstTime('question')) {
         const text =
           'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
         this.sendBack(answer, [{ why: 'question', text }]);
         continue;
       }
-      if (question) {
+      if (answers) {
         // It is answered at once. What the model would change waits for a click.
         let take = { answer, operations, resolved, problems, unknown: this.unfounded(answer.say) };
         if (take.unknown.length && this.firstTime('unknown')) {
@@ -599,14 +614,17 @@ export class BookTurn {
     return this.askedAbout.add(about).size > size;
   }
 
-  private async ask(signal: AbortSignal, question: boolean): Promise<GivenAnswer> {
+  private async ask(
+    signal: AbortSignal,
+    about: Pick<Question, 'question' | 'turnsDown'>,
+  ): Promise<GivenAnswer> {
     const { words, context, automatic, turns, request } = this.options;
     for (let misses = 0; ; misses++) {
       check(signal);
       this.set({ phase: 'thinking', progress: undefined });
       this.asked++;
       const messages = bookMessages({
-        ...{ words, context, automatic, turns, question },
+        ...{ words, context, automatic, turns, ...about },
         only: this.only,
         read: this.read!,
         can: this.abilities,
@@ -907,12 +925,33 @@ export class BookTurn {
   private unasked(changes: BookChange[]): BookChange[] {
     const { meant } = this;
     // “Clean up” and “remove duplicates” mean no column that has something in it.
-    if (GONE.test(meant.replace(OF_CLUTTER, ' '))) return [];
-    const mayTidy = [TIDY, REPEATED, EMPTY, GONE].some((words) => words.test(meant));
+    const said = meant.replace(OF_CLUTTER, ' ');
+    if (GONE.test(said.replace(OF_LOOKS, ' '))) return [];
+    const mayTidy = [TIDY, REPEATED, EMPTY, GONE].some((words) =>
+      words.test(meant.replace(OF_LOOKS, ' ')),
+    );
     return changes.filter((one) => {
+      if (GONE.test(said) && (one.kind === 'unchart' || this.isNamed(one))) return false;
       if (one.kind === 'delete') return !mayTidy || !this.isClutter(one);
       return one.kind === 'drop' || one.kind === 'unchart';
     });
+  }
+  /** Whether the request names the columns or the sheet that a change deletes. */
+  private isNamed(one: BookChange): boolean {
+    const words = this.meant.toLowerCase();
+    const names =
+      one.kind === 'drop'
+        ? [one.name]
+        : one.kind === 'delete' && one.what === 'columns'
+          ? (this.read!.blocks.get(one.sheet) ?? []).flatMap(({ columns }) =>
+              columns
+                .filter(({ column }) =>
+                  one.areas.some(({ left, right }) => column >= left && column <= right),
+                )
+                .map(({ name }) => name),
+            )
+          : [];
+    return names.length > 0 && names.every((name) => name && words.includes(name.toLowerCase()));
   }
   /** Whether nothing is lost with some rows or columns: they are empty, or come twice. */
   private isClutter({ what, sheet, areas }: Extract<BookChange, { kind: 'delete' }>): boolean {

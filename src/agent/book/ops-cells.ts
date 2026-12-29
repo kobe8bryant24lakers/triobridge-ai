@@ -41,6 +41,7 @@ import {
 } from './changes';
 import { around, formulaFor, formulaIn, rowFormula, withCells } from './formula';
 import { sheetNamed } from './read';
+import { figureIn, isSingle, RATE } from './totals';
 
 /** As many cells as one change may write. */
 const MOST_WRITTEN = 100_000;
@@ -335,27 +336,36 @@ function totalFor(
   block: BlockInfo,
   total: number,
   column: number,
-  formula: string | undefined,
-  code: string,
+  { name, formula, code }: { name: string; formula?: string; code: string },
 ): { entry: Entry; ofOthers?: boolean } {
   // Texts have no sum.
   if (formula && TEXTS.test(formula.replace(/"[^"]*"/g, ''))) return { entry: null };
   const { body, columns, area } = block;
-  const sums = columns.filter((one) => FIGURE.test(grid.formula(total, one.column) ?? ''));
-  if (!sums.length) return { entry: null };
   const own = formula && shifted(formula, total - body.top, 0);
   const needs = own
     ? referencesIn(own, area.sheet).filter((one) => one.sheet === area.sheet && one.top === total)
     : [];
-  const isSum = (one: Area) => sums.some((sum) => sum.column === one.left);
-  // A share of the totals, where each cell it needs is one.
-  if (/%/.test(code))
-    return { entry: own && needs.length && needs.every(isSum) ? own : null, ofOthers: true };
-  // Prices don’t add up, and neither does what is made of them alone.
-  if (formula && !needs.some(isSum)) return { entry: null };
-  const [near] = sums.slice(-1);
+  // It has the figure that those it is made of have.
+  const figures = columns.filter(
+    (one) =>
+      FIGURE.test(grid.formula(total, one.column) ?? '') &&
+      (!formula || needs.some(({ left }) => left === one.column)),
+  );
+  if (!figures.length) return { entry: null };
+  const sums = figures.filter((one) => figureIn(grid.formula(total, one.column)) === 'sum');
+  const [near] = (sums.length ? sums : figures).slice(-1);
   const like = grid.formula(total, near.column)!;
-  return { entry: shifted(like, 0, column - near.column) };
+  const entry = shifted(like, 0, column - near.column);
+  // There is an average and a largest one of any.
+  const kind = figureIn(like);
+  if (kind && kind !== 'sum') return { entry };
+  // A share or an average is worked out from the totals, where each cell it needs is one.
+  const isShare = /%/.test(code);
+  const isSum = ({ left }: Area) => (kind ? sums : figures).some((one) => one.column === left);
+  if (own && (isShare || RATE.test(own)) && needs.every(isSum))
+    return { entry: own, ofOthers: true };
+  // Prices don’t add up.
+  return { entry: isShare || isSingle(name) ? null : entry };
 }
 
 export function column(desk: Desk, op: Fields): Made {
@@ -437,7 +447,7 @@ export function column(desk: Desk, op: Fields): Made {
     const row = top + i;
     if (row === header) return kept(name);
     if (row > body.bottom && !text) {
-      const { entry, ofOthers } = totalFor(grid, block, row, at, written, code);
+      const { entry, ofOthers } = totalFor(grid, block, row, at, { name, formula: written, code });
       return ofOthers && typeof entry === 'string' ? adjusted(entry, sheet, ...moving) : entry;
     }
     return row >= body.top && row <= body.bottom ? below[row - body.top] : null;

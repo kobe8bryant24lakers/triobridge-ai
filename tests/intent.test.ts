@@ -275,6 +275,10 @@ describe('asksOnly', () => {
     ['总结第 2 到 5 页，加一页放在最后', false],
     ['Review slide 3 and fix the typos', false],
     ['Summarize this deck on one slide', false],
+    // To want to know something is to ask it.
+    ['我想知道哪几页讲的是同一件事', true],
+    ['I just want to know which slide has the costs', true],
+    ['I want to know which slides are too full, and fix them', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
 });
 
@@ -298,6 +302,13 @@ describe('asksOfBook', () => {
     ['按部门汇总', false],
     ['Calculate the margin for each row', false],
     ['加一列毛利率', false],
+    ['不要条件格式，我只想看哪个月亏了', true],
+    ['我想看每个部门花了多少', true],
+    ['No colors, I just want to see which month lost money', true],
+    ['我想看每个部门花了多少，放到新工作表', false],
+    ['I want to see how much each region sold in a chart', false],
+    ['I want to see which orders are late, highlight them', false],
+    ['我想看哪些订单还没付款，标成红色', false],
   ])('%s → %s', (text, expected) => expect(asksOfBook(text)).toBe(expected));
 });
 

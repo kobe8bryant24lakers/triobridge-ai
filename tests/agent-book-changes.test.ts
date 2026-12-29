@@ -432,6 +432,40 @@ describe('what a model writes loosely', () => {
     expect(book.info().sheets[0].tables).toEqual([{ name: 'Orders', range: 'A1:F4' }]);
   });
 
+  it('is rows whose place or values stand under another name', async () => {
+    const list = (): SheetsGiven => ({
+      List: [
+        ['Item', 'Units'],
+        ['Beans', 1],
+        ['Cups', 2],
+      ],
+    });
+    const after = async (...operations: object[]) => {
+      const book = bookWith(list());
+      await change(book, operations);
+      return shown(book, 'A2:A5').flat();
+    };
+    const values = [['Tea', 3]];
+    expect(await after({ op: 'insert', range: 'List!3:3', values })).toEqual([
+      ...['Beans', 'Tea', 'Cups', null],
+    ]);
+    expect(await after({ op: 'insert', row: 2, values })).toEqual(['Tea', 'Beans', 'Cups', null]);
+    expect(await after({ op: 'insert', table: 'List', rows: values, before: 3 })).toEqual([
+      ...['Beans', 'Tea', 'Cups', null],
+    ]);
+    expect(await after({ op: 'insert', table: 'List', rows: values, after: 3 })).toEqual([
+      ...['Beans', 'Cups', 'Tea', null],
+    ]);
+    // Without a place they go to the end.
+    const [tea] = [{ Item: 'Tea', Units: 3 }];
+    expect(await after({ op: 'insert', table: 'List', rows: [tea] })).toEqual([
+      ...['Beans', 'Cups', 'Tea', null],
+    ]);
+    const book = bookWith(list());
+    await change(book, [{ op: 'insert', range: 'B:B' }]);
+    expect(shown(book, 'A1:C1')).toEqual([['Item', null, 'Units']]);
+  });
+
   it('is a row put in before the total, which goes with the table', async () => {
     const budget = (): SheetsGiven => ({
       Budget: [
@@ -823,6 +857,45 @@ describe('totals', () => {
       { op: 'total', show: ['sum Units', 'average Units'] },
     ]);
     expect(refused[0]).toContain('one total row');
+  });
+
+  it('of a new column are worked out like its rows where it divides, and are none for prices', async () => {
+    const book = bookWith(orders());
+    await change(book, [{ op: 'total', table: 'Orders' }]);
+    await change(book, [
+      { op: 'column', name: 'Average', formula: '=[Revenue]/[Units]', format: 'currency' },
+      { op: 'column', name: 'Per person', formula: '=[Revenue]/[Price]' },
+      { op: 'column', name: 'Net', formula: '=[Revenue]/1.19', format: 'currency' },
+      { op: 'column', name: 'Unit cost', values: [3, 3, 2.5] },
+      { op: 'column', name: 'Bonus', values: [1, 2, 3] },
+    ]);
+    expect(written(book, 'I5:M5')).toEqual([
+      // What isn’t summed itself gives no average, and a part of an amount is one.
+      ['=E5/C5', null, '=SUM(K2:K4)', null, '=SUM(M2:M4)'],
+    ]);
+    expect(shown(book, 'I5')[0][0]).toBeCloseTo(100 / 23);
+    // Beside a sum and an average it has the figure of the column it is made of.
+    const mixed = bookWith(
+      orders([['Total', null, '=SUM(C2:C4)', '=AVERAGE(D2:D4)', '=SUM(E2:E4)']]),
+    );
+    await change(mixed, [
+      { op: 'column', name: 'With tax', formula: '=[Price]*1.19' },
+      { op: 'column', name: 'Again', formula: '=[Units]*[Price]' },
+      { op: 'column', name: 'Ratio', formula: '=[Revenue]/[Price]' },
+    ]);
+    expect(written(mixed, 'I5:K5')).toEqual([['=AVERAGE(I2:I4)', '=SUM(J2:J4)', '=SUM(K2:K4)']]);
+    // The largest and the average can be told of any figures.
+    const most = bookWith(orders());
+    await change(most, [{ op: 'total', show: ['sum Revenue', 'max Revenue', 'average Revenue'] }]);
+    await change(most, [
+      { op: 'column', name: 'Share', formula: '=[Cost]/[Revenue]', format: 'percent' },
+      { op: 'column', name: 'Unit price', formula: '=[Revenue]/[Units]' },
+    ]);
+    expect(written(most, 'I5:J7')).toEqual([
+      [null, null],
+      ['=MAX(I2:I4)', '=MAX(J2:J4)'],
+      ['=AVERAGE(I2:I4)', '=AVERAGE(J2:J4)'],
+    ]);
   });
 
   it('take in a column that is new, and go on when rows are added', async () => {

@@ -100,6 +100,8 @@ export interface Question {
   only?: Area[];
   /** The request asks something, and nothing to be done. */
   question?: boolean;
+  /** It may also turn down what the last request changed. */
+  turnsDown?: boolean;
 }
 
 /** What is selected, in words. */
@@ -134,7 +136,7 @@ export function bookMessages(question: Question): ChatMessage[] {
   const named = cellsNamed(words, seen);
   const last = turns[turns.length - 1]?.places ?? [];
   const hint = question.question
-    ? '\n(This is a question. Answer it in say, and leave changes empty. What is wrong with the data doesn’t have to be put right first.)'
+    ? `\n(This is a question. Answer it in say, and leave changes empty${question.turnsDown ? ' but for {"op":"undo"}, where they don’t want what was changed last' : ''}. What is wrong with the data doesn’t have to be put right first.)`
     : '';
   const listing = only
     ? only.map((area) => rangeListing(seen, area)).join('\n\n')

@@ -338,11 +338,28 @@ interface Asked {
   i: number;
   rank: number;
 }
-/** An operation under the name that it has here: a table with rows of its own is a new sheet. */
-const plainly = (op: Fields): Fields =>
-  op.op === 'table' && (op.rows !== undefined || op.headers !== undefined)
-    ? { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet }
-    : op;
+/** Rows such as Sales!3:5, or columns such as C:C. */
+const ROWS = /^(?:.*!)?\$?\d+:\$?\d+$/;
+const COLUMNS = /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i;
+/**
+ * An operation under the names that it has here: a table with rows of its own is a new sheet, and
+ * rows to be put in have their place and their values.
+ */
+function plainly(op: Fields): Fields {
+  if (op.op === 'table' && (op.rows !== undefined || op.headers !== undefined))
+    return { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet };
+  if (op.op !== 'insert' || op.columns !== undefined) return op;
+  const { rows, range, row, before, after, at = before ?? row, ...rest } = op;
+  const isValues = [rows].flat().some((one) => typeof one === 'object' && one !== null);
+  if (rows !== undefined && !isValues) return op;
+  const values = isValues ? rows : op.values;
+  const text = String(range ?? '');
+  const next = Number(after) + 1;
+  const place = Number(at) ? at : next ? next : ROWS.test(text) ? text : undefined;
+  if (place !== undefined) return { ...rest, op: 'insert', rows: place, values };
+  if (COLUMNS.test(text)) return { ...rest, columns: text };
+  return isValues ? { ...rest, op: 'append', table: op.table ?? range, rows: values } : op;
+}
 /** The operations in the order they are made. */
 function arranged(given: unknown[], { info }: BookRead): Asked[] {
   const asked = given.flatMap((one, i): Asked[] => {
