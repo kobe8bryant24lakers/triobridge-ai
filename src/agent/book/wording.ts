@@ -1,6 +1,13 @@
 import { duration, t } from '../../i18n';
 import { shownAs } from '../../workbook/numbers';
-import { addressOf, columnName, columnsOf, rowsOf, type Area } from '../../workbook/refs';
+import {
+  addressOf,
+  columnName,
+  columnsOf,
+  isColumns,
+  rowsOf,
+  type Area,
+} from '../../workbook/refs';
 import type { ChartType, Look, Rule } from '../../workbook/types';
 import type { BookChange } from './changes';
 import type { Preview } from './preview';
@@ -179,7 +186,7 @@ export function changeText(change: BookChange): string {
     }
     case 'insert': {
       const { area } = change;
-      const columns = area.top === 1 && area.left > 1;
+      const columns = isColumns(area);
       const n = columns ? columnsOf(area) : rowsOf(area);
       return `${at}${colon()}${columns ? t(`插入 ${n} 列`, `${some(n, 'column')} inserted`) : t(`插入 ${n} 行`, `${some(n, 'row')} inserted`)}`;
     }
@@ -296,6 +303,7 @@ export function reason(why: Why, some: string[] = []): string {
     question: t('没有回答问题', 'it didn’t answer the question'),
     needless: t('没有需要改的地方', 'there is nothing to change'),
     chart: t('缺少图表', 'the chart is missing'),
+    column: t('要的是一列，不是一行', 'a column was asked for, not a row'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

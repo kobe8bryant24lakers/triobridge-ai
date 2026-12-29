@@ -516,6 +516,32 @@ describe('changes to the workbook', () => {
     }
   });
 
+  it('are complete: a column that was asked for is no row', async () => {
+    const numbers = { op: 'column', name: 'No.', at: 'start', formula: '=ROW()-1' };
+    const { state, said, book } = await run('Add a column with numbers at the front', [
+      { say: 'Numbered.', changes: [{ op: 'insert', rows: '1:1', values: [['No.']] }] },
+      { say: 'Numbered.', changes: [numbers] },
+    ]);
+    expect(said(1)).toContain('a new column, and no operation makes one');
+    expect(said(1)).toContain('"before":"Shop"');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['column'] }, {}, {}]);
+    expect(shown(book, 'A1:B2')).toEqual([
+      ['No.', 'Shop'],
+      [1, 'Mitte'],
+    ]);
+    // A row is one where a row is asked for, and cells beside a table are a column as well.
+    for (const [words, change] of [
+      ['Put a row for the title above the first column', { op: 'insert', rows: '1:1' }],
+      ['加一列备注', { op: 'set', range: 'E1:E4', values: [['备注'], [null], [null], [null]] }],
+    ] as [string, object][]) {
+      const { asked } = await run(words, [
+        { say: 'Done.', changes: [change] },
+        { say: '', changes: [] },
+      ]);
+      expect(asked).toHaveLength(1);
+    }
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },

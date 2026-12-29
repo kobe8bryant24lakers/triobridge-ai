@@ -116,6 +116,8 @@ export const cellAt = (sheet: string, row: number, column: number): Area => ({
 export const rowsOf = ({ top, bottom }: Area) => bottom - top + 1;
 export const columnsOf = ({ left, right }: Area) => right - left + 1;
 export const sizeOf = (area: Area) => rowsOf(area) * columnsOf(area);
+/** Whether an area is of whole columns, not of rows. */
+export const isColumns = ({ top, bottom }: Area) => top === 1 && bottom >= MOST_ROWS;
 
 /** A piece of a formula: a reference to cells, or anything between two of them. */
 interface Piece {

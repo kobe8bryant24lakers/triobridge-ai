@@ -1,5 +1,6 @@
 import type { BlockInfo } from '../../workbook/profile';
-import { columnNamed } from '../../workbook/query';
+import { isoOf } from '../../workbook/numbers';
+import { columnNamed, plainWhere } from '../../workbook/query';
 import {
   addressOf,
   areaNow,
@@ -179,6 +180,23 @@ export const needless = (why: string): never => {
 };
 export class Refusal extends Error {
   needless = false;
+}
+
+/** Why nothing is done with rows that meet a condition: there are none, and this is what there is. */
+export function noneLike(block: BlockInfo, where: unknown): never {
+  const about = new Set(plainWhere(where).map(({ column }) => columnNamed(block, column)));
+  const there = block.columns.flatMap(({ column, name, kind, min, max, values, distinct }) => {
+    if (!about.has(column)) return [];
+    if (min !== undefined && max !== undefined) {
+      const [from, to] = kind === 'date' ? [min, max].map(isoOf) : [min, max];
+      return [`${name} goes from ${from} to ${to}`];
+    }
+    const some = values.slice(0, 6).map(([one]) => String(one));
+    return some.length ? [`${name} is ${some.join(', ')}${distinct > 6 ? ' and others' : ''}`] : [];
+  });
+  return refuse(
+    `no row of ${addressOf(block.area)} is like that${there.length ? `: ${there.join('; ')}` : ''}. Say so, and leave changes empty`,
+  );
 }
 
 const OF_TABLE = /^([\p{L}_][\p{L}\p{N}_.]*)(?:\[\[?([^\]]+)\]?\])?$/u;

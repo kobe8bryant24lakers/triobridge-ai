@@ -462,8 +462,11 @@ describe('what a model writes loosely', () => {
       ...['Beans', 'Cups', 'Tea', null],
     ]);
     const book = bookWith(list());
-    await change(book, [{ op: 'insert', range: 'B:B' }]);
-    expect(shown(book, 'A1:C1')).toEqual([['Item', null, 'Units']]);
+    const { changes } = await change(book, [{ op: 'insert', range: 'A:A' }]);
+    expect(shown(book, 'A1:C1')).toEqual([[null, 'Item', 'Units']]);
+    setUiLanguage('en');
+    expect(changeText(changes[0])).toContain('1 column inserted');
+    setUiLanguage('zh-CN');
   });
 
   it('is a row put in before the total, which goes with the table', async () => {
@@ -1033,6 +1036,9 @@ describe('contents', () => {
     expect(shown(book, 'More!A1')).toEqual([['An New one']]);
     expect(await only(sales(), { op: 'compute', range: 'D2:D4', times: 2 })).toContain('formulas');
     expect(await only(sales(), { op: 'replace', find: 'West', with: 'x' })).toContain('isn’t in');
+    expect(
+      await only(sales(), { op: 'replace', range: 'A2:A4', find: 'th', with: 'x', whole: true }),
+    ).toContain('no cell has only “th” in it, but 2 have it in their text, such as A2 “North”');
   });
 });
 
@@ -1075,7 +1081,9 @@ describe('looks', () => {
       { is: 'between', from: 46023, to: 46053 },
     ]);
     expect(await rules('= Paid')).toEqual([{ is: 'equal', value: 'Paid' }]);
-    // The name of a column is nothing to choose.
+    // The name of a column stands for its cells, and is nothing to choose itself.
+    const named = await asked(book, [{ op: 'options', range: 'A1', list: ['x'] }]);
+    expect(named.changes).toMatchObject([{ area: { top: 2, bottom: 4, left: 1, right: 1 } }]);
     const below = await asked(book, [{ op: 'options', range: 'A:A', list: ['x'] }]);
     expect(below.changes).toMatchObject([{ kind: 'options', area: { top: 2, left: 1, right: 1 } }]);
     expect(book.sheets[0].frozen).toEqual({ rows: 1, columns: 0 });
@@ -1597,6 +1605,21 @@ describe('what is there already', () => {
         { column: 2, meets: ['>100'] },
       ],
     });
+    // None that is like it is worth knowing, and no reason to hide them all.
+    const none = async (where: object) =>
+      (await asked(book, [{ op: 'view', sheet: 'Orders', where }])).refused[0];
+    expect(await none({ column: 'Amount', above: 5000 })).toBe(
+      '1. view: no row of Orders!A1:C4 is like that: Amount goes from 80 to 1200. Say so, and leave changes empty',
+    );
+    expect(await none({ column: 'State', is: 'Late' })).toContain('State is Paid, ');
+    expect(await none({ column: 'Date', from: '2027-01-01' })).toContain(
+      'Date goes from 2026-01-08 to 2026-03-19',
+    );
+    // What is on is on.
+    await change(book, [{ op: 'view', freeze: true }]);
+    const again = await asked(book, [{ op: 'view', sheet: 'Orders', freeze: true }]);
+    expect(again).toMatchObject({ changes: [], refused: [] });
+    expect(again.needless[0]).toContain('“Orders” is frozen like that already');
     // Rows that a filter hides aren't sorted by Excel, so nothing is until it is off.
     const { refused } = await asked(book, [{ op: 'sort', by: 'Amount' }]);
     expect(refused[0]).toContain('Take it off first');

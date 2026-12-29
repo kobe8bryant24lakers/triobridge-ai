@@ -40,6 +40,7 @@ import {
   blockIn,
   fieldsOf,
   needless,
+  noneLike,
   refuse,
   stepOn,
   writable,
@@ -283,7 +284,7 @@ export function copy(desk: Desk, op: Fields): Made {
   const found = rowsBy(grid, block, { where: op.where, sort: op.sort ?? op.order });
   const first = Number(op.first ?? op.top ?? op.limit);
   const rows = first >= 1 ? found.slice(0, Math.floor(first)) : found;
-  if (!rows.length) refuse(`no row of ${addressOf(block.area)} is like that`);
+  if (!rows.length) noneLike(block, op.where);
   if (rows.length * columns.length > MOST_COPIED)
     refuse(`${rows.length} rows are too many for one copy. Take a filter with view instead`);
   const name = sheetName(desk, op.to ?? op.name ?? word(['筛选结果', 'Selection'], heads));
@@ -442,7 +443,7 @@ export function summarize(desk: Desk, op: Fields): Made {
     show: show.map(({ as, column }) => (column ? { as, column: columnName(column) } : as)),
     where: op.where,
   });
-  if (!rows.length) refuse('no row is like that');
+  if (!rows.length) noneLike(block, op.where);
   if (rows.length > MOST_GROUPS)
     refuse(
       `that makes ${rows.length} groups. Group by something with fewer values, or dates by month or year`,

@@ -97,7 +97,13 @@ class Loose {
       }
       if (next !== '"') throw this.stuck();
       const key = this.words();
-      if (this.next() !== ':') throw this.stuck();
+      if (this.next() !== ':') {
+        // "when">1000": the colon and a quote are missing between a name and its condition.
+        const [, name, condition] = /^(\w+)"\s*([<>=!].*)$/.exec(key) ?? [];
+        if (!name) throw this.stuck();
+        members[name] = condition;
+        continue;
+      }
       this.at++;
       const value = this.value();
       if (key !== '__proto__') members[key] = value;

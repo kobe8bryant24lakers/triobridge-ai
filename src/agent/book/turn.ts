@@ -6,6 +6,7 @@ import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
 import {
   addressOf,
+  isColumns,
   MOST_COLUMNS,
   overlaps,
   sizeOf,
@@ -78,8 +79,9 @@ export type Why =
   | 'question'
   /** It is like that already. */
   | 'needless'
-  /** The request wants a chart, and there is none. */
-  | 'chart';
+  /** The request wants a chart, or a column, and there is none. */
+  | 'chart'
+  | 'column';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -227,6 +229,10 @@ const TIDY = /清理|整理|清洗|\b(?:clean|tidy)\b/i;
 const CHART = /图表|[柱条线饼环形积点]图|画[^，。]{0,8}图|作图|\b(?:charts?|graphs?|plot)\b/i;
 const NO_CHART =
   /(?:删|去掉|移除|不要|不用|不需要|别)[^，。]{0,8}图|图[^，。]{0,6}(?:删|去掉|不要|不变)|\b(?:remove|delete|drop|take|without|no|don['’]t)\b[^,.;]{0,24}\b(?:chart|graph|plot)/i;
+/** A new column that is asked for, and words that mean a row. */
+const COLUMN =
+  /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
+const ROW = /行|\b(?:rows?|lines?)\b/i;
 /** What has numbers of its own, before anybody knows the real ones. */
 const INVENTED =
   /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
@@ -750,6 +756,16 @@ export class BookTurn {
         ...{ once: true, why: 'chart' },
         text: 'The request speaks of a chart, and no operation makes one. If one is wanted, add {"op":"chart","type":"column","data":"…","labels":"…","values":["…"],"title":"…"} to what you gave.',
       });
+    const row = this.rowsForColumn(changes);
+    if (row && this.firstTime('column')) {
+      const { area, columns } = this.read!.blocks.get(row.at!.sheet)?.[0] ?? {};
+      const own = { op: 'column', table: area && addressOf(area), name: '…', formula: '=…' };
+      const first = JSON.stringify({ ...own, before: columns?.[0].name });
+      problems.push({
+        ...{ once: true, why: 'column', about: [row.op] },
+        text: `The request asks for a new column, and no operation makes one. This makes a row: ${noted(row)}. A column at the front is ${first}, and without before it goes to the end. Numbers for the rows are "=ROW()-1".`,
+      });
+    }
     const left = this.stillThere(changes, answer.say);
     if (left.length && this.firstTime('left'))
       problems.push({ once: true, why: 'left', text: left.join(' ') });
@@ -974,6 +990,18 @@ export class BookTurn {
       !NO_CHART.test(words) &&
       !all.some(({ kind }) => ['chart', 'rechart', 'unchart', 'undo'].includes(kind))
     );
+  }
+  /** Rows that are put in where a column was asked for. */
+  private rowsForColumn(changes: BookChange[]): BookChange | undefined {
+    const { words } = this.options;
+    if (!COLUMN.test(words) || ROW.test(words)) return undefined;
+    const rows = changes.filter(
+      (one) => one.kind === 'rows' || (one.kind === 'insert' && !isColumns(one.area)),
+    );
+    const makes = ['column', 'set', 'insert', 'sheet', 'summary', 'copy'];
+    return changes.some((one) => makes.includes(one.kind) && !rows.includes(one))
+      ? undefined
+      : rows[0];
   }
   /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
   private stillThere(changes: BookChange[], say: string): string[] {

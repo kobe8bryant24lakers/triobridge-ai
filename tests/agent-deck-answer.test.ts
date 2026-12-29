@@ -40,6 +40,15 @@ describe('the model’s answer', () => {
     expect(readAnswer('  ')).toBeUndefined();
   });
 
+  it('may leave out the colon before a condition', () => {
+    const rule = '{"op":"highlight","range":"Sales!Amount","when">1000","color":"#C00000"}';
+    const { changes, broken } = readAnswer(`{"say":"Red.","changes":[${rule}],"read":[]}`)!;
+    expect(broken).toEqual([]);
+    expect(changes).toEqual([
+      { op: 'highlight', range: 'Sales!Amount', when: '>1000', color: '#C00000' },
+    ]);
+  });
+
   it('keeps every operation when brackets are closed too early', () => {
     const raw = `{
 "say": "整份重做了。",

@@ -17,6 +17,7 @@ import {
   blockIn,
   fieldsOf,
   needless,
+  noneLike,
   refuse,
   stepOn,
   writable,
@@ -287,11 +288,16 @@ function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
 }
 /** The cells of a range without the names of the columns, which are none of the values. */
 function valuesIn(desk: Desk, op: Fields): Area {
-  const area = writable(desk, areaIn(desk, op.range));
+  const area = areaIn(desk, op.range);
   const block = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
-  return block && area.top < block.body.top && area.bottom >= block.body.top
-    ? { ...area, top: block.body.top }
-    : area;
+  const { body, header } = block ?? {};
+  // The name of a column stands for its cells.
+  const isName = area.top === header && area.bottom === header;
+  const own = isName ? { ...area, top: body!.top, bottom: body!.bottom } : area;
+  return writable(
+    desk,
+    body && own.top < body.top && own.bottom >= body.top ? { ...own, top: body.top } : own,
+  );
 }
 /** Whether a value is one that a rule colors. Of others than limits and words nothing is told. */
 function isLike(when: Rule['when'], value: Cell): boolean | undefined {
@@ -485,11 +491,16 @@ export function view(desk: Desk, op: Fields): Made {
     if (where) {
       const grid = read.grids.get(block.area.sheet)!;
       rows = rowsWhere(grid, block, readCondition(where, block)).length;
-      if (!rows) refuse(`no row of ${addressOf(block.area)} is like that`);
+      if (!rows) noneLike(block, where);
       by = filtersOf(where, block, grid);
     }
   }
   if (!frozen && filter === undefined) refuse('it needs freeze or filter');
+  const now = sheet.frozen ?? { rows: 0, columns: 0 };
+  if (frozen && frozen.rows === now.rows && frozen.columns === now.columns) {
+    if (filter === undefined) needless(`“${name}” is frozen like that already`);
+    frozen = undefined;
+  }
   return {
     kind: 'view',
     sheet: name,

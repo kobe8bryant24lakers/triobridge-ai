@@ -762,6 +762,8 @@ export function replace(desk: Desk, op: Fields): Made {
     op.case === true ? 'g' : 'gi',
   );
   const cells: CellChange[] = [];
+  /** Cells that have it, and something else as well. */
+  const within: Area[] = [];
   for (const area of areas) {
     const grid = gridOf(desk, area.sheet);
     for (
@@ -784,14 +786,22 @@ export function replace(desk: Desk, op: Fields): Made {
           continue;
         const text = String(value);
         const whole = text.trim().toLowerCase() === find.trim().toLowerCase();
-        if (typeof value === 'number' ? !whole : op.whole === true ? !whole : !like.test(text))
-          continue;
+        like.lastIndex = 0;
+        const has = typeof value === 'number' ? whole : like.test(text);
+        if (has && !whole) within.push(cellAt(area.sheet, row, column));
+        if (!has || (op.whole === true && !whole)) continue;
         like.lastIndex = 0;
         const next = whole ? to : text.replace(like, () => to);
         like.lastIndex = 0;
         if (next !== text)
           cells.push({ at: cellAt(area.sheet, row, column), from: value, to: next });
       }
+  }
+  if (!cells.length && within.length) {
+    const [first] = within;
+    refuse(
+      `no cell has only “${find}” in it, but ${within.length} have it in their text, such as ${addressOf(first, false)} “${String(gridOf(desk, first.sheet).value(first.top, first.left))}”. Leave out whole to replace it there`,
+    );
   }
   if (!cells.length)
     refuse(
