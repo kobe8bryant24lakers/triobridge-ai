@@ -109,6 +109,25 @@ describe('Excel’s conversation', () => {
     expect(book.info().sheets[0].charts).toEqual([]);
   });
 
+  it('says of an answer that a later one took its place', async () => {
+    const summary = { op: 'summarize', from: '销售汇总', by: '月份', show: 'sum 华东', to: '按月' };
+    localStorage.setItem('triobridge.edit-mode.v1', 'auto');
+    answer({ say: '汇总好了。', changes: [summary] });
+    const { user } = renderExcel();
+    say('按月汇总');
+    await screen.findByText('汇总好了。');
+    await idle();
+    answer({ say: '只有两个月了。', changes: [{ ...summary, where: '华东 > 150' }] });
+    say('只看超过 150 的');
+    await screen.findByText('只有两个月了。');
+    await idle();
+    expect(screen.getByText('后面的要求换掉了这些内容。')).toBeInTheDocument();
+    expect(within(latest()).getByText('换掉上一次要求做的内容')).toBeInTheDocument();
+    await user.click(button('撤销')!);
+    expect(await screen.findByText('已撤销，工作簿和之前一样。')).toBeInTheDocument();
+    expect(screen.queryByText('后面的要求换掉了这些内容。')).not.toBeInTheDocument();
+  });
+
   it('shows what the eye can’t tell apart', async () => {
     const { book, user } = renderExcel();
     book.type('F1', "'编号");

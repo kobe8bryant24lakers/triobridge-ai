@@ -938,6 +938,10 @@ describe('a conversation', () => {
       ['Sales', 'Sums!B2:B3'],
     ]);
     expect(made.state).toMatchObject({ phase: 'done', say: 'Only shops with visits.' });
+    expect(changeText(made.state.rounds[0].changes[0])).toBe(
+      'What the last request made is replaced',
+    );
+    expect(made.before[0].state.undone).toEqual({ left: 0, stays: [], replaced: true });
     expect(made.state.steps.map(({ kind }) => kind)).toEqual(['read', 'thought', 'undone', 'made']);
 
     // Undo brings back what was there before the request: the first one, which can go as well.

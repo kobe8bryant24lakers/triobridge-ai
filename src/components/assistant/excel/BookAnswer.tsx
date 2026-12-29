@@ -162,7 +162,9 @@ export function BookAnswer({ state, cellsIn, onGoTo, ...rest }: BookAnswerProps)
         undone &&
         (undone.left || undone.stays.length || undone.lost
           ? `${t('已撤销。', 'Undone. ')}${whatStays(undone)}`
-          : t('已撤销，工作簿和之前一样。', 'Undone. The workbook is as it was.'))
+          : undone.replaced
+            ? t('后面的要求换掉了这些内容。', 'A later request replaced this.')
+            : t('已撤销，工作簿和之前一样。', 'Undone. The workbook is as it was.'))
       }
       go={t('去看单元格', 'Go to cells')}
     />

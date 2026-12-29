@@ -153,8 +153,11 @@ export interface TurnState {
   omitted: (() => string)[];
   /** The person turned the changes down. */
   discarded?: boolean;
-  /** The turn's changes were taken back, but for cells changed since and what has to stay. */
-  undone?: { left: number; stays: string[]; lost?: boolean };
+  /**
+   * The turn's changes were taken back, but for cells changed since and what has to stay. What was
+   * there before them may be lost, or a later request made something else in their place.
+   */
+  undone?: { left: number; stays: string[]; lost?: boolean; replaced?: boolean };
 }
 export interface TurnOptions {
   words: string;
@@ -1519,7 +1522,10 @@ export class BookTurn {
     // Given once more, it doesn’t take back what was before that.
     for (const one of this.operations)
       if (fieldsOf(one).op === 'undo') this.carried.add(JSON.stringify(one));
-    const change: BookChange = { id: 'u1', op: 0, kind: 'undo', requests: length, steps: [] };
+    const change: BookChange = {
+      ...{ id: 'u1', op: 0, kind: 'undo', requests: length, steps: [] },
+      ...(bare && { bare }),
+    };
     this.set({
       phase: 'checking',
       rounds: [...this.state.rounds, { changes: [change], undo: [] }],
@@ -1776,7 +1782,11 @@ export class BookTurn {
     // What was still proposed was about the workbook with those changes.
     this.settled({
       phase: 'done',
-      undone: { left: back.left, stays: back.stays, ...(lost && { lost }) },
+      undone: {
+        ...{ left: back.left, stays: back.stays },
+        ...(lost && { lost }),
+        ...(bare && { replaced: true }),
+      },
     });
   }
 
