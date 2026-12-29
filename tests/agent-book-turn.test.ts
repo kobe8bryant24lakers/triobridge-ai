@@ -228,6 +228,62 @@ describe('changes to the workbook', () => {
     expect(state.issues).toEqual([]);
   });
 
+  it('go back once when a formula gives nothing in any row', async () => {
+    const book = () =>
+      bookWith({
+        Teams: [
+          ['Team', 'Cost'],
+          ['Sales', '=SUMIFS(Costs!B$2:B$5,Costs!A$2:A$5,A2)'],
+          ['Office', '=SUMIFS(Costs!B$2:B$5,Costs!A$2:A$5,A3)'],
+        ],
+        Costs: [
+          ['Team', 'Amount'],
+          ['Sales', 10],
+          ['Sales', 20],
+          ['Office', 5],
+          ['Office', 9],
+        ],
+      });
+    const column = (criterion: string) => ({
+      ...{ op: 'column', table: 'Teams', name: 'Average' },
+      formula: `=IFERROR(B2/COUNTIFS(Costs!A$2:A$5,${criterion}),"")`,
+    });
+    const {
+      state,
+      said,
+      book: done,
+    } = await run(
+      'Add the average for each team',
+      [
+        { say: 'Added.', changes: [column('B2')] },
+        { say: 'Added.', changes: [column('A2')] },
+      ],
+      { book: book() },
+    );
+    expect(said(1)).toContain('Teams!C2 =IFERROR(B2/COUNTIFS(Costs!A$2:A$5,B2),"") gives nothing');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['idle'] }, {}, {}]);
+    expect(shown(done, 'C1:C3')).toEqual([['Average'], [15], [7]]);
+    // It may be right, for rows that are still to be filled in.
+    const empty = { op: 'column', name: 'Left', formula: '=IF(D2="","",C2-D2)' };
+    const plan = bookWith({
+      Plan: [
+        ['Item', 'Who', 'Plan', 'Actual'],
+        ['Rent', 'Ann', 9],
+        ['Power', 'Ben', 5],
+      ],
+    });
+    const kept = await run(
+      'Add what is left',
+      [
+        { say: 'Added.', changes: [empty] },
+        { say: 'Added. It fills in with the actual amounts.', changes: [empty] },
+      ],
+      { book: plan },
+    );
+    expect(kept.state.rounds).toHaveLength(1);
+    expect(written(plan, 'E2:E3')).toEqual([['=IF(D2="","",C2-D2)'], ['=IF(D3="","",C3-D3)']]);
+  });
+
   it('are put right when the result has errors nobody could foresee', async () => {
     const { state, said, book } = await run('Rank the shops', [
       { say: 'Ranked.', changes: [{ op: 'column', name: 'Rank', formula: '=RANKED(B2)' }] },

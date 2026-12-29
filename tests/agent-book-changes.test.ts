@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Cell } from '../src/workbook/types';
+import type { Cell, Entry } from '../src/workbook/types';
 import {
   asked,
   bookWith,
@@ -295,6 +295,239 @@ describe('rows', () => {
   });
 });
 
+describe('totals', () => {
+  const orders = (more: Entry[][] = []): SheetsGiven => ({
+    Orders: {
+      cells: [
+        ['No.', 'Region', 'Units', 'Price', 'Revenue', 'Cost', 'Margin', 'Date'],
+        [1, 'North', 10, 4, '=C2*D2', 30, '=(E2-F2)/E2', 46030],
+        [2, 'South', 5, 4, '=C3*D3', 15, '=(E3-F3)/E3', 46040],
+        [3, 'East', 8, 5, '=C4*D4', 20, '=(E4-F4)/E4', 46050],
+        ...more,
+      ],
+      formats: { 'D2:F4': '$#,##0.00', 'G2:G4': '0.0%', 'H2:H4': 'yyyy-mm-dd' },
+    },
+  });
+
+  it('go below a table, for the columns that add up, and rates are worked out from them', async () => {
+    const book = bookWith(orders());
+    const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
+    expect(changes).toMatchObject([{ kind: 'total', of: ['Units', 'Revenue', 'Cost', 'Margin'] }]);
+    expect(written(book, 'A5:H5')).toEqual([
+      // No sum of numbers that only count the rows, of prices or of dates.
+      ['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)', '=SUM(F2:F4)', '=(E5-F5)/E5', null],
+    ]);
+    expect(shown(book, 'G5')).toEqual([[35 / 100]]);
+    expect(cellsOf(book, 'E5:G5').formats).toEqual([
+      { range: 'E5:F5', code: '$#,##0.00' },
+      { range: 'G5', code: '0.0%' },
+    ]);
+    const [{ blocks }] = book.carryOut([
+      { do: 'looks', sheet: 'Orders', range: 'A5:H5', keys: ['bold', 'lines'] },
+    ]);
+    expect(blocks).toEqual([
+      { range: 'A5:H5', look: { bold: true, lines: { top: 'thin #7F8AA3' } } },
+    ]);
+  });
+
+  it('are what is asked for, in the words of the table', async () => {
+    const sheets = {
+      销售: [
+        ['地区', '数量', '单价'],
+        ['华东', 10, 4],
+        ['华南', 5, 6],
+      ],
+    };
+    const book = bookWith(sheets);
+    await change(book, [{ op: 'total', table: '销售', show: ['数量', 'average 单价'] }]);
+    expect(written(book, 'A4:C4')).toEqual([['合计', '=SUM(B2:B3)', '=AVERAGE(C2:C3)']]);
+    // Two figures of one column are two rows.
+    const other = bookWith(sheets);
+    await change(other, [
+      { op: 'total', show: ['sum 数量', 'average 数量', 'max 单价'], label: '总计' },
+    ]);
+    expect(written(other, 'A4:C6')).toEqual([
+      ['总计', '=SUM(B2:B3)', null],
+      ['平均', '=AVERAGE(B2:B3)', null],
+      ['最大值', null, '=MAX(C2:C3)'],
+    ]);
+    // A count in the first column leaves no room for a name before the figures.
+    const third = bookWith(sheets);
+    await change(third, [{ op: 'total', show: ['count 地区', 'sum 数量'] }]);
+    expect(written(third, 'A4:C4')).toEqual([['=COUNTA(A2:A3)', '=SUM(B2:B3)', null]]);
+  });
+
+  it('of another kind go below those that are there', async () => {
+    const book = bookWith(orders([['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)']]));
+    await change(book, [{ op: 'total', show: ['average Units', 'average Price'] }]);
+    await change(book, [
+      { op: 'append', table: 'Orders', rows: [['Highest', null, '=MAX(C2:C4)']] },
+    ]);
+    expect(written(book, 'A5:E7')).toEqual([
+      ['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)'],
+      ['Average', null, '=AVERAGE(C2:C4)', '=AVERAGE(D2:D4)', null],
+      ['Highest', null, '=MAX(C2:C4)', null, null],
+    ]);
+    // They stay below when the table is sorted, and grow with it.
+    await change(book, [
+      { op: 'sort', by: [{ column: 'Units' }] },
+      { op: 'append', table: 'Orders', rows: [{ Region: 'West', Units: 1, Price: 2 }] },
+      { op: 'column', name: 'Profit', formula: '=E2-F2' },
+    ]);
+    expect(written(book, 'A5:E8')).toEqual([
+      [1, 'North', 10, 4, '=C5*D5'],
+      ['Total', null, '=SUM(C2:C5)', null, '=SUM(E2:E5)'],
+      ['Average', null, '=AVERAGE(C2:C5)', '=AVERAGE(D2:D5)', null],
+      ['Highest', null, '=MAX(C2:C5)', null, null],
+    ]);
+    // A new column has the figures that the ones it is made of have.
+    expect(written(book, 'I6:I8')).toEqual([['=SUM(I2:I5)'], [null], [null]]);
+  });
+
+  it('make room where something stands below, and keep a row free', async () => {
+    const book = bookWith(orders([[], ['Note', 'prices are net']]));
+    await change(book, [{ op: 'total', table: 'Orders!A1:H4', show: 'sum Units' }]);
+    expect(written(book, 'A4:C7')).toEqual([
+      [3, 'East', 8],
+      ['Total', null, '=SUM(C2:C4)'],
+      [null, null, null],
+      ['Note', 'prices are net', null],
+    ]);
+  });
+
+  it('fill in what a total row lacks, and say when there is nothing to add', async () => {
+    const book = bookWith(orders([['Total', null, '=SUM(C2:C4)', null, null, '=SUM(F2:F4)']]));
+    const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
+    expect(changes).toMatchObject([{ kind: 'total', of: ['Revenue', 'Margin'] }]);
+    expect(written(book, 'A5:G6')).toEqual([
+      ['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)', '=SUM(F2:F4)', '=(E5-F5)/E5'],
+      [null, null, null, null, null, null, null],
+    ]);
+    const again = await asked(book, [{ op: 'total', table: 'Orders' }]);
+    expect(again.refused[0]).toContain('has its totals already, in row 5');
+    expect(await only({ T: [['Name'], ['a'], ['b'], ['c']] }, { op: 'total' })).toContain(
+      'no column',
+    );
+    expect(await only(orders(), { op: 'total', show: ['sum Profit'] })).toContain('Profit');
+    expect(await only(orders(), { op: 'total', show: ['distinct Region'] })).toContain('sum');
+  });
+
+  it('are known when they come as a row or as cells', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      {
+        op: 'append',
+        table: 'Orders',
+        // A figure that was worked out in the head is a formula all the same.
+        rows: [['Total', null, 23, null, '=SUM(E2:E4)']],
+      },
+    ]);
+    expect(written(book, 'A5:H5')).toEqual([
+      ['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)', null, null, null],
+    ]);
+    // A sum stands below what it adds up, wherever a model that counts badly has put it.
+    const shifted = bookWith(orders());
+    await change(shifted, [
+      {
+        ...{ op: 'set', range: 'A5:H5' },
+        values: [['Total', null, null, '=SUM(E2:E5)', '=SUM(F2:F5)', 0, null, null]],
+      },
+    ]);
+    expect(written(shifted, 'A5:H5')).toEqual([
+      ['Total', null, null, null, '=SUM(E2:E4)', '=SUM(F2:F4)', null, null],
+    ]);
+    const other = bookWith({ ...orders(), Sum: [['All', '=SUM(Orders!C2:C4)']] });
+    const { changes } = await change(other, [
+      { op: 'set', range: 'A5:C5', values: [['Total', '', '=SUM(C2:C4)']] },
+    ]);
+    expect(changes).toMatchObject([{ kind: 'total', of: ['Units'] }]);
+    // Nothing that adds the rows up counts their total as well.
+    expect(written(other, 'Sum!B1')).toEqual([['=SUM(Orders!C2:C4)']]);
+    expect(
+      await only(orders([['Total', null, '=SUM(C2:C4)']]), {
+        ...{ op: 'append', table: 'Orders' },
+        rows: [['Total', null, 1]],
+      }),
+    ).toContain('total row already');
+    expect(
+      await only(orders(), {
+        ...{ op: 'append', table: 'Orders' },
+        rows: [
+          [4, 'West', 1, 1],
+          ['Total', null, 24],
+        ],
+      }),
+    ).toContain('{"op":"total"}');
+  });
+
+  it('are not counted twice by formulas that take whole columns', async () => {
+    const sheets = {
+      ...orders(),
+      Sum: [
+        ['All', '=SUM(Orders!C:C)'],
+        ['North', '=SUMIFS(Orders!C:C,Orders!B:B,"North")'],
+      ],
+    };
+    const why = await only(sheets, { op: 'total', table: 'Orders' });
+    expect(why).toContain('Sum!B1 =SUM(Orders!C:C)');
+    expect(why).toContain('Orders!C2:C4');
+    expect(why).not.toContain('SUMIFS');
+    const book = bookWith(sheets);
+    await change(book, [
+      { op: 'set', range: 'Sum!B1', formula: '=SUM(Orders!C2:C4)' },
+      { op: 'total', table: 'Orders' },
+    ]);
+    expect(shown(book, 'Sum!B1')).toEqual([[23]]);
+  });
+
+  it('are the total row of a native table, which stays one', async () => {
+    const book = bookWith(orders([[], ['Note']]));
+    await change(book, [{ op: 'table', range: 'Orders!A1:H4', name: 'Orders' }]);
+    const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
+    // There have to be free rows below it: what Excel does otherwise nobody can tell.
+    expect(changes.map(({ kind }) => kind)).toEqual(['insert', 'total']);
+    expect(written(book, 'A4:H7')).toEqual([
+      [3, 'East', 8, 5, '=C4*D4', 20, '=(E4-F4)/E4', 46050],
+      ...[['Total', null, '=SUBTOTAL(109,C2:C4)', null, '=SUBTOTAL(109,E2:E4)']].map((row) => [
+        ...row,
+        ...['=SUBTOTAL(109,F2:F4)', '=(E5-F5)/E5', null],
+      ]),
+      [null, null, null, null, null, null, null, null],
+      ['Note', null, null, null, null, null, null, null],
+    ]);
+    expect(book.info().sheets[0].tables).toEqual([
+      { name: 'Orders', range: 'A1:H5', totals: true },
+    ]);
+    const two = await asked(bookWith(orders()), [
+      { op: 'table', range: 'Orders', name: 'Orders' },
+      { op: 'view', filter: true },
+    ]);
+    expect(two.refused).toEqual([]);
+    const native = bookWith(orders());
+    await change(native, [{ op: 'table', range: 'Orders', name: 'Orders' }]);
+    const { refused } = await asked(native, [
+      { op: 'total', show: ['sum Units', 'average Units'] },
+    ]);
+    expect(refused[0]).toContain('one total row');
+  });
+
+  it('take in a column that is new, and go on when rows are added', async () => {
+    const book = bookWith(orders());
+    await change(book, [
+      { op: 'total', table: 'Orders', show: ['sum Units', 'sum Profit'] },
+      { op: 'column', table: 'Orders', name: 'Profit', formula: '=E2-F2' },
+      { op: 'append', table: 'Orders', rows: [{ 'No.': 4, Region: 'West', Units: 1, Price: 9 }] },
+    ]);
+    expect(written(book, 'A6:I6')).toEqual([
+      ['Total', null, '=SUM(C2:C5)', null, null, null, null, null, '=SUM(I2:I5)'],
+    ]);
+    await change(book, [
+      { op: 'append', table: 'Orders', rows: [{ 'No.': 5, Region: 'West', Units: 2, Price: 9 }] },
+    ]);
+    expect(written(book, 'C7')).toEqual([['=SUM(C2:C6)']]);
+  });
+});
+
 describe('contents', () => {
   const messy = (): SheetsGiven => ({
     Orders: {
@@ -422,6 +655,27 @@ describe('looks', () => {
     expect(book.sheets[0].filter?.range).toBe('A1:D4');
     expect(changes).toHaveLength(7);
     expect(await only(sales(), { op: 'format', range: 'A1' })).toContain('how the cells');
+    // A share of 25% isn't 0.3.
+    const shares = {
+      S: {
+        cells: [
+          ['Part', 'Share'],
+          ['a', 0.25],
+          ['b', 0.75],
+          ['c', null],
+        ],
+        formats: { 'B2:B4': '0%' },
+      },
+    };
+    const why = await only(shares, { op: 'format', range: 'B2:B4', number: '#,##0.0' });
+    expect(why).toContain('"0.0%"');
+    expect(why).toContain('"general"');
+    const plain = await asked(bookWith(shares), [
+      { op: 'format', range: 'B2:B4', number: '0.0%' },
+      { op: 'format', range: 'B2:B4', number: 'general' },
+      { op: 'format', range: 'A2:B4', number: 'number' },
+    ]);
+    expect(plain.changes).toHaveLength(3);
     expect(await only(sales(), { op: 'highlight', range: 'A1', when: 'pretty' })).toContain('when');
   });
 

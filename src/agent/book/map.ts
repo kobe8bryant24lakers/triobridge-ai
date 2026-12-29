@@ -149,7 +149,8 @@ function blockListing(grid: Grid, block: BlockInfo, whole: boolean, asked: Area[
     title && `title “${title}”`,
     header ? `header in row ${header}` : 'no header',
     `rows ${body.top} to ${body.bottom}`,
-    total && `total in row ${total}`,
+    total &&
+      (total < area.bottom ? `totals in rows ${total} to ${area.bottom}` : `total in row ${total}`),
   ];
   const rows: number[] = [];
   for (let row = area.top; row <= area.bottom; row++) rows.push(row);

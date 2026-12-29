@@ -21,6 +21,7 @@ import * as cells from './ops-cells';
 import * as looks from './ops-looks';
 import * as made from './ops-made';
 import * as rows from './ops-rows';
+import { givenAsTotal, total } from './ops-total';
 import { previewOf, probesOf, type Preview } from './preview';
 import { blockAt, selectedAreas, sheetNamed, type BookRead } from './read';
 
@@ -56,6 +57,8 @@ export type BookChange = {
   | { kind: 'column'; area: Area; name: string; formula?: string; inserted: boolean }
   /** Rows added at the end of a block, or put between others. */
   | { kind: 'rows'; area: Area; entries: Entry[][] }
+  /** Figures below a table, and the columns they are of. */
+  | { kind: 'total'; area: Area; entries: Entry[][]; of: string[] }
   | { kind: 'clean'; area: Area; cells: CellChange[]; unclear: Area[]; format?: string }
   | { kind: 'replace'; areas: Area[]; cells: CellChange[]; find: string; with: string }
   | { kind: 'compute'; area: Area; cells: CellChange[]; what: Calculation }
@@ -265,9 +268,10 @@ export const stepOn = (area: Area) => ({ sheet: area.sheet, range: addressOf(are
 
 type Operation = (desk: Desk, op: Fields) => Made | Made[];
 const OPERATIONS: Record<string, Operation> = {
-  set: cells.set,
+  set: (desk, op) => givenAsTotal(desk, op) ?? cells.set(desk, op),
   column: cells.column,
-  append: cells.append,
+  append: (desk, op) => givenAsTotal(desk, op) ?? cells.append(desk, op),
+  total,
   clean: cells.clean,
   replace: cells.replace,
   compute: cells.compute,
@@ -288,8 +292,8 @@ const OPERATIONS: Record<string, Operation> = {
 /** What is done first: cells in their places, then rows that come and go, and what is made of it. */
 const RANK: Record<string, number> = {
   ...{ set: 1, column: 1, clean: 1, replace: 1, compute: 1, format: 1, highlight: 1, options: 1 },
-  ...{ delete: 2, insert: 2, append: 2, dedupe: 2, sort: 3, table: 4, sheet: 5, summarize: 5 },
-  ...{ chart: 6, view: 7, rename: 8 },
+  ...{ delete: 2, insert: 2, append: 2, dedupe: 2, sort: 3, total: 3.5, table: 4, sheet: 5 },
+  ...{ summarize: 5, chart: 6, view: 7, rename: 8 },
 };
 interface Asked {
   op: Fields;

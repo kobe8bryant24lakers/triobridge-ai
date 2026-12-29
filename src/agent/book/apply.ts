@@ -300,6 +300,9 @@ function partsOf(change: BookChange, draft: Draft): Part[] {
         });
         break;
       }
+      case 'totals':
+        parts.push(alone(() => ({ ...step, on: !step.on })));
+        break;
       case 'addChart':
         parts.push(
           alone(({ name }) => (name ? { do: 'removeChart', sheet: step.sheet, name } : undefined)),

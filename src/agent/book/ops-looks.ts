@@ -1,7 +1,7 @@
 import type { Grid } from '../../workbook/grid';
 import { dateIn, shownAs } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
-import { columnNamed, readCondition, rowsWhere } from '../../workbook/query';
+import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
 import { addressOf, columnsOf, overlaps, rowsOf, type Area } from '../../workbook/refs';
 import type { Filtered, Look, Rule, Step } from '../../workbook/types';
 import {
@@ -99,10 +99,31 @@ function lookIn(desk: Desk, op: Fields): Look {
   return look;
 }
 
+/** Shares that would be shown as plain numbers: 25% as 0.3, which is hardly ever what is meant. */
+function checkShares({ read }: Desk, area: Area, code: string) {
+  if (/%|@|general|[ymdhs]/i.test(code)) return;
+  const grid = read.grids.get(area.sheet);
+  if (!grid) return;
+  let numbers = 0;
+  for (let row = area.top; row <= Math.min(area.bottom, area.top + 200); row++)
+    for (let column = area.left; column <= area.right; column++) {
+      if (typeof grid.value(row, column) !== 'number') continue;
+      if (!grid.format(row, column).includes('%')) return;
+      numbers++;
+    }
+  const decimals = /\.(0+)/.exec(code)?.[1];
+  if (numbers)
+    refuse(
+      `${addressOf(area)} shows percentages, and ${code} would show 25% as ${decimals ? (0.25).toFixed(decimals.length) : '0'}. Give "0${decimals ? `.${decimals}` : ''}%", or "general" when the plain numbers are wanted`,
+    );
+}
+
 export function format(desk: Desk, op: Fields): Made {
   const given = [op.range ?? op.ranges ?? op.table].flat();
   const areas = given.map((range) => writable(desk, areaIn(desk, range)));
   const look = lookIn(desk, op);
+  const { number } = look;
+  if (number) areas.forEach((area) => checkShares(desk, area, number));
   const width =
     op.width === undefined || op.width === null
       ? undefined
@@ -309,8 +330,7 @@ function filtersOf(where: unknown, block: BlockInfo, grid: Grid): Filtered[] {
     return String(date && 'value' in date ? date.value : given);
   };
   const found = new Map<number, Filtered>();
-  for (const one of [where].flat()) {
-    const { column: name, ...tests } = fieldsOf(one);
+  for (const { column: name, ...tests } of plainWhere(where)) {
     const own = block.columns.find(({ column }) => column === columnNamed(block, name))!;
     const column = own.column - block.body.left;
     const before = found.get(column);

@@ -77,6 +77,28 @@ describe('sums over all rows', () => {
     ).toEqual([3]);
   });
 
+  it('find rows however a model puts the condition', async () => {
+    const { grid, block } = await sales();
+    const rows = (where: unknown) => rowsWhere(grid, block, readCondition(where, block)!);
+    for (const [given, found] of [
+      [{ column: 'Revenue', is: 'below', value: 30 }, [5, 6]],
+      [{ column: 'Revenue', op: '<', value: 30 }, [5, 6]],
+      [{ column: 'Revenue', is: '< 30' }, [5, 6]],
+      [{ column: 'Revenue', operator: 'at least', value: '50' }, [2, 3]],
+      [{ column: 'Revenue', gte: 50 }, [2, 3]],
+      [{ column: 'Revenue', between: [20, 50] }, [3, 4, 5]],
+      [{ column: 'Revenue', is: 'between', value: [20, 50] }, [3, 4, 5]],
+      [{ column: 'Status', is: 'not', value: 'Paid' }, [3, 5]],
+      [{ column: 'Status', value: 'open' }, [3]],
+      [{ column: 'Status', in: ['Open', 'Cancelled'] }, [3, 5]],
+      [{ column: 'Region', is: 'empty' }, [6]],
+      [{ column: 'Date', is: 'after', value: '2026-02-07' }, [5, 6]],
+      // Words that are in the column mean themselves.
+      [{ column: 'Status', is: 'Paid', value: true }, [2, 4, 6]],
+    ] as [Record<string, unknown>, number[]][])
+      expect([given, rows(given)]).toEqual([given, found]);
+  });
+
   it('say what they can’t find', async () => {
     const { grid, block } = await sales();
     expect(columnNamed(block, ' revenue ')).toBe(4);

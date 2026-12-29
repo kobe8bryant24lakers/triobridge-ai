@@ -713,6 +713,24 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
         sheet.version++;
         return {};
       }
+      case 'totals': {
+        const table = sheet.tables.find(({ name }) => name === step.name);
+        if (!table) throw new Error(`There is no table ${step.name}.`);
+        if (Boolean(table.totals) === step.on) return {};
+        const { area: own } = table;
+        const row = own.bottom + (step.on ? 1 : 0);
+        table.area = { ...own, bottom: step.on ? row : row - 1 };
+        table.totals = step.on;
+        // Excel names the row and adds up the last column.
+        const last = { ...own, top: own.top + 1, left: own.right };
+        for (let column = own.left; column <= own.right; column++) enter(sheet, row, column, '');
+        if (step.on) {
+          enter(sheet, row, own.left, 'Total');
+          enter(sheet, row, own.right, `=SUBTOTAL(109,${addressOf(last, false)})`);
+        }
+        altered({ ...own, top: row, bottom: row });
+        return {};
+      }
       case 'addChart': {
         const name = `Chart ${++last}`;
         sheet.charts.push({ ...step.chart, name });

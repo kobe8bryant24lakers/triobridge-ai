@@ -150,6 +150,7 @@ const KINDS = {
   },
   removeTable: onSheet,
   resizeTable: { ...onSheet, range: isRange },
+  totals: { ...onSheet, on: yesOrNo },
   addChart: {
     sheet: isSheet,
     chart: fields(

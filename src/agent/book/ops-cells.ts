@@ -1,7 +1,7 @@
 import { dateOrder, TIDIES, tidied, type Tidy } from '../../workbook/clean';
 import type { Grid } from '../../workbook/grid';
 import { codeFor, dateIn, isDateFormat, kept, numberIn } from '../../workbook/numbers';
-import type { BlockInfo } from '../../workbook/profile';
+import { FIGURE, type BlockInfo } from '../../workbook/profile';
 import { columnNamed } from '../../workbook/query';
 import {
   addressOf,
@@ -39,7 +39,7 @@ import { around, formulaFor, formulaIn, rowFormula, withCells } from './formula'
 
 /** As many cells as one change may write. */
 const MOST_WRITTEN = 100_000;
-const gridOf = ({ read }: Desk, sheet: string): Grid =>
+export const gridOf = ({ read }: Desk, sheet: string): Grid =>
   read.grids.get(sheet) ?? refuse(`the sheet “${sheet}” hasn’t been read. Ask for it in read`);
 
 /** What the model gives for a cell, as it is written there, and the format it needs. */
@@ -110,8 +110,8 @@ function writesOf(sheet: string, cells: { row: number; column: number; entry: En
   close();
   return steps;
 }
-const fit = (area: Area): Step => ({ do: 'width', ...stepOn(area), to: 'fit' });
-const numberStep = (area: Area, code: string): Step => ({
+export const fit = (area: Area): Step => ({ do: 'width', ...stepOn(area), to: 'fit' });
+export const numberStep = (area: Area, code: string): Step => ({
   do: 'style',
   ...stepOn(area),
   look: { number: code },
@@ -253,21 +253,19 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
 }
 
 /**
- * What stands in the total row under a new column: a sum, or the same formula for the totals.
- * `formula` is that of the first row before there was room for the column.
+ * What stands in a row of totals under a new column: a sum as under the others, or the same formula
+ * for the totals. `formula` is that of the first row before there was room for the column.
  */
 function totalFor(
   grid: Grid,
   block: BlockInfo,
+  total: number,
   column: number,
   formula: string | undefined,
   code: string,
 ): { entry: Entry; ofOthers?: boolean } {
-  const { total, body, columns, area } = block;
-  if (total === undefined) return { entry: null };
-  const sums = columns.filter((one) =>
-    /^=\s*(?:SUM|SUBTOTAL)\s*\(/i.test(grid.formula(total, one.column) ?? ''),
-  );
+  const { body, columns, area } = block;
+  const sums = columns.filter((one) => FIGURE.test(grid.formula(total, one.column) ?? ''));
   if (!sums.length) return { entry: null };
   const own = formula && shifted(formula, total - body.top, 0);
   const needs = own
@@ -286,7 +284,7 @@ function totalFor(
 
 export function column(desk: Desk, op: Fields): Made {
   const block = blockIn(desk, op.table ?? op.range ?? op.beside);
-  const { area, body, header, total, table } = block;
+  const { area, body, header, table } = block;
   const { sheet } = area;
   const grid = gridOf(desk, sheet);
   const name =
@@ -297,7 +295,7 @@ export function column(desk: Desk, op: Fields): Made {
     op.after === undefined || op.after === null ? area.right : columnIn(desk, block, op.after);
   const at = after + 1;
   const top = header ?? body.top;
-  const bottom = total ?? body.bottom;
+  const { bottom } = area;
   const beside = (column: number): Area => ({ sheet, top, bottom, left: column, right: column });
   // Another table right beside it would grow together with this one.
   const inserted = after < area.right || !grid.isFree(beside(at)) || !grid.isFree(beside(at + 1));
@@ -353,8 +351,8 @@ export function column(desk: Desk, op: Fields): Made {
   const cells: Entry[] = Array.from({ length: bottom - top + 1 }, (_, i) => {
     const row = top + i;
     if (row === header) return kept(name);
-    if (row === total && !text) {
-      const { entry, ofOthers } = totalFor(grid, block, at, written, code);
+    if (row > body.bottom && !text) {
+      const { entry, ofOthers } = totalFor(grid, block, row, at, written, code);
       return ofOthers && typeof entry === 'string' ? adjusted(entry, sheet, ...moving) : entry;
     }
     return row >= body.top && row <= body.bottom ? below[row - body.top] : null;
@@ -405,6 +403,19 @@ function longer({ read }: Desk, { body }: BlockInfo, bottom: number, shifts: Shi
   return steps;
 }
 
+/**
+ * What has to be put in for new rows below a table: nothing where they and the one after them are
+ * free, whole rows where nothing stands beside them.
+ */
+export function roomFor(grid: Grid, own: Area, needed = false): Area | undefined {
+  if (!needed && grid.isFree({ ...own, bottom: own.bottom + 1 })) return undefined;
+  const { sheet, top, left, right } = own;
+  const alone =
+    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: 1, right: left - 1 }) &&
+    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: right + 1, right: MOST_COLUMNS });
+  return alone ? { ...own, left: 1, right: MOST_COLUMNS } : own;
+}
+
 export function append(desk: Desk, op: Fields): Made {
   const block = blockIn(desk, op.table ?? op.range ?? op.to);
   const { area, body, total, table, columns } = block;
@@ -416,13 +427,9 @@ export function append(desk: Desk, op: Fields): Made {
   const top = body.bottom + 1;
   const bottom = body.bottom + rows.length;
   const own = writable(desk, { sheet, top, bottom, left, right });
-  // Below a total row, or where something else stands, there has to be room first.
-  const inserted = total !== undefined || !grid.isFree({ ...own, bottom: bottom + 1 });
-  const alone =
-    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: 1, right: left - 1 }) &&
-    grid.isFree({ sheet, top, bottom: MOST_ROWS, left: right + 1, right: MOST_COLUMNS });
-  const place = alone ? { ...own, left: 1, right: MOST_COLUMNS } : own;
-  const shifts: Shift[] = inserted ? [{ area: place, added: true, along: 'rows' }] : [];
+  // Above a total row there has to be room first.
+  const room = roomFor(grid, own, total !== undefined);
+  const shifts: Shift[] = room ? [{ area: room, added: true, along: 'rows' }] : [];
   const formats: Step[] = [];
   const entries = rows.map((row, r): Entry[] => {
     const byName = Array.isArray(row) ? undefined : fieldsOf(row);
@@ -459,7 +466,7 @@ export function append(desk: Desk, op: Fields): Made {
     kind: 'rows',
     ...{ area: own, entries, at: own },
     steps: [
-      ...(inserted ? [{ do: 'insert' as const, ...stepOn(place), move: 'down' as const }] : []),
+      ...(room ? [{ do: 'insert' as const, ...stepOn(room), move: 'down' as const }] : []),
       // Between its last row and its total they are in the table by themselves.
       ...(table && total === undefined
         ? [

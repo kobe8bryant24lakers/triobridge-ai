@@ -79,7 +79,8 @@ export function unheardNumbers(
   { examples = true } = {},
 ): string[] {
   const entries = changes.flatMap((change) => {
-    if (change.kind === 'set' || change.kind === 'rows') return change.entries.flat();
+    if (change.kind === 'set' || change.kind === 'rows' || change.kind === 'total')
+      return change.entries.flat();
     const isNew = change.kind === 'sheet' && !examples;
     return isNew || (change.kind === 'column' && !change.formula) ? writtenBy(change) : [];
   });

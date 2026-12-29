@@ -41,6 +41,26 @@ describe('what stands on a sheet', () => {
     expect(table.columns[3].formula).toMatchObject({ text: '=B4*C4', count: 3 });
   });
 
+  it('knows several rows of figures below a table, and sums within a row from those', async () => {
+    const [table] = await blocks([
+      ['Region', 'Q1', 'Q2', 'Both', 'Note'],
+      ['North', 10, 4, '=SUM(B2:C2)', 'new'],
+      ['South', 5, 4, '=SUM(B3:C3)', 'old'],
+      ['Total', '=SUM(B2:B3)', '=SUM(C2:C3)', '=SUM(D2:D3)', null],
+      ['Average', '=AVERAGE(B2:B3)', '=AVERAGE(C2:C3)', null, null],
+      ['Highest', '=MAX(B2:B3)', null, null, null],
+    ]);
+    expect(table).toMatchObject({ header: 1, total: 4, area: { bottom: 6 } });
+    expect(rows(table.body)).toEqual([2, 3]);
+    const [without] = await blocks([
+      ['Region', 'Q1', 'Q2', 'Both', 'Note'],
+      ['North', 10, 4, '=SUM(B2:C2)', 'new'],
+      ['South', 5, 4, '=SUM(B3:C3)', 'old'],
+    ]);
+    expect(without.total).toBeUndefined();
+    expect(rows(without.body)).toEqual([2, 3]);
+  });
+
   it('finds several blocks, beside and below each other', async () => {
     const found = await blocks([
       ['Name', 'Age', null, 'City', 'People'],

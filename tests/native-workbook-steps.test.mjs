@@ -57,6 +57,8 @@ test('steps go to the helper as they were checked, together', async () => {
     { do: 'removeSheet', name: '预算 2027' },
     { do: 'addTable', sheet: 'Shops', range: 'A1:C3', name: 'Sales_2', style: 'TableStyleLight9' },
     { do: 'resizeTable', sheet: 'Shops', name: 'Sales_2', range: 'A1:D3' },
+    { do: 'totals', sheet: 'Shops', name: 'Sales_2', on: true },
+    { do: 'totals', sheet: 'Shops', name: 'Sales_2', on: false },
     { do: 'removeTable', sheet: 'Shops', name: 'Sales_2' },
     {
       ...{ do: 'addChart', sheet: 'Shops' },

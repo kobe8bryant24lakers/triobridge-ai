@@ -60,6 +60,7 @@ describe('what was done to a workbook', () => {
         ],
       },
     ],
+    ['another row of figures', { op: 'total', table: 'Orders', show: 'max Twice' }],
     ['empty rows', { op: 'insert', rows: '5:5' }],
     ['deleted rows', { op: 'delete', rows: [2, 4] }],
     ['deleted columns', { op: 'delete', columns: ['Amount'] }],
@@ -182,6 +183,25 @@ describe('what was done to a workbook', () => {
       ['Plan', 0],
       ['Notes', 0],
     ]);
+  });
+
+  it('takes the total row of a native table away, with the room that was made for it', async () => {
+    const book = bookWith({ S: [['Name', 'Units'], ['a', 1], ['b', 2], [], ['Note']] });
+    await apply(book, [{ op: 'table', range: 'S!A1:B3', name: 'Units' }]);
+    const before = stateOf(book);
+    const { done, undo } = await apply(book, [{ op: 'total', table: 'Units' }]);
+    expect(done.map(({ kind }) => kind)).toEqual(['insert', 'total']);
+    expect(written(book, 'A3:B6')).toEqual([
+      ...[
+        ['b', 2],
+        ['Total', '=SUBTOTAL(109,B2:B3)'],
+        [null, null],
+        ['Note', null],
+      ],
+    ]);
+    expect(await takeBack(book, 'book', undo)).toEqual({ left: 0, stays: [] });
+    expect(stateOf(book)).toEqual(before);
+    expect(book.info().sheets[0].tables).toEqual([{ name: 'Units', range: 'A1:B3' }]);
   });
 
   it('gives cells their looks back when a table goes', async () => {

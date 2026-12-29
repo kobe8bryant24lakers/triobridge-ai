@@ -129,6 +129,8 @@ export type Step =
   | { do: 'addTable'; sheet: string; range: string; name?: string; style?: string }
   | { do: 'removeTable'; sheet: string; name: string }
   | { do: 'resizeTable'; sheet: string; name: string; range: string }
+  /** The total row of a table: below it, where there is a free row, or none. */
+  | { do: 'totals'; sheet: string; name: string; on: boolean }
   | { do: 'addChart'; sheet: string; chart: ChartSpec }
   | { do: 'removeChart'; sheet: string; name: string }
   /** Another kind or title for a chart that is there. */

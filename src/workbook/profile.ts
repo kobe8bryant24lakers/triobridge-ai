@@ -2,7 +2,7 @@
 // column say of it, and what looks wrong there.
 import type { Grid } from './grid';
 import { dateIn, isDateFormat, numberIn } from './numbers';
-import { contains, parseArea, relativeTo, type Area } from './refs';
+import { contains, parseArea, referencesIn, relativeTo, type Area } from './refs';
 import { isError, type Cell, type SheetInfo } from './types';
 
 export type ColumnKind = 'number' | 'date' | 'text' | 'yes or no' | 'mixed' | 'empty';
@@ -40,6 +40,7 @@ export interface BlockInfo {
   title?: string;
   header?: number;
   body: Area;
+  /** The first row of totals. There may be others below it, down to the end of the block. */
   total?: number;
   /** The native table it is. */
   table?: string;
@@ -83,7 +84,21 @@ const count = (grid: Grid, row: number, { left, right }: Area) => {
 };
 const TOTAL =
   /^\s*(?:grand\s+|sub)?total(?:s|en)?\b|^\s*sum\s*$|合\s*计|总\s*计|小\s*计|总\s*和|合\s*計|總\s*計/i;
-const ADDS_UP = /^=\s*(?:SUM|SUBTOTAL|AVERAGE)\s*\(/i;
+/** A formula for a figure of many cells. */
+export const FIGURE = /^=\s*(?:SUM|SUBTOTAL|AVERAGE|MEDIAN|MAX|MIN|COUNTA?)\s*\(/i;
+/** Whether a row has figures of what stands above it: sums, averages and the like. */
+function isTotal(grid: Grid, row: number, { sheet, left, right }: Area): boolean {
+  let label: Cell = null;
+  for (let column = left; column <= right; column++) {
+    label ??= grid.value(row, column);
+    const formula = grid.formula(row, column);
+    if (!formula || !FIGURE.test(formula)) continue;
+    const isAbove = (one: Area) =>
+      one.sheet === sheet && one.left <= column && one.right >= column && one.bottom < row;
+    if (formula.includes('[') || referencesIn(formula, sheet).some(isAbove)) return true;
+  }
+  return typeof label === 'string' && TOTAL.test(label);
+}
 /** Years, and dates such as the months of a year. */
 const isPeriod = (grid: Grid, row: number, column: number) => {
   const value = grid.value(row, column);
@@ -131,7 +146,7 @@ function isHeader(grid: Grid, row: number, area: Area): boolean {
 const plainly = (value: Cell) =>
   String(value).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 /** Names of columns whose digits are no amounts. */
-const CODES =
+export const CODES =
   /编号|单号|号码|电话|手机|邮编|代码|身份证|账号|学号|工号|\b(?:id|no\.?|code|sku|zip|post(?:al)?\s?code|phone|mobile|tel|account|serial)\b/i;
 const MOST_VALUES = 5000;
 
@@ -261,21 +276,8 @@ function blockOf(grid: Grid, area: Area, table?: SheetInfo['tables'][number]): B
   const first = header === undefined ? top : top + 1;
   let last = bottom;
   let total: number | undefined;
-  if (last > first) {
-    let label: Cell = null;
-    let adds = 0;
-    for (let column = left; column <= right; column++) {
-      label ??= grid.value(last, column);
-      if (ADDS_UP.test(grid.formula(last, column) ?? '')) adds++;
-    }
-    const above = grid.formula(last - 1, right);
-    const same =
-      above &&
-      relativeTo(above, last - 1, right) ===
-        relativeTo(grid.formula(last, right) ?? '', last, right);
-    if (table?.totals || (typeof label === 'string' && TOTAL.test(label)) || (adds && !same))
-      total = last--;
-  }
+  if (table?.totals) total = last--;
+  else while (last > first && isTotal(grid, last, area)) total = last--;
   const body: Area = { sheet, top: Math.min(first, last), left, bottom: last, right };
   const info = { header, body };
   const columns: Column[] = [];

@@ -39,7 +39,7 @@ import { noted, placeOf } from './noted';
 import { changeText } from './wording';
 import { bookMessages } from './prompt';
 import { completeSheets, readBook, selectedAreas, type BookRead } from './read';
-import { brokenCells, drift, tellBroken, type Broken } from './review';
+import { brokenCells, drift, idleFormulas, tellBroken, type Broken } from './review';
 
 /** How often the model is asked for one request at most. */
 const MOST_ROUNDS = 12;
@@ -71,7 +71,9 @@ export interface Round {
 export type Why =
   | ('cannot' | 'beyond' | 'errors' | 'values' | 'unknown' | 'empty' | 'gone')
   /** Repeated or empty rows that the request names are still there. */
-  | 'left';
+  | 'left'
+  /** A formula gives nothing in any row. */
+  | 'idle';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -167,7 +169,7 @@ function worse(one: Attempt, other: Attempt): boolean {
   return one.problems.length > other.problems.length;
 }
 /** What is wrong with a part of an answer only: the rest of it is right as it is. */
-const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'values', 'unknown'];
+const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'idle', 'values', 'unknown'];
 /** What an operation is about, to tell whether another one is meant to take its place. */
 const targetOf = (operation: unknown) => {
   const { op, range, cell, name, to, table, data, title, sheet, from } = fieldsOf(operation);
@@ -670,6 +672,12 @@ export class BookTurn {
         text: 'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
       });
     if (question) return problems;
+    const idle = idleFormulas(changes, after);
+    if (idle.length && this.firstTime('idle'))
+      problems.push({
+        ...{ once: true, why: 'idle', about: idle.map(({ op }) => op) },
+        text: `This formula gives nothing in any row: ${idle.map(({ why }) => why).join('; ')}. Look whether it is about the right cells, such as the criterion it looks for. Keep it only if empty cells are right here, and say so.`,
+      });
     const lost = this.lostFormulas(changes);
     if (lost.length && this.firstTime('values'))
       problems.push({

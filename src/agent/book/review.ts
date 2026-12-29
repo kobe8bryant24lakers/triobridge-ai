@@ -12,6 +12,7 @@ import {
   type Shift,
 } from '../../workbook/refs';
 import { isError, type CellError } from '../../workbook/types';
+import type { BookChange } from './changes';
 import { cellListing } from './map';
 import type { BookRead } from './read';
 
@@ -86,6 +87,37 @@ export function brokenCells(before: BookRead, after: BookRead, shifts: Shift[]):
 /** Errors in words for the model. */
 export const tellBroken = ({ at, why }: Broken): string =>
   rowsOf(at) > 1 ? `${why} (and the same down to ${columnName(at.left)}${at.bottom})` : why;
+
+/**
+ * New formulas that give nothing in any row, or only 0 where they look something up: mostly they
+ * look for the wrong cell, and IFERROR keeps quiet about it. Each with its operation.
+ */
+export function idleFormulas(
+  changes: BookChange[],
+  after: BookRead,
+): { op: number; why: string }[] {
+  return changes.flatMap((change) => {
+    const { at, op } = change;
+    if ((change.kind !== 'column' && change.kind !== 'set') || !change.formula || !at) return [];
+    const grid = after.grids.get(at.sheet);
+    if (!grid) return [];
+    const searches = /(?:IFS?|LOOKUP|MATCH)\s*\(/i.test(change.formula);
+    let first: Area | undefined;
+    let count = 0;
+    for (let row = at.top; row <= at.bottom; row++)
+      for (let column = at.left; column <= at.right; column++) {
+        const formula = grid.formula(row, column);
+        // The formula of a total row is another one.
+        if (!formula || /^=\s*(?:SUM|SUBTOTAL)\s*\([^(]*\)$/i.test(formula)) continue;
+        const value = grid.value(row, column);
+        const isNothing = value === null || value === '' || (searches && value === 0);
+        if (grid.isUnknown(row, column) || !isNothing) return [];
+        first ??= cellAt(at.sheet, row, column);
+        count++;
+      }
+    return first && count > 1 ? [{ op, why: cellListing(after, first) }] : [];
+  });
+}
 
 /** What the person has done to the workbook since it was read. */
 export interface Drift {

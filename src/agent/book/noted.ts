@@ -22,6 +22,8 @@ export function noted(change: BookChange): string {
       return `new column “${change.name}” in ${addressOf(change.area)}${change.formula ? `, ${change.formula}` : ''}`;
     case 'rows':
       return `new rows in ${addressOf(change.area)}`;
+    case 'total':
+      return `total row ${addressOf(change.area)} for ${change.of.join(', ')}`;
     case 'clean':
       return `tidied ${change.cells.length} cells of ${addressOf(change.area)}`;
     case 'replace':

@@ -373,6 +373,10 @@ function doing(step: Step): Doing {
     case 'resizeTable':
       if (!has('1.13')) throw new Error(tooOld());
       return plainly((_, sheet) => sheet.tables.getItem(step.name).resize(step.range));
+    case 'totals':
+      return plainly((_, sheet) => {
+        sheet.tables.getItem(step.name).showTotals = step.on;
+      });
     case 'addChart':
       return async (context) => ({ name: await addChart(context, sheetIn(context), step.chart) });
     case 'removeChart':

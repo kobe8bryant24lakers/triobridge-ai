@@ -1,9 +1,9 @@
-import { getUiLanguage } from '../../i18n';
 import { dateIn, fromParts, isDateFormat, kept, numberIn } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
 import {
   columnNamed,
   grouped,
+  plainWhere,
   readBy,
   readCondition,
   readShow,
@@ -46,13 +46,14 @@ import {
 import { Draft } from './draft';
 import { formulaFor, formulaIn } from './formula';
 import { formatOf } from './ops-cells';
+import { TOTAL } from './ops-total';
 import { sheetNamed } from './read';
+import { word } from './words';
 
 /** How a table looks that is made here: quiet, and the same everywhere. */
 const HEADER: Look = {
   ...{ bold: true, color: '#1F2A44', fill: '#E9EEF8', lines: { bottom: 'thin #2447A8' } },
 };
-const TOTAL: Look = { bold: true, lines: { top: 'thin #7F8AA3' } };
 const style = (area: Area, look: Look): Step => ({ do: 'style', ...stepOn(area), look });
 const lineOf = (area: Area, row: number): Area => ({ ...area, top: row, bottom: row });
 const bodyColumn = (area: Area, column: number, top: number, bottom = area.bottom): Area => ({
@@ -61,12 +62,6 @@ const bodyColumn = (area: Area, column: number, top: number, bottom = area.botto
 const TOTAL_ROW = /^\s*(?:grand\s+)?totals?\b|合\s*计|总\s*计|總\s*計/i;
 const isFormula = (value: unknown): value is string =>
   typeof value === 'string' && /^\s*[=＝]/.test(value);
-
-/** A word in the language that the names around it are written in. */
-function word([zh, en]: readonly [zh: string, en: string], near: string[]): string {
-  const words = near.join('').trim();
-  return (words ? /[\u3400-\u9fff]/.test(words) : getUiLanguage() !== 'en') ? zh : en;
-}
 
 /** A name that a sheet can have. */
 function sheetName(desk: Desk, given: unknown, but?: string): string {
@@ -303,8 +298,7 @@ function criteriaOf(where: unknown, block: BlockInfo): [number, string][] | unde
     ...{ is: '=', not: '<>', above: '>', below: '<', from: '>=', to: '<=' },
   };
   const found: [number, string][] = [];
-  for (const one of [where ?? []].flat()) {
-    const { column: name, ...tests } = fieldsOf(one);
+  for (const { column: name, ...tests } of plainWhere(where)) {
     const column = columnNamed(block, name)!;
     for (const [test, value] of Object.entries(tests)) {
       const date = typeof value === 'string' ? dateIn(value) : undefined;

@@ -548,6 +548,10 @@ public static class WindowsWorkbookTests
         Is(Run(app, new { @do = "addTable", sheet = "Shops", range = "A1:C3", name = "Sales" }, new { @do = "resizeTable", sheet = "Shops", name = "Sales", range = "A1:D3" })[0],
            "{'name':'Sales'}", "A table has a name.");
         Check(shops.ListObjects["Sales"].Range.AddressText == "$A$1:$D$3", "A table grows.");
+        Run(app, new { @do = "totals", sheet = "Shops", name = "Sales", on = true });
+        Check(shops.ListObjects["Sales"].ShowTotals, "A table gets its total row.");
+        Run(app, new { @do = "totals", sheet = "Shops", name = "Sales", on = false });
+        Check(!shops.ListObjects["Sales"].ShowTotals, "And loses it.");
         Run(app, new { @do = "removeTable", sheet = "Shops", name = "Sales" });
         Check(shops.ListObjects.Items.Count == 0, "A table goes without its looks.");
         refused = Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "addTable", sheet = "Shops", range = "A1:C3", name = "Taken" } } });

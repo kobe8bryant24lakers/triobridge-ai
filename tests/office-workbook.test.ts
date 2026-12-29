@@ -285,6 +285,7 @@ describe('the workbook of the pane', () => {
       { do: 'sort', ...on, range: 'A2:B9', by: [{ column: 1, down: true }] },
       { do: 'likewise', ...on, range: 'C1:C9', from: 'B1:B9' },
       { do: 'addTable', ...on, range: 'A1:B9' },
+      { do: 'totals', ...on, name: 'Table1', on: true },
       { do: 'removeTable', ...on, name: 'Table1' },
       { do: 'options', ...on, range: 'C1:C9', list: ['x', 'y'] },
       { do: 'freeze', ...on, rows: 0, columns: 1 },
@@ -305,7 +306,7 @@ describe('the workbook of the pane', () => {
     ]);
     expect(failed).toBeUndefined();
     expect(replies).toEqual([
-      ...[{}, {}, {}, {}, { name: 'Table1' }, {}, { list: ['a', 'b'] }],
+      ...[{}, {}, {}, {}, { name: 'Table1' }, {}, {}, { list: ['a', 'b'] }],
       ...[{ frozen: { rows: 2, columns: 0 } }, { range: 'A1:B9' }],
       ...[{ chart: { type: 'column', title: 'Old' } }, { name: 'rule 1' }, {}, {}],
     ]);
@@ -316,6 +317,7 @@ describe('the workbook of the pane', () => {
       'S!C1:C9.copyFrom(S!B1:B9, "Formats")',
       'S.tables.add("A1:B9", true)',
       'S.tables.add("A1:B9", true).style = "TableStyleMedium2"',
+      'S.tables.getItem("Table1").showTotals = true',
       'S.tables.getItem("Table1").convertToRange()',
       'S!C1:C9.dataValidation.clear()',
       'S!C1:C9.dataValidation.rule = {"list":{"inCellDropDown":true,"source":"x,y"}}',

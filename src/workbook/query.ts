@@ -96,11 +96,60 @@ function amount(value: unknown): number | undefined {
   return value.trim() && !Number.isNaN(plain) ? plain : undefined;
 }
 
+/** The tests of a condition, by the words and signs that models have for them. */
+const TESTS: Record<string, string> = {
+  ...{ is: 'is', '=': 'is', '==': 'is', eq: 'is', equal: 'is', equals: 'is', 'equal to': 'is' },
+  ...{ in: 'is', not: 'not', '<>': 'not', '!=': 'not', '≠': 'not', ne: 'not', 'is not': 'not' },
+  ...{ isnot: 'not', 'not equal': 'not', 'not equal to': 'not', 'not in': 'not' },
+  ...{ contains: 'contains', contain: 'contains', includes: 'contains', containing: 'contains' },
+  ...{ '<': 'below', lt: 'below', below: 'below', under: 'below', 'less than': 'below' },
+  ...{ '>': 'above', gt: 'above', above: 'above', over: 'above', 'greater than': 'above' },
+  ...{ 'more than': 'above', before: 'below', after: 'above', since: 'from', until: 'to' },
+  ...{ '>=': 'from', '≥': 'from', gte: 'from', ge: 'from', from: 'from', 'at least': 'from' },
+  ...{ '<=': 'to', '≤': 'to', lte: 'to', le: 'to', to: 'to', 'at most': 'to', min: 'from' },
+  ...{ max: 'to', between: 'between', blank: 'blank', empty: 'blank', error: 'error' },
+};
+/**
+ * Conditions as they are said here. {"column":"Amount","is":"below","value":0} and
+ * {"column":"Amount","is":"< 0"} are both {"column":"Amount","below":0}.
+ */
+export function plainWhere(where: unknown): Record<string, unknown>[] {
+  return [where ?? []].flat().map((one) => {
+    const given = (typeof one === 'object' && one ? one : {}) as Record<string, unknown>;
+    const { column, value, op, operator, ...others } = given;
+    const found: Record<string, unknown> = { column };
+    const put = (word: string, wanted: unknown) => {
+      const test = TESTS[word.trim().toLowerCase()] ?? word;
+      if (test === 'between' && Array.isArray(wanted)) [found.from, found.to] = wanted;
+      else if (test !== 'between') found[test] = wanted;
+    };
+    let rest = value;
+    const sign = op ?? operator;
+    if (typeof sign === 'string') {
+      put(sign, value ?? true);
+      rest = undefined;
+    }
+    for (const [word, wanted] of Object.entries(others)) {
+      const text = typeof wanted === 'string' ? wanted.trim() : '';
+      const [, before, after] = /^(<=|>=|<>|!=|≤|≥|≠|<|>)\s*(.+)$/.exec(text) ?? [];
+      const test = TESTS[text.toLowerCase()];
+      if (word === 'is' && before) put(before, after);
+      else if (word === 'is' && test && rest !== undefined) {
+        put(text, rest);
+        rest = undefined;
+      } else if (word === 'is' && (test === 'blank' || test === 'error') && rest === undefined)
+        put(text, true);
+      else put(word, wanted);
+    }
+    if (rest !== undefined && Object.keys(found).length < 2) found.is = rest;
+    return found;
+  });
+}
+
 /** Reads which rows are meant: one condition, or several that all have to be met. */
 export function readCondition(where: unknown, block: BlockInfo): Condition[] | undefined {
   if (where === undefined || where === null) return undefined;
-  return [where].flat().map((one): Condition => {
-    const given = (typeof one === 'object' && one ? one : {}) as Record<string, unknown>;
+  return plainWhere(where).map((given): Condition => {
     const column = needed(block, given.column);
     const tests: ((value: Cell) => boolean)[] = [];
     const same = (wanted: unknown) => {

@@ -123,6 +123,8 @@ export function changeText(change: BookChange): string {
       return `${at}${colon()}${t(`新增一列“${change.name}”`, `new column “${change.name}”`)}${change.formula ? `${t('，', ', ')}${change.formula}` : ''}`;
     case 'rows':
       return `${at}${colon()}${t(`新增 ${rowsOf(change.area)} 行`, some(rowsOf(change.area), 'new row'))}`;
+    case 'total':
+      return `${at}${colon()}${t(`合计行（${listed(change.of)}）`, `a total row for ${listed(change.of)}`)}`;
     case 'clean': {
       const n = change.cells.length;
       return `${at}${colon()}${n ? t(`整理 ${n} 格`, `${some(n, 'cell')} tidied`) : t('统一格式', 'one format for each column')}`;
@@ -271,6 +273,7 @@ export function reason(why: Why, some: string[] = []): string {
     cannot: t('有的改动做不到', 'something can’t be done'),
     beyond: t('改到了选中的单元格以外', 'it went beyond the selected cells'),
     errors: t('公式会出错', 'a formula would give an error'),
+    idle: t('公式没有结果', 'a formula would give nothing'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

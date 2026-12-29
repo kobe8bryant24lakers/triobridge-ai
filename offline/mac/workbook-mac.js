@@ -286,6 +286,9 @@ function xlCarry(a, book, step, until) {
     case 'resizeTable':
       a.resize(sheet.listObjects.byName(step.name), { range });
       return {};
+    case 'totals':
+      sheet.listObjects.byName(step.name).total = step.on;
+      return {};
     case 'addChart':
       return { name: xlAddChart(a, book, sheet, step.chart) };
     case 'removeChart':

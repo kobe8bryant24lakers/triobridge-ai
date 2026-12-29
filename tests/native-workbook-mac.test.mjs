@@ -739,6 +739,10 @@ test('Mac Excel adds sheets and tables, and takes them away', () => {
   assert.equal(shops.tables[0].own.tableStyle, 'TableStyleMedium2');
   run({ do: 'resizeTable', ...on('A1:D3', { name: 'Table1' }) });
   assert.equal(shops.tables[0].at, '$A$1:$D$3');
+  run({ do: 'totals', sheet: 'Shops', name: 'Table1', on: true });
+  assert.equal(shops.tables[0].own.total, true);
+  run({ do: 'totals', sheet: 'Shops', name: 'Table1', on: false });
+  assert.equal(shops.tables[0].own.total, false);
   run({ do: 'removeTable', sheet: 'Shops', name: 'Table1' });
   assert.deepEqual(shops.tables, []);
   // One that can't have its name isn't left behind.

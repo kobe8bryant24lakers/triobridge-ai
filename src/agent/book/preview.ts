@@ -83,7 +83,7 @@ export function previewOf(
   after: BookRead,
   shifts: Shift[],
 ): Preview | undefined {
-  if (change.kind === 'rows' || change.kind === 'summary' || change.kind === 'sheet') {
+  if (['rows', 'total', 'summary', 'sheet'].includes(change.kind) && 'area' in change) {
     const at = areaNow(change.area, shifts);
     if (!at) return undefined;
     return {

@@ -287,6 +287,9 @@ internal partial class Office
             case "resizeTable":
                 sheet.ListObjects[S(step["name"])].Resize(range);
                 return new { };
+            case "totals":
+                sheet.ListObjects[S(step["name"])].ShowTotals = (bool)step["on"];
+                return new { };
             case "addChart":
                 return new { name = AddChart(book, sheet, D(step["chart"])) };
             case "removeChart":
