@@ -197,12 +197,15 @@ export async function buildDeck(page: Page, words: string) {
  * closed details never runs its fade, so the wait has an end.
  */
 export async function lowContrast(page: Page) {
-  await page.evaluate(() =>
-    Promise.race([
+  await page.evaluate(async () => {
+    // Another theme is only seen with the next frame, and the colors change from there.
+    for (let frames = 0; frames < 2; frames++)
+      await new Promise((done) => requestAnimationFrame(done));
+    await Promise.race([
       Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => undefined))),
-      new Promise((done) => setTimeout(done, 400)),
-    ]),
-  );
+      new Promise((done) => setTimeout(done, 1000)),
+    ]);
+  });
   return page.evaluate(() => {
     const parse = (value: string) => {
       const match = /rgba?\(([^)]+)\)/.exec(value);
