@@ -664,22 +664,25 @@ textarea.assistant-paste {
   padding: 0;
   list-style: none;
 }
-.chat-answer__lines .checkbox-label {
-  align-items: flex-start;
+/* The mark stands beside the line: whatever follows its words goes on below them. */
+.chat-answer__lines > li {
+  position: relative;
+  padding-inline-start: 24px;
+}
+.chat-answer__lines .checkbox-label,
+.chat-answer__made {
+  display: inline;
+  margin-inline-end: 8px;
   font-weight: 400;
 }
-.chat-answer__lines .checkbox-label input {
-  flex: none;
-  margin-top: 2px;
-}
-.chat-answer__made {
-  display: inline-flex;
-  gap: 8px;
-  align-items: flex-start;
+.chat-answer__lines .checkbox-label input,
+.chat-answer__made svg {
+  position: absolute;
+  top: 2px;
+  left: 0;
+  margin: 0;
 }
 .chat-answer__made svg {
-  flex: none;
-  margin-top: 2px;
   color: var(--brand);
 }
 .chat-answer__done[data-undone] .chat-answer__made {
@@ -690,7 +693,6 @@ textarea.assistant-paste {
   color: var(--muted);
 }
 .chat-answer__go {
-  margin-inline-start: 8px;
   padding: 0;
   border: 0;
   background: none;
@@ -704,7 +706,7 @@ textarea.assistant-paste {
 }
 .chat-answer__values,
 .chat-answer__pictures {
-  margin: 4px 0 0 24px;
+  margin: 4px 0 0;
 }
 .chat-answer__values summary {
   width: fit-content;
