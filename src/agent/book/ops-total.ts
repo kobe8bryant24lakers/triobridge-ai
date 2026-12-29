@@ -257,9 +257,13 @@ function filled(desk: Desk, block: BlockInfo, row: number, figures: Figure[]): M
     columns.map((one): Entry => {
       const figure = news.find(({ column }) => column === one.column);
       if (!figure) return null;
-      // The same way as those that are there.
-      return figure.as === 'sum' && near !== undefined
-        ? shifted(grid.formula(row, near)!, 0, one.column - near)
+      // The same way as those that are there, where that is about this column then.
+      const like =
+        figure.as === 'sum' && near !== undefined
+          ? shifted(grid.formula(row, near)!, 0, one.column - near)
+          : '';
+      return referencesIn(like, area.sheet)[0]?.left === one.column
+        ? like
         : figureFor(block, figure, row, sums);
     }),
   ];

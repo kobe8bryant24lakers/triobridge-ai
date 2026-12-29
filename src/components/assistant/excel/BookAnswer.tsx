@@ -118,8 +118,8 @@ export interface BookAnswerProps extends ChatActions, ChatRunning {
 /** An answer about the workbook. */
 export function BookAnswer({ state, cellsIn, onGoTo, ...rest }: BookAnswerProps) {
   const { say, earlier, rounds, proposal, asks, issues, omitted, undone, discarded, steps } = state;
-  const lineOf = ({ id, text, at, preview }: ChangeLine, goes: boolean): ChatLine => ({
-    ...{ ids: [id], text },
+  const lineOf = ({ ids, text, at, preview }: ChangeLine, goes: boolean): ChatLine => ({
+    ...{ ids, text },
     ...(goes && at && { onGo: () => onGoTo(at) }),
     more: preview?.rows ? (
       <Rows {...preview} name={text} />

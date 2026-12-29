@@ -253,20 +253,30 @@ export function changeText(change: BookChange): string {
 
 /** A change as it is listed. */
 export interface ChangeLine {
-  id: string;
+  /** The changes it stands for. */
+  ids: string[];
   text: string;
   /** The cells to go to. */
   at?: Area;
   preview?: Preview;
 }
-export const changeLines = (changes: BookChange[]): ChangeLine[] =>
-  changes.map((change) => ({
-    id: change.id,
-    text: capital(changeText(change)),
-    // What is about the whole sheet has no cells of its own.
-    ...(change.at && change.kind !== 'delete' && { at: change.at }),
-    ...(change.preview && { preview: change.preview }),
-  }));
+export function changeLines(changes: BookChange[]): ChangeLine[] {
+  // The room that a total row needs is a part of it: one without the other makes no sense.
+  const isRoom = (change: BookChange | undefined, next: BookChange | undefined) =>
+    change?.kind === 'insert' && next?.kind === 'total' && change.op === next.op;
+  return changes.flatMap((change, i) => {
+    if (isRoom(change, changes[i + 1])) return [];
+    return [
+      {
+        ids: [...(isRoom(changes[i - 1], change) ? [changes[i - 1].id] : []), change.id],
+        text: capital(changeText(change)),
+        // What is about the whole sheet has no cells of its own.
+        ...(change.at && change.kind !== 'delete' && { at: change.at }),
+        ...(change.preview && { preview: change.preview }),
+      },
+    ];
+  });
+}
 
 /** An error that changes have brought about, for the person. */
 export const issueText = ({ at, error }: Broken): string =>

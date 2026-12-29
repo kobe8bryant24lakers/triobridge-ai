@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changeText } from '../src/agent/book/wording';
+import { changeLines, changeText } from '../src/agent/book/wording';
 import { setUiLanguage } from '../src/i18n';
 import { addressOf } from '../src/workbook/refs';
 import type { Cell, Entry } from '../src/workbook/types';
@@ -652,6 +652,10 @@ describe('totals', () => {
     const book = bookWith(orders([['Total', null, '=SUM(C2:C4)', null, null, '=SUM(F2:F4)']]));
     const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
     expect(changes).toMatchObject([{ kind: 'total', of: ['Revenue', 'Margin'] }]);
+    // One that names its column in a way that doesn't move along is no pattern for others.
+    const fixed = bookWith(orders([['Total', null, '=SUM($C$2:$C$4)']]));
+    await change(fixed, [{ op: 'total', table: 'Orders', show: 'sum Cost' }]);
+    expect(written(fixed, 'F5')).toEqual([['=SUM(F2:F4)']]);
     expect(written(book, 'A5:G6')).toEqual([
       ['Total', null, '=SUM(C2:C4)', null, '=SUM(E2:E4)', '=SUM(F2:F4)', '=(E5-F5)/E5'],
       [null, null, null, null, null, null, null],
@@ -760,6 +764,10 @@ describe('totals', () => {
     const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
     // There have to be free rows below it: what Excel does otherwise nobody can tell.
     expect(changes.map(({ kind }) => kind)).toEqual(['insert', 'total']);
+    // To the person both are one.
+    expect(changeLines(changes)).toMatchObject([
+      { ids: ['c1', 'c1b'], text: 'Orders!A5:H5：合计行（Units、Revenue、Cost、Margin）' },
+    ]);
     expect(written(book, 'A4:H7')).toEqual([
       [3, 'East', 8, 5, '=C4*D4', 20, '=(E4-F4)/E4', 46050],
       ...[['Total', null, '=SUBTOTAL(109,C2:C4)', null, '=SUBTOTAL(109,E2:E4)']].map((row) => [
