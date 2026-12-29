@@ -97,10 +97,11 @@ export function copy(desk: Desk, op: Fields): Made {
       rowsBy(grid, block, { where, sort: order }),
     );
     const rows = first >= 1 ? found.slice(0, Math.floor(first)) : found;
-    if (!rows.length && !several) noneLike(desk, block, where);
+    if (!rows.length && !several) noneLike(desk, block, where, { optional: true });
     return { block, grid, name, rows };
   });
-  if (!sources.some(({ rows }) => rows.length)) noneLike(desk, sources[0].block, all[0].where);
+  if (!sources.some(({ rows }) => rows.length))
+    noneLike(desk, sources[0].block, all[0].where, { optional: true });
   const namesIn = (block: BlockInfo) =>
     block.columns.map(({ name, column: own }) => name.trim() || columnName(own));
   const plain = (name: unknown) => String(name).trim().toLowerCase();
@@ -327,7 +328,7 @@ export function summarize(desk: Desk, op: Fields): Made {
   for (const { rows } of sources)
     for (const [id, row] of rows) if (!found.has(id)) found.set(id, row.slice(0, by.length));
   const groups = [...found.values()];
-  if (!groups.length) noneLike(desk, block, given[0].where);
+  if (!groups.length) noneLike(desk, block, given[0].where, { optional: true });
   if (groups.length > MOST_GROUPS)
     refuse(
       `that makes ${groups.length} groups. Group by something with fewer values, or dates by month or year`,

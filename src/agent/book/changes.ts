@@ -214,7 +214,13 @@ export class Refusal extends Error {
 }
 
 /** Why nothing is done with rows that meet a condition: there are none, and this is what there is. */
-export function noneLike({ read }: Desk, block: BlockInfo, where: unknown): never {
+export function noneLike(
+  { read }: Desk,
+  block: BlockInfo,
+  where: unknown,
+  /** It would do without a condition as well. */
+  { optional = false } = {},
+): never {
   // A model may look for a value in the wrong column, or on the wrong sheet.
   const plain = (one: unknown) => String(one).normalize('NFKC').trim().toLowerCase();
   const elsewhere = plainWhere(where).flatMap(({ column, is }) => {
@@ -242,7 +248,7 @@ export function noneLike({ read }: Desk, block: BlockInfo, where: unknown): neve
     return some.length ? [`${name} is ${some.join(', ')}${distinct > 6 ? ' and others' : ''}`] : [];
   });
   return refuse(
-    `no row of ${addressOf(block.area)} is like that${there.length ? `: ${there.join('; ')}` : ''}. ${elsewhere.length ? elsewhere.join('. ') : 'Say so, and leave changes empty'}`,
+    `no row of ${addressOf(block.area)} is like that${there.length ? `: ${there.join('; ')}` : ''}. ${elsewhere.length ? elsewhere.join('. ') : optional ? 'If all rows are meant, leave where out. If only such rows are, say so, and leave changes empty' : 'Say so, and leave changes empty'}`,
   );
 }
 

@@ -130,6 +130,21 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'H2:H3')).toEqual([['=Rate*2'], ['=IF(D3="Paid","A","B")']]);
   });
 
+  it('says which column was tidy already, and that a condition may not be needed', async () => {
+    const { needless } = await asked(bookWith(sales()), [
+      { op: 'clean', range: 'B1:B4', do: ['spaces'] },
+    ]);
+    expect(needless).toEqual([
+      'clean: all of Sales!B1:B4 was checked, which is the column Units, and there is nothing to tidy like that',
+    ]);
+    const where = { column: 'Region', is: '2024' };
+    expect(
+      await only(sales(), { op: 'summarize', from: 'Sales', by: 'Region', to: 'New', where }),
+    ).toContain('If all rows are meant, leave where out. If only such rows are, say');
+    // Not for what deletes rows.
+    expect(await only(sales(), { op: 'delete', table: 'Sales', where })).not.toContain('all rows');
+  });
+
   it('writes a formula that only is a text or a number as what it is', async () => {
     const book = bookWith(sales());
     const { changes } = await change(book, [

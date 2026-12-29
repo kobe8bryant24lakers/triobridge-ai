@@ -829,7 +829,16 @@ export function clean(desk: Desk, op: Fields): Made {
           .slice(0, 5)
           .join(', ')} could be read with the day or the month first. Ask the person which it is`,
       );
-    needless(`all of ${addressOf(area)} was checked, and there is nothing to tidy like that`);
+    // By its name the model sees when it is about another column than it thinks.
+    const names = bodiesIn(desk, area).flatMap(({ block, area: own }) =>
+      block.columns
+        .filter(({ name, column }) => name && column >= own.left && column <= own.right)
+        .map(({ name }) => name),
+    );
+    const which = names.length === 1 ? `, which is the column ${names[0]},` : '';
+    needless(
+      `all of ${addressOf(area)} was checked${which || ','} and there is nothing to tidy like that`,
+    );
   }
   return {
     kind: 'clean',
