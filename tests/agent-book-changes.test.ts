@@ -1006,7 +1006,7 @@ describe('tables that belong together', () => {
     });
     await change(book, [
       ...[one('2024'), one('2025')],
-      { op: 'chart', data: 'Trend', labels: 'Month', values: ['Revenue'], title: 'Trend' },
+      { op: 'chart', data: 'Trend', labels: 'Month', values: ['sum Revenue'], title: 'Trend' },
     ]);
     expect(shown(book, 'Trend!A1:E3')).toEqual([
       ['Month', 'Revenue 2024', 'Revenue 2025', 'Average Cost 2024', 'Average Cost 2025'],

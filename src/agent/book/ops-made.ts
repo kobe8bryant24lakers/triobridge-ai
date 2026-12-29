@@ -407,9 +407,12 @@ export function chart(desk: Desk, op: Fields): Made {
       op.values === undefined
         ? columns.filter((one) => one !== label && isNumber(one)).slice(0, 4)
         : [op.values].flat().flatMap((one) => {
-            // “Revenue” of a summary of several tables: Revenue 2024, Revenue 2025.
+            // “Revenue” of a summary of several tables: Revenue 2024, Revenue 2025. It may be
+            // called as it was asked for there, “sum Revenue”.
+            const own = String(one).trim().toLowerCase();
+            const all = [own, own.replace(/^(?:sum|average|count|min|max|distinct)\s+/, '')];
             const begins = columns.filter(({ name }) =>
-              name.toLowerCase().startsWith(`${String(one).trim().toLowerCase()} `),
+              all.some((words) => name.toLowerCase().startsWith(`${words} `)),
             );
             return columnNamed(block, one) === undefined && begins.length > 1
               ? begins
