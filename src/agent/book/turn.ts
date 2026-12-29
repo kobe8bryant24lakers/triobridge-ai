@@ -768,6 +768,7 @@ export class BookTurn {
       nothing: nothing && !this.more && (failed || isDone || asksForChanges(answer)),
       claimed: !isDone && claims(answer),
       asked: asks?.kind === 'unknown',
+      say: failed || this.repairing ? '' : say,
     });
     if (!changes.length) return false;
     this.operations = take.operations;
@@ -811,7 +812,7 @@ export class BookTurn {
   /** Tells the person what became of changes the model asked for, where it isn't as they read. */
   private tell(
     { changes, refused, beyond, after }: Resolved,
-    { nothing = false, claimed = false, asked = false } = {},
+    { nothing = false, claimed = false, asked = false, say = '' } = {},
   ) {
     const notes: (() => string)[] = [];
     if (beyond.length)
@@ -857,7 +858,12 @@ export class BookTurn {
         );
       });
     const unknown = asked ? [] : this.fromNowhere(changes);
-    if (unknown.length) notes.push(() => pleaseCheck(unknown));
+    // Large figures that it says of the result, and that aren’t there: it adds up in its head.
+    const { length: any } = changes;
+    const odd = (any ? this.unfounded(say, after) : []).filter(
+      (one) => !unknown.includes(one) && Number(one.replace(/[^\d.]/g, '')) >= 1000,
+    );
+    if (unknown.length + odd.length) notes.push(() => pleaseCheck([...unknown, ...odd]));
     const idle = idleFormulas(changes, after).flatMap(({ op }) =>
       changes.flatMap((one) => (one.op === op && one.kind === 'column' ? [one.name] : [])),
     );
@@ -964,10 +970,10 @@ export class BookTurn {
     return INVENTED.test(this.meant) || numbersIn(this.first ?? this.read!).size === 0;
   }
   /** The same in an answer to a question. */
-  private unfounded(say: string): string[] {
+  private unfounded(say: string, read = this.read!): string[] {
     const { sources } = this;
-    if (!sources) return [];
-    return unfounded(say, [...sources, bookListing(this.read!)], this.read!);
+    if (!sources || !say) return [];
+    return unfounded(say, [...sources, bookListing(read)], read);
   }
   /** The request, and with a yes what it agrees to. */
   private get meant(): string {

@@ -302,6 +302,21 @@ describe('changes to the workbook', () => {
     expect(written(plan, 'E2:E3')).toEqual([['=IF(D2="","",C2-D2)'], ['=IF(D3="","",C3-D3)']]);
   });
 
+  it('are told with figures that are right, or with a word of warning', async () => {
+    const total = { op: 'total', table: 'Shops', show: 'sum Revenue' };
+    const right = await run('Add the total', [
+      { say: 'The total is 2,500, for 3 shops.', changes: [total] },
+    ]);
+    expect(right.notes()).toEqual([]);
+    const wrong = await run('Add the total', [
+      { say: 'The total is 25,000, for 13 rows.', changes: [total] },
+    ]);
+    expect(wrong.state.say).toBe('The total is 25,000, for 13 rows.');
+    expect(wrong.notes()).toEqual([
+      'Please check: 25,000 is in none of the cells, files and messages.',
+    ]);
+  });
+
   it('are nothing to make where it is like that already, and that is said', async () => {
     const clean = { op: 'clean', range: 'Shops' };
     const { state, said, notes, asked } = await run('Fix the spellings', [
