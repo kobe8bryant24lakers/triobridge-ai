@@ -489,6 +489,12 @@ function plainly(given: Fields): Fields {
     typeof table === 'string' && !isNamed && !hasOwn.includes(String(given.op))
       ? { ...others, table }
       : given;
+  // Nothing to write but a format is one.
+  const isEmpty = [op.value, op.values, op.formula].every(
+    (one) => one === undefined || one === null,
+  );
+  if (op.op === 'set' && isEmpty && op.format !== undefined && op.format !== null)
+    return { op: 'format', range: op.range ?? op.cell, number: op.format };
   // ="North" is a text, and no formula has to stand in the cell for it.
   const literal = typeof op.formula === 'string' ? literalOf(op.formula) : undefined;
   if (literal !== undefined && (op.op === 'set' || op.op === 'column')) {

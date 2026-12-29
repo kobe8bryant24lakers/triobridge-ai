@@ -176,10 +176,29 @@ function checkNumbers({ read }: Desk, area: Area, code: string) {
     );
 }
 
+/** So many decimals, in the format that the first number of an area has: 0.0% for one of a share. */
+function decimalsIn(desk: Desk, count: number, area: Area): string {
+  if (!Number.isInteger(count) || count < 0 || count > 10)
+    return refuse('number is a format, or how many decimals there are to be, from 0 to 10');
+  const grid = desk.read.grids.get(area.sheet)!;
+  const zeros = count ? `.${'0'.repeat(count)}` : '';
+  for (let row = area.top; row <= Math.min(area.bottom, grid.area.bottom); row++)
+    for (let column = area.left; column <= Math.min(area.right, grid.area.right); column++) {
+      if (typeof grid.value(row, column) !== 'number') continue;
+      const code = grid.format(row, column);
+      if (code === 'General' || code === '@' || isDateFormat(code)) return `0${zeros}`;
+      return code.replace(/0(?:\.[0#]+)?(?![0#,.])/g, `0${zeros}`);
+    }
+  return `0${zeros}`;
+}
 export function format(desk: Desk, op: Fields): Made {
   const given = [op.range ?? op.ranges ?? op.table].flat();
   const areas = given.map((range) => writable(desk, areaIn(desk, range)));
-  const look = lookIn(desk, op);
+  const { number: count = op.decimals } = op;
+  const look = lookIn(
+    desk,
+    typeof count === 'number' ? { ...op, number: decimalsIn(desk, count, areas[0]) } : op,
+  );
   const { number } = look;
   if (number) areas.forEach((area) => checkNumbers(desk, area, number));
   const width =

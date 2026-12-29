@@ -1742,6 +1742,28 @@ describe('contents', () => {
 });
 
 describe('looks', () => {
+  it('take a number for so many decimals, and a format alone is one', async () => {
+    const book = bookWith({
+      S: {
+        cells: [
+          ['Share', 'Price', 'Plain'],
+          [0.256, 1200, 5],
+        ],
+        formats: { A2: '0%', B2: '$#,##0.00' },
+      },
+    });
+    const { changes } = await change(book, [
+      { op: 'format', range: 'S!Share', number: 1 },
+      { op: 'format', range: 'S!Price', number: 0 },
+      { op: 'format', range: 'S!Plain', number: 2 },
+      { op: 'set', range: 'A1:C1', values: null, format: 'text' },
+    ]);
+    expect(cellsOf(book, 'A2:C2').formats.map(({ code }) => code)).toEqual([
+      ...['0.0%', '$#,##0', '0.00'],
+    ]);
+    expect(changes.map(({ kind }) => kind)).toEqual(['format', 'format', 'format', 'format']);
+  });
+
   it('are given to ranges, by rule, or taken from others', async () => {
     const book = bookWith(sales());
     const { changes } = await change(book, [
