@@ -132,7 +132,10 @@ for (const [page, want] of Object.entries(HOMEPAGES))
     for (const term of want.retired) assert.ok(!html.includes(term), `${page} names "${term}"`);
     assert.ok(guide.includes(want.connect), `${page} should name the button that connects`);
     assert.ok(guide.includes(want.undo), `${page} should say how to undo a write`);
-    assert.ok(guide.includes(want.asksFirst), `${page} should say that changes can be listed first`);
+    assert.ok(
+      guide.includes(want.asksFirst),
+      `${page} should say that changes can be listed first`,
+    );
   });
 
 const site = (path) => readFile(new URL(`../docs/${path}`, import.meta.url));
