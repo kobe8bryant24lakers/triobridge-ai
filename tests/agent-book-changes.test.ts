@@ -285,6 +285,9 @@ describe('rows', () => {
     expect(await only(data(), { op: 'delete', where: { column: 'State', is: 'x' } })).toContain(
       'no row',
     );
+    // A condition that says nothing doesn't mean every row.
+    for (const where of [{}, [], null, ''])
+      expect(await only(data(), { op: 'delete', table: 'Data', where })).toMatch(/where|needs/);
   });
 
   it('are sorted without the total, by what is in the cells', async () => {

@@ -1,6 +1,6 @@
 import type { Grid } from '../../workbook/grid';
 import type { BlockInfo } from '../../workbook/profile';
-import { readCondition, readOrder, rowsWhere } from '../../workbook/query';
+import { plainWhere, readCondition, readOrder, rowsWhere } from '../../workbook/query';
 import {
   addressOf,
   areaNow,
@@ -237,6 +237,8 @@ export function remove(desk: Desk, op: Fields): Made {
   }
   if (op.where !== undefined) {
     const block = blockIn(desk, op.table ?? op.range ?? op.sheet);
+    // Without a condition that would be all rows.
+    if (!plainWhere(op.where).length) refuse('where has to say which rows go');
     const found = rowsWhere(gridOf(desk, block.area.sheet), block, readCondition(op.where, block));
     if (!found.length) refuse(`no row of ${addressOf(block.area)} is like that`);
     const areas = rowsOut(desk, block, block.area.sheet, found);
