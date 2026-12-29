@@ -7,6 +7,12 @@ import type { Area } from '../../../workbook/refs';
 import { ChatAnswer, type ChatActions, type ChatLine, type ChatRunning } from '../chat/ChatAnswer';
 import { CellText } from './CellText';
 
+/** What was in a cell, where only the eye can’t tell it from what is there now. */
+function before({ was = '', now, text }: NonNullable<Preview['cells']>[number]): string {
+  if (text) return t(`${was}（文字）`, `${was} (text)`);
+  if (was.replace(/\s+/g, ' ').trim() !== now) return was;
+  return was.replace(/^\s+|\s+$|\s{2,}/g, (spaces) => '␣'.repeat(spaces.length));
+}
 /** What is in the first cells of a change, before and after it. */
 function Cells({ cells, count }: Preview) {
   const shown = cells ?? [];
@@ -15,11 +21,11 @@ function Cells({ cells, count }: Preview) {
     <details className="chat-answer__values">
       <summary>{t('查看改动', 'Show changes')}</summary>
       <dl className="chat-answer__cells">
-        {shown.map(({ at, was, now }) => (
+        {shown.map(({ at, now, ...rest }) => (
           <div key={at}>
             <dt>{at}</dt>
             <dd>
-              {was && <del>{was}</del>}
+              {rest.was && <del>{before({ at, now, ...rest })}</del>}
               {now ? <ins>{now}</ins> : <span>{t('（空）', '(empty)')}</span>}
             </dd>
           </div>

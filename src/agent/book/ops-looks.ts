@@ -1,5 +1,5 @@
 import type { Grid } from '../../workbook/grid';
-import { dateIn, shownAs } from '../../workbook/numbers';
+import { dateIn, isDateFormat, shownAs } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
 import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
 import { addressOf, columnsOf, overlaps, rowsOf, type Area } from '../../workbook/refs';
@@ -268,11 +268,14 @@ export function highlight(desk: Desk, op: Fields): Made {
     ...(bold && { bold }),
     ...(!color && !fill && !bold && { color: '#C00000' }),
   };
+  const grid = desk.read.grids.get(own.sheet);
+  const code = grid?.format(own.top, own.left) ?? '';
   return {
     kind: 'highlight',
     area: own,
     rule,
     at: own,
+    ...((code.includes('%') || isDateFormat(code)) && { code }),
     steps: [{ do: 'addRule', ...stepOn(own), rule }],
   };
 }

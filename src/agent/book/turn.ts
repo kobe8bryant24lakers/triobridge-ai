@@ -73,7 +73,9 @@ export type Why =
   /** Repeated or empty rows that the request names are still there. */
   | 'left'
   /** A formula gives nothing in any row. */
-  | 'idle';
+  | 'idle'
+  /** Instead of an answer it says what it is going to do. */
+  | 'question';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -215,10 +217,12 @@ const EXAMPLES =
 /** Words that want what formulas give instead of them. */
 const AS_VALUES =
   /[转变换改][成为换]?(?:固定|静态)?(?:数值|值|常量)|只[留保][留存]?(?:数值|结果|值)|去掉公式|不要公式|(?:粘贴|贴)[^，。]{0,3}值|\b(?:plain|static|fixed|hard.?coded) (?:values?|numbers?)\b|\b(?:as|into|to|only) values?\b|\bvalues only\b|\bhard.?code\b/i;
+/** An announcement: it comes to nothing, since every answer is the last one until the next request. */
+const WILL = /\bI(?:['’]ll| will|['’]m going to| am going to)\b|我(?:会|将|来|先|马上)|接下来/i;
 /** Thoughts about an answer that went back, not about the workbook. */
 const ABOUT_FORM =
   /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|column|append|clean|compute|dedupe|summarize|undo|op)['"’”`]|\b(?:set|column|append|clean|summarize) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|column|summarize|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
-const OPERATION = `['"‘“]?(?:set|column|append|clean|replace|compute|sort|dedupe|delete|insert|format|highlight|options|table|view|summarize|chart|sheet|rename|undo)['"’”]?`;
+const OPERATION = `['"‘“]?(?:set|column|append|total|clean|replace|compute|sort|dedupe|delete|insert|format|highlight|options|table|view|summarize|chart|sheet|rename|undo)['"’”]?`;
 /** “使用 set 操作”, “using the column operation”: ways to name an operation, to be left out. */
 const NAMES = [
   `(?:使用|通过|利用|采用|用)\\s*${OPERATION}\\s*(?:操作|指令|命令)(?:来|，)?\\s*`,
@@ -474,6 +478,12 @@ export class BookTurn {
         answer.more = undefined;
       }
       const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
+      if (question && operations.length && WILL.test(answer.say) && this.firstTime('question')) {
+        const text =
+          'This is a question, and say only tells what you are going to do. Answer it there, from what you are shown, and leave changes empty. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10}.';
+        this.sendBack(answer, [{ why: 'question', text }]);
+        continue;
+      }
       if (question) {
         // It is answered at once. What the model would change waits for a click.
         let take = { answer, operations, resolved, problems, unknown: this.unfounded(answer.say) };

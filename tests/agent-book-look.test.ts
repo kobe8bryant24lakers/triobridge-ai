@@ -72,6 +72,35 @@ describe('what the model asks to see', () => {
     ]);
   });
 
+  it('is answered as far as it can be read', async () => {
+    const own = await read();
+    const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);
+    // Rows and sums at once: the names of columns tell that rows are meant.
+    expect(
+      look({
+        ...{ from: 'Orders', by: 'Amount', show: ['max', 'top 2'], where: {}, sort: '-Amount' },
+        columns: ['Region', 'Amount'],
+      }),
+    ).toEqual(['Row | Region | Amount', '2 | North | 1234567', '3 | South | 50', '… and 2 more']);
+    // A sum of nothing in particular is one of all numbers.
+    expect(
+      look({ from: 'Orders', by: 'Region', show: ['sum', 'count'], where: 'Amount < 100' }),
+    ).toEqual([
+      'Region | sum Amount | count',
+      'South | 50 | 1',
+      'North | 25.5 | 1',
+      'East | 5 | 1',
+    ]);
+    expect(look({ from: 'Orders', show: ['sum Profit', 'max Amount'] })).toEqual([
+      ...[
+        'max Amount',
+        '1234567',
+        '“sum Profit” isn’t in it: the columns are Date, Region, Amount',
+      ],
+    ]);
+    expect(lookUp(own, [{ from: 'Orders', show: 'sum Profit' }])).toContain('isn’t one of sum');
+  });
+
   it('is nothing but the selected cells, when only those are to be seen', async () => {
     const seen = onlySeen(await read(), [parseArea('Orders!A1:B3', '')!]);
     const text = bookListing(seen);
@@ -119,5 +148,13 @@ describe('figures in answers and cells', () => {
         { op: 'compute', range: 'C2:C5', times: 1.05 },
       ]),
     ).toEqual([]);
+    // Numbers within texts are there as well.
+    const texts = bookWith({ S: [['Size'], ['250'], ['1,480 pcs'], ['x']] });
+    const written = await asked(texts, [
+      { op: 'set', range: 'A2', value: 250 },
+      { op: 'column', name: 'Pieces', values: [null, 1480, 1490] },
+    ]);
+    const seen = await readBook(texts, { words: '' });
+    expect(unheardNumbers(written.changes, [], seen)).toEqual(['1490']);
   });
 });

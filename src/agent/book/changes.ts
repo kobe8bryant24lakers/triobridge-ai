@@ -72,7 +72,8 @@ export type BookChange = {
     }
   | { kind: 'insert'; area: Area }
   | { kind: 'format'; areas: Area[]; look: Look; width?: 'fit' | number; like?: Area }
-  | { kind: 'highlight'; area: Area; rule: Rule }
+  /** With the format of its cells, where the limits of the rule are shares or dates. */
+  | { kind: 'highlight'; area: Area; rule: Rule; code?: string }
   | { kind: 'options'; area: Area; list: string[] }
   | { kind: 'table'; area: Area; name?: string }
   | {

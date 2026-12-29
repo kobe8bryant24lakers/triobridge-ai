@@ -1,4 +1,5 @@
 import { extractFigures } from '../../core/figures';
+import { numberIn } from '../../workbook/numbers';
 import type { Cell } from '../../workbook/types';
 import type { BookChange } from './changes';
 import type { BookRead } from './read';
@@ -20,7 +21,7 @@ function stands(key: string, exact: number): boolean {
     return off <= (value >= 10 ? step : Math.min(step, 0.051));
   });
 }
-/** All numbers of the workbook. */
+/** All numbers of the workbook, those in texts too: “24”, “1,200” or “12 pcs”. */
 export function numbersIn(read: BookRead): Set<number> {
   const found = new Set<number>();
   for (const grid of read.grids.values()) {
@@ -29,6 +30,11 @@ export function numbersIn(read: BookRead): Set<number> {
       for (let column = left; column <= right; column++) {
         const value = grid.value(row, column);
         if (typeof value === 'number') found.add(Number(value.toPrecision(12)));
+        else if (typeof value === 'string' && /\d/.test(value)) {
+          const own = numberIn(value)?.value;
+          if (own !== undefined) found.add(own);
+          else for (const { key } of extractFigures(value)) found.add(Number(key));
+        }
       }
   }
   return found;

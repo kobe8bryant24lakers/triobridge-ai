@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { changeText } from '../src/agent/book/wording';
+import { setUiLanguage } from '../src/i18n';
 import type { Cell, Entry } from '../src/workbook/types';
 import {
   asked,
@@ -1151,5 +1153,63 @@ describe('what is shown of a change before it is made', () => {
       ],
     });
     expect(shown.c5?.cells).toEqual([{ at: 'I1', was: '', now: '=UNHEARD(1)' }]);
+  });
+
+  it('says that a text becomes a number, where both look the same', async () => {
+    const book = bookWith({
+      S: [
+        ['Name', 'Units'],
+        ['a ', '24'],
+        ['b', '1,200'],
+        ['c', 7],
+        ['d', 9],
+      ],
+    });
+    const { changes } = await asked(book, [{ op: 'clean', range: 'S' }]);
+    expect(changes[0].preview?.cells).toEqual([
+      { at: 'A2', was: 'a ', now: 'a' },
+      { at: 'B2', was: '24', now: '24', text: true },
+      { at: 'B3', was: '1,200', now: '1200' },
+    ]);
+  });
+});
+
+describe('a rule in words', () => {
+  const textOf = async (
+    cells: Entry[][],
+    format: string,
+    when: string,
+    language: 'en' | 'zh-CN',
+  ) => {
+    const book = bookWith({ S: { cells, formats: { 'B2:B4': format } } });
+    const { changes } = await asked(book, [{ op: 'highlight', range: 'S!B2:B4', when }]);
+    setUiLanguage(language);
+    const text = changeText(changes[0]);
+    setUiLanguage('zh-CN');
+    return text;
+  };
+  it('has its limits as the cells show them', async () => {
+    const rates = [
+      ['Part', 'Share'],
+      ['a', 0.25],
+      ['b', 0.75],
+      ['c', 0.5],
+    ];
+    expect(await textOf(rates, '0%', '< 0.705', 'en')).toBe(
+      'S!B2:B4: cells below 70.5% get a color',
+    );
+    expect(await textOf(rates, '0%', '< 0.7', 'zh-CN')).toBe('S!B2:B4：小于 70% 的单元格变色');
+    const days = [
+      ['Task', 'Due'],
+      ['a', 46030],
+      ['b', 46100],
+      ['c', 46200],
+    ];
+    expect(await textOf(days, 'yyyy-mm-dd', '< 2026-03-01', 'en')).toBe(
+      'S!B2:B4: cells below 2026-03-01 get a color',
+    );
+    expect(await textOf(rates, 'General', 'between 1 and 5', 'zh-CN')).toBe(
+      'S!B2:B4：1 到 5 之间的单元格变色',
+    );
   });
 });

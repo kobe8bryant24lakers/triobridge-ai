@@ -114,8 +114,15 @@ const TESTS: Record<string, string> = {
  * {"column":"Amount","is":"< 0"} are both {"column":"Amount","below":0}.
  */
 export function plainWhere(where: unknown): Record<string, unknown>[] {
-  return [where ?? []].flat().map((one) => {
-    const given = (typeof one === 'object' && one ? one : {}) as Record<string, unknown>;
+  const all = [where ?? []].flat().map((one): Record<string, unknown> => {
+    // “Amount > 100”
+    const [, name, sign, limit] =
+      typeof one === 'string' ? (/^(.+?)\s*(<=|>=|<>|!=|≤|≥|≠|=|<|>)\s*(.+)$/.exec(one) ?? []) : [];
+    if (name) return { column: name, op: sign, value: limit.replace(/^["'](.*)["']$/, '$1') };
+    return (typeof one === 'object' && one ? one : {}) as Record<string, unknown>;
+  });
+  return all.flatMap((given) => {
+    if (!Object.keys(given).length) return [];
     const { column, value, op, operator, ...others } = given;
     const found: Record<string, unknown> = { column };
     const put = (word: string, wanted: unknown) => {
@@ -142,7 +149,7 @@ export function plainWhere(where: unknown): Record<string, unknown>[] {
       else put(word, wanted);
     }
     if (rest !== undefined && Object.keys(found).length < 2) found.is = rest;
-    return found;
+    return [found];
   });
 }
 
@@ -295,16 +302,25 @@ export function grouped(
   grid: Grid,
   block: BlockInfo,
   query: Query,
-): { headers: string[]; rows: Cell[][] } {
+): { headers: string[]; rows: Cell[][]; left?: string } {
   const by = [query.by ?? []].flat().map((one) => readBy(one, block));
-  const show = [query.show ?? 'count'].flat().map((one) => {
+  const left: string[] = [];
+  const show = [query.show ?? 'count'].flat().flatMap((one): Show[] => {
     const read = readShow(one, block);
-    if (!read)
-      throw new Error(
-        `“${typeof one === 'string' ? one : JSON.stringify(one)}” isn’t one of sum, average, count, min, max or distinct of a column. The columns are ${columnsOf(block)}`,
-      );
-    return read;
+    if (read) return [read];
+    // A sum of nothing in particular is one of all numbers.
+    const numbers = block.columns.filter(
+      ({ kind, column }) => kind === 'number' && !by.some((own) => own.column === column),
+    );
+    const every = numbers.flatMap(({ name }) => readShow(`${String(one)} ${name}`, block) ?? []);
+    if (/^\s*[a-z]+\s*$/i.test(String(one)) && every.length) return every;
+    left.push(`“${typeof one === 'string' ? one : JSON.stringify(one)}”`);
+    return [];
   });
+  if (!show.length)
+    throw new Error(
+      `${left.join(' and ')} isn’t one of sum, average, count, min, max or distinct of a column. The columns are ${columnsOf(block)}`,
+    );
   const nameOf = (column: number) =>
     block.columns.find((one) => one.column === column)?.name || columnName(column);
   const groups = new Map<string, { key: Cell[]; rows: number[] }>();
@@ -352,5 +368,8 @@ export function grouped(
       ...show.map(({ as, column }) => (column === undefined ? 'count' : `${as} ${nameOf(column)}`)),
     ],
     rows,
+    ...(left.length && {
+      left: `${left.join(' and ')} isn’t in it: the columns are ${columnsOf(block)}`,
+    }),
   };
 }

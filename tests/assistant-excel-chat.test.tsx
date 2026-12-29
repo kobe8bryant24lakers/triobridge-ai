@@ -109,6 +109,28 @@ describe('Excel’s conversation', () => {
     expect(book.info().sheets[0].charts).toEqual([]);
   });
 
+  it('shows what the eye can’t tell apart', async () => {
+    const { book, user } = renderExcel();
+    book.type('F1', "'编号");
+    book.type('F2', "'24");
+    book.type('F3', 7);
+    book.type('F4', 9);
+    book.type('F5', '东 ');
+    answer({
+      say: '整理好了。',
+      changes: [
+        { op: 'set', range: 'F2', value: 24 },
+        { op: 'set', range: 'F5', value: '东' },
+      ],
+    });
+    say('整理 F 列');
+    const [number, spaces] = await screen.findAllByText('查看改动');
+    await user.click(number);
+    expect(screen.getByText('24（文字）', { selector: 'del' })).toBeVisible();
+    await user.click(spaces);
+    expect(screen.getByText('东␣', { selector: 'del' })).toBeVisible();
+  });
+
   it('makes them at once in Auto-edit, and goes on from there', async () => {
     answer({ say: '画好了。', changes: [{ ...chart, values: ['华东'], title: '华东' }] });
     const { book } = renderExcel({ auto: true });

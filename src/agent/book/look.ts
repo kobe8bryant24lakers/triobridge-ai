@@ -75,7 +75,8 @@ const told = (value: Cell) =>
     : shownValue(value, 'General') || '(empty)';
 /** As many lines as are asked for, and how many there are besides. */
 function firstOf(lines: string[], own: Fields, most: number): string[] {
-  const asked = Number(own.first ?? own.top ?? own.limit);
+  const top = [own.show].flat().map((one) => /^\s*top\s*(\d+)\s*$/i.exec(String(one))?.[1]);
+  const asked = Number(own.first ?? own.top ?? own.limit ?? top.find(Boolean));
   const count = Math.min(asked >= 1 ? Math.floor(asked) : most, MOST_LINES);
   const more = lines.length - count;
   return [...lines.slice(0, count), ...(more > 0 ? [`… and ${more} more`] : [])];
@@ -90,20 +91,21 @@ function rowsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
     rows = inOrder(rows, (row) => grid.value(row, column), down);
   }
   if (!rows.length) return ['no such rows'];
-  const heads = block.columns.map(({ name, column }) => name || columnName(column));
+  const named = [own.columns ?? []].flat().map((one) => columnNamed(block, one));
+  const some = block.columns.filter(({ column }) => named.includes(column));
+  const columns = some.length ? some : block.columns;
+  const heads = columns.map(({ name, column }) => name || columnName(column));
   const lines = rows.map((row) =>
     [
       row,
-      ...block.columns.map(({ column }) =>
-        shownValue(grid.value(row, column), grid.format(row, column)),
-      ),
+      ...columns.map(({ column }) => shownValue(grid.value(row, column), grid.format(row, column))),
     ].join(' | '),
   );
   return [['Row', ...heads].join(' | '), ...firstOf(lines, own, MOST_ROWS)];
 }
 /** Groups or figures of a table. The largest comes first, unless another order is asked for. */
 function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
-  const { headers, rows } = grouped(grid, block, own);
+  const { headers, rows, left } = grouped(grid, block, own);
   let sorted = rows;
   for (const one of [own.sort ?? own.order ?? []].flat().reverse()) {
     const { name, down } = readOrder(one, (words) => headers.includes(words));
@@ -111,7 +113,7 @@ function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
     if (at >= 0) sorted = inOrder(sorted, (row) => row[at], down);
   }
   const lines = sorted.map((row) => row.map(told).join(' | '));
-  return [headers.join(' | '), ...firstOf(lines, own, MOST_LINES)];
+  return [headers.join(' | '), ...firstOf(lines, own, MOST_LINES), ...(left ? [left] : [])];
 }
 /** Answers what the model asks to see, one after the other. */
 export function lookUp(read: BookRead, wanted: unknown[]): string {
@@ -130,8 +132,9 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
         return rangeListing(read, areaIn(desk, range, 'read'));
       const block = blockIn(desk, own.from ?? own.range ?? own.table);
       const grid = read.grids.get(block.area.sheet)!;
-      const isRows = own.show === undefined && own.by === undefined;
-      if (isRows && own.where === undefined && own.sort === undefined && own.order === undefined)
+      // With the names of columns rows are meant, whatever else it says.
+      const isRows = own.columns !== undefined || (own.show === undefined && own.by === undefined);
+      if (isRows && !own.where && !own.sort && !own.order && !own.columns)
         return rangeListing(read, block.area);
       const count = rowsWhere(grid, block, readCondition(own.where, block)).length;
       return [

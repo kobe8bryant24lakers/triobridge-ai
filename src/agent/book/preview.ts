@@ -15,7 +15,13 @@ import type { BookRead } from './read';
 /** The first of the cells that a change is about, as Excel shows them. */
 export interface Preview {
   /** What was in them, and what is or will be. Of new cells there is nothing before. */
-  cells?: { at: string; was?: string; now: string }[];
+  cells?: {
+    at: string;
+    was?: string;
+    now: string;
+    /** It was a text that looks like the number it is now. */
+    text?: true;
+  }[];
   /** The first rows of something new, as wide as fits. */
   rows?: string[][];
   /** How many cells or rows there are in all. */
@@ -41,9 +47,14 @@ function shown(value: Cell, code: string): string {
 interface Probe {
   at: Area;
   was?: string;
+  isText?: boolean;
 }
 /** The cells to show of a change, with what is in them before it. */
 export function probesOf(change: BookChange, read: BookRead): { cells: Probe[]; count: number } {
+  const probe = (at: Area): Probe => ({
+    ...{ at, was: shownIn(read, at) },
+    isText: typeof read.grids.get(at.sheet)?.value(at.top, at.left) === 'string',
+  });
   switch (change.kind) {
     case 'set': {
       const { area, entries } = change;
@@ -53,7 +64,7 @@ export function probesOf(change: BookChange, read: BookRead): { cells: Probe[]; 
         ),
       );
       return {
-        cells: all.slice(0, MOST_CELLS).map((at) => ({ at, was: shownIn(read, at) })),
+        cells: all.slice(0, MOST_CELLS).map(probe),
         count: all.length,
       };
     }
@@ -61,7 +72,7 @@ export function probesOf(change: BookChange, read: BookRead): { cells: Probe[]; 
     case 'replace':
     case 'compute':
       return {
-        cells: change.cells.slice(0, MOST_CELLS).map(({ at }) => ({ at, was: shownIn(read, at) })),
+        cells: change.cells.slice(0, MOST_CELLS).map(({ at }) => probe(at)),
         count: change.cells.length,
       };
     case 'column': {
@@ -95,11 +106,18 @@ export function previewOf(
       count: rowsOf(at),
     };
   }
-  const found = cells.flatMap(({ at, was }) => {
+  const found = cells.flatMap(({ at, was, isText }) => {
     const place = areaNow(at, shifts);
     if (!place) return [];
     const now = shownIn(after, place);
-    return [{ at: addressOf(place, false), ...(was !== undefined && { was }), now }];
+    const isNumber = typeof after.grids.get(place.sheet)?.value(place.top, place.left) === 'number';
+    return [
+      {
+        ...{ at: addressOf(place, false), now },
+        ...(was !== undefined && { was }),
+        ...(isText && isNumber && was?.trim() === now && { text: true as const }),
+      },
+    ];
   });
   return found.length ? { cells: found, count } : undefined;
 }

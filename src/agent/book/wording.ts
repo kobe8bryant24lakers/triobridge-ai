@@ -1,4 +1,5 @@
 import { duration, t } from '../../i18n';
+import { shownAs } from '../../workbook/numbers';
 import { addressOf, columnName, columnsOf, rowsOf, type Area } from '../../workbook/refs';
 import type { ChartType, Look, Rule } from '../../workbook/types';
 import type { BookChange } from './changes';
@@ -75,21 +76,29 @@ function looks({ look, width, like }: Extract<BookChange, { kind: 'format' }>): 
   return all.join(t('、', ', '));
 }
 
-/** When a rule colors cells. */
-function condition({ when }: Rule): string {
+/** When a rule colors cells, with its limits as the cells show them. */
+function condition({ when }: Rule, code = ''): string {
+  const shown = (value: number | string) => {
+    if (typeof value !== 'number' || !code) return String(value);
+    return code.includes('%')
+      ? `${Number((value * 100).toPrecision(10))}%`
+      : (shownAs(value, code) ?? String(value));
+  };
   switch (when.is) {
     case 'below':
-      return t(`小于 ${when.value}`, `below ${when.value}`);
+      return t(`小于 ${shown(when.value)} `, `below ${shown(when.value)}`);
     case 'above':
-      return t(`大于 ${when.value}`, `above ${when.value}`);
+      return t(`大于 ${shown(when.value)} `, `above ${shown(when.value)}`);
     case 'at least':
-      return t(`不小于 ${when.value}`, `at least ${when.value}`);
+      return t(`不小于 ${shown(when.value)} `, `at least ${shown(when.value)}`);
     case 'at most':
-      return t(`不大于 ${when.value}`, `at most ${when.value}`);
+      return t(`不大于 ${shown(when.value)} `, `at most ${shown(when.value)}`);
     case 'equal':
-      return t(`等于 ${when.value}`, `equal to ${when.value}`);
-    case 'between':
-      return t(`${when.from} 到 ${when.to} 之间`, `between ${when.from} and ${when.to}`);
+      return t(`等于 ${shown(when.value)} `, `equal to ${shown(when.value)}`);
+    case 'between': {
+      const [from, to] = [shown(when.from), shown(when.to)];
+      return t(`${from} 到 ${to} 之间`, `between ${from} and ${to}`);
+    }
     case 'containing':
       return t(`包含“${when.text}”`, `with “${when.text}”`);
     case 'duplicate':
@@ -103,7 +112,7 @@ function condition({ when }: Rule): string {
     case 'smallest':
       return t(`最小的 ${when.count} 个`, `with the ${when.count} smallest values`);
     case 'formula':
-      return t(`满足 ${when.formula}`, `where ${when.formula}`);
+      return t(`满足 ${when.formula} `, `where ${when.formula}`);
   }
 }
 
@@ -180,7 +189,7 @@ export function changeText(change: BookChange): string {
         .map((area) => addressOf(area))
         .join(t('、', ', '))}${change.areas.length > 3 ? '…' : ''}${colon()}${looks(change)}`;
     case 'highlight':
-      return `${at}${colon()}${t(`${condition(change.rule)}的单元格变色`, `cells ${condition(change.rule)} get a color`)}`;
+      return `${at}${colon()}${t(`${condition(change.rule, change.code)}的单元格变色`, `cells ${condition(change.rule, change.code)} get a color`)}`;
     case 'options':
       return `${at}${colon()}${t('下拉选项 ', 'a dropdown with ')}${change.list.slice(0, 6).join(t('、', ', '))}${change.list.length > 6 ? '…' : ''}`;
     case 'table':
@@ -274,6 +283,7 @@ export function reason(why: Why, some: string[] = []): string {
     beyond: t('改到了选中的单元格以外', 'it went beyond the selected cells'),
     errors: t('公式会出错', 'a formula would give an error'),
     idle: t('公式没有结果', 'a formula would give nothing'),
+    question: t('没有回答问题', 'it didn’t answer the question'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

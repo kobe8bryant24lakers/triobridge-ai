@@ -119,6 +119,17 @@ describe('a question about the workbook', () => {
     expect(silent.state.say).toBe('Mitte.');
   });
 
+  it('goes back when the model only says what it is going to do', async () => {
+    const sort = { op: 'sort', table: 'Shops', by: [{ column: 'Revenue', descending: true }] };
+    const { state, said } = await run('Which shop sells most?', [
+      { say: 'I will sort the shops by revenue, the largest first.', changes: [sort] },
+      { say: 'Mitte, with 1,200 (Shops!B2).', changes: [] },
+    ]);
+    expect(said(1)).toContain('This is a question');
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200 (Shops!B2).' });
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['question'] }, {}]);
+  });
+
   it('goes back when a figure is from nowhere', async () => {
     const { state, said, notes } = await run('What is the average revenue?', [
       { say: 'It is 912.', changes: [] },
