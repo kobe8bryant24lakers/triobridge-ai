@@ -130,6 +130,58 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'H2:H3')).toEqual([['=Rate*2'], ['=IF(D3="Paid","A","B")']]);
   });
 
+  it('writes a formula that only is a text or a number as what it is', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      { op: 'set', range: 'Sales!A2', formula: '="N ""1"""' },
+      { op: 'column', table: 'Sales', name: 'Year', formula: '="2026 A"' },
+      { op: 'set', range: 'H2:H3', values: [['="00123"'], ['=5']] },
+      { op: 'set', range: 'Sales!A3', formula: '="South"' },
+    ]);
+    expect(changes).toHaveLength(3);
+    expect(written(book, 'A2:E3')).toEqual([
+      ['N "1"', 10, 4, '=B2*C2', '2026 A'],
+      ['South', 5, 4, '=B3*C3', '2026 A'],
+    ]);
+    expect(written(book, 'H2:H3')).toEqual([['00123'], [5]]);
+  });
+
+  it('looks up for the table at hand when none is named', async () => {
+    const book = bookWith({
+      Orders: [
+        ['No.', 'Item'],
+        ['D1', 'Beans'],
+        ['D2', 'Cup'],
+      ],
+      Prices: [
+        ['Item', 'Price'],
+        ['Cup', 3],
+        ['Beans', 12],
+      ],
+    });
+    await change(book, [{ op: 'lookup', name: 'Price', from: 'Prices', by: 'Item' }]);
+    expect(shown(book, 'A1:C3')).toEqual([
+      ['No.', 'Item', 'Price'],
+      ['D1', 'Beans', 12],
+      ['D2', 'Cup', 3],
+    ]);
+  });
+
+  it('fills a range with one formula for each of its columns', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', range: 'F2:G4', values: [['=B2*2', '=C2*3']] },
+      // Each in a row of its own, as models also write it.
+      { op: 'set', range: 'I2:J4', values: [['=B2*2'], ['=C2*3']] },
+    ]);
+    const filled = [2, 3, 4].map((row) => [`=B${row}*2`, `=C${row}*3`]);
+    expect(written(book, 'F2:G4')).toEqual(filled);
+    expect(written(book, 'I2:J4')).toEqual(filled);
+    expect(
+      await only(sales(), { op: 'set', range: 'F2:G4', values: [['=B2*2'], ['=C2*3'], [1]] }),
+    ).toContain('values has 3 rows and 1 columns');
+  });
+
   it('takes the plain spelling for all, even where most cells have a space too many', async () => {
     const book = () =>
       bookWith({

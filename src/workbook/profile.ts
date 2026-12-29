@@ -266,7 +266,7 @@ function columnOf(
           ([a, some], [b, others]) => split(a) - split(b) || others - some || looks(a) - looks(b),
         );
         const others = spellings.filter(([text]) => text !== to);
-        others.sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
+        others.sort((a, b) => b[1] - a[1] || +(a[0] !== a[0].trim()) - +(b[0] !== b[0].trim()));
         return { to, from: others.map(([text]) => text) };
       });
   }

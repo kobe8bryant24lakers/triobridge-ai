@@ -20,6 +20,7 @@ import {
 } from '../../workbook/refs';
 import type { Cell, ChartSpec, ChartType, Entry, Look, Rule, Step } from '../../workbook/types';
 import { Draft } from './draft';
+import { literalOf } from './formula';
 import * as cells from './ops-cells';
 import * as joined from './ops-joined';
 import * as looks from './ops-looks';
@@ -475,8 +476,17 @@ function plainly(given: Fields): Fields {
   const isNamed = ['table', 'range', 'cell', 'data', 'sheet'].some(
     (one) => given[one] !== undefined,
   );
-  const hasOwn = ['summarize', 'copy', 'chart', 'rename', 'view'].includes(String(given.op));
-  const op = typeof table === 'string' && !isNamed && !hasOwn ? { ...others, table } : given;
+  const hasOwn = ['summarize', 'copy', 'lookup', 'chart', 'rename', 'view'];
+  const op =
+    typeof table === 'string' && !isNamed && !hasOwn.includes(String(given.op))
+      ? { ...others, table }
+      : given;
+  // ="North" is a text, and no formula has to stand in the cell for it.
+  const literal = typeof op.formula === 'string' ? literalOf(op.formula) : undefined;
+  if (literal !== undefined && (op.op === 'set' || op.op === 'column')) {
+    const { formula: _formula, ...rest } = op;
+    return { ...rest, value: literal };
+  }
   if (op.op === 'table' && (op.rows !== undefined || op.headers !== undefined))
     return { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet };
   if (op.op === 'delete') {

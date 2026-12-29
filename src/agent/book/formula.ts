@@ -51,6 +51,12 @@ function ascii(formula: string): string {
   );
 }
 
+/** What a formula says that is nothing but a text or a number, such as ="North". */
+export function literalOf(formula: string): string | number | undefined {
+  const [, text, number] =
+    /^[=＝]\s*(?:"((?:[^"]|"")*)"|(-?\d+(?:\.\d+)?))$/.exec(formula.trim()) ?? [];
+  return text !== undefined ? text.replace(/""/g, '"') : number && Number(number);
+}
 /** A formula on `sheet` once cells have come or gone. Those of `own` are new, and stay. */
 export const around = (formula: string, sheet: string, shifts: Shift[], own?: Area): string =>
   shifts.length

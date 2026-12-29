@@ -42,7 +42,15 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { around, formulaFor, formulaIn, rowFormula, tableNear, withNames } from './formula';
+import {
+  around,
+  formulaFor,
+  formulaIn,
+  literalOf,
+  rowFormula,
+  tableNear,
+  withNames,
+} from './formula';
 import { sheetNamed } from './read';
 import { figureIn, isSingle, RATE } from './totals';
 
@@ -91,9 +99,12 @@ function entryOf(
 ): { entry: Entry; format?: string } {
   if (given === null || given === undefined) return { entry: null };
   if (typeof given === 'number' || typeof given === 'boolean') return { entry: given };
-  const text = typeof given === 'string' ? given : JSON.stringify(given);
+  const written = typeof given === 'string' ? given : JSON.stringify(given);
+  const literal = literalOf(written);
+  if (typeof literal === 'number') return { entry: literal };
+  const text = literal ?? written;
   const format = near?.format ?? 'General';
-  if (/^\s*[=＝]/.test(text)) {
+  if (literal === undefined && /^\s*[=＝]/.test(text)) {
     const entry = formulaFor(desk, formulaIn(desk, text, place.sheet), place);
     const code = isDateFormat(format) ? undefined : dateCode(desk, entry, place.sheet);
     return { entry, ...(code && { format: code }) };
@@ -218,6 +229,22 @@ function blockBeside({ read }: Desk, area: Area): BlockInfo | undefined {
   return blocks.find((one) => overlaps(one.area, area)) ?? beside[0]?.block;
 }
 
+/**
+ * One formula for each column of a range, to be filled over its rows: side by side, or each in a
+ * row of its own, as models also write it.
+ */
+function acrossIn(values: unknown, area: Area): string[] | undefined {
+  const [rows, columns] = [rowsOf(area), columnsOf(area)];
+  if (!Array.isArray(values) || rows < 2) return undefined;
+  const all = values.map((row: unknown) => [row].flat());
+  const isAcross =
+    (all.length === 1 && all[0].length === columns) ||
+    (all.length === columns && rows !== columns && all.every((row) => row.length === 1));
+  const flat = all.flat();
+  const areFormulas = flat.every((one) => typeof one === 'string' && /^\s*[=＝]/.test(one));
+  return isAcross && areFormulas ? (flat as string[]) : undefined;
+}
+
 export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   const where = op.range ?? op.cell;
   let area = writable(desk, areaIn(desk, where));
@@ -249,24 +276,35 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   let entries: Entry[][];
   let formula: string | undefined;
   const formats: Step[] = [];
-  if (typeof op.formula === 'string') {
-    const own = formulaIn(desk, op.formula, sheet);
-    const place = cellAt(sheet, area.top, area.left);
+  /** The formula of a cell in the first row, and a format where it gives a date. */
+  const firstOf = (given: string, column: number) => {
+    const place = cellAt(sheet, area.top, column);
+    const own = formulaIn(desk, given, sheet);
     const about = tableNear(desk, own, place) ?? block;
-    formula = formulaFor(
-      desk,
-      about && area.top >= about.body.top && area.top <= about.body.bottom
-        ? withNames(desk, own, about, area.top)
-        : own,
-      place,
-    );
-    if (rowsOf(area) > 1) formula = filledDown(desk, formula, sheet);
-    const dated = isDateFormat(grid.format(area.top, area.left))
+    const inRow = about && area.top >= about.body.top && area.top <= about.body.bottom;
+    const checked = formulaFor(desk, inRow ? withNames(desk, own, about, area.top) : own, place);
+    const first = rowsOf(area) > 1 ? filledDown(desk, checked, sheet) : checked;
+    const dated = isDateFormat(grid.format(area.top, column))
       ? undefined
-      : dateCode(desk, formula, sheet);
+      : dateCode(desk, first, sheet);
+    return { first, dated };
+  };
+  if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
+    refuse(`${addressOf(area)} has too many cells for one change`);
+  const across = acrossIn(op.values, area);
+  if (across) {
+    const columns = across.map((text, c) => firstOf(text, area.left + c));
+    columns.forEach(({ dated }, c) => {
+      const own = { ...area, left: area.left + c, right: area.left + c };
+      if (dated) formats.push(numberStep(own, dated));
+    });
+    entries = Array.from({ length: rowsOf(area) }, (_, r) =>
+      columns.map(({ first }) => shifted(first, r, 0)),
+    );
+  } else if (typeof op.formula === 'string') {
+    const { first, dated } = firstOf(op.formula, area.left);
+    formula = first;
     if (dated) formats.push(numberStep(area, dated));
-    if (rowsOf(area) * columnsOf(area) > MOST_WRITTEN)
-      refuse(`${addressOf(area)} has too many cells for one change`);
     entries = Array.from({ length: rowsOf(area) }, (_, r) =>
       Array.from({ length: columnsOf(area) }, (_one, c) => shifted(formula!, r, c)),
     );
