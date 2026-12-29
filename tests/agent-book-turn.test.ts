@@ -610,6 +610,25 @@ describe('changes to the workbook', () => {
 });
 
 describe('changes that wait for a click in Auto-edit, too', () => {
+  it('write over what is there when something is only to be added', async () => {
+    const over = { op: 'set', range: 'Shops!A2:A4', formula: '=ROW()-1' };
+    const answer = { say: 'Numbered.', changes: [over] };
+    const words = '在最前面加一列序号';
+    const { state, said, book } = await run(words, [answer, answer]);
+    expect(said(1)).toContain('writes over what is there: Shops!A2:A4, such as A2 “Mitte”');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['column', 'over'] });
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'over', count: 3 } });
+    expect(book.log).toEqual([]);
+    // To change what is there is another thing, and so is what goes where nothing is.
+    for (const [request, change] of [
+      ['Rename Mitte and add a chart later', { op: 'set', range: 'A2', value: 'Center' }],
+      ['Add a note', { op: 'set', range: 'F1', value: 'Checked' }],
+    ] as [string, object][]) {
+      const other = await run(request, [{ say: 'Done.', changes: [change] }, answer]);
+      expect(other.state.phase).toBe('done');
+    }
+  });
+
   it('delete what nobody asked to delete', async () => {
     const answer = {
       say: 'Sorted, without Nord.',
@@ -754,6 +773,35 @@ describe('a conversation', () => {
     ]);
     expect(third.state.say).toBe('Only Mitte and West now.');
     expect(third.turn.canUndo).toBe(true);
+  });
+
+  it('takes back what a question turns down when the model only answers it', async () => {
+    const colored = { op: 'highlight', range: 'Shops!B2:B4', when: '< 600', color: '#C00000' };
+    const words = 'No colors, I just want to know which shop sells least';
+    const answer = { say: 'West, with 500 (Shops!B4).', changes: [] };
+    const start = async (...changes: object[]) => {
+      const book = bookWith(shops());
+      const { turn } = await run('Color what is low', [{ say: 'Red now.', changes }], { book });
+      return { book, before: [turn] };
+    };
+    const own = await start(colored);
+    const { state } = await run(words, [answer], own);
+    expect(stateOf(own.book)[0].rules).toEqual([]);
+    expect(state).toMatchObject({ phase: 'done', say: 'West, with 500 (Shops!B4).' });
+    expect(state.rounds.map(({ changes }) => changes[0].kind)).toEqual(['undo']);
+    // In Ask first it waits for a click, and the answer is there.
+    const asks = await start(colored);
+    const waits = await run(words, [answer], { ...asks, automatic: false });
+    expect(waits.state).toMatchObject({ phase: 'waiting', say: 'West, with 500 (Shops!B4).' });
+    expect(stateOf(asks.book)[0].rules).toHaveLength(1);
+    await waits.turn.apply(waits.turn.chosen, signal());
+    expect(stateOf(asks.book)[0].rules).toEqual([]);
+    expect(waits.turn.state.say).toBe('West, with 500 (Shops!B4).');
+    // Something else that the last request made isn’t what they turn down.
+    const more = await start(colored, margin);
+    const kept = await run(words, [answer], more);
+    expect(kept.state.rounds).toEqual([]);
+    expect(stateOf(more.book)[0].rules).toHaveLength(1);
   });
 
   it('takes back what a question turns down, and answers it', async () => {

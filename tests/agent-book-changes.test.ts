@@ -538,13 +538,27 @@ describe('what a model writes loosely', () => {
       ['=B2/SUM(Orders!$B$2:$B$3)+SUM($B$2:$B$3)'],
       ['=B3/SUM(Orders!$B$2:$B$3)+SUM($B$2:$B$3)'],
     ]);
+    // Named like a range, with the sheet before it, in a formula as well.
+    await change(book, [
+      { op: 'column', table: 'By month', name: 'Own', formula: "='By month'!Amount*2" },
+      {
+        ...{ op: 'column', table: 'By month', name: 'Sold' },
+        formula: '=[Amount]/COUNTIF(Orders!Amount,"<"&[Amount])+SUM(Orders!Amount)',
+      },
+    ]);
+    expect(written(book, 'D3:E3')).toEqual([
+      ['=B3*2', '=B3/COUNTIF(Orders!$B$2:$B$3,"<"&B3)+SUM(Orders!$B$2:$B$3)'],
+    ]);
+    expect(await refusal({ op: 'set', range: 'G1', formula: '=SUM(Orders!Price)' })).toBe(
+      'there is no column “Price” in Orders!A1:B3. Its columns are Customer, Amount',
+    );
     // Those of a native table Excel knows itself, but for a rule.
     await change(book, [{ op: 'table', range: 'Orders', name: 'Sold' }]);
     await change(book, [
-      { op: 'set', range: 'E1', formula: '=SUM(Sold[Amount])' },
+      { op: 'set', range: 'H1', formula: '=SUM(Sold[Amount])' },
       { op: 'highlight', range: 'B2:B3', when: '=[Amount]>MAX(Sold[Amount])' },
     ]);
-    expect(written(book, 'E1')).toEqual([['=SUM(Sold[Amount])']]);
+    expect(written(book, 'H1')).toEqual([['=SUM(Sold[Amount])']]);
     expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
       { is: 'formula', formula: '=$B2>MAX(Orders!$B$2:$B$3)' },
     ]);
@@ -1275,6 +1289,26 @@ describe('looks', () => {
     ]);
     expect(plain.changes).toHaveLength(3);
     expect(await only(sales(), { op: 'highlight', range: 'A1', when: 'pretty' })).toContain('when');
+    // Dates are no amounts: another column is meant.
+    const dated: SheetsGiven = {
+      S: {
+        cells: [
+          ['Day', 'Amount'],
+          [46030, 5],
+          [46031, 1200],
+        ],
+        formats: { 'A2:A3': 'yyyy-mm-dd' },
+      },
+    };
+    expect(await only(dated, { op: 'format', range: 'A2:A3', number: '#,##0.00' })).toContain(
+      'S!A2:A3 (Day) has dates, and #,##0.00 would show 2026-01-08 as a plain number. Call the column that is meant by its name, such as S!Amount',
+    );
+    const signed = bookWith(dated);
+    await change(signed, [
+      { op: 'format', range: 'A2:A3', number: 'd mmm yyyy' },
+      { op: 'format', range: 'S!Amount', number: '#,##0.00', currency: '¥' },
+    ]);
+    expect(cellsOf(signed, 'B2:B3').formats).toEqual([{ range: 'B2:B3', code: '¥#,##0.00' }]);
   });
 
   it('come with a native table, which its total stays out of', async () => {

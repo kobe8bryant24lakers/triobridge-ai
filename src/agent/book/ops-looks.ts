@@ -1,5 +1,5 @@
 import type { Grid } from '../../workbook/grid';
-import { dateIn, isDateFormat, numberIn, shownAs } from '../../workbook/numbers';
+import { dateIn, isDateFormat, isoOf, numberIn, shownAs } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
 import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
 import {
@@ -7,6 +7,7 @@ import {
   cellAt,
   columnsOf,
   overlaps,
+  sheetPrefix,
   referencesIn,
   rowsOf,
   type Area,
@@ -78,7 +79,12 @@ function lookIn(desk: Desk, op: Fields): Look {
   const put = <K extends keyof Look>(key: K, value: Look[K] | undefined) => {
     if (value !== undefined) look[key] = value;
   };
-  put('number', formatOf(desk, op.number ?? op.numberFormat));
+  const number = formatOf(desk, op.number ?? op.numberFormat);
+  // “#,##0.00” with a “¥” beside it.
+  const sign = /^\s*[¥￥$€£₩₹]\s*$/.test(String(op.currency ?? ''))
+    ? String(op.currency).trim()
+    : '';
+  put('number', number && sign && /^[#0]/.test(number) ? sign + number : number);
   put('bold', yes(op.bold));
   put('italic', yes(op.italic));
   put('underline', yes(op.underline));
@@ -131,11 +137,29 @@ function lookIn(desk: Desk, op: Fields): Look {
   return look;
 }
 
-/** Shares that would be shown as plain numbers: 25% as 0.3, which is hardly ever what is meant. */
-function checkShares({ read }: Desk, area: Area, code: string) {
-  if (/%|@|general|[ymdhs]/i.test(code)) return;
+/**
+ * Shares and dates that would be shown as plain numbers: 25% as 0.3, and a day as 46,027. That is
+ * hardly ever what is meant.
+ */
+function checkNumbers({ read }: Desk, area: Area, code: string) {
+  if (/@|general/i.test(code) || isDateFormat(code)) return;
   const grid = read.grids.get(area.sheet);
   if (!grid) return;
+  const { columns = [], body } =
+    read.blocks.get(area.sheet)?.find((one) => overlaps(one.body, area)) ?? {};
+  const own = columns.find(({ column }) => column === area.left);
+  const first = Math.max(area.top, body?.top ?? 1);
+  if (
+    own?.kind === 'date' &&
+    area.right === area.left &&
+    isDateFormat(grid.format(first, area.left))
+  ) {
+    const other = columns.find(({ kind }) => kind === 'number');
+    refuse(
+      `${addressOf(area)}${own.name ? ` (${own.name})` : ''} has dates, and ${code} would show ${isoOf(Number(grid.value(first, area.left)))} as a plain number. Call the column that is meant by its name${other?.name ? `, such as ${sheetPrefix(area.sheet)}${other.name}` : ''}`,
+    );
+  }
+  if (code.includes('%')) return;
   let numbers = 0;
   for (let row = area.top; row <= Math.min(area.bottom, area.top + 200); row++)
     for (let column = area.left; column <= area.right; column++) {
@@ -155,7 +179,7 @@ export function format(desk: Desk, op: Fields): Made {
   const areas = given.map((range) => writable(desk, areaIn(desk, range)));
   const look = lookIn(desk, op);
   const { number } = look;
-  if (number) areas.forEach((area) => checkShares(desk, area, number));
+  if (number) areas.forEach((area) => checkNumbers(desk, area, number));
   const width =
     op.width === undefined || op.width === null
       ? undefined

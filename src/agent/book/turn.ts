@@ -87,7 +87,9 @@ export type Why =
   | 'needless'
   /** The request wants a chart, or a column, and there is none. */
   | 'chart'
-  | 'column';
+  | 'column'
+  /** Something is only to be added, and it would be written over what is there. */
+  | 'over';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -97,6 +99,8 @@ export type Asks =
   /** It can't be taken back: a sheet or a chart that goes. */
   | { kind: 'final'; names: string[] }
   | { kind: 'values'; count: number }
+  /** What is there would be written over, where something is only to be added. */
+  | { kind: 'over'; count: number }
   /** Numbers are from nowhere. */
   | { kind: 'unknown'; figures: string[] };
 
@@ -227,6 +231,15 @@ const OF_LOOKS =
 /** “No colors, …”, “不要条件格式，……”: what was changed last isn’t wanted. */
 const TURNS_DOWN =
   /(?:^|[，。,；;！!.])\s*(?:请|我)?\s*(?:不要|不用|不需要|不想要|别|去掉|取消|不是[要让]|没[让要叫])|(?:^|[,.;!])\s*(?:please\s+)?(?:no\b|not (?:that|this|like|an?|the)\b|undo|remove|(?:i\s+)?(?:do|did)(?:n['’]?t| not) (?:want|need|ask|mean))/i;
+/** What can be turned down by its name, and the changes that make it. */
+const BY_NAME: [words: RegExp, kinds: BookChange['kind'][]][] = [
+  [
+    /格式|颜色|底色|背景色|高亮|标[红黄绿]|\b(?:colou?rs?|colou?ring|highlight\w*|shading|format\w*)\b/i,
+    ['highlight', 'format'],
+  ],
+  [/图表?|\b(?:charts?|graphs?|plots?)\b/i, ['chart', 'rechart']],
+  [/筛选|过滤|\bfilter\w*\b/i, ['view']],
+];
 /** Words that mean rows that come twice, and rows with nothing in them. */
 const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
 const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
@@ -239,6 +252,10 @@ const NO_CHART =
 const COLUMN =
   /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
 const ROW = /行|\b(?:rows?|lines?)\b/i;
+/** Words that only add something, and words that change what is there. */
+const ADDS = /(?:加|添|补|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
+const ALTERS =
+  /改|换|替|更新|修|填|译|转|统一|整理|清|覆盖|重|调整|乘|除|减|四舍五入|\b(?:update|change|replace|fill|translate|convert|fix|correct|clean|standardi[sz]e|overwrite|rewrite|edit|round|turn|adjust|swap|rename|make|set|put)\b/i;
 /** What has numbers of its own, before anybody knows the real ones. */
 const INVENTED =
   /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
@@ -510,7 +527,7 @@ export class BookTurn {
 
   private async goOn(signal: AbortSignal): Promise<void> {
     const { words } = this.options;
-    const question = asksOfBook(words);
+    const { question } = this;
     // “No colors, I just want to know which one”: what was made goes, and the question stays.
     const turnsDown = question && TURNS_DOWN.test(words) && this.takeable.length > 0;
     while (this.asked < MOST_ROUNDS) {
@@ -571,6 +588,15 @@ export class BookTurn {
         const { changes: proposed } = take.resolved;
         if (proposed.length && !take.problems.length)
           return this.propose(take, proposed, { kind: 'question' });
+        if (turnsDown && !proposed.length && this.isTurnedDown) {
+          // The answer is there. What they don’t want goes, too.
+          const back: BookChange = { id: 'c1', op: 0, kind: 'undo', requests: 1, steps: [] };
+          take = { ...take, operations: [{ op: 'undo' }] };
+          if (!this.options.automatic) return this.propose(take, [back], { kind: 'question' });
+          this.operations = take.operations;
+          await this.takeBackEarlier(1, { isAlone: false });
+          break;
+        }
         if (DONE.test(take.answer.say))
           this.note(() =>
             t(
@@ -949,7 +975,18 @@ export class BookTurn {
       const first = JSON.stringify({ ...own, before: columns?.[0].name });
       problems.push({
         ...{ once: true, why: 'column', about: [row.op] },
-        text: `The request asks for a new column, and no operation makes one. This makes a row: ${noted(row)}. A column at the front is ${first}, and without before it goes to the end. Numbers for the rows are "=ROW()-1".`,
+        text: `The request asks for a new column, and no operation makes one. Instead of one there is this: ${noted(row)}. A column at the front is ${first}, and without before it goes to the end. Numbers for the rows are "=ROW()-1".`,
+      });
+    }
+    const over = this.writtenOver(changes);
+    if (over.length && this.firstTime('over')) {
+      const places = over.map(({ area }) => {
+        const own = before.grids.get(area.sheet)?.value(area.top, area.left);
+        return `${addressOf(area)}${own === undefined || own === null ? '' : `, such as ${addressOf(cellAt(area.sheet, area.top, area.left), false)} “${String(own)}”`}`;
+      });
+      problems.push({
+        ...{ once: true, why: 'over', about: over.map(({ op }) => op) },
+        text: `The request only adds something, and this writes over what is there: ${places.join('; ')}. A new column is column, with before or after, new rows are append or insert, and anything else goes where the cells are free.`,
       });
     }
     const left = this.stillThere(changes, answer.say);
@@ -1027,6 +1064,8 @@ export class BookTurn {
     if (this.repairing) return undefined;
     const count = this.lostFormulas(changes).reduce((sum, { lost = 0 }) => sum + lost, 0);
     if (count) return { kind: 'values', count };
+    const over = this.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
+    if (over) return { kind: 'over', count: over };
     const figures = this.fromNowhere(changes);
     return figures.length && this.options.automatic ? { kind: 'unknown', figures } : undefined;
   }
@@ -1130,6 +1169,19 @@ export class BookTurn {
     if (notes.length) this.note(...notes);
   }
 
+  /** Whether the request only asks something. */
+  private get question(): boolean {
+    return asksOfBook(this.options.words);
+  }
+  /** Whether all that the last request made is of the kind that this one doesn’t want. */
+  private get isTurnedDown(): boolean {
+    const { words } = this.options;
+    const [last] = this.takeable;
+    const kinds = last?.state.rounds.flatMap(({ changes }) => changes.map(({ kind }) => kind));
+    return BY_NAME.some(
+      ([named, some]) => named.test(words) && kinds?.every((kind) => some.includes(kind)),
+    );
+  }
   /** Values that would take the place of formulas, though nobody asked for that. */
   private lostFormulas(changes: BookChange[]) {
     if (AS_VALUES.test(this.meant)) return [];
@@ -1199,10 +1251,16 @@ export class BookTurn {
     const rows = changes.filter(
       (one) => one.kind === 'rows' || (one.kind === 'insert' && !isColumns(one.area)),
     );
-    const makes = ['column', 'set', 'insert', 'sheet', 'summary', 'copy'];
-    return changes.some((one) => makes.includes(one.kind) && !rows.includes(one))
-      ? undefined
-      : rows[0];
+    const makes = ['column', 'set', 'insert', 'sheet', 'summary'];
+    const isNew = (one: BookChange) =>
+      makes.includes(one.kind) && !rows.includes(one) && !(one.kind === 'set' && one.over);
+    return changes.some(isNew) ? undefined : (rows[0] ?? this.writtenOver(changes)[0]);
+  }
+  /** What is written over other contents, though the request only wants something added. */
+  private writtenOver(changes: BookChange[]) {
+    const { meant } = this;
+    if (!ADDS.test(meant) || ALTERS.test(meant)) return [];
+    return changes.flatMap((one) => (one.kind === 'set' && one.over ? [one] : []));
   }
   /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
   private stillThere(changes: BookChange[], say: string): string[] {
@@ -1347,7 +1405,8 @@ export class BookTurn {
   /** Makes changes on the workbook as it is now, and looks at the result. */
   private async carryOut(chosen: BookChange[], signal: AbortSignal) {
     const back = chosen.find(isUndo);
-    if (back && chosen.length === 1) return this.takeBackEarlier(back.requests);
+    if (back && chosen.length === 1)
+      return this.takeBackEarlier(back.requests, { isAlone: !this.question });
     // The person may have gone on working while the model thought.
     let read = await this.look();
     check(signal);

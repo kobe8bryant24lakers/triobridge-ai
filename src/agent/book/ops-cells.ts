@@ -331,12 +331,16 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     }),
   );
   if (isSame && !code && !formats.length && !stay) needless(`${addressOf(area)} has that already`);
-  // Formulas that become what they gave, or something else.
+  // Formulas that become what they gave, or something else, and what else is written over.
   let lost = 0;
+  let over = 0;
   entries.forEach((row, r) =>
     row.forEach((entry, c) => {
+      const [at, column] = [area.top + r, area.left + c];
       const plain = entry !== null && !(typeof entry === 'string' && entry.startsWith('='));
-      if (plain && grid.formula(area.top + r, area.left + c)) lost++;
+      const there = grid.value(at, column);
+      if (grid.formula(at, column)) lost += plain ? 1 : 0;
+      else if (entry !== null && there !== null && entry !== there) over++;
     }),
   );
   return {
@@ -344,6 +348,7 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     ...{ area, entries, at: area },
     ...(formula && { formula }),
     ...(lost && { lost }),
+    ...(over && { over }),
     ...(stay && { kept: stay }),
     steps: [
       ...(code ? [numberStep(area, code)] : formats),

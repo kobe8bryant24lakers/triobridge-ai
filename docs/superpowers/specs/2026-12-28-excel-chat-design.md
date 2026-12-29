@@ -140,5 +140,8 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A name that no column has is refused,** with the table that has it. Excel wouldn't take the formula, and the cells would show it as text.
 - **A sheet may stand beside the cells** (`"sheet":"Orders","columns":["Notes"]`). It was passed over, and the active sheet was meant.
 - **A chart or a column that was asked for and isn't there** is asked for once.
+- **To add something writes over nothing.** Asked for a column of numbers at the front, a small model wrote them over the dates. Where a request only adds and a change would write over other contents, the model is asked again, and after that the person.
+- **`Sales!Revenue` is the column in a formula as well.** It had become a single cell, and every average was wrong without an error.
+- **Dates get no number format.** The model had meant the column beside.
 - **Groups that the model looks up come with what they are together.** It added up thirty days in its head.
 - **A change that needs one the person left out** is told under the answer. It was dropped without a word.

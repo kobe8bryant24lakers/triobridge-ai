@@ -28,6 +28,12 @@ describe('a formula with the names of columns', () => {
     expect(withCells('=RATE(1,2,3)+Rates', own, 2)).toBe('=RATE(1,2,3)+Rates');
     expect(withCells('=[2026]*[Other]', own, 2)).toBe('=B2*[Other]');
   });
+  it('leaves the name of a column of another sheet to those who know that one', async () => {
+    const own = await block(['Region', 'Revenue']);
+    expect(withCells('=Revenue/COUNTIF(Sales!Region,Region)', own, 2)).toBe(
+      '=B2/COUNTIF(Sales!Region,A2)',
+    );
+  });
   it('gets the whole column where a function takes many cells', async () => {
     const own = await block(['Region', 'Revenue', 'Q1', 'Q2']);
     const all = (formula: string) => withCells(formula, own, 3);

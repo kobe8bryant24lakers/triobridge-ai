@@ -89,6 +89,36 @@ function isColumn(formula: string, from: number, to: number): boolean {
 
 /** A name in brackets, with that of its table or without: Sales[Revenue], 'By month'[@Amount]. */
 const NAMED = /"[^"]*"|('(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)?\[(@?)\[?(@?)([^[\]]+)\]?\]/gu;
+const unquoted = (name: string) => name.replace(/^'|'$/g, '').replace(/''/g, "'");
+/** Sales!Revenue, which is the column in a range, as Sales[Revenue]. */
+function inBrackets({ read }: Desk, formula: string): string {
+  const { info, blocks } = read;
+  const sheets = /"[^"]*"|('(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)!/gu;
+  let text = '';
+  let from = 0;
+  for (let part = sheets.exec(formula); part; part = sheets.exec(formula)) {
+    const [, before] = part;
+    const sheet = before && sheetNamed(info, unquoted(before))?.name;
+    const rest = formula.slice(sheets.lastIndex);
+    // Cells, an error, or a name that the workbook gives them.
+    if (!sheet || /^(?:\$?[A-Z]{1,3}\$?\d|\$?[A-Z]{1,3}:|\$?\d|#)/i.test(rest)) continue;
+    const isWhole = (name: string) =>
+      rest.toLowerCase().startsWith(name.toLowerCase()) &&
+      !/^[\p{L}\p{N}_.(!]/u.test(rest.slice(name.length));
+    if (info.names?.some(({ name }) => isWhole(name.replace(/^.*!/, '')))) continue;
+    const columns = (blocks.get(sheet) ?? []).flatMap((block) =>
+      block.columns.flatMap(({ name }) => name.trim() || []),
+    );
+    const name =
+      columns.sort((a, b) => b.length - a.length).find(isWhole) ??
+      /^[\p{L}_][\p{L}\p{N}_.]*(?![\p{L}\p{N}_.(!])/u.exec(rest)?.[0];
+    if (!name) continue;
+    text += `${formula.slice(from, part.index)}${before}[${name}]`;
+    from = sheets.lastIndex + name.length;
+    sheets.lastIndex = from;
+  }
+  return text + formula.slice(from);
+}
 /** The table of a sheet that names without another word are about: the largest one. */
 const mainOf = ({ read }: Desk, sheet: string): BlockInfo | undefined =>
   [...(read.blocks.get(sheet) ?? [])].sort((a, b) => sizeOf(b.area) - sizeOf(a.area))[0];
@@ -104,11 +134,11 @@ function withOthers(
 ): string {
   const { info, blocks } = desk.read;
   const all = [...blocks.values()].flat();
-  return formula.replace(
+  return inBrackets(desk, formula).replace(
     NAMED,
     (text, before: string | undefined, sign: string, again: string, name: string) => {
       if (!before || !name || name.startsWith('#')) return text;
-      const called = before.replace(/^'|'$/g, '').replace(/''/g, "'");
+      const called = unquoted(before);
       const native = all.find(({ table }) => table?.toLowerCase() === called.toLowerCase());
       const block = native ?? mainOf(desk, sheetNamed(info, called)?.name ?? '');
       if (!block) return text;
@@ -214,7 +244,13 @@ export function withCells(
   return bracketed.replace(any, (one, at: number) => {
     const [before, after] = [bracketed[at - 1] ?? '', bracketed[at + one.length] ?? ''];
     const inside = /[\p{L}\p{N}_.]/u;
-    if (/^["'[]|!$/.test(one) || inside.test(before) || inside.test(after) || after === '(')
+    if (
+      /^["'[]|!$/.test(one) ||
+      before === '!' ||
+      inside.test(before) ||
+      inside.test(after) ||
+      after === '('
+    )
       return one;
     return cellOf(one, at, at + one.length, bracketed) ?? one;
   });

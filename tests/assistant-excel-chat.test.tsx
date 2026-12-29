@@ -81,7 +81,7 @@ describe('Excel’s conversation', () => {
       changes: [total, chart, { op: 'set', range: '销售汇总!A2', value: '一月' }],
     });
     const { book, user } = renderExcel();
-    say('加一列合计，画一张柱形图');
+    say('加一列合计，画一张柱形图，“1月”改成“一月”');
     const proposal = await screen.findByRole('group', { name: '准备这样改' });
     expect(within(latest()).getByRole('button', { name: /^思考过程/ })).toBeInTheDocument();
     const lines = within(proposal).getAllByRole('checkbox');

@@ -98,6 +98,11 @@ function whyAsked(asks: Asks): string {
         `这样会把 ${asks.count} 个公式换成固定数值，所以还没有改。确定要换就点“应用”。`,
         `This would replace ${asks.count} formula${asks.count > 1 ? 's' : ''} with plain values, so nothing was changed yet. Apply it if you want that.`,
       );
+    case 'over':
+      return t(
+        `这样会盖住 ${asks.count} 格已有的内容，而你只是要添加，所以还没有改。确定要盖住就点“应用”。`,
+        `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} with something in ${asks.count > 1 ? 'them' : 'it'}, and you only asked to add something, so nothing was changed yet. Apply it if you want that.`,
+      );
     case 'unknown': {
       const some = asks.figures.slice(0, 5).join(t('、', ', '));
       const more = asks.figures.length - 5;

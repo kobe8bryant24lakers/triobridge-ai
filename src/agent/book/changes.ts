@@ -50,8 +50,9 @@ export type BookChange = {
       area: Area;
       entries: Entry[][];
       formula?: string;
-      /** Formulas that it writes something else over. */
+      /** Formulas that it writes something else over, and other contents. */
       lost?: number;
+      over?: number;
       /** Cells that the person has written into in the meantime, and that stay. */
       kept?: number;
     }
