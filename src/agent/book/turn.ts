@@ -93,7 +93,9 @@ export type Why =
   /** Something is only to be added, and it would be written over what is there. */
   | 'over'
   /** It is about another column than what the answer speaks of. */
-  | 'other';
+  | 'other'
+  /** Amounts were to have the sign of a currency, and don’t. */
+  | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -265,6 +267,13 @@ const NO_CHART =
 const COLUMN =
   /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
 const ROW = /行|\b(?:rows?|lines?)\b/i;
+/** Currencies as they are asked for, and their signs. */
+const CURRENCIES: [words: RegExp, sign: string][] = [
+  [/人民币|[¥￥]|\b(?:yuan|rmb|yen)\b/i, '¥'],
+  [/美元|\$|\bdollars?\b/i, '$'],
+  [/欧元|€|\beuros?\b/i, '€'],
+  [/英镑|£|\bpounds?\b/i, '£'],
+];
 /** Changes of cells that are there. */
 const OF_CELLS: BookChange['kind'][] = [
   'set',
@@ -1049,6 +1058,20 @@ export class BookTurn {
       problems.push({
         ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
         text: other.map(({ text }) => text).join(' '),
+      });
+    const codes = changes.flatMap((one) =>
+      one.kind === 'format' && one.look.number ? [{ op: one.op, code: one.look.number }] : [],
+    );
+    const [, sign] = CURRENCIES.find(([words]) => words.test(this.options.words)) ?? [];
+    if (
+      sign &&
+      codes.length &&
+      !codes.some(({ code }) => /[¥￥$€£]/.test(code)) &&
+      this.firstTime('sign')
+    )
+      problems.push({
+        ...{ once: true, why: 'sign', about: codes.map(({ op }) => op) },
+        text: `The request asks for ${sign}, and ${codes[0].code} doesn’t show it. Write the sign into the code, such as "${sign}#,##0" or "${sign}#,##0.00".`,
       });
     const over = this.writtenOver(changes);
     if (over.length && this.firstTime('over')) {

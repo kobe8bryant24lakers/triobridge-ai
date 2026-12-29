@@ -564,6 +564,28 @@ describe('what a model writes loosely', () => {
     ]);
   });
 
+  it('is room for a column that makes its own', async () => {
+    const heads = async (...operations: object[]) => {
+      const book = bookWith(orders());
+      const { changes } = await change(book, operations);
+      expect(changes.filter(({ kind }) => kind === 'column')).toHaveLength(1);
+      return shown(book, 'A1:F1').flat();
+    };
+    const numbers = { op: 'column', table: 'Orders', name: 'Row', formula: '=ROW()-1' };
+    const room = { op: 'insert', columns: 'A:A' };
+    const first = ['Row', 'No.', 'Item', 'Units', 'Price', null];
+    expect(await heads(room, { ...numbers, before: 'No.' })).toEqual(first);
+    // Without a place of its own the column goes where the room was made.
+    expect(await heads(room, numbers)).toEqual(first);
+    expect(await heads({ op: 'insert', columns: 'C:C' }, numbers)).toEqual([
+      ...['No.', 'Item', 'Row', 'Units', 'Price', null],
+    ]);
+    const last = ['No.', 'Item', 'Units', 'Price', 'Row', null];
+    expect(await heads(numbers, { op: 'insert', columns: 'E:E' })).toEqual(last);
+    // Any other empty column is one that is wanted.
+    expect(await heads(room, { op: 'insert', columns: 'B:B' }, numbers)).toHaveLength(6);
+  });
+
   it('is the formula of a column that has a name and nothing else', async () => {
     const book = bookWith({ Sheet1: [] });
     const { changes } = await change(book, [
@@ -1325,6 +1347,19 @@ describe('looks', () => {
     ]);
     expect(plain.changes).toHaveLength(3);
     expect(await only(sales(), { op: 'highlight', range: 'A1', when: 'pretty' })).toContain('when');
+    // The looks of a name are none for the values under it.
+    const plainly = bookWith(sales());
+    await change(plainly, [
+      { op: 'format', range: 'B1', bold: true },
+      { op: 'format', range: 'B2:B4', number: '#,##0', like: 'B1' },
+    ]);
+    const [{ blocks: bold = [] }] = plainly.carryOut([
+      { do: 'looks', sheet: 'Sales', range: 'B1:B4', keys: ['bold'] },
+    ]);
+    expect(bold.filter(({ look }) => look.bold).map(({ range }) => range)).toEqual(['B1']);
+    expect(await only(sales(), { op: 'format', range: 'B2:B4', like: 'B1' })).toContain(
+      'Sales!B1 is the name of the column',
+    );
     // Dates are no amounts: another column is meant.
     const dated: SheetsGiven = {
       S: {

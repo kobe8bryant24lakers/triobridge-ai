@@ -468,6 +468,34 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
     if (others.some((words) => name(words, to)) && !others.some((words) => name(words, from)))
       one.rank = 0;
   }
+  // An empty column that is put in for one that comes anyway: that makes its own room there.
+  const taken = new Set<Asked>();
+  const rooms = asked.filter(({ op }) => {
+    if (op.op !== 'insert' || op.columns === undefined || op.values !== undefined) return false;
+    const room = linesOf(op, info.active);
+    if (!room || room.left !== room.right) return false;
+    const own = asked.find((one) => {
+      const about = String(one.op.table ?? one.op.range ?? one.op.beside ?? '');
+      const sheet =
+        parseArea(about, info.active)?.sheet ?? (sheetNamed(info, about)?.name || undefined);
+      const table = info.sheets.find(({ tables }) =>
+        tables.some(({ name }) => name.toLowerCase() === about.toLowerCase()),
+      );
+      return (
+        one.op.op === 'column' &&
+        !taken.has(one) &&
+        (sheet ?? table?.name ?? info.active).toLowerCase() === room.sheet.toLowerCase()
+      );
+    });
+    if (!own) return false;
+    taken.add(own);
+    const isPlaced = [own.op.before, own.op.after, own.op.at].some((one) => one !== undefined);
+    const isWithin = (read.blocks.get(room.sheet) ?? []).some(
+      ({ area }) => room.left >= area.left && room.left <= area.right,
+    );
+    if (!isPlaced && isWithin) own.op = { ...own.op, before: columnName(room.left) };
+    return true;
+  });
   // A sheet that is made twice is one: a summary says more than the same written out.
   const makes = ({ op, rank }: Asked) =>
     rank === 5
@@ -487,7 +515,7 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
     );
   // Values for rows that this answer puts in go with them.
   const own = asked.filter((one) => {
-    if (isTwice(one)) return false;
+    if (isTwice(one) || rooms.includes(one)) return false;
     if (one.op.op !== 'set') return true;
     const area = parseArea(String(one.op.range ?? one.op.cell ?? ''), info.active);
     const rows = asked.find(({ op, i }) => {

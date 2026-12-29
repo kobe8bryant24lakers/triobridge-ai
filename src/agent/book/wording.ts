@@ -313,6 +313,7 @@ export function reason(why: Why, some: string[] = []): string {
     column: t('没有加上要的那一列', 'the new column is missing'),
     over: t('会盖住已有的内容', 'it would write over what is there'),
     other: t('弄错了列', 'it was about another column'),
+    sign: t('没有货币符号', 'the currency sign is missing'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

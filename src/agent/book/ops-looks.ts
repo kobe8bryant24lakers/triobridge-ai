@@ -188,9 +188,21 @@ export function format(desk: Desk, op: Fields): Made {
         : Number(op.width);
   if (typeof width === 'number' && !(width >= 1 && width <= 255))
     refuse('width can be "auto" or a number of characters');
-  const like = op.like === undefined ? undefined : areaIn(desk, op.like, 'like');
-  if (like && areas.some((area) => area.sheet !== like.sheet))
+  const from = op.like === undefined ? undefined : areaIn(desk, op.like, 'like');
+  if (from && areas.some((area) => area.sheet !== from.sheet))
     refuse('like has to be on the same sheet');
+  // The looks of a column’s name are none for the values under it.
+  const isName =
+    from &&
+    (desk.read.blocks.get(from.sheet) ?? []).some(
+      ({ header, body }) =>
+        from.top === header &&
+        from.bottom === header &&
+        areas.every((area) => rowsOf(area) > 1 && area.top >= body.top && overlaps(area, body)),
+    );
+  if (isName && !Object.keys(look).length && width === undefined)
+    refuse(`${addressOf(from)} is the name of the column. Take the looks of values instead`);
+  const like = isName ? undefined : from;
   if (!Object.keys(look).length && width === undefined && !like)
     refuse(
       'it doesn’t say how the cells are to look: number, bold, color, fill, align, border, width and others',

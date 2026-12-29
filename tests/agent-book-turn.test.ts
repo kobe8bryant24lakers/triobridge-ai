@@ -618,6 +618,21 @@ describe('changes to the workbook', () => {
     }
   });
 
+  it('go back when the sign of a currency was asked for and isn’t there', async () => {
+    const as = (number: string) => ({ op: 'format', range: 'Shops!Revenue', number });
+    const { said, state } = await run('金额加上千分位和人民币符号', [
+      { say: '加好了。', changes: [as('#,##0')] },
+      { say: '加好了。', changes: [as('¥#,##0')] },
+    ]);
+    expect(said(1)).toContain('asks for ¥, and #,##0 doesn’t show it');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['sign'] });
+    for (const [words, number] of [
+      ['Show the revenue in euros', '#,##0 "€"'],
+      ['Format the revenue with thousands', '#,##0'],
+    ])
+      expect((await run(words, [{ say: 'Done.', changes: [as(number)] }])).asked).toHaveLength(1);
+  });
+
   it('go back when they are about another column than what is said', async () => {
     const book = () =>
       bookWith({
