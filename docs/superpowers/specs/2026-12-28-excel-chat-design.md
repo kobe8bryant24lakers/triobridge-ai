@@ -61,11 +61,12 @@ Cells are named as in Excel: `Sales!B2:B40`.
 | `compute` | Numbers in place: times, plus, rounded. Formulas stay |
 | `sort`, `dedupe` | Rows of a block. The total row stays at the end |
 | `total` | A row below a table: sums of the columns that add up, rates worked out from those sums, or averages and the like. The total row of a native table |
-| `copy` | Rows that meet a condition, or the largest ones, on a new sheet, with their formulas |
+| `copy` | Rows that meet a condition, or the largest ones, on a new sheet, with their formulas. Several tables become one list |
+| `lookup` | Values of another table for the same item, such as prices for orders, as a new column or in an empty one |
 | `delete`, `insert` | Rows (by number or by a condition), columns; `delete` a sheet as well |
 | `format` | Number format, font, size, color, bold, fill, alignment, wrapping, borders, column width, or the looks of another range |
 | `highlight` | A rule that colors cells: below zero, above, containing, duplicate, empty, largest, a formula |
-| `summarize` | A block grouped by one or two columns, on a new sheet or beside it, with formulas that go on working |
+| `summarize` | A block grouped by one or two columns, on a new sheet or beside it, with formulas that go on working. Of several tables, such as one for each year, each gets a column |
 | `chart` | A native chart of a block or of some columns, placed where nothing is |
 | `sheet` | A new sheet with a table: headers, rows with formulas, formats, totals, dropdowns |
 | `table`, `options`, `view`, `rename` | A native table, a dropdown, frozen rows and filters, a sheet's name |
@@ -73,7 +74,7 @@ Cells are named as in Excel: `Sales!B2:B40`.
 
 **Checked before anything is written:** the sheets and ranges are there; formulas are well-formed, call nothing outside the workbook, and don't refer to themselves; nothing is written over cells the model didn't mean, over formulas, into a protected sheet or a pivot table; a filter that hides rows is named. Formulas are worked out here where that is possible (`calc.ts`), so a proposal shows what they will give and an error goes back to the model before it is in the workbook.
 
-**What waits for a click, in Auto-edit too:** deleting what nobody asked to delete, formulas that would become numbers, a deleted sheet, changes to a question, figures from nowhere in a sheet of the person's.
+**What waits for a click, in Auto-edit too:** deleting what nobody asked to delete, formulas that would become numbers, a label that would become another one, a deleted sheet, changes to a question, figures from nowhere in a sheet of the person's.
 
 A new plan or budget may have example amounts when only the person knows the real ones. They are named as such under the answer.
 
@@ -148,3 +149,11 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A question gets figures, not a sheet.** When the model would summarize to answer, it is shown that summary instead.
 - **Groups that the model looks up come with what they are together.** It added up thirty days in its head.
 - **A change that needs one the person left out** is told under the answer. It was dropped without a word.
+- **Tables that belong together are put together** (2026-12-29). For three years on three sheets a small model gave three summaries with one name, and only the first was made. They are one summary with a column for each year now, and lists of the same kind become one list. `lookup` brings over what another table has for the same item; models get VLOOKUP wrong.
+- **Two labels stay two.** Asked to make the spellings of the regions alike, a small model turned one region into another. Where a label becomes another one of its column that is no spelling, short form or slip of it, the model is asked once, and after that the person.
+- **An answer that does harm is worse than one that is incomplete.** Of two attempts the one with fewer operations that can't be made had counted, whatever it did to the workbook.
+- **A request that names no cells is about the selected ones.** With revenue and costs selected, "times 10" had changed the staff numbers as well.
+- **What was to go on a new sheet goes there.** The model is asked once when no operation makes one.
+- **Formulas are taken as they are meant.** A text without quotes beside a comparison gets them, and any other unknown word is refused: Excel would show #NAME?. `2026-03-15` becomes a date; to Excel it is a sum. Quotes and signs such as “ ” and ≥ are written as Excel knows them.
+- **The names of columns work in any cell of the sheet.** `=SUM([Units])` below or beside a table had been refused.
+- **A column may be called like what it marks,** such as Late with "late" in some rows. The whole table had lost its names by that.
