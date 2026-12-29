@@ -136,6 +136,34 @@ function sumsIn({ read }: Desk): Map<number, string> {
     }
   return new Map([...found].filter(([sum, text]) => text && sum > 100 && !cells.has(sum)));
 }
+/** The formats of a new sheet’s columns, in their order, by their names, or by range. */
+function formatsOf(desk: Desk, given: unknown, headers: string[]): (string | undefined)[] {
+  const found: (string | undefined)[] = [];
+  // General says nothing: a date that a formula gives has to look like one all the same.
+  const put = (column: number, code: unknown) => {
+    const own = formatOf(desk, code);
+    if (column >= 0 && own !== 'General') found[column] = own;
+  };
+  const columnOf = (name: string) =>
+    headers.findIndex((one) => one.trim().toLowerCase() === name.trim().toLowerCase());
+  const all = typeof given === 'object' && given !== null ? given : [given];
+  if (!Array.isArray(all)) {
+    for (const [name, code] of Object.entries(all)) put(columnOf(name), code);
+    return found;
+  }
+  all.flat().forEach((one: unknown, c) => {
+    if (typeof one !== 'object' || one === null) return put(c, one);
+    const { range, column, name, number, format } = fieldsOf(one);
+    const area = parseArea(String(range ?? ''), '');
+    const code = number ?? format;
+    if (area) {
+      // The looks of the names are given already.
+      if (area.bottom > 1 && code !== undefined)
+        for (let own = area.left; own <= Math.min(area.right, 50); own++) put(own - 1, code);
+    } else put(columnOf(String(column ?? name ?? '')), code);
+  });
+  return found;
+}
 export function sheet(desk: Desk, op: Fields): Made {
   const name = sheetName(desk, op.name);
   const headers = [op.headers ?? []].flat().map((one) => String(one ?? ''));
@@ -147,7 +175,7 @@ export function sheet(desk: Desk, op: Fields): Made {
   const width = Math.max(headers.length, ...rows.map((row) => row.length));
   if (!width) return refuse('headers and rows are missing');
   if (width > 50 || rows.length > 1000) refuse('a new sheet can have 50 columns and 1,000 rows');
-  const formats = [op.formats ?? []].flat().map((one) => formatOf(desk, one));
+  const formats = formatsOf(desk, op.formats, headers);
   const first = headers.length ? 2 : 1;
   const last = first + rows.length - 1;
   const columnOf = (column: number) => rows.map((row) => row[column]);
@@ -218,8 +246,18 @@ export function sheet(desk: Desk, op: Fields): Made {
     width > 2 &&
     row.slice(1).every((one) => one === null || one === undefined || one === '');
   const dropdowns = Object.entries(fieldsOf(op.options)).flatMap(([header, list]): Step[] => {
-    const column = headers.findIndex((one) => one.toLowerCase() === header.toLowerCase());
     const own = [list ?? []].flat().map(String);
+    const named = headers.findIndex((one) => one.toLowerCase() === header.toLowerCase());
+    // Under another name it is the column that has nothing else in it.
+    const column =
+      named >= 0
+        ? named
+        : headers.findIndex((_, c) => {
+            const values = columnOf(c).filter(
+              (one) => one !== null && one !== undefined && one !== '',
+            );
+            return values.length > 1 && values.every((one) => own.includes(String(one)));
+          });
     const fits = own.length > 0 && own.every((one) => one && !one.includes(','));
     if (column < 0 || !fits || own.join(',').length > 255) return [];
     return [{ do: 'options', ...stepOn(bodyColumn(area, column + 1, first, last)), list: own }];
@@ -273,7 +311,7 @@ export function copy(desk: Desk, op: Fields): Made {
   const found = rowsBy(grid, block, { where: op.where, sort: op.sort ?? op.order });
   const first = Number(op.first ?? op.top ?? op.limit);
   const rows = first >= 1 ? found.slice(0, Math.floor(first)) : found;
-  if (!rows.length) noneLike(block, op.where);
+  if (!rows.length) noneLike(desk, block, op.where);
   if (rows.length * columns.length > MOST_COPIED)
     refuse(`${rows.length} rows are too many for one copy. Take a filter with view instead`);
   const name = sheetName(desk, op.to ?? op.name ?? word(['筛选结果', 'Selection'], heads));
@@ -432,7 +470,7 @@ export function summarize(desk: Desk, op: Fields): Made {
     show: show.map(({ as, column }) => (column ? { as, column: columnName(column) } : as)),
     where: op.where,
   });
-  if (!rows.length) noneLike(block, op.where);
+  if (!rows.length) noneLike(desk, block, op.where);
   if (rows.length > MOST_GROUPS)
     refuse(
       `that makes ${rows.length} groups. Group by something with fewer values, or dates by month or year`,

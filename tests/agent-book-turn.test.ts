@@ -1071,6 +1071,21 @@ describe('a conversation', () => {
     );
     expect(said(1)).toContain(`“Sums” was made by ${JSON.stringify(summary)}`);
     expect(said(1)).toContain('with "where" for only some of the rows');
+    // A filter on the summary that finds nothing is the same wish.
+    const fresh = bookWith(shops());
+    const sums = await run('Sum up', [{ say: 'Done.', changes: [summary] }], { book: fresh });
+    const filtered = await run(
+      'Only for 300 visits',
+      [
+        {
+          say: 'Done.',
+          changes: [{ op: 'view', sheet: 'Sums', where: { column: 'Shop', is: '300' } }],
+        },
+        { say: 'No.', changes: [] },
+      ],
+      { book: fresh, before: [sums.turn] },
+    );
+    expect(filtered.said(1)).toContain('“Sums” was made by');
     expect(state.say).toBe('Only those with visits.');
     expect(shown(book, 'Sums!A2:B4')).toEqual([
       ...[

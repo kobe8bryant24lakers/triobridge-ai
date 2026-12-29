@@ -241,7 +241,7 @@ export function remove(desk: Desk, op: Fields): Made {
     // Without a condition that would be all rows.
     if (!plainWhere(op.where).length) refuse('where has to say which rows go');
     const found = rowsWhere(gridOf(desk, block.area.sheet), block, readCondition(op.where, block));
-    if (!found.length) noneLike(block, op.where);
+    if (!found.length) noneLike(desk, block, op.where);
     const areas = rowsOut(desk, block, block.area.sheet, found);
     const words = JSON.stringify(op.where);
     return {

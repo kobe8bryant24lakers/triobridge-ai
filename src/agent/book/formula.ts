@@ -1,5 +1,5 @@
 import { parseFormula } from '../../core/output';
-import { malformed } from '../../workbook/calc';
+import { malformed, wrongArguments } from '../../workbook/calc';
 import type { BlockInfo, Column } from '../../workbook/profile';
 import {
   addressOf,
@@ -296,6 +296,8 @@ export function formulaFor(desk: Desk, given: string, place: Area, ofRule = fals
   }
   if (malformed(formula))
     return refuse(`${formula.slice(0, 200)} isn’t a formula that Excel can read`);
+  const wrong = wrongArguments(formula);
+  if (wrong) return refuse(`${formula.slice(0, 200)} can’t be used: ${wrong}`);
   checkNames(desk, formula, place);
   for (const area of referencesIn(formula, place.sheet)) {
     const sheet =

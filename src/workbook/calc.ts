@@ -232,6 +232,59 @@ export function malformed(formula: string): boolean {
   }
 }
 
+/** How many arguments functions take, where Excel turns down any other number. */
+const ARGUMENTS: Record<string, [least: number, most: number]> = {
+  ...{ IF: [2, 3], IFERROR: [2, 2], IFNA: [2, 2], NOT: [1, 1], COUNTIF: [2, 2], SUMIF: [2, 3] },
+  ...{ AVERAGEIF: [2, 3], VLOOKUP: [3, 4], HLOOKUP: [3, 4], XLOOKUP: [3, 6], MATCH: [2, 3] },
+  ...{ INDEX: [2, 4], LARGE: [2, 2], SMALL: [2, 2], RANK: [2, 3], COUNTBLANK: [1, 1] },
+  ...{ ROUND: [2, 2], ROUNDUP: [2, 2], ROUNDDOWN: [2, 2], INT: [1, 1], ABS: [1, 1], MOD: [2, 2] },
+  ...{ LEFT: [1, 2], RIGHT: [1, 2], MID: [3, 3], LEN: [1, 1], TRIM: [1, 1], UPPER: [1, 1] },
+  ...{ LOWER: [1, 1], PROPER: [1, 1], FIND: [2, 3], SEARCH: [2, 3], SUBSTITUTE: [3, 4] },
+  ...{ REPLACE: [4, 4], TEXT: [2, 2], VALUE: [1, 1], DATE: [3, 3], YEAR: [1, 1], MONTH: [1, 1] },
+  ...{ DAY: [1, 1], WEEKDAY: [1, 2], EDATE: [2, 2], EOMONTH: [2, 2], DATEDIF: [3, 3] },
+  ...{ TODAY: [0, 0], NOW: [0, 0], ISBLANK: [1, 1], ISNUMBER: [1, 1], ISTEXT: [1, 1] },
+};
+/** The first function of a formula with a number of arguments that it doesn’t take, in words. */
+export function wrongArguments(formula: string): string | undefined {
+  const inCall = (name: string, count: number): string | undefined => {
+    const pairs = 'a range and a criterion, and more such pairs';
+    const takes =
+      name === 'COUNTIFS'
+        ? count < 2 || count % 2
+          ? pairs
+          : ''
+        : /^(?:SUM|AVERAGE|MAX|MIN)IFS$/.test(name)
+          ? count < 3 || !(count % 2)
+            ? `the range to ${name === 'SUMIFS' ? 'add up' : 'look at'}, then ${pairs}`
+            : ''
+          : undefined;
+    if (takes !== undefined)
+      return (
+        takes && `${name} takes ${takes}, and has ${count} argument${count === 1 ? '' : 's'} here`
+      );
+    const [least, most] = Object.prototype.hasOwnProperty.call(ARGUMENTS, name)
+      ? ARGUMENTS[name]
+      : [0, Infinity];
+    if (count >= least && count <= most) return undefined;
+    return `${name} takes ${least === most ? least || 'no' : `${least} to ${most}`} argument${most === 1 ? '' : 's'}, and has ${count} here`;
+  };
+  const inside = (node: Node | undefined): string | undefined => {
+    if (!node) return undefined;
+    if (node.kind === 'both') return inside(node.left) || inside(node.right);
+    if (node.kind === 'sign' || node.kind === 'percent') return inside(node.of);
+    if (node.kind !== 'call') return undefined;
+    return (
+      inCall(node.name, node.args.length) ||
+      node.args.map(inside).find((wrong) => wrong !== undefined && wrong !== '')
+    );
+  };
+  try {
+    return inside(new Parser(tokensOf(formula), '').whole()) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** As many cells as are looked at for one formula. */
 const MOST_CELLS = 300_000;
 

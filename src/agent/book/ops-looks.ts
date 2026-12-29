@@ -527,7 +527,7 @@ export function view(desk: Desk, op: Fields): Made {
     if (where) {
       const grid = read.grids.get(block.area.sheet)!;
       rows = rowsWhere(grid, block, readCondition(where, block)).length;
-      if (!rows) noneLike(block, where);
+      if (!rows) noneLike(desk, block, where);
       by = filtersOf(where, block, grid);
     }
   }

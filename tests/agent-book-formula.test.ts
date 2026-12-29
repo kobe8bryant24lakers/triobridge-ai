@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { withCells } from '../src/agent/book/formula';
 import { readBook } from '../src/agent/book/read';
+import { wrongArguments } from '../src/workbook/calc';
 import { bookWith } from './helpers/book';
 
 const block = async (heads: string[]) => {
@@ -12,6 +13,31 @@ const block = async (heads: string[]) => {
   );
   return read.blocks.get('S')![0];
 };
+
+describe('a formula with too few or too many arguments', () => {
+  // Excel doesn’t take it, and says little about why.
+  it('is told apart, with what the function takes', () => {
+    expect(wrongArguments('=SUMIFS(A:A,B:B,1)/COUNTIFS(A:A,B:B,1)')).toBe(
+      'COUNTIFS takes a range and a criterion, and more such pairs, and has 3 arguments here',
+    );
+    expect(wrongArguments('=SUMIFS(A:A,B:B)')).toBe(
+      'SUMIFS takes the range to add up, then a range and a criterion, and more such pairs, and has 2 arguments here',
+    );
+    expect(wrongArguments('=IFERROR(A1)')).toBe('IFERROR takes 2 arguments, and has 1 here');
+    expect(wrongArguments('=ROUND(SUM(A1:A3),1,2)')).toBe(
+      'ROUND takes 2 arguments, and has 3 here',
+    );
+    expect(wrongArguments('=IF(A1)')).toBe('IF takes 2 to 3 arguments, and has 1 here');
+    for (const right of [
+      '=IF(A1>0,COUNTIFS(A:A,1,B:B,"x,y"),"")',
+      '=SUM(A1:A3,5)+ROW()+TODAY()+MADE.UP(1,2)',
+      '=VLOOKUP(A1,B:C,2)&TEXT(A1,"#,##0")',
+      '=IF(A1,,1)',
+      'no formula',
+    ])
+      expect(wrongArguments(right)).toBeUndefined();
+  });
+});
 
 describe('a formula with the names of columns', () => {
   it('gets the cells of its row, in brackets or not', async () => {

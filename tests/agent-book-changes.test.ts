@@ -1569,6 +1569,50 @@ describe('what is made of a table', () => {
   });
 });
 
+describe('a new sheet from a model that writes it its own way', () => {
+  it('may have its formats by range or by name, and its choices under another name', async () => {
+    const tasks = async (more: object) => {
+      const book = bookWith({ Sheet1: [] });
+      const { refused } = await change(book, [
+        {
+          ...{ op: 'sheet', name: '进度', headers: ['任务', '开始', '天数', '结束', '状态'] },
+          rows: [
+            ['一', '2026-01-05', '5', '=[@开始]+[@天数]', '进行中'],
+            ['二', '2026-01-10', '3', '=[@开始]+[@天数]', '未开始'],
+          ],
+          ...more,
+        },
+      ]);
+      expect(refused).toEqual([]);
+      const { formats } = cellsOf(book, '进度!B2:D3');
+      return { book, formats: formats.map(({ range, code }) => [range, code]) };
+    };
+    const ranges = await tasks({
+      formats: [
+        { range: '进度!A1:E1', bold: true, fill: '#E9EEF8' },
+        { range: '进度!B2:B3', number: 'dd-mmm-yyyy' },
+        { range: '进度!C2:C3', number: 'integer' },
+        { range: '进度!D2:D3', number: 'general' },
+      ],
+      options: { State: ['未开始', '进行中', '已完成'] },
+    });
+    // “general” for what gives a date is no wish to see a plain number.
+    expect(ranges.formats).toEqual([
+      ['B2:B3', 'dd-mmm-yyyy'],
+      ['C2:C3', '#,##0'],
+      ['D2:D3', 'dd-mmm-yyyy'],
+    ]);
+    const sheet = ranges.book.sheets.find(({ name }) => name === '进度')!;
+    expect(sheet.options.map(({ range }) => range)).toEqual(['E2:E3']);
+    const named = await tasks({ formats: { 天数: '0.0', 开始: 'date' } });
+    expect(named.formats).toEqual([
+      ['B2:B3', 'yyyy-mm-dd'],
+      ['C2:C3', '0.0'],
+      ['D2:D3', 'yyyy-mm-dd'],
+    ]);
+  });
+});
+
 describe('a new sheet from a model that counts badly', () => {
   it('can have formulas with the names of its columns', async () => {
     const book = bookWith({ S: [] });
@@ -1894,6 +1938,19 @@ describe('what is there already', () => {
       '1. view: no row of Orders!A1:C4 is like that: Amount goes from 80 to 1200. Say so, and leave changes empty',
     );
     expect(await none({ column: 'State', is: 'Late' })).toContain('State is Paid, ');
+    // A value of another column, on this sheet or on another one.
+    const own = bookWith({
+      ...sales(),
+      Sums: [
+        ['Item', 'Units'],
+        ['Tea', 5],
+        ['Cups', 7],
+      ],
+    });
+    const where = { column: 'Item', is: 'north' };
+    expect((await asked(own, [{ op: 'view', sheet: 'Sums', where }])).refused[0]).toContain(
+      'Item is Tea, Cups. “north” is in the column Region of Sales!A1:D5',
+    );
     expect(await none({ column: 'Date', from: '2027-01-01' })).toContain(
       'Date goes from 2026-01-08 to 2026-03-19',
     );

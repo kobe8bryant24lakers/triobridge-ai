@@ -1398,8 +1398,9 @@ export class BookTurn {
    */
   private originOf(operations: unknown[]): string | undefined {
     const { active } = this.read!.info;
-    const about = operations.map(fieldsOf).flatMap(({ op, range, table, sheet }) => {
-      if (!['set', 'delete', 'compute', 'column', 'clean'].includes(String(op))) return [];
+    const about = operations.map(fieldsOf).flatMap(({ op, range, table, sheet, where }) => {
+      const changes = ['set', 'delete', 'compute', 'column', 'clean'].includes(String(op));
+      if (!changes && !(op === 'view' && where)) return [];
       const named = String(sheet ?? table ?? range ?? '');
       return [(parseArea(named, active)?.sheet ?? (named || active)).toLowerCase()];
     });

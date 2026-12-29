@@ -189,7 +189,23 @@ export class Refusal extends Error {
 }
 
 /** Why nothing is done with rows that meet a condition: there are none, and this is what there is. */
-export function noneLike(block: BlockInfo, where: unknown): never {
+export function noneLike({ read }: Desk, block: BlockInfo, where: unknown): never {
+  // A model may look for a value in the wrong column, or on the wrong sheet.
+  const plain = (one: unknown) => String(one).normalize('NFKC').trim().toLowerCase();
+  const elsewhere = plainWhere(where).flatMap(({ column, is }) => {
+    const wanted = [is ?? []].flat().filter((one) => typeof one === 'string' && one.trim());
+    return wanted.flatMap((one) => {
+      for (const other of [block, ...[...read.blocks.values()].flat()])
+        for (const own of other.columns) {
+          if (other === block && own.column === columnNamed(block, column)) continue;
+          if (
+            own.values.some(([value]) => typeof value === 'string' && plain(value) === plain(one))
+          )
+            return [`“${String(one)}” is in the column ${own.name} of ${addressOf(other.area)}`];
+        }
+      return [];
+    });
+  });
   const about = new Set(plainWhere(where).map(({ column }) => columnNamed(block, column)));
   const there = block.columns.flatMap(({ column, name, kind, min, max, values, distinct }) => {
     if (!about.has(column)) return [];
@@ -201,7 +217,7 @@ export function noneLike(block: BlockInfo, where: unknown): never {
     return some.length ? [`${name} is ${some.join(', ')}${distinct > 6 ? ' and others' : ''}`] : [];
   });
   return refuse(
-    `no row of ${addressOf(block.area)} is like that${there.length ? `: ${there.join('; ')}` : ''}. Say so, and leave changes empty`,
+    `no row of ${addressOf(block.area)} is like that${there.length ? `: ${there.join('; ')}` : ''}. ${elsewhere.length ? elsewhere.join('. ') : 'Say so, and leave changes empty'}`,
   );
 }
 
