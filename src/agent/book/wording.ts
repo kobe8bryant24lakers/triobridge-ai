@@ -251,6 +251,13 @@ export function changeText(change: BookChange): string {
     case 'drop':
       return t(`删除工作表“${change.name}”`, `Sheet “${change.name}” deleted`);
     case 'undo':
+      if (change.bare)
+        return t(
+          change.requests > 1
+            ? `换掉前 ${change.requests} 次要求做的内容`
+            : '换掉上一次要求做的内容',
+          `What the last ${change.requests > 1 ? `${change.requests} requests` : 'request'} made is replaced`,
+        );
       return t(
         change.requests > 1 ? `撤销前 ${change.requests} 次要求的改动` : '撤销上一次要求的改动',
         `The changes of the last ${change.requests > 1 ? `${change.requests} requests` : 'request'} taken back`,

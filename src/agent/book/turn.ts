@@ -564,8 +564,9 @@ export class BookTurn {
         answer.more = undefined;
       }
       const problems = this.repairing ? [] : this.foreseen(resolved, answer, question);
-      const announces = WILL.test(answer.say) || DONE.test(answer.say);
-      if (answers && operations.length && announces && this.firstTime('question')) {
+      const claimed = DONE.test(answer.say);
+      const announces = claimed || (operations.length > 0 && WILL.test(answer.say));
+      if (answers && announces && this.firstTime('question')) {
         const text =
           'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
         this.sendBack(answer, [{ why: 'question', text }]);

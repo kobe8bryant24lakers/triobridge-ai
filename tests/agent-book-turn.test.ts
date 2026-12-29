@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { BookTurn, type TurnOptions, type TurnState } from '../src/agent/book/turn';
+import { changeText } from '../src/agent/book/wording';
 import { ModelError } from '../src/core/model-client';
 import type { ChatMessage } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
@@ -136,6 +137,16 @@ describe('a question about the workbook', () => {
     ]);
     expect(told(1)).toContain('This is a question');
     expect(book.log).toEqual([]);
+  });
+
+  it('goes back when it says that something was made', async () => {
+    const { state, said, notes } = await run('Which shop sells most?', [
+      { say: 'I have created a sheet that ranks the shops.', changes: [] },
+      { say: 'Mitte, with 1,200 (Shops!B2).', changes: [] },
+    ]);
+    expect(said(1)).toContain('This is a question');
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte, with 1,200 (Shops!B2).' });
+    expect(notes()).toEqual([]);
   });
 
   it('goes back when a figure is from nowhere', async () => {
@@ -891,8 +902,10 @@ describe('a conversation', () => {
 
     // In Ask first all of it is one proposal, and nothing is done before.
     const asks = await run(words, [answer], { ...(await before()), automatic: false });
-    expect(asks.state.proposal?.changes.map(({ kind }) => kind)).toEqual([
-      ...['undo', 'summary', 'chart'],
+    expect(asks.state.proposal?.changes.map(changeText)).toEqual([
+      'What the last request made is replaced',
+      'New sheet “Sums”: Revenue by Shop, 2 groups',
+      'Sums: column chart “Sales”',
     ]);
     expect(shown(asks.book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
     await asks.turn.apply(asks.turn.chosen, signal());

@@ -103,6 +103,30 @@ describe('what the model asks to see', () => {
     ]);
   });
 
+  it('may call the only dates of a table “Date”, whatever their column is called', async () => {
+    const cells = [
+      ['单号', '日期', '金额'],
+      ['A1', 46030, 5],
+      ['A2', 46060, 7],
+    ];
+    const formats = { 'B2:B3': 'yyyy-mm-dd' };
+    const look = async (one: object, more: { cells: typeof cells; formats: object }) =>
+      lookUp(await readBook(bookWith({ 费用: more as never }), { words: '' }), [one])
+        .split('\n')
+        .slice(1);
+    const one = { from: '费用', by: 'Date by month', show: 'sum 金额' };
+    expect(await look(one, { cells, formats })).toEqual([
+      ...['日期 by month | sum 金额', '2026-01 | 5', '2026-02 | 7', 'All together | 12'],
+    ]);
+    const late = { from: '费用', show: 'count', where: { column: 'date', from: '2026-02-01' } };
+    expect(await look(late, { cells, formats })).toEqual(['count', '1']);
+    // With two of them nobody knows which is meant.
+    const two = cells.map((row, r) => [...row, r ? 46090 : '付款日']);
+    const both = { 'B2:B3': 'yyyy-mm-dd', 'D2:D3': 'yyyy-mm-dd' };
+    const read = await readBook(bookWith({ 费用: { cells: two, formats: both } }), { words: '' });
+    expect(lookUp(read, [one])).toContain('there is no column “Date by month”');
+  });
+
   it('is answered as far as it can be read', async () => {
     const own = await read();
     const look = (one: object) => lookUp(own, [one]).split('\n').slice(1);

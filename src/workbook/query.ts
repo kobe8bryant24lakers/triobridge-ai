@@ -39,8 +39,15 @@ export function columnNamed(block: BlockInfo, name: unknown): number | undefined
 }
 const columnsOf = ({ columns }: BlockInfo) =>
   columns.map(({ name, column }) => name || columnName(column)).join(', ');
+/** “Date” for the only column of dates, whatever it is called. */
+function datesIn(block: BlockInfo, name: unknown): number | undefined {
+  const dates = block.columns.filter(({ kind }) => kind === 'date');
+  return dates.length === 1 && /^(?:dates?|days?|time|日期|时间|月份?)$/i.test(String(name).trim())
+    ? dates[0].column
+    : undefined;
+}
 function needed(block: BlockInfo, name: unknown): number {
-  const column = columnNamed(block, name);
+  const column = columnNamed(block, name) ?? datesIn(block, name);
   if (column === undefined)
     throw new Error(`there is no column “${String(name)}”. The columns are ${columnsOf(block)}`);
   return column;
@@ -79,7 +86,8 @@ export function readBy(words: unknown, block: BlockInfo): By {
   const whole = columnNamed(block, text);
   if (whole !== undefined && !UNITS.includes(unit as Unit)) return { column: whole };
   const found = /^(.*?)\s*(?:by|per|\(|,)?\s*(year|quarter|month|day)s?\)?\s*$/i.exec(text);
-  const column = whole ?? (found ? columnNamed(block, found[1]) : undefined);
+  const column =
+    whole ?? (found ? (columnNamed(block, found[1]) ?? datesIn(block, found[1])) : undefined);
   if (column === undefined) return { column: needed(block, text) };
   return { column, unit: (found && whole === undefined ? found[2].toLowerCase() : unit) as Unit };
 }
