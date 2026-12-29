@@ -467,6 +467,19 @@ describe('what a model writes loosely', () => {
     expect(shown(several, 'A1:A7').flat()).toEqual([
       ...['Item', null, 'Rent', 'Water', 'Power', 'Food', 'Total'],
     ]);
+    // Within the table they have the formulas of the others, and the sums take in a new first row.
+    const within = bookWith(budget());
+    await change(within, [
+      { op: 'insert', rows: '3:3', values: [['Water', 30, 25]] },
+      { op: 'insert', rows: '2:2', values: [{ Item: 'Home', Plan: 5, Actual: 4 }] },
+    ]);
+    expect(written(within, 'A2:D6')).toEqual([
+      ['Home', 5, 4, '=B2-C2'],
+      ['Rent', 1200, 1150, '=B3-C3'],
+      ['Water', 30, 25, '=B4-C4'],
+      ['Food', 400, 420, '=B5-C5'],
+      ['Total', '=SUM(B2:B5)', '=SUM(C2:C5)', '=SUM(D2:D5)'],
+    ]);
     // The same when the table is a native one, whose total stands below it.
     const native = bookWith(budget());
     await change(native, [{ op: 'table', range: 'Budget', name: 'Budget' }]);

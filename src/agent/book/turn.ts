@@ -77,7 +77,9 @@ export type Why =
   /** Instead of an answer it says what it is going to do, or has done. */
   | 'question'
   /** It is like that already. */
-  | 'needless';
+  | 'needless'
+  /** The request wants a chart, and there is none. */
+  | 'chart';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -210,6 +212,10 @@ const OF_CLUTTER =
 const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
 const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
 const TIDY = /清理|整理|清洗|\b(?:clean|tidy)\b/i;
+/** A picture of figures, and one that is to go or to stay as it is. */
+const CHART = /图表|[柱条线饼环形积点]图|画[^，。]{0,8}图|作图|\b(?:charts?|graphs?|plot)\b/i;
+const NO_CHART =
+  /(?:删|去掉|移除|不要|不用|不需要|别)[^，。]{0,8}图|图[^，。]{0,6}(?:删|去掉|不要|不变)|\b(?:remove|delete|drop|take|without|no|don['’]t)\b[^,.;]{0,24}\b(?:chart|graph|plot)/i;
 /** What has numbers of its own, before anybody knows the real ones. */
 const INVENTED =
   /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
@@ -721,6 +727,11 @@ export class BookTurn {
         ...{ once: true, why: 'values', about: lost.map(({ op }) => op) },
         text: `Values would be written over formulas: ${lost.map(({ area, lost: count }) => `${count} in ${addressOf(area)}`).join(', ')}. Give formulas there or leave those cells out, unless the person wants values instead of formulas.`,
       });
+    if (this.lacksChart(changes, answer) && this.firstTime('chart'))
+      problems.push({
+        ...{ once: true, why: 'chart' },
+        text: 'The request speaks of a chart, and no operation makes one. If one is wanted, add {"op":"chart","type":"column","data":"…","labels":"…","values":["…"],"title":"…"} to what you gave.',
+      });
     const left = this.stillThere(changes, answer.say);
     if (left.length && this.firstTime('left'))
       problems.push({ once: true, why: 'left', text: left.join(' ') });
@@ -911,6 +922,18 @@ export class BookTurn {
     return Boolean(
       grid &&
       areas.every((area) => grid.isFree(what === 'columns' ? { ...area, top: header + 1 } : area)),
+    );
+  }
+  /** Whether a chart was asked for that nothing makes, now or in what is left. */
+  private lacksChart(changes: BookChange[], { more }: GivenAnswer): boolean {
+    const { words } = this.options;
+    const all = [...changes, ...this.state.rounds.flatMap((round) => round.changes)];
+    return (
+      changes.length > 0 &&
+      !more &&
+      CHART.test(words) &&
+      !NO_CHART.test(words) &&
+      !all.some(({ kind }) => ['chart', 'rechart', 'unchart', 'undo'].includes(kind))
     );
   }
   /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */

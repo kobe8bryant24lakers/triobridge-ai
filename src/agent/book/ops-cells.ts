@@ -11,6 +11,7 @@ import {
   areaNow,
   cellAt,
   columnsOf,
+  mapped,
   MOST_COLUMNS,
   MOST_ROWS,
   overlaps,
@@ -472,8 +473,24 @@ export function column(desk: Desk, op: Fields): Made {
   };
 }
 
-/** The formulas of the workbook that add up a block's rows, for a block with more of them. */
-function longer({ read }: Desk, { body }: BlockInfo, bottom: number, shifts: Shift[]): Step[] {
+/**
+ * The formulas of the workbook that add up a block's rows, for a block with more of them at its end
+ * or its beginning. Those between others are taken in by themselves.
+ */
+function longer({ read }: Desk, { body }: BlockInfo, added: Area, shifts: Shift[]): Step[] {
+  const rows = rowsOf(added);
+  const grown = (formula: string, sheet: string) =>
+    added.top > body.top
+      ? stretched(formula, sheet, body, added.bottom)
+      : mapped(formula, sheet, (own) =>
+          own.sheet.toLowerCase() === body.sheet.toLowerCase() &&
+          own.top === body.top + rows &&
+          own.bottom === body.bottom + rows &&
+          own.left >= body.left &&
+          own.right <= body.right
+            ? { ...own, top: body.top }
+            : own,
+        );
   const steps: Step[] = [];
   for (const [sheet, grid] of read.grids) {
     if (!grid.formulas) continue;
@@ -483,7 +500,7 @@ function longer({ read }: Desk, { body }: BlockInfo, bottom: number, shifts: Shi
         const formula = grid.formula(row, column);
         if (!formula) continue;
         const now = adjusted(formula, sheet, ...shifts);
-        const next = stretched(now, sheet, body, bottom);
+        const next = grown(now, sheet);
         const place = areaNow(cellAt(sheet, row, column), shifts);
         if (next !== now && place) steps.push({ do: 'write', ...stepOn(place), cells: [[next]] });
       }
@@ -506,19 +523,24 @@ export function roomFor(grid: Grid, own: Area, needed = false): Area | undefined
 
 export const append = (desk: Desk, op: Fields): Made =>
   appended(desk, blockIn(desk, op.table ?? op.range ?? op.to), op.rows ?? op.row);
-/** Rows at the end of a table, above its total. */
-export function appended(desk: Desk, block: BlockInfo, wanted: unknown): Made {
+/** Rows at the end of a table, above its total, or before one of its rows. */
+export function appended(
+  desk: Desk,
+  block: BlockInfo,
+  wanted: unknown,
+  at = block.body.bottom + 1,
+): Made {
   const { area, body, total, table, columns, native = area } = block;
   const { sheet, left, right } = area;
   const grid = gridOf(desk, sheet);
   const given = Array.isArray(wanted) ? wanted : wanted === undefined ? [] : [wanted];
   if (!given.length) refuse('rows is missing');
   const rows = given.every((one) => typeof one !== 'object' || one === null) ? [given] : given;
-  const top = body.bottom + 1;
-  const bottom = body.bottom + rows.length;
+  const isLast = at > body.bottom;
+  const [top, bottom] = [at, at + rows.length - 1];
   const own = writable(desk, { sheet, top, bottom, left, right });
-  // Above a total row there has to be room first.
-  const room = roomFor(grid, own, total !== undefined);
+  // Above a total row, or between others, there has to be room first.
+  const room = roomFor(grid, own, total !== undefined || !isLast);
   const shifts: Shift[] = room ? [{ area: room, added: true, along: 'rows' }] : [];
   const formats: Step[] = [];
   const entries = rows.map((row, r): Entry[] => {
@@ -535,30 +557,31 @@ export function appended(desk: Desk, block: BlockInfo, wanted: unknown): Made {
         ? row[i]
         : Object.entries(byName!).find(([name]) => columnNamed(block, name) === column.column)?.[1];
       const cell = cellAt(sheet, top + r, column.column);
-      if ((value === undefined || value === null) && column.formula && column.formula.count > 1)
-        return shifted(
-          adjusted(column.formula.text, sheet, ...shifts),
-          top + r - column.formula.row,
-          0,
-        );
+      if ((value === undefined || value === null) && column.formula && column.formula.count > 1) {
+        const { text, row: from } = column.formula;
+        const now = areaNow(cellAt(sheet, from, column.column), shifts)!.top;
+        return shifted(adjusted(text, sheet, ...shifts), top + r - now, 0);
+      }
       if (typeof value === 'string' && /^\s*[=＝]/.test(value))
         return around(rowFormula(desk, value, block, cell), sheet, shifts, own);
       const { entry, format } = entryOf(desk, value, cell, {
         kind: column.kind,
-        format: grid.format(body.bottom, column.column),
+        format: grid.format(isLast ? body.bottom : at, column.column),
       });
       if (format) formats.push(numberStep(cell, format));
       return entry;
     });
   });
-  const last = { ...own, top: body.bottom, bottom: body.bottom };
+  // Their looks are those of the row before them, or of the one that was the first.
+  const beside = isLast ? body.bottom : at > body.top ? at - 1 : bottom + 1;
+  const last = { ...own, top: beside, bottom: beside };
   return {
     kind: 'rows',
     ...{ area: own, entries, at: own },
     steps: [
       ...(room ? [{ do: 'insert' as const, ...stepOn(room), move: 'down' as const }] : []),
       // Between its last row and a total of its own they are in the table by themselves.
-      ...(table && native.bottom === body.bottom
+      ...(table && isLast && native.bottom === body.bottom
         ? [
             {
               do: 'resizeTable' as const,
@@ -577,7 +600,7 @@ export function appended(desk: Desk, block: BlockInfo, wanted: unknown): Made {
       })),
       ...formats,
       { do: 'write', ...stepOn(own), cells: entries },
-      ...longer(desk, block, bottom, shifts),
+      ...(isLast || at === body.top ? longer(desk, block, own, shifts) : []),
       fit(own),
     ],
   };

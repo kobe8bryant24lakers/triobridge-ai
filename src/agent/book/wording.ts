@@ -295,6 +295,7 @@ export function reason(why: Why, some: string[] = []): string {
     idle: t('公式没有结果', 'a formula would give nothing'),
     question: t('没有回答问题', 'it didn’t answer the question'),
     needless: t('没有需要改的地方', 'there is nothing to change'),
+    chart: t('缺少图表', 'the chart is missing'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),
     empty: t('没有给出改动', 'it gave no changes'),

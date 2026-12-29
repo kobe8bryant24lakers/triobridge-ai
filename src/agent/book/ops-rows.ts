@@ -309,14 +309,16 @@ export function insert(desk: Desk, op: Fields): Made {
     desk,
     columns ? { ...now, right: now.left + lines - 1 } : { ...now, bottom: now.top + lines - 1 },
   );
-  // Right after the last row of a table they belong to it, and its sums take them in.
+  // Among the rows of a table, or right after the last one, they belong to it: they get its
+  // formulas, and its sums take them in.
   const over =
     !columns && given.length && !op.sets
       ? (read.blocks.get(sheet) ?? []).find(
-          ({ body, header }) => header !== undefined && body.bottom === own.top - 1,
+          ({ body, header }) =>
+            header !== undefined && own.top >= body.top && own.top <= body.bottom + 1,
         )
       : undefined;
-  if (over) return appended(desk, over, given);
+  if (over) return appended(desk, over, given, own.top);
   const step: Step = { do: 'insert', ...stepOn(own), move: columns ? 'right' : 'down' };
   const shift = shiftOf(step)!;
   // With what goes into them, in the columns of the table there.

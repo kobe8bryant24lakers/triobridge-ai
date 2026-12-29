@@ -470,6 +470,33 @@ describe('changes to the workbook', () => {
     expect(kept.left).toBe(0);
   });
 
+  it('are complete: a chart that was asked for is no word of the answer only', async () => {
+    const sheet = { op: 'sheet', name: 'Costs', headers: ['Shop', 'Cost'], rows: [['Mitte', 900]] };
+    const chart = { op: 'chart', data: 'Costs', values: ['Cost'], title: 'Cost' };
+    const { said, book, state } = await run('Put the costs on a new sheet with a chart', [
+      { say: 'The sheet has the costs and a chart.', changes: [sheet] },
+      { say: 'The sheet has the costs and a chart.', changes: [sheet, chart] },
+    ]);
+    expect(said(1)).toContain('no operation makes one');
+    expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['chart'] }, {}, {}]);
+    expect(book.info().sheets.flatMap(({ charts }) => charts)).toMatchObject([{ title: 'Cost' }]);
+    // It isn't asked for where it is to come next, or to go.
+    for (const [words, answer] of [
+      ['Add a sheet with the costs, and a chart', { changes: [sheet], more: 'the chart' }],
+      [
+        'Take the chart away and rename Mitte',
+        { changes: [{ op: 'set', range: 'A2', value: 'x' }] },
+      ],
+    ] as [string, object][]) {
+      const { asked } = await run(words, [
+        { say: 'Done.', ...answer },
+        { say: '', changes: [] },
+      ]);
+      expect(asked.length).toBeLessThan(3);
+      expect(String(asked[1]?.slice(-1)[0].content)).not.toContain('no operation makes one');
+    }
+  });
+
   it('are none when the model only says so', async () => {
     const { state, notes, book } = await run('Make the header bold', [
       { say: 'I made the header bold.', changes: [] },
