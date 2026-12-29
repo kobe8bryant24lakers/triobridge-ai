@@ -779,7 +779,17 @@ const FUNCTIONS: Record<string, (args: Result[]) => Result> = {
       .toLowerCase()
       .indexOf(text(single(part)).toLowerCase()) + 1 || fail('#VALUE!'),
   EXACT: ([one, other]) => text(single(one)) === text(single(other)),
+  REPLACE: ([value, from, count, by]) => {
+    const [all, start] = [text(single(value)), number(single(from)) - 1];
+    return all.slice(0, start) + text(single(by)) + all.slice(start + number(single(count)));
+  },
   VALUE: ([value]) => number(text(single(value))),
+  DATEVALUE: ([value]) => {
+    const found = dateIn(text(single(value)));
+    // Which part is the day depends on the country.
+    if (found && !('value' in found)) throw new Unknown();
+    return found ? found.value : fail('#VALUE!');
+  },
   TEXT: ([value, format]) => {
     const own = single(value);
     if (typeof own !== 'number') return text(own);
@@ -850,6 +860,11 @@ const FUNCTIONS: Record<string, (args: Result[]) => Result> = {
   },
   TRUNC: ([value, digits]) => rounded(number(single(value)), digitsIn(digits), Math.floor),
   SIGN: ([value]) => Math.sign(number(single(value))),
+  MROUND: ([value, step]) => {
+    const [own, by] = [number(single(value)), number(single(step))];
+    if (own * by < 0) return fail('#NUM!');
+    return by ? tidy(Math.round(tidy(own / by)) * by) : 0;
+  },
   CEILING: ([value, step]) => stepped(value, step, Math.ceil),
   FLOOR: ([value, step]) => stepped(value, step, Math.floor),
   STDEV: (args) => spread(args, 1),

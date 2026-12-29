@@ -155,5 +155,10 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A request that names no cells is about the selected ones.** With revenue and costs selected, "times 10" had changed the staff numbers as well.
 - **What was to go on a new sheet goes there.** The model is asked once when no operation makes one.
 - **Formulas are taken as they are meant.** A text without quotes beside a comparison gets them, and any other unknown word is refused: Excel would show #NAME?. `2026-03-15` becomes a date; to Excel it is a sum. Quotes and signs such as “ ” and ≥ are written as Excel knows them.
+- **A formula about its own cells works in place.** `=ROUND(B2,1)` for B2 was refused, since it goes round in circles. Each cell gets what it gives now, and a formula that is there goes into it. So anything that Excel's functions can do to a cell can be asked for.
+- **Tidying never spreads a stray space.** Where most cells said "North " with a space too many, the others got it, too.
+- **What an answer claims and nothing did is said under it,** such as duplicates that are still there or a chart that is missing. Of two attempts the one that leaves out less of the request counts.
+- **"How many are open? Put that below" is a request,** and not only a question.
+- **A single figure is no column, and numbers of other sheets are referred to,** not written out. The model is asked once in both cases.
 - **The names of columns work in any cell of the sheet.** `=SUM([Units])` below or beside a table had been refused.
 - **A column may be called like what it marks,** such as Late with "late" in some rows. The whole table had lost its names by that.

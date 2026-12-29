@@ -154,6 +154,8 @@ export interface Calculation {
   times?: number;
   plus?: number;
   round?: number;
+  /** Anything else, as the formula of the first cell, which is about what is in it. */
+  formula?: string;
 }
 
 /** What this connection to Excel can do. Everything else every one of them can. */
@@ -389,7 +391,7 @@ export const stepOn = (area: Area) => ({ sheet: area.sheet, range: addressOf(are
 
 type Operation = (desk: Desk, op: Fields) => Made | Made[];
 const OPERATIONS: Record<string, Operation> = {
-  set: (desk, op) => givenAsTotal(desk, op) ?? cells.set(desk, op),
+  set: (desk, op) => givenAsTotal(desk, op) ?? cells.inPlace(desk, op) ?? cells.set(desk, op),
   column: cells.column,
   append: (desk, op) => givenAsTotal(desk, op) ?? cells.append(desk, op),
   total,

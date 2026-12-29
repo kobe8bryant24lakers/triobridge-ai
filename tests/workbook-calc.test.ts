@@ -88,6 +88,11 @@ describe('formulas worked out here', () => {
     ['=YEAR(DATE(2026,3,5))*100+MONTH(DATE(2026,3,5))', 202603],
     ['=DAY(EOMONTH(DATE(2026,1,31),1))', 28],
     ['=TEXT(0.256,"0.0%")', '25.6%'],
+    ['=DATEVALUE("2026-03-05")', 46086],
+    ['=DATEVALUE("soon")', '#VALUE!'],
+    ['=MROUND(13.13,0.05)', 13.15],
+    ['=MROUND(-7,5)', '#NUM!'],
+    ['=REPLACE("XS1001",1,2,"No. ")', 'No. 1001'],
     ['=ISBLANK(C5)', true],
   ])('%s is %s', (formula, value) => expect(gives(formula)).toBe(value));
 

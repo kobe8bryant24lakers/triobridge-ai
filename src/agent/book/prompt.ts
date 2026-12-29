@@ -57,7 +57,7 @@ where is one condition or a list that all have to be met: {"column":"State","is"
 {"op":"total","table":"Sales"}: a row below the table with the sums of all columns that add up. Or only what you name: "show":["sum Revenue","average Price"], also with min, max and count.
 {"op":"clean","range":"Sales"}: puts right what looks wrong in every row: stray spaces, spellings, texts that are numbers or dates, several formats. Or only what you name: "do":["spaces","upper","lower","title","sentence","number","date"], "map":{"N.":"North"} for labels, "empty":0 or "empty":"above" for cells with nothing in them, "format" for the whole range.
 {"op":"replace","range":"all","find":"2025","with":"2026"}: words within cells; "whole":true only where nothing else is in the cell. Formulas stay.
-{"op":"compute","range":"Sales!Price","times":1.05,"plus":0,"round":2}: numbers in place, such as 5% more. Formulas stay and follow.
+{"op":"compute","range":"Sales!Price","times":1.05,"plus":0,"round":2}: numbers in place, such as 5% more. Formulas stay and follow. Any other change in place is set with a formula about the cells themselves, such as {"op":"set","range":"Sales!Price","formula":"=MROUND([Price],0.05)"} or "=UPPER([Code])": each cell gets what it gives.
 {"op":"sort","table":"Sales","by":[{"column":"Revenue","descending":true}]}
 {"op":"dedupe","table":"Sales","by":["Order no."]}: takes out rows that come again; without by only those that are the same in every column.
 {"op":"delete","rows":[7,"12:15"]}, or "rows":"empty", or "table":"Sales","where":{…}, or "columns":["Notes"], or "sheet":"Old" for a whole sheet, or "chart":"Units".

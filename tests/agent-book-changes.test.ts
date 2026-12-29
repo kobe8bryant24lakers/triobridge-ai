@@ -130,6 +130,45 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'H2:H3')).toEqual([['=Rate*2'], ['=IF(D3="Paid","A","B")']]);
   });
 
+  it('works out a formula in its own cells, where it is about what is in them', async () => {
+    const book = bookWith({
+      P: {
+        cells: [
+          ['Item', 'Price', 'Units', 'Due', 'Day'],
+          ['beans ', 13.546, 4, '=B2*C2', '2026-03-05'],
+          ['Cup', 2.51, 10, '=B3*C3', '2026-03-06'],
+          [null, 'n/a', 1, null, null],
+        ],
+      },
+    });
+    const { changes } = await change(book, [
+      { op: 'set', range: 'P!Price', formula: '=ROUND([Price],1)' },
+      { op: 'set', range: 'A2:A4', formula: '=UPPER(TRIM(A2))' },
+      // One that is there goes into the new one.
+      { op: 'set', range: 'D2:D3', formula: '=ROUND(D2,0)' },
+      { op: 'set', range: 'E2:E4', formula: '=DATEVALUE(E2)' },
+    ]);
+    expect(written(book, 'A2:E4')).toEqual([
+      ['BEANS', 13.5, 4, '=ROUND((B2*C2),0)', 46086],
+      ['CUP', 2.5, 10, '=ROUND((B3*C3),0)', 46087],
+      // What would be an error, or nothing, stays as it is.
+      [null, 'n/a', 1, null, null],
+    ]);
+    expect(cellsOf(book, 'E2').formats[0].code).toBe('yyyy-mm-dd');
+    expect(changes.map(({ kind }) => kind)).toEqual(['compute', 'compute', 'compute', 'compute']);
+    expect(changes[0].preview?.cells?.slice(0, 1)).toEqual([
+      { at: 'B2', was: '13.546', now: '13.5' },
+    ]);
+    setUiLanguage('en');
+    expect(changeText(changes[0])).toBe('P!B2:B4: each worked out as =ROUND(B2,1), 2 cells');
+    setUiLanguage('zh-CN');
+    expect(changeText(changes[0])).toBe('P!B2:B4：按 =ROUND(B2,1) 逐格换算，共 2 格');
+    // A sum of the column in one of its cells goes round in circles.
+    expect(await only(sales(), { op: 'set', range: 'B2:B4', formula: '=B2/SUM(B2:B4)' })).toContain(
+      'its own cell',
+    );
+  });
+
   it('says which column was tidy already, and that a condition may not be needed', async () => {
     const { needless } = await asked(bookWith(sales()), [
       { op: 'clean', range: 'B1:B4', do: ['spaces'] },

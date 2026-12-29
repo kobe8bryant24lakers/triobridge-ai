@@ -153,8 +153,9 @@ export function changeText(change: BookChange): string {
       );
     }
     case 'compute': {
-      const { times, plus, round } = change.what;
+      const { times, plus, round, formula } = change.what;
       const what = [
+        formula && t(`按 ${formula} 逐格换算`, `each worked out as ${formula}`),
         times !== undefined && times !== 1 && `× ${times}`,
         plus && (plus > 0 ? `+ ${plus}` : `− ${-plus}`),
         round !== undefined && t(`保留 ${round} 位小数`, `rounded to ${some(round, 'decimal')}`),

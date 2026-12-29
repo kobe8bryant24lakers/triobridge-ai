@@ -292,7 +292,10 @@ function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
     const own = formulaIn(desk, text, area.sheet);
     // The names of columns mean the same ones for every cell of a row.
     const formula = within ? withNames(desk, own, within, area.top, { fixed: true }) : own;
-    return { is: 'formula', formula: rowWise(formulaFor(desk, formula, area, true), area) };
+    return {
+      is: 'formula',
+      formula: rowWise(formulaFor(desk, formula, area, { ofRule: true }), area),
+    };
   }
   const [, one, other] =
     /^(?:between\s*)?(\S+?)\s*(?:and|to|–|到|至)\s*(\S+)$/i.exec(text) ??

@@ -1,5 +1,5 @@
 import { dateOrder, TIDIES, tidied, type Tidy } from '../../workbook/clean';
-import { dateFormatOf } from '../../workbook/calc';
+import { dateFormatOf, evaluate } from '../../workbook/calc';
 import type { Grid } from '../../workbook/grid';
 import { plainly } from '../../workbook/labels';
 import { codeFor, dateIn, isDateFormat, kept, numberIn } from '../../workbook/numbers';
@@ -11,7 +11,9 @@ import {
   anchored,
   areaNow,
   cellAt,
+  columnName,
   columnsOf,
+  contains,
   mapped,
   MOST_COLUMNS,
   MOST_ROWS,
@@ -22,6 +24,7 @@ import {
   rowsOf,
   sheetPrefix,
   shifted,
+  sizeOf,
   stretched,
   type Area,
   type Shift,
@@ -245,11 +248,10 @@ function acrossIn(values: unknown, area: Area): string[] | undefined {
   return isAcross && areFormulas ? (flat as string[]) : undefined;
 }
 
-export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
+/** The cells that are to be written, and the table they are in or beside. */
+function cellsMeant(desk: Desk, op: Fields): { area: Area; block: BlockInfo | undefined } {
   const where = op.range ?? op.cell;
   let area = writable(desk, areaIn(desk, where));
-  const { sheet } = area;
-  const grid = gridOf(desk, sheet);
   const block = blockBeside(desk, area);
   // A whole column is meant without its name and its total.
   if (block?.header !== undefined && /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i.test(String(where)))
@@ -265,6 +267,78 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     overlaps(body, area)
   )
     area = { ...area, top: body.top };
+  return { area, block };
+}
+
+/**
+ * A formula for cells that is about what is in them, such as =ROUND(B2,1) for B2. It can't stand
+ * there: each cell gets what it gives, and a formula that is there goes into it.
+ */
+export function inPlace(desk: Desk, op: Fields): Made | undefined {
+  if (typeof op.formula !== 'string') return undefined;
+  const { area } = cellsMeant(desk, op);
+  const { sheet } = area;
+  const place = cellAt(sheet, area.top, area.left);
+  const given = formulaIn(desk, op.formula, sheet);
+  const about = tableNear(desk, given, place);
+  const inRow = about && area.top >= about.body.top && area.top <= about.body.bottom;
+  const named = inRow ? withNames(desk, given, about, area.top) : given;
+  const isOwn = (one: Area) => one.sheet === sheet && contains(one, place);
+  const own = referencesIn(named, sheet).filter(isOwn);
+  if (!own.length || own.some((one) => sizeOf(one) > 1)) return undefined;
+  const first = formulaFor(desk, named, place, { inPlace: true });
+  const grid = gridOf(desk, sheet);
+  const { grids } = desk.read;
+  const book = {
+    cell: (name: string, row: number, column: number) =>
+      grids.get(sheetNamed(desk.read.info, name)?.name ?? '')?.value(row, column),
+    extent: (name: string) => {
+      const all = grids.get(sheetNamed(desk.read.info, name)?.name ?? '')?.area;
+      return all && { rows: all.bottom, columns: all.right };
+    },
+  };
+  const cells: CellChange[] = [];
+  const entries: { row: number; column: number; entry: Entry }[] = [];
+  for (let row = area.top; row <= Math.min(area.bottom, grid.area.bottom); row++)
+    for (let column = area.left; column <= Math.min(area.right, grid.area.right); column++) {
+      const from = grid.value(row, column);
+      if (from === null || isError(from)) continue;
+      const formula = shifted(first, row - area.top, column - area.left);
+      const to = evaluate(formula, { sheet, row, column }, book);
+      if (to === undefined)
+        return refuse(
+          `${first.slice(0, 200)} is about its own cell, and can’t be worked out here. For numbers there is compute, for texts clean, and anything else goes into a new column`,
+        );
+      const there = grid.formula(row, column);
+      // An error is no better than what is there. A formula may give something else tomorrow.
+      if (isError(to) || (to === from && !there)) continue;
+      cells.push({ at: cellAt(sheet, row, column), from, to });
+      entries.push({ row, column, entry: there ? wrapped(formula, there, row, column) : kept(to) });
+    }
+  if (!cells.length) needless(`${addressOf(area)} is like that already`);
+  const code = formatOf(desk, op.format) ?? dateCode(desk, first, sheet);
+  return {
+    kind: 'compute',
+    ...{ area, cells, what: { formula: first }, at: area },
+    steps: [...(code ? [numberStep(area, code)] : []), ...writesOf(sheet, entries)],
+  };
+}
+/** A formula with the one that stands in its cell in place of that. */
+function wrapped(formula: string, there: string, row: number, column: number): string {
+  const cell = new RegExp(
+    `"[^"]*"|(^|[^\\p{L}\\p{N}_.!$:])\\$?${columnName(column)}\\$?${row}(?![\\p{L}\\p{N}_.(:!])`,
+    'giu',
+  );
+  return formula.replace(cell, (all, before?: string) =>
+    before === undefined ? all : `${before}(${there.slice(1)})`,
+  );
+}
+
+export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
+  const { area: meant, block } = cellsMeant(desk, op);
+  let area = meant;
+  const { sheet } = area;
+  const grid = gridOf(desk, sheet);
   const nearOf = (row: number, column: number) => ({
     kind:
       block && row >= block.body.top

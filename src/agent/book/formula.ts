@@ -455,7 +455,16 @@ export function rowFormula(desk: Desk, given: string, block: BlockInfo, place: A
  * Checks a formula for a cell, and gives it as it is written there. That of a rule may look at the
  * cell it is for.
  */
-export function formulaFor(desk: Desk, given: string, place: Area, ofRule = false): string {
+export function formulaFor(
+  desk: Desk,
+  given: string,
+  place: Area,
+  {
+    ofRule = false,
+    /** It is about what is in its own cell now, and won't stand there. */
+    inPlace = false,
+  } = {},
+): string {
   const { read } = desk;
   const named = withOthers(desk, given, undefined, ofRule);
   const celled = ofRule ? named : withNear(desk, named, place);
@@ -478,6 +487,7 @@ export function formulaFor(desk: Desk, given: string, place: Area, ofRule = fals
       area.sheet === place.sheet ? place.sheet : sheetNamed(read.info, area.sheet)?.name;
     if (!sheet)
       refuse(`${formula.slice(0, 200)} refers to a sheet “${area.sheet}”, which isn’t there`);
+    if (inPlace && sizeOf(area) === 1) continue;
     if (!ofRule && contains({ ...area, sheet: sheet! }, place)) {
       const near = read.blocks
         .get(place.sheet)
