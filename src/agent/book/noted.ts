@@ -63,7 +63,7 @@ export function noted(change: BookChange): string {
         .join(', ')}`;
     }
     case 'summary':
-      return `summary of ${addressOf(change.from)} by ${change.by.join(' and ')}: ${change.show.join(', ')} in ${addressOf(change.area)}`;
+      return `summary of ${[change.from, ...(change.others ?? [])].map((area) => addressOf(area)).join(' and ')} by ${change.by.join(' and ')}: ${change.show.join(', ')} in ${addressOf(change.area)}`;
     case 'chart': {
       const { type, title, series, at } = change.chart;
       return `${type} chart “${title}” at ${sheetPrefix(change.sheet)}${at} of ${series.map(({ values }) => values).join(', ')}`;

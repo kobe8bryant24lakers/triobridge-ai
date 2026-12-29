@@ -145,6 +145,28 @@ describe('what the model asks to see', () => {
     expect(lookUp(paid, [{ from: 'Orders', show: 'sum Amount' }])).not.toContain('Counted as');
   });
 
+  it('may be about several tables at once', async () => {
+    const own = await readBook(
+      bookWith({
+        A: [
+          ['Month', 'Sum'],
+          ['Jan', 1],
+        ],
+        B: [
+          ['Month', 'Sum'],
+          ['Jan', 2],
+        ],
+      }),
+      { words: '' },
+    );
+    expect(lookUp(own, [{ from: ['A', 'B'], by: 'Month', show: 'sum Sum' }]).split('\n\n')).toEqual(
+      [
+        '{"from":"A","by":"Month","show":"sum Sum"}, from A!A1:B2, 1 of 1 rows\nMonth | sum Sum\nJan | 1',
+        '{"from":"B","by":"Month","show":"sum Sum"}, from B!A1:B2, 1 of 1 rows\nMonth | sum Sum\nJan | 2',
+      ],
+    );
+  });
+
   it('may call the only dates of a table “Date”, whatever their column is called', async () => {
     const cells = [
       ['单号', '日期', '金额'],

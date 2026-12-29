@@ -322,6 +322,27 @@ export interface Query {
   show?: unknown;
   where?: unknown;
 }
+/** How names that have an order of their own follow each other: periods, numbers and months. */
+export function orderOf(
+  names: Cell[],
+  arePeriods = false,
+): ((one: Cell, other: Cell) => number) | undefined {
+  const some = [...new Set(names.filter((name) => name !== null))];
+  const last = (one: Cell, other: Cell) => Number(one === null) - Number(other === null);
+  const times = new Map(some.map((name) => [name, placeInTime(name)]));
+  const [first] = times.values();
+  if (first && [...times.values()].every((one) => one?.of === first.of))
+    return (one, other) =>
+      last(one, other) ||
+      (one === null || other === null ? 0 : times.get(one)!.at - times.get(other)!.at);
+  if (!arePeriods && !(some.length && some.every((name) => typeof name === 'number')))
+    return undefined;
+  return (one, other) =>
+    last(one, other) ||
+    (typeof one === 'number' && typeof other === 'number'
+      ? one - other
+      : String(one).localeCompare(String(other)));
+}
 /** Rows of a block put together: a row for each group, the largest first, or periods as they come. */
 export function grouped(
   grid: Grid,
@@ -395,24 +416,15 @@ export function grouped(
     ),
   ]);
   // Those without a name come last, and periods, numbers and months in their order.
-  const periods =
-    by.some(({ unit }, i) => unit || dated[i]) ||
-    (by.length > 0 && rows.every(([key]) => key === null || typeof key === 'number'));
-  const names = by.length ? rows.flatMap(([key]) => (key === null ? [] : [key])) : [];
-  const times = new Map(names.map((name) => [name, placeInTime(name)]));
-  const [first] = times.values();
-  const inTime = first !== undefined && [...times.values()].every((one) => one?.of === first.of);
-  const timeOf = (name: Cell) => (inTime && name !== null ? times.get(name as string)!.at : 0);
-  rows.sort(
-    (a, b) =>
-      Number(by.length > 0 && a[0] === null) - Number(by.length > 0 && b[0] === null) ||
-      timeOf(a[0]) - timeOf(b[0]) ||
-      (periods
-        ? typeof a[0] === 'number' && typeof b[0] === 'number'
-          ? a[0] - b[0]
-          : String(a[0]).localeCompare(String(b[0]))
-        : (Number(b[by.length]) || 0) - (Number(a[by.length]) || 0)),
-  );
+  const order = by.length
+    ? orderOf(
+        rows.map(([key]) => key),
+        by.some(({ unit }, i) => unit || dated[i]),
+      )
+    : undefined;
+  const figureIn = (row: Cell[]) => Number(row[by.length]) || 0;
+  const last = (row: Cell[]) => Number(by.length > 0 && row[0] === null);
+  rows.sort((a, b) => (order ? order(a[0], b[0]) : last(a) - last(b)) || figureIn(b) - figureIn(a));
   const merged = [...spelled.values()].filter(({ size }) => size > 1).map((all) => [...all.keys()]);
   return {
     headers: [

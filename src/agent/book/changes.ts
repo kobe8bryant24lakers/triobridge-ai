@@ -20,6 +20,7 @@ import {
 import type { Cell, ChartSpec, ChartType, Entry, Look, Rule, Step } from '../../workbook/types';
 import { Draft } from './draft';
 import * as cells from './ops-cells';
+import * as joined from './ops-joined';
 import * as looks from './ops-looks';
 import * as made from './ops-made';
 import * as rows from './ops-rows';
@@ -99,6 +100,8 @@ export type BookChange = {
   | {
       kind: 'summary';
       from: Area;
+      /** Other tables with a column of their own in it. */
+      others?: Area[];
       by: string[];
       show: string[];
       area: Area;
@@ -375,15 +378,26 @@ const OPERATIONS: Record<string, Operation> = {
   options: looks.options,
   table: looks.table,
   view: looks.view,
-  summarize: made.summarize,
+  summarize: joined.summarize,
   chart: made.chart,
   sheet: made.sheet,
-  copy: made.copy,
+  copy: joined.copy,
+  lookup: joined.lookup,
   rename: made.rename,
 };
 /** What is done first: cells in their places, then rows that come and go, and what is made of it. */
 const RANK: Record<string, number> = {
-  ...{ set: 1, column: 1, clean: 1, replace: 1, compute: 1, format: 1, highlight: 1, options: 1 },
+  ...{
+    set: 1,
+    column: 1,
+    lookup: 1,
+    clean: 1,
+    replace: 1,
+    compute: 1,
+    format: 1,
+    highlight: 1,
+    options: 1,
+  },
   ...{ delete: 2, insert: 2, append: 2, dedupe: 2, sort: 3, total: 3.5, table: 4, sheet: 5 },
   ...{ summarize: 5, copy: 5, chart: 6, view: 7, rename: 8 },
 };
@@ -528,17 +542,32 @@ function arranged(given: unknown[], read: BookRead): Asked[] {
       : '';
   const isTwice = (one: Asked) =>
     makes(one) !== '' &&
-    asked.some(
-      (other) =>
-        other !== one &&
-        makes(other) === makes(one) &&
-        (one.op.op === 'sheet' && other.op.op !== 'sheet'
-          ? true
-          : other.i < one.i && (one.op.op === 'sheet') === (other.op.op === 'sheet')),
+    one.op.op === 'sheet' &&
+    asked.some((other) => other.op.op !== 'sheet' && makes(other) === makes(one));
+  // The same made of several tables, for one sheet, is made of all of them at once.
+  const joined = asked.filter((one) => {
+    const { op, i } = one;
+    if (makes(one) === '' || op.op === 'sheet') return false;
+    const partOf = ({ op: own }: Asked) =>
+      JSON.stringify([own.op, own.by, own.show, own.columns, own.sort, own.first]);
+    const first = asked.find(
+      (other) => other.i < i && makes(other) === makes(one) && partOf(other) === partOf(one),
     );
+    const sourceOf = ({ from, range, table, where }: Fields) => ({
+      from: from ?? range ?? table,
+      where,
+    });
+    if (!first) return false;
+    const all = Array.isArray(first.op.from) ? (first.op.from as unknown[]) : [sourceOf(first.op)];
+    const name = (source: unknown) => JSON.stringify(fieldsOf(source).from ?? source);
+    if (all.some((source) => name(source) === name(sourceOf(op)))) return false;
+    first.op = { ...first.op, from: [...all, sourceOf(op)], where: undefined };
+    first.also = [...(first.also ?? []), i];
+    return true;
+  });
   // Values for rows that this answer puts in go with them.
   const own = asked.filter((one) => {
-    if (isTwice(one) || rooms.includes(one)) return false;
+    if (isTwice(one) || rooms.includes(one) || joined.includes(one)) return false;
     if (one.op.op !== 'set') return true;
     const area = parseArea(String(one.op.range ?? one.op.cell ?? ''), info.active);
     const rows = asked.find(({ op, i }) => {

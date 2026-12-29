@@ -807,6 +807,195 @@ describe('rows of a table on a sheet of their own', () => {
   });
 });
 
+describe('tables that belong together', () => {
+  const year = (...rows: Entry[][]): Entry[][] => [['Month', 'Revenue', 'Cost'], ...rows];
+  const years = (): SheetsGiven => ({
+    2024: {
+      cells: year(['Jan', 100, 80], ['Feb', 110, 84], ['Mar', 118, 90]),
+      formats: { 'B2:C4': '$#,##0' },
+    },
+    2025: { cells: year(['Jan', 150, 101], ['Feb', 152, 104]), formats: { 'B2:C4': '$#,##0' } },
+    2026: year(['Feb', 179, 143], ['Apr', 168, 150]),
+  });
+
+  it('are summarized with a column for each of them', async () => {
+    const book = bookWith(years());
+    const { changes } = await change(book, [
+      {
+        op: 'summarize',
+        from: ['2024', '2025', '2026'],
+        by: 'Month',
+        show: 'sum Revenue',
+        to: 'Years',
+      },
+      { op: 'chart', type: 'line', data: 'Years', labels: 'Month', title: 'Revenue' },
+    ]);
+    expect(shown(book, 'Years!A1:D6')).toEqual([
+      ['Month', '2024', '2025', '2026'],
+      ...[
+        ['Jan', 100, 150, 0],
+        ['Feb', 110, 152, 179],
+        ['Mar', 118, 0, 0],
+        ['Apr', 0, 0, 168],
+      ],
+      ['Total', 328, 302, 347],
+    ]);
+    expect(written(book, 'Years!C3')).toEqual([["=SUMIFS('2025'!$B$2:$B$3,'2025'!$A$2:$A$3,$A3)"]]);
+    expect(changes[0]).toMatchObject({
+      kind: 'summary',
+      show: ['2024', '2025', '2026'],
+      groups: 4,
+    });
+    expect(book.sheets.find(({ name }) => name === 'Years')!.charts[0].series).toHaveLength(3);
+    // They go on working, and look like what they are from.
+    book.type('2025!B2', 160);
+    expect(shown(book, 'Years!C2')).toEqual([[160]]);
+    expect(cellsOf(book, 'Years!B2:C2').formats).toEqual([{ range: 'B2:C2', code: '$#,##0' }]);
+  });
+
+  it('are put side by side when each is asked for by itself', async () => {
+    const book = bookWith(years());
+    const one = (from: string) => ({
+      ...{ op: 'summarize', from, by: 'Month', show: ['sum Revenue', 'average Cost'], to: 'Trend' },
+    });
+    await change(book, [
+      ...[one('2024'), one('2025')],
+      { op: 'chart', data: 'Trend', labels: 'Month', values: ['Revenue'], title: 'Trend' },
+    ]);
+    expect(shown(book, 'Trend!A1:E3')).toEqual([
+      ['Month', 'Revenue 2024', 'Revenue 2025', 'Average Cost 2024', 'Average Cost 2025'],
+      ...[
+        ['Jan', 100, 150, 80, 101],
+        ['Feb', 110, 152, 84, 104],
+      ],
+    ]);
+    // Where there is no such month there is no average.
+    expect(shown(book, 'Trend!A4:E4')).toEqual([['Mar', 118, 0, 90, null]]);
+    const { series } = book.sheets.find(({ name }) => name === 'Trend')!.charts[0];
+    expect(series!.map(({ values }) => values)).toEqual(['Trend!B2:B4', 'Trend!C2:C4']);
+    // What can’t be put together is said, and nothing is left out without a word.
+    const { refused } = await asked(bookWith(years()), [
+      ...[one('2024'), { ...one('2025'), by: 'Cost' }],
+    ]);
+    expect(refused[0]).toContain('there is a sheet “Trend” already');
+  });
+
+  it('are put into one list, with where each row is from', async () => {
+    const book = bookWith({
+      North: {
+        cells: [
+          ['Item', 'Units', 'Price', 'Sum'],
+          ['Tea', 2, 5, '=B2*C2'],
+          ['Cups', 1, 9, '=B3*C3'],
+        ],
+        formats: { 'C2:D3': '$0.00' },
+      },
+      South: [
+        ['Item', 'Price', 'Units', 'Note'],
+        ['Pans', 30, 1, 'late'],
+        ['Tea', 5, 4, null],
+      ],
+    });
+    await change(book, [{ op: 'copy', from: ['North', 'South'], to: 'All' }]);
+    expect(written(book, 'All!A1:F5')).toEqual([
+      ['Source', 'Item', 'Units', 'Price', 'Sum', 'Note'],
+      ['North', 'Tea', 2, 5, '=C2*D2', null],
+      ['North', 'Cups', 1, 9, '=C3*D3', null],
+      ['South', 'Pans', 1, 30, null, 'late'],
+      ['South', 'Tea', 4, 5, null, null],
+    ]);
+    const tea = bookWith({
+      一月: [
+        ['品名', '数量'],
+        ['茶', 1],
+      ],
+      二月: [
+        ['品名', '数量'],
+        ['茶', 3],
+        ['杯', 2],
+      ],
+    });
+    await change(tea, [
+      { op: 'copy', from: '一月', to: '合并' },
+      { op: 'copy', from: '二月', to: '合并', where: { column: '品名', is: '茶' } },
+    ]);
+    expect(shown(tea, '合并!A1:C3')).toEqual([
+      ...[
+        ['来源', '品名', '数量'],
+        ['一月', '茶', 1],
+        ['二月', '茶', 3],
+      ],
+    ]);
+  });
+
+  it('give each other what they have for the same thing', async () => {
+    const shop = (): SheetsGiven => ({
+      Orders: [
+        ['No.', 'Item', 'Units', 'Price'],
+        ['D1', 'Beans', 12, null],
+        ['D2', 'Cups', 3, null],
+      ],
+      'Price list': {
+        cells: [
+          ['Name', 'Net'],
+          ['Filters', 25],
+          ['Beans', 88],
+        ],
+        formats: { 'B2:B3': '$0.00' },
+      },
+    });
+    const book = bookWith(shop());
+    await change(book, [
+      {
+        op: 'lookup',
+        table: 'Orders',
+        name: 'Price',
+        from: 'Price list',
+        by: { Item: 'Name' },
+        take: 'Net',
+        none: 'none',
+      },
+    ]);
+    expect(written(book, 'D2:D3')).toEqual([
+      ["=IFERROR(INDEX('Price list'!$B$2:$B$3,MATCH($B2,'Price list'!$A$2:$A$3,0)),\"none\")"],
+      ["=IFERROR(INDEX('Price list'!$B$2:$B$3,MATCH($B3,'Price list'!$A$2:$A$3,0)),\"none\")"],
+    ]);
+    expect(shown(book, 'D2:D3')).toEqual([[88], ['none']]);
+    expect(cellsOf(book, 'D2:D3').formats).toEqual([{ range: 'D2:D3', code: '$0.00' }]);
+    // A column that isn’t there is made, and the key is what both tables have.
+    const other = bookWith({
+      Orders: [
+        ['Item', 'Units'],
+        ['Beans', 12],
+      ],
+      Stock: [
+        ['Item', 'Left'],
+        ['Beans', 40],
+      ],
+    });
+    await change(other, [{ op: 'lookup', table: 'Orders', from: 'Stock', take: 'Left' }]);
+    expect(shown(other, 'A1:C2')).toEqual([
+      ['Item', 'Units', 'Left'],
+      ['Beans', 12, 40],
+    ]);
+    // As a small model has called it.
+    const own = bookWith(shop());
+    await change(own, [
+      {
+        ...{ op: 'lookup', table: 'Orders', column: 'Price', lookup_table: 'Price list' },
+        ...{ match_column: { Item: 'Name' }, lookup_column: 'Net' },
+      },
+    ]);
+    expect(shown(own, 'D2:D3')).toEqual([[88], ['']]);
+    const { refused } = await asked(bookWith(shop()), [
+      { op: 'lookup', table: 'Orders', name: 'Price', from: 'Price list', take: 'Net' },
+    ]);
+    expect(refused[0]).toContain(
+      'by has to say what both have. Orders!A1:D3 has No., Item, Units, Price',
+    );
+  });
+});
+
 describe('what needs no change', () => {
   const nothing = async (sheets: SheetsGiven, ...operations: unknown[]) => {
     const { changes, refused, needless } = await asked(bookWith(sheets), operations);

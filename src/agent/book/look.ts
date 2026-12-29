@@ -156,7 +156,14 @@ function groupsAsked(grid: Grid, block: BlockInfo, own: Fields): string[] {
 /** Answers what the model asks to see, one after the other. */
 export function lookUp(read: BookRead, wanted: unknown[]): string {
   const desk: Desk = { read, shifts: [], currency: '', keep: [] };
-  const answers = wanted.slice(0, MOST_LOOKS).map((one): string => {
+  // The same of several tables is asked for of each.
+  const all = wanted.flatMap((one) => {
+    const { from } = fieldsOf(one);
+    return Array.isArray(from)
+      ? from.map((name) => ({ ...fieldsOf(one), from: name as unknown }))
+      : [one];
+  });
+  const answers = all.slice(0, MOST_LOOKS).map((one): string => {
     const own = fieldsOf(one);
     const about = typeof one === 'string' ? one : JSON.stringify(one);
     try {
@@ -184,7 +191,7 @@ export function lookUp(read: BookRead, wanted: unknown[]): string {
       return `${about}: ${(error as Error).message}`;
     }
   });
-  if (wanted.length > MOST_LOOKS) answers.push(`Only ${MOST_LOOKS} are answered at once.`);
+  if (all.length > MOST_LOOKS) answers.push(`Only ${MOST_LOOKS} are answered at once.`);
   return answers.join('\n\n');
 }
 
