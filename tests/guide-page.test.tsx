@@ -40,11 +40,12 @@ describe('the guide', () => {
       .map((heading) => heading.textContent);
     expect(steps.slice(0, 4)).toEqual(['连接模型', '提供上下文', '提问', '检查后写入']);
     const text = screen.getByRole('heading', { level: 2, name: '提问' }).closest('li')?.textContent;
-    expect(text).toContain('选中内容后提问，回答就根据选中的内容，消息上会显示读取了什么');
-    expect(text).toContain('没有选中内容时，直接回答，也能解答插件怎么用');
-    expect(text).toContain('在 PowerPoint 中，关于演示稿的问题直接问');
+    expect(text).toContain('在 Excel 和 PowerPoint 中，关于工作簿或演示稿的问题直接问');
+    expect(text).toContain('回答里的合计在本机按全部行计算');
+    expect(text).toContain('在 Word 中选中内容后提问，回答就根据选中的内容');
+    expect(text).toContain('没有选中内容时直接回答，也能解答插件怎么用');
     expect(text).toContain('选「对话」时不读取文档');
-    expect(text).toContain('回答之后继续输入即为「追问」，会连同之前的问答一起发送');
+    expect(text).toContain('回答之后继续输入，会连同之前的问答一起发送');
   });
 
   it('explains asking, Chat and follow-ups in English', () => {
@@ -62,13 +63,12 @@ describe('the guide', () => {
     const text = screen
       .getByRole('heading', { level: 2, name: 'Ask questions' })
       .closest('li')?.textContent;
-    expect(text).toContain('With something selected, the answer comes from it');
-    expect(text).toContain('your message shows what was read');
+    expect(text).toContain('In Excel and PowerPoint, just ask about the workbook or the deck');
+    expect(text).toContain('worked out on this computer from all rows');
+    expect(text).toContain('In Word, with something selected, the answer comes from it');
     expect(text).toContain('the box answers directly, including how to use this add-in');
-    expect(text).toContain('In PowerPoint, just ask about the deck');
     expect(text).toContain('Chat never reads the document');
-    expect(text).toContain('Typing after an answer is a Follow up');
-    expect(text).toContain('sends the earlier questions and answers too');
+    expect(text).toContain('Typing after an answer sends the earlier questions and answers too');
   });
 
   it('says Word and Excel write from the result card, and when they ask first', () => {

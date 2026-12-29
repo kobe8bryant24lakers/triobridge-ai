@@ -83,10 +83,10 @@ test('the Pages preview port matches its Playwright config and stays below the p
 
 // Each homepage walks through the request box in four steps, drops the terms of the screens the
 // box replaced and the names its actions had, and says how to connect a model, how to undo a
-// write and which writes ask first. Its pictures are in its own language.
+// write and that changes can be listed first. Its pictures are in its own language.
 const HOMEPAGES = {
   'docs/index.html': {
-    steps: ['Connect a model', 'Select and send', 'Check the card', 'Write'],
+    steps: ['Connect a model', 'Say what you need', 'Check', 'Write'],
     retired: [
       'Review the preview',
       'Confirm the destination',
@@ -96,11 +96,11 @@ const HOMEPAGES = {
     ],
     connect: 'Connect and start',
     undo: 'Undo',
-    asksFirst: 'ask first',
+    asksFirst: 'Ask first',
     language: '-en',
   },
   'docs/zh-CN.html': {
-    steps: ['连接模型', '选中并发送', '检查卡片', '写入'],
+    steps: ['连接模型', '说出要求', '核对', '写入'],
     retired: [
       '表格问答',
       '素材生成',
@@ -114,7 +114,7 @@ const HOMEPAGES = {
     ],
     connect: '连接并开始',
     undo: '撤销',
-    asksFirst: '先请你确认',
+    asksFirst: '先问我',
     language: '',
   },
 };
@@ -132,7 +132,7 @@ for (const [page, want] of Object.entries(HOMEPAGES))
     for (const term of want.retired) assert.ok(!html.includes(term), `${page} names "${term}"`);
     assert.ok(guide.includes(want.connect), `${page} should name the button that connects`);
     assert.ok(guide.includes(want.undo), `${page} should say how to undo a write`);
-    assert.ok(guide.includes(want.asksFirst), `${page} should name the writes that ask first`);
+    assert.ok(guide.includes(want.asksFirst), `${page} should say that changes can be listed first`);
   });
 
 const site = (path) => readFile(new URL(`../docs/${path}`, import.meta.url));
