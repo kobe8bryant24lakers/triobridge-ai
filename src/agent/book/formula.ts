@@ -378,14 +378,15 @@ export function withCells(
   const cellOf = (name: string, from: number, to: number, text: string) => {
     const plain = name.trim();
     const [, ranged] = /^\$?([A-Z]{1,3})\$?\d+:\$?\1\$?\d+$/i.exec(plain) ?? [];
+    // [C] and [C2:C9] are the column C, and [C2] is the cell.
+    const isCell = /^\$?[A-Z]{1,3}\$?\d+$/i.test(plain);
+    const like = isCell ? undefined : columnNamed({ columns }, plain);
     const letter =
       names.find((one) => one.name === plain.toLowerCase())?.letter ??
-      // [C] and [C2:C9] are the column C, and [C2] is the cell.
-      letters.find((one) => one === (ranged ?? plain).toUpperCase());
+      letters.find((one) => one === (ranged ?? plain).toUpperCase()) ??
+      (like && columnName(like));
     if (!letter)
-      return /^\$?[A-Z]{1,3}\$?\d+$/i.test(plain)
-        ? plain.toUpperCase().replace(/^(?!\$)/, fixed ? '$' : '')
-        : undefined;
+      return isCell ? plain.toUpperCase().replace(/^(?!\$)/, fixed ? '$' : '') : undefined;
     if (isColumn(text, from, to)) return `$${letter}$${body.top}:$${letter}$${body.bottom}`;
     return onlyWhole ? undefined : `${fixed ? '$' : ''}${letter}${row}`;
   };

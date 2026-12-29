@@ -131,6 +131,34 @@ describe('sums over all rows', () => {
     expect(columnNamed(block, ' revenue ')).toBe(4);
     expect(columnNamed(block, 'D')).toBe(4);
     expect(columnNamed(block, 'Profit')).toBeUndefined();
+    // Other punctuation, or the name without its unit, as long as only one column is like that.
+    const named = (...names: string[]) => ({
+      ...block,
+      columns: names.map((name, i) => ({ ...block.columns[0], name, column: i + 1 })),
+    });
+    const table = named(
+      'order no',
+      'Revenue ($)',
+      '单价（元）',
+      'Cost (EUR)',
+      'Cost (USD)',
+      'Unit price',
+    );
+    for (const [name, column] of [
+      ...[
+        ['Order no.', 1],
+        ['revenue', 2],
+        ['Revenue', 2],
+        ['单价', 3],
+        ['Unit-price', 6],
+      ],
+      ...[
+        ['Cost', undefined],
+        ['Order', undefined],
+        ['Cost (USD)', 5],
+      ],
+    ] as [string, number | undefined][])
+      expect([name, columnNamed(table, name)]).toEqual([name, column]);
     expect(readShow('sum Profit', block)).toBeUndefined();
     expect(() => grouped(grid, block, { by: ['Profit'], show: ['count'] })).toThrow(
       /no column “Profit”.*Date, Region/,

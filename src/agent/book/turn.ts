@@ -107,6 +107,8 @@ export type Why =
   | 'sheet'
   /** One figure would stand in every row of a new column. */
   | 'single'
+  /** Numbers of other sheets are written out on a new one, and won’t follow them. */
+  | 'copied'
   /** Amounts were to have the sign of a currency, and don’t. */
   | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
@@ -749,10 +751,21 @@ export class BookTurn {
     // To leave everything as it is does less harm, unless that is only what can't be made.
     const { resolved, problems } = harms ? other : one;
     if (harms !== harmed && (resolved.changes.length || !problems.length)) return harms;
+    const [lacks, lacked] = [one, other].map((own) => this.lacking(own));
+    if (lacks !== lacked) return lacks > lacked;
     const refused = (own: Attempt) => own.resolved.refused.length + own.resolved.beyond.length;
     if (refused(one) !== refused(other)) return refused(one) > refused(other);
     if (!one.resolved.changes.length && other.resolved.changes.length) return true;
     return one.problems.length > other.problems.length;
+  }
+
+  /** How much of what the request names an answer leaves out. */
+  private lacking({ answer, operations, resolved: { changes } }: Attempt): number {
+    return (
+      this.stillThere(changes, answer.say).length +
+      Number(this.lacksChart(changes, answer)) +
+      Number(this.lacksSheet(changes, operations, answer))
+    );
   }
 
   private resolve(
@@ -1192,9 +1205,20 @@ export class BookTurn {
         text: `The request only adds something, and this writes over what is there: ${places.join('; ')}. A new column is column, with before or after, new rows are append or insert, and anything else goes where the cells are free.`,
       });
     }
+    const out = this.writtenOut(changes, operations);
+    if (out.length && this.firstTime('copied'))
+      problems.push({
+        ...{ once: true, why: 'copied', about: out.map(({ op }) => op) },
+        text: out
+          .map(
+            ({ name, from }) =>
+              `“${name}” writes out numbers that are on ${from.join(' and ')}, and they won’t follow when those change. For sums or a comparison give summarize, with all of the tables in from; for rows copy; for single values formulas such as =${sheetPrefix(from[0])}B2. Keep the numbers only if they are to stay as they are.`,
+          )
+          .join(' '),
+      });
     const left = this.stillThere(changes, answer.say);
     if (left.length && this.firstTime('left'))
-      problems.push({ once: true, why: 'left', text: left.join(' ') });
+      problems.push({ once: true, why: 'left', text: left.map(leftIn).join(' ') });
     const gone = this.unasked(changes, before);
     if (gone.length && this.firstTime('gone'))
       problems.push({
@@ -1226,7 +1250,8 @@ export class BookTurn {
     const nothing = !changes.length && !this.state.rounds.length;
     const isDone = nothing && !refused.length && !beyond.length && this.askedAbout.has('needless');
     // What the person has to say first is no work that is left.
-    this.more = nothing && ASKS.test(answer.say) ? undefined : answer.more;
+    const asksPerson = (nothing && ASKS.test(answer.say)) || ASKS.test(answer.more ?? '');
+    this.more = asksPerson ? undefined : answer.more;
     const failed =
       nothing &&
       !this.more &&
@@ -1330,6 +1355,7 @@ export class BookTurn {
             ),
       );
     for (const { found } of changes) if (found) notes.push(...lookedUp(found));
+    if (!nothing && DONE.test(say)) notes.push(...this.notDone(changes, after, say));
     const unclear = changes.flatMap((one) => (one.kind === 'clean' ? one.unclear : []));
     if (unclear.length)
       notes.push(() => {
@@ -1380,6 +1406,39 @@ export class BookTurn {
         ),
       );
     if (notes.length) this.note(...notes);
+  }
+
+  /** What an answer says is done, or was asked for, and isn't. */
+  private notDone(changes: BookChange[], { blocks }: BookRead, say: string): (() => string)[] {
+    const left = REPEATED.test(say)
+      ? this.stillThere(changes, say).filter(({ what }) => what === 'repeated')
+      : [];
+    // Where they are by then.
+    const rows = left.flatMap(({ area }) =>
+      (blocks.get(area.sheet) ?? []).flatMap(({ duplicates }) => duplicates),
+    );
+    const some = rows.slice(0, 5);
+    const more = rows.length - some.length;
+    return [
+      ...(rows.length
+        ? [
+            () =>
+              t(
+                `第 ${some.join('、')} 行${more ? `等 ${rows.length} 行` : ''}和别的行重复，还在表里。`,
+                `${rows.length > 1 ? 'Rows' : 'Row'} ${some.join(some.length > 2 || more ? ', ' : ' and ')}${more ? ` and ${more} more` : ''} ${rows.length > 1 ? 'repeat others and are' : 'repeats another and is'} still there.`,
+              ),
+          ]
+        : []),
+      ...(CHART.test(say) && this.lacksChart(changes, { more: this.more } as GivenAnswer)
+        ? [
+            () =>
+              t(
+                '还没有图表。说“画一张图”就可以补上。',
+                'There is no chart yet. Say “add a chart” to get one.',
+              ),
+          ]
+        : []),
+    ];
   }
 
   /** Whether the request only asks something. */
@@ -1588,8 +1647,31 @@ export class BookTurn {
       !all.some((one) => one.kind === 'undo' || madeBy(one) !== undefined)
     );
   }
+  /** New sheets that have numbers of other sheets in them, written out. */
+  private writtenOut(
+    changes: BookChange[],
+    operations: unknown[],
+  ): { op: number; name: string; from: string[] }[] {
+    if (AS_VALUES.test(this.meant) || INVENTED.test(this.meant)) return [];
+    const { grids } = this.read!;
+    return changes.flatMap((one) => {
+      // A copy of rows has them on purpose.
+      if (one.kind !== 'sheet' || fieldsOf(operations[one.op]).op !== 'sheet') return [];
+      const numbers = new Set(one.entries.flat().filter((entry) => typeof entry === 'number'));
+      if (numbers.size < 6) return [];
+      const found = new Set<unknown>();
+      const from = [...grids].flatMap(([name, grid]) => {
+        const own = grid.entries(grid.area).flat();
+        const some = own.filter((value) => numbers.has(value as number));
+        some.forEach((value) => found.add(value));
+        return some.length ? [name] : [];
+      });
+      // One or two may be there by chance, or be worked out.
+      return found.size >= numbers.size * 0.9 ? [{ op: one.op, name: one.name, from }] : [];
+    });
+  }
   /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
-  private stillThere(changes: BookChange[], say: string): string[] {
+  private stillThere(changes: BookChange[], say: string): LeftRows[] {
     const { blocks, info } = this.read!;
     const goes = (what: string, sheet: string) =>
       changes.some((one) => one.kind === 'delete' && one.what === what && one.sheet === sheet);
@@ -1597,28 +1679,14 @@ export class BookTurn {
       words.test(this.options.words) || (DONE.test(say) && words.test(say));
     const about = new Set([info.active, ...changes.flatMap(({ at }) => at?.sheet ?? [])]);
     return [...about].flatMap((sheet) =>
-      (blocks.get(sheet) ?? []).flatMap(({ area, duplicates, emptyRows }) => {
-        const rows = (all: number[]) =>
-          all
-            .slice(0, 6)
-            .map((row) =>
-              addressOf({ ...area, top: row, bottom: row, left: 1, right: MOST_COLUMNS }),
-            )
-            .join(' and ') + (all.length > 6 ? ` and ${all.length - 6} more` : '');
-        const table = JSON.stringify(addressOf(area));
-        return [
-          ...(duplicates.length && named(REPEATED) && !goes('repeated', sheet)
-            ? [
-                `${rows(duplicates)} repeat${duplicates.length > 1 ? '' : 's'} other rows, and no operation takes them out. If the person wants that, add {"op":"dedupe","table":${table}}.`,
-              ]
-            : []),
-          ...(emptyRows.length && named(EMPTY) && !goes('empty', sheet)
-            ? [
-                `${rows(emptyRows)} ${emptyRows.length > 1 ? 'are' : 'is'} empty, and no operation takes ${emptyRows.length > 1 ? 'them' : 'it'} out. If the person wants that, add {"op":"delete","table":${table},"rows":"empty"}.`,
-              ]
-            : []),
-        ];
-      }),
+      (blocks.get(sheet) ?? []).flatMap(({ area, duplicates, emptyRows }): LeftRows[] => [
+        ...(duplicates.length && named(REPEATED) && !goes('repeated', sheet)
+          ? [{ what: 'repeated' as const, area, rows: duplicates }]
+          : []),
+        ...(emptyRows.length && named(EMPTY) && !goes('empty', sheet)
+          ? [{ what: 'empty' as const, area, rows: emptyRows }]
+          : []),
+      ]),
     );
   }
   /** All that a number can be from, besides the cells: the messages and the files. */
@@ -2006,6 +2074,25 @@ export class BookTurn {
   }
 }
 
+/** Rows that were to go and are still there. */
+interface LeftRows {
+  what: 'repeated' | 'empty';
+  area: Area;
+  rows: number[];
+}
+/** The same for the model, with what takes them out. */
+function leftIn({ what, area, rows }: LeftRows): string {
+  const named = rows
+    .slice(0, 6)
+    .map((row) => addressOf({ ...area, top: row, bottom: row, left: 1, right: MOST_COLUMNS }))
+    .join(' and ');
+  const all = named + (rows.length > 6 ? ` and ${rows.length - 6} more` : '');
+  const table = JSON.stringify(addressOf(area));
+  const several = rows.length > 1;
+  return what === 'repeated'
+    ? `${all} repeat${several ? '' : 's'} other rows, and no operation takes them out. If the person wants that, add {"op":"dedupe","table":${table}}.`
+    : `${all} ${several ? 'are' : 'is'} empty, and no operation takes ${several ? 'them' : 'it'} out. If the person wants that, add {"op":"delete","table":${table},"rows":"empty"}.`;
+}
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
   `These figures are in no cell, file or message: ${figures.join(', ')}. Don’t work figures out in your head: ask for them in read, such as {"from":"Sales","by":"Region","show":"sum Revenue"}, and answer once you have them. Or leave them out.`;

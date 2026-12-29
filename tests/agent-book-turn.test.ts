@@ -648,6 +648,35 @@ describe('changes to the workbook', () => {
       [3, 'Mitte', 2],
       [null, null, null],
     ]);
+    // The answer that leaves out less counts, though a part of it can't be made, and what is
+    // still there is said where the answer says otherwise.
+    const wrong = { op: 'dedupe', table: 'Orders', by: ['Nowhere'] };
+    const parts = [tidy, wrong, { op: 'delete', rows: 'empty' }];
+    const some = await run(
+      'Clean this up, remove duplicates and empty rows',
+      [
+        { say: 'Everything is tidy, and I removed the duplicates.', changes: [tidy] },
+        { say: 'I removed duplicates and the empty row.', changes: parts },
+        { say: 'I removed duplicates and the empty row.', changes: parts },
+      ],
+      { book: messy() },
+    );
+    expect(shown(some.book, 'A2:C7')).toEqual([
+      ...[
+        [1, 'Mitte', 5],
+        [1, 'Mitte', 5],
+        [2, 'Nord', 7],
+      ],
+      ...[
+        [3, 'Mitte', 2],
+        [3, 'Mitte', 2],
+        [null, null, null],
+      ],
+    ]);
+    expect(some.notes()).toEqual([
+      '1 change couldn’t be made and was left out.',
+      'Rows 3 and 6 repeat others and are still there.',
+    ]);
     // It is said once: the person may want them.
     const kept = await run(
       'Clean this up, but tell me which duplicates there are',
@@ -661,6 +690,50 @@ describe('changes to the workbook', () => {
     expect(kept.left).toBe(0);
   });
 
+  it('are all there is when what is left is a question to the person', async () => {
+    const add = { op: 'append', table: 'Shops', rows: [{ Shop: 'Ost', Revenue: 80 }] };
+    const { left, state } = await run('Add the shop Ost with 80', [
+      {
+        ...{ say: 'Ost is there.', changes: [add] },
+        more: 'Please tell me the cost of Ost, or confirm that it stays empty.',
+      },
+    ]);
+    expect([left, state.phase, state.say]).toEqual([0, 'done', 'Ost is there.']);
+  });
+
+  it('refer to the numbers of other sheets, and don’t write them out', async () => {
+    const book = () =>
+      bookWith({
+        '2025': [['Month', 'Sales'], ...['Jan', 'Feb', 'Mar', 'Apr'].map((m, i) => [m, 110 + i])],
+        '2026': [['Month', 'Sales'], ...['Jan', 'Feb', 'Mar', 'Apr'].map((m, i) => [m, 210 + i])],
+      });
+    const written = ['Jan', 'Feb', 'Mar', 'Apr'].map((m, i) => [m, 110 + i, 210 + i]);
+    const copied = { op: 'sheet', name: 'Both', headers: ['Month', '2025', '2026'], rows: written };
+    const own = {
+      op: 'summarize',
+      from: ['2025', '2026'],
+      by: 'Month',
+      show: 'sum Sales',
+      to: 'Both',
+    };
+    const { said, state } = await run(
+      'Both years on a new sheet',
+      [
+        { say: 'Side by side.', changes: [copied] },
+        { say: 'Side by side.', changes: [own] },
+      ],
+      { book: book() },
+    );
+    expect(said(1)).toContain('writes out numbers that are on 2025 and 2026');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['copied'] });
+    // Numbers of its own are what a new sheet is for.
+    const plan = { ...copied, rows: written.map(([m], i) => [m, i * 7, `=B${i + 2}*2`]) };
+    const other = await run('A plan on a new sheet, with example numbers', [
+      { say: 'The numbers are examples.', changes: [plan] },
+    ]);
+    expect(other.left).toBe(0);
+  });
+
   it('are complete: a chart that was asked for is no word of the answer only', async () => {
     const sheet = { op: 'sheet', name: 'Costs', headers: ['Shop', 'Cost'], rows: [['Mitte', 900]] };
     const chart = { op: 'chart', data: 'Costs', values: ['Cost'], title: 'Cost' };
@@ -671,6 +744,10 @@ describe('changes to the workbook', () => {
     expect(said(1)).toContain('no operation makes one');
     expect(state.steps).toMatchObject([{}, {}, { kind: 'returned', why: ['chart'] }, {}, {}]);
     expect(book.info().sheets.flatMap(({ charts }) => charts)).toMatchObject([{ title: 'Cost' }]);
+    // Where it is still missing, and the answer says that it is there, the person is told.
+    const says = { say: 'I’ve added the costs and a chart.', changes: [sheet] };
+    const without = await run('Put the costs on a new sheet with a chart', [says, says]);
+    expect(without.notes()).toEqual(['There is no chart yet. Say “add a chart” to get one.']);
     // It isn't asked for where it is to come next, or to go.
     for (const [words, answer] of [
       ['Add a sheet with the costs, and a chart', { changes: [sheet], more: 'the chart' }],

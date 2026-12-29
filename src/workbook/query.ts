@@ -27,15 +27,32 @@ export interface Condition {
   meets: (value: Cell) => boolean;
 }
 
-/** The column of a block that a name or a letter means. */
-export function columnNamed(block: BlockInfo, name: unknown): number | undefined {
+/** The letters and numbers of a name, and its sign for a share. */
+const spelled = (name: string) => plainly(name).replace(/[^\p{L}\p{N}%]/gu, '');
+/** “Revenue” of “Revenue ($)”. */
+const unitless = (name: string) => name.replace(/\s*[(（[【][^()（）[\]【】]*[)）\]】]\s*$/, '');
+/**
+ * The column of a block that a name or a letter means. A name may have other punctuation, or lack
+ * its unit, where only one column is like that.
+ */
+export function columnNamed(
+  { columns }: { columns: { name: string; column: number }[] },
+  name: unknown,
+): number | undefined {
   if (typeof name !== 'string' && typeof name !== 'number') return undefined;
   const wanted = plainly(String(name));
-  const own = block.columns.find((one) => one.name && plainly(one.name) === wanted);
+  const own = columns.find((one) => one.name && plainly(one.name) === wanted);
   if (own) return own.column;
   const letter = /^(?:column\s+)?([a-z]{1,3})(?:\d+)?(?::\1(?:\d+)?)?$/i.exec(String(name).trim());
   const column = letter && columnNumber(letter[1]);
-  return column && block.columns.some((one) => one.column === column) ? column : undefined;
+  if (column && columns.some((one) => one.column === column)) return column;
+  // “-Revenue” is an order, and no other way to write the name.
+  const letters = /^[\p{L}\p{N}]/u.test(wanted) ? spelled(wanted) : '';
+  for (const form of [spelled, (one: string) => spelled(unitless(one))]) {
+    const alike = letters ? columns.filter((one) => form(one.name) === letters) : [];
+    if (alike.length === 1) return alike[0].column;
+  }
+  return undefined;
 }
 const columnsOf = ({ columns }: BlockInfo) =>
   columns.map(({ name, column }) => name || columnName(column)).join(', ');
