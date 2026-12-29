@@ -107,10 +107,33 @@ const SHOWN_IN_IT =
   /标[成为上出记红黄绿蓝]|高亮|涂|染|排序|筛选|\b(?:highlight|mark|colou?r(?! )|shade|flag|sort|filter)\b/i;
 const IN_GROUPS =
   /按[^，。,]{1,12}(?:总结|概括|统计|汇总)|\bsummari[sz]e\b[^.!?]*\b(?:by|per|for each)\b/i;
+/** Something to be done with cells, at the beginning: “and put that below it”, “把它标成红色”. */
+const DO_IT = new RegExp(
+  `^\\s*(?:(?:${[
+    'and|then|also|please|now|just|(?:can|could|would) you',
+    '然后|接着|再|并且?|顺便|同时|请|帮我|帮忙|麻烦你?|你|能不能|可以|能',
+  ].join('|')})[\\s,，]*)*(?:(?:${[
+    'put|write|enter|place|fill|add|insert|mark|highlight|colou?r|shade|flag|sort|filter|fix',
+    'correct|change|update|delete|remove|move|copy|make|create|build|turn|set|save|format|round',
+  ].join('|')})\\b|(?:[把将][^，。？?！!]{1,16})?(?:${[
+    '写|填|放|记|标|加|添|插|改|修|删|去掉|移|排|做|画|建|存|高亮',
+  ].join('|')})(?![得了的过]))`,
+  'i',
+);
+const ASKING = /[哪谁几]|什么|多少|怎么|怎样|如何|\b(?:what|which|who|whose|why|how|when|where)\b/i;
+/** Whether something is to be done besides the answer: “How many are open? Put that in H1.” */
+function asksToAct(said: string): boolean {
+  if (DO_IT.test(said) && !ASKING.test(said)) return true;
+  const parts = said.split(/[?？]\s*$/.test(said) ? /[?？]/ : /[?？,，;；。.!！\n]/);
+  return parts.slice(1).some((part) => DO_IT.test(part));
+}
 /** Whether a request about a workbook is only to be answered, and changes nothing. */
 export function asksOfBook(text: string): boolean {
   const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
-  if (IN_GROUPS.test(said)) return false;
+  if (IN_GROUPS.test(said) || asksToAct(said.replace(NOT_YET, '…'))) return false;
+  // “Why is it an error? Don’t change it yet.” is what its first sentence is.
+  const [first] = /^[^?？]*[?？]/.exec(text) ?? [];
+  if (first && first !== text) return asksOnly(first);
   if (WANTS_TO_KNOW.test(said) && [MADE_OF_IT, SHOWN_IN_IT].some((words) => words.test(said)))
     return false;
   if (asksOnly(text)) return true;

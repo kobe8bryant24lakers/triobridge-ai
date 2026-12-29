@@ -14,6 +14,7 @@ import {
   overlaps,
   parseArea,
   sheetPrefix,
+  shifted,
   sizeOf,
   type Area,
   type Shift,
@@ -104,6 +105,8 @@ export type Why =
   | 'labels'
   /** The request wants something on a new sheet, and there is none. */
   | 'sheet'
+  /** One figure would stand in every row of a new column. */
+  | 'single'
   /** Amounts were to have the sign of a currency, and don’t. */
   | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
@@ -1142,6 +1145,27 @@ export class BookTurn {
       problems.push({
         ...{ once: true, why: 'sheet' },
         text: `The request wants something on a new sheet, and no operation makes one. Rows of a table are {"op":"copy","from":${JSON.stringify(this.read!.info.active)},"where":…,"to":"…"} there, sums and counts are summarize, and anything else is sheet. Give all operations again, with that one.`,
+      });
+    // It refers to nothing in its row, and isn't a number of it either.
+    const single = changes.filter(
+      (one) =>
+        one.kind === 'column' &&
+        one.formula !== undefined &&
+        shifted(one.formula, 1, 0) === one.formula &&
+        !/\b(?:ROWS?|RAND\w*)\s*\(/i.test(one.formula),
+    );
+    if (single.length && this.firstTime('single'))
+      problems.push({
+        ...{ once: true, why: 'single', about: single.map(({ op }) => op) },
+        text: `${single
+          .map(
+            (one) =>
+              one.kind === 'column' &&
+              `“${one.name}” would say the same in every row: ${one.formula}.`,
+          )
+          .join(
+            ' ',
+          )} A single figure goes into one free cell, with its name in the cell before it: {"op":"set","range":"…","values":[["Total","=SUM([…])"]]}. Keep the column only if each row needs it.`,
       });
     const codes = changes.flatMap((one) =>
       one.kind === 'format' && one.look.number ? [{ op: one.op, code: one.look.number }] : [],

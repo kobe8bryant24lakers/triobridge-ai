@@ -321,6 +321,7 @@ export function reason(why: Why, some: string[] = []): string {
     selection: t('改的不是选中的单元格', 'it was about other cells than the selected ones'),
     labels: t('会把不同的内容并成一个', 'it would turn one label into another'),
     sheet: t('没有建要的新工作表', 'the new sheet is missing'),
+    single: t('一个数不用写满整列', 'one figure doesn’t need a whole column'),
     sign: t('没有货币符号', 'the currency sign is missing'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),

@@ -1,10 +1,11 @@
 import type { Grid } from '../../workbook/grid';
-import { dateIn, isDateFormat, isoOf, numberIn, shownAs } from '../../workbook/numbers';
+import { dateIn, isDateFormat, isoOf, numberIn, partsOf, shownAs } from '../../workbook/numbers';
 import type { BlockInfo } from '../../workbook/profile';
 import { columnNamed, plainWhere, readCondition, rowsWhere } from '../../workbook/query';
 import {
   addressOf,
   cellAt,
+  columnName,
   columnsOf,
   overlaps,
   sheetPrefix,
@@ -395,9 +396,51 @@ function nothingLike({ read }: Desk, area: Area, when: Rule['when']): string | u
   const some = other.slice(0, 5).join(', ');
   return `no cell of ${addressOf(area)} is like that now, and ${some}${other.length > 5 ? ' and others are' : other.length > 1 ? ' are' : ' is'}`;
 }
+/**
+ * A limit that is a date, for several columns: the rows go by the one that has dates. Any amount
+ * is less than a date, and would be colored as well.
+ */
+function byDate(desk: Desk, when: Rule['when'], given: unknown, own: Area): Rule['when'] {
+  const limits: [sign: string, limit: unknown][] =
+    when.is === 'between'
+      ? [
+          ['>=', when.from],
+          ['<=', when.to],
+        ]
+      : 'value' in when
+        ? [[COMPARES[when.is] ?? '=', when.value]]
+        : [];
+  const isDate = /\d{4}\s*[-/.年]\s*\d{1,2}/.test(String(given ?? ''));
+  if (!isDate || own.left === own.right || !limits.length) return when;
+  const block = desk.read.blocks.get(own.sheet)?.find((one) => overlaps(one.body, own));
+  const dates = (block?.columns ?? []).filter(
+    ({ column, kind }) => kind === 'date' && column >= own.left && column <= own.right,
+  );
+  const [date] = dates;
+  if (dates.length !== 1)
+    return refuse(
+      dates.length
+        ? `${addressOf(own)} has several columns with dates: ${dates.map(({ name }) => name).join(', ')}. For whole rows say which one: "when":"=[${date.name}]<DATE(2026,2,1)"`
+        : `no column of ${addressOf(own)} has dates to hold against that`,
+    );
+  const cell = `$${columnName(date.column)}${own.top}`;
+  const tests = limits.map(([sign, limit]) => {
+    const { year, month, day } = partsOf(Number(limit));
+    return `${cell}${sign}DATE(${year},${month},${day})`;
+  });
+  // An empty cell would be before any day.
+  if (block && date.filled < rowsOf(block.body)) tests.unshift(`${cell}<>""`);
+  return {
+    is: 'formula',
+    formula: tests.length > 1 ? `=AND(${tests.join(',')})` : `=${tests[0]}`,
+  };
+}
+const COMPARES: Record<string, string> = {
+  ...{ below: '<', above: '>', 'at least': '>=', 'at most': '<=' },
+};
 export function highlight(desk: Desk, op: Fields): Made {
   const own = valuesIn(desk, op);
-  const when = whenIn(desk, op.when, own);
+  const when = byDate(desk, whenIn(desk, op.when, own), op.when, own);
   const color = colorIn(op.color, 'color');
   const fill = op.fill === undefined ? undefined : colorIn(op.fill, 'fill');
   const bold = yes(op.bold);

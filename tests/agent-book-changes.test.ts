@@ -1720,9 +1720,9 @@ describe('looks', () => {
     // With the names of columns the whole row can be colored.
     expect(await rules('=[Units]>8')).toEqual([{ is: 'formula', formula: '=$B2>8' }]);
     expect(await rules('< 70%')).toEqual([{ is: 'below', value: 0.7 }]);
-    expect(await rules('>= 2026-03-01')).toEqual([{ is: 'at least', value: 46082 }]);
+    expect(await rules('>= 2026-03-01', 'B2:B4')).toEqual([{ is: 'at least', value: 46082 }]);
     expect(await rules('between 10% and 20%')).toEqual([{ is: 'between', from: 0.1, to: 0.2 }]);
-    expect(await rules('between 2026-01-01 and 2026-01-31')).toEqual([
+    expect(await rules('between 2026-01-01 and 2026-01-31', 'B2:B4')).toEqual([
       { is: 'between', from: 46023, to: 46053 },
     ]);
     expect(await rules('= Paid')).toEqual([{ is: 'equal', value: 'Paid' }]);
@@ -1739,6 +1739,38 @@ describe('looks', () => {
       { is: 'formula', formula: '=A2="North"' },
     ]);
     expect(await rules('Units >= 10%')).toEqual([{ is: 'formula', formula: '=$B2>=0.1' }]);
+    // A date is held against the dates, and colors their rows. Everything else is less than one.
+    const orders = {
+      S: { cells: [['No.', 'Date', 'Units'], ...[1, 2, 3].map((i) => [i, 46022 + i * 20, 5])] },
+    };
+    const early = (range: string) =>
+      asked(bookWith({ S: { ...orders.S, formats: { 'B2:B4': 'yyyy-mm-dd' } } }), [
+        { op: 'highlight', range, when: '< 2026-02-01', fill: 'red' },
+      ]);
+    for (const [range, area, rule] of [
+      ['S', { left: 1, right: 3 }, { is: 'formula', formula: '=$B2<DATE(2026,2,1)' }],
+      ['S!Date', { left: 2, right: 2 }, { is: 'below', value: 46054 }],
+    ] as [string, object, object][])
+      expect((await early(range)).changes).toMatchObject([{ area, rule: { when: rule } }]);
+    // Without a date there is none to go by, and an empty one is not before any.
+    const none = [{ op: 'highlight', range: 'S', when: 'between 2026-01-01 and 2026-02-01' }];
+    expect((await asked(bookWith({ S: orders.S }), none)).refused[0]).toContain(
+      'no column of S!A2:C4 has dates',
+    );
+    const open = { ...orders.S, cells: [...orders.S.cells, [4, null, 5]] };
+    const { changes: gaps } = await asked(
+      bookWith({ S: { ...open, formats: { 'B2:B4': 'yyyy-mm-dd' } } }),
+      none,
+    );
+    expect(gaps).toMatchObject([
+      {
+        rule: {
+          when: {
+            formula: '=AND($B2<>"",$B2>=DATE(2026,1,1),$B2<=DATE(2026,2,1))',
+          },
+        },
+      },
+    ]);
     // The name of a column stands for its cells, and is nothing to choose itself.
     const named = await asked(book, [{ op: 'options', range: 'A1', list: ['x'] }]);
     expect(named.changes).toMatchObject([{ area: { top: 2, bottom: 4, left: 1, right: 1 } }]);

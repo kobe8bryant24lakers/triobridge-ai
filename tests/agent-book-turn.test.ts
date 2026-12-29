@@ -814,6 +814,24 @@ describe('changes to the workbook', () => {
     expect(one.said(1)).toContain('are two different values');
   });
 
+  it('go back when a single figure would fill a whole column', async () => {
+    const total = { op: 'column', table: 'Shops', name: 'Total', formula: '=SUM([Revenue])' };
+    const cells = { op: 'set', range: 'F1:G1', values: [['Total', '=SUM([Revenue])']] };
+    const { said, state, book } = await run('Put the total revenue next to the table', [
+      { say: 'It is beside the table.', changes: [total] },
+      { say: 'It is beside the table.', changes: [cells] },
+    ]);
+    expect(said(1)).toContain('“Total” would say the same in every row: =SUM($B$2:$B$4)');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['single'] });
+    expect(written(book, 'F1:G1')).toEqual([['Total', '=SUM($B$2:$B$4)']]);
+    // The same text for all, a number of the row and a share are columns.
+    for (const formula of ['=ROW()-1', '=[Revenue]/SUM([Revenue])', '="open"']) {
+      const own = { op: 'column', table: 'Shops', name: 'New', formula };
+      const other = await run('Add a column', [{ say: 'Done.', changes: [own] }]);
+      expect([formula, other.left, other.state.phase]).toEqual([formula, 0, 'done']);
+    }
+  });
+
   it('go back when they leave the selected cells for others', async () => {
     const start = () => {
       const book = bookWith(shops());
