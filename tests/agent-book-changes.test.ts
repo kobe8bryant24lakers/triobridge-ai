@@ -1765,6 +1765,47 @@ describe('several changes in one answer', () => {
   });
 });
 
+describe('a formula in cells for texts', () => {
+  const list = (): SheetsGiven => ({
+    List: {
+      cells: [
+        ['Code', 'Day', 'Units'],
+        ['007', 46030, 5],
+        ['008', 46061, 7],
+      ],
+      formats: { 'A2:A3': '@', 'B2:B3': 'yyyy-mm-dd' },
+    },
+  });
+  // Excel would keep the formula itself as a text there, without a word.
+  it('works all the same, whatever format is asked for', async () => {
+    const book = bookWith(list());
+    const month = {
+      op: 'column',
+      name: 'Month',
+      formula: '=TEXT([Day],"yyyy-mm")',
+      format: 'text',
+    };
+    await change(book, [month]);
+    expect(shown(book, 'D2:D3')).toEqual([['2026-01'], ['2026-02']]);
+    // Codes stay as they are, and show no sign that keeps them.
+    await change(book, [{ op: 'append', table: 'List', rows: [['009', '2026-03-01', 1]] }]);
+    await change(book, [{ op: 'set', range: 'A3', value: '018' }]);
+    expect(shown(book, 'A2:A4').flat()).toEqual(['007', '018', '009']);
+    await change(book, [{ op: 'set', range: 'A2:A3', formula: '=C2*2' }]);
+    expect(shown(book, 'A2:A4').flat()).toEqual([10, 14, '009']);
+    await change(book, [
+      {
+        ...{ op: 'sheet', name: 'New', headers: ['Item', 'Code'], formats: [null, 'text'] },
+        rows: [
+          ['Tea', '=List!C2+1'],
+          ['Cups', '012'],
+        ],
+      },
+    ]);
+    expect(shown(book, 'New!B2:B3')).toEqual([[6], ['012']]);
+  });
+});
+
 describe('a column of texts', () => {
   it('has no sum', async () => {
     const book = bookWith(sales());

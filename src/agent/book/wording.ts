@@ -294,10 +294,15 @@ export function changeLines(changes: BookChange[]): ChangeLine[] {
 
 /** An error that changes have brought about, for the person. */
 export const issueText = ({ at, error }: Broken): string =>
-  t(
-    `${addressOf(at)} 现在显示 ${error}`,
-    `${addressOf(at)} ${rowsOf(at) > 1 ? 'show' : 'shows'} ${error} now`,
-  );
+  error === '='
+    ? t(
+        `${addressOf(at)} 显示的是公式本身，不是结果`,
+        `${addressOf(at)} ${rowsOf(at) > 1 ? 'show' : 'shows'} the formula itself, not what it gives`,
+      )
+    : t(
+        `${addressOf(at)} 现在显示 ${error}`,
+        `${addressOf(at)} ${rowsOf(at) > 1 ? 'show' : 'shows'} ${error} now`,
+      );
 
 /** Why changes went back to the model. */
 export function reason(why: Why, some: string[] = []): string {

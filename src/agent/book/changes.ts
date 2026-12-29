@@ -4,6 +4,7 @@ import { columnNamed, plainWhere } from '../../workbook/query';
 import {
   addressOf,
   areaNow,
+  cellAt,
   columnName,
   columnsOf,
   contains,
@@ -577,6 +578,42 @@ export function linesOf(op: Fields, active: string): Area | undefined {
     : { ...area, left: 1, right: MOST_COLUMNS };
 }
 
+/**
+ * What puts entries right that were written into cells for texts. There Excel keeps a formula itself
+ * as a text, without a word, and the sign that keeps 012 a text elsewhere would show. A formula
+ * gets a plain format first.
+ */
+function writtenAgain(steps: Step[], { grids }: BookRead): Step[] {
+  const runs: { at: Area; entries: Entry[]; isFormula: boolean }[] = [];
+  for (const step of steps) {
+    const area = step.do === 'write' ? parseArea(step.range, step.sheet) : undefined;
+    const grid = grids.get(area?.sheet ?? '');
+    if (step.do !== 'write' || !area || !grid) continue;
+    for (let column = area.left; column <= area.right; column++)
+      for (let row = area.top; row <= area.bottom; row++) {
+        const entry = step.cells[row - area.top]?.[column - area.left];
+        // As it was written it is there: elsewhere it is worked out, or has lost its sign.
+        if (typeof entry !== 'string' || !/^['=]./.test(entry)) continue;
+        if (grid.formula(row, column) || grid.value(row, column) !== entry) continue;
+        const isFormula = entry.startsWith('=');
+        const text = isFormula ? entry : entry.slice(1);
+        const last = runs[runs.length - 1];
+        const goesOn =
+          last?.at.sheet === area.sheet &&
+          last.at.left === column &&
+          last.at.bottom === row - 1 &&
+          last.isFormula === isFormula;
+        if (goesOn) {
+          last.at.bottom = row;
+          last.entries.push(text);
+        } else runs.push({ at: cellAt(area.sheet, row, column), entries: [text], isFormula });
+      }
+  }
+  return runs.flatMap(({ at, entries, isFormula }): Step[] => [
+    ...(isFormula ? [{ do: 'style' as const, ...stepOn(at), look: { number: 'General' } }] : []),
+    { do: 'write', ...stepOn(at), cells: entries.map((entry) => [entry]) },
+  ]);
+}
 /** Works out the operations of an answer, each as far as it can be made. */
 export function resolveChanges(
   operations: unknown,
@@ -632,6 +669,11 @@ export function resolveChanges(
           return void beyond.push(change);
         const probes = probesOf(change, draft.read);
         draft.make(change.steps);
+        const again = writtenAgain(change.steps, draft.read);
+        if (again.length) {
+          change.steps = [...change.steps, ...again];
+          draft.make(again);
+        }
         changes.push({ change, from: draft.shifts.length, probes });
       });
     } catch (error) {

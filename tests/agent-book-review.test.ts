@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { bookListing } from '../src/agent/book/map';
 import { readBook } from '../src/agent/book/read';
 import { brokenCells, drift, tellBroken } from '../src/agent/book/review';
+import { issueText } from '../src/agent/book/wording';
+import { setUiLanguage } from '../src/i18n';
 import { addressOf } from '../src/workbook/refs';
 import type { Step } from '../src/workbook/types';
 import { asked, bookWith, type SheetsGiven } from './helpers/book';
@@ -37,6 +39,25 @@ describe('a look at what changes bring about', () => {
     expect(tellBroken(broken[0])).toBe(
       'Sales!D2 =B2/C2 gives #DIV/0!; B2 is 12; C2 is 0 (and the same down to D3)',
     );
+  });
+
+  it('finds formulas that Excel has kept as texts', async () => {
+    const book = bookWith(shop());
+    const before = await readBook(book, words);
+    book.carryOut([
+      { do: 'style', sheet: 'Sales', range: 'F2:F3', look: { number: '@' } },
+      { do: 'write', sheet: 'Sales', range: 'F2:F3', cells: [['=B2*2'], ['=B3*2']] },
+    ]);
+    const after = await readBook(book, words);
+    const broken = brokenCells(before, after, []);
+    expect(broken.map(({ at }) => addressOf(at))).toEqual(['Sales!F2', 'Sales!F3']);
+    expect(tellBroken(broken[0])).toBe(
+      'Sales!F2 has "=B2*2" as a text, not as a formula: give it the format general, and write the formula again',
+    );
+    setUiLanguage('en');
+    expect(issueText(broken[0])).toBe('Sales!F2 shows the formula itself, not what it gives');
+    setUiLanguage('zh-CN');
+    expect(brokenCells(after, after, [])).toEqual([]);
   });
 
   it('doesn’t take errors for new ones when their rows change places', async () => {

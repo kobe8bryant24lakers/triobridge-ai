@@ -22,14 +22,16 @@ import type { BookRead } from './read';
 /** Cells below each other that show an error now, from the same formula. */
 export interface Broken {
   at: Area;
-  error: CellError;
+  /** With = the cell has the formula itself as a text: it was written into cells for texts. */
+  error: CellError | '=';
   formula?: string;
   /** What the first of them refers to, for the model. */
   why: string;
 }
-const errorIn = (grid: Grid, row: number, column: number): CellError | undefined => {
+const errorIn = (grid: Grid, row: number, column: number): Broken['error'] | undefined => {
   const value = grid.value(row, column);
   if (isError(value)) return value;
+  if (typeof value === 'string' && /^=./.test(value) && !grid.formula(row, column)) return '=';
   // What it needs is gone, whatever else it does.
   return grid.isUnknown(row, column) && grid.formula(row, column)?.includes('#REF!')
     ? '#REF!'
@@ -78,7 +80,10 @@ export function brokenCells(before: BookRead, after: BookRead, shifts: Shift[]):
         broken.push({
           ...{ at: cellAt(sheet, row, column), error },
           ...(formula && { formula }),
-          why: cellListing(after, cellAt(sheet, row, column)),
+          why:
+            error === '='
+              ? `${addressOf(cellAt(sheet, row, column))} has ${JSON.stringify(grid.value(row, column)).replace(/\\"/g, '"')} as a text, not as a formula: give it the format general, and write the formula again`
+              : cellListing(after, cellAt(sheet, row, column)),
         });
     }
   }

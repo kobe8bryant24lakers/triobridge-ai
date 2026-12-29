@@ -144,6 +144,7 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **`Sales!Revenue` is the column in a formula as well.** It had become a single cell, and every average was wrong without an error.
 - **Dates get no number format.** The model had meant the column beside. Where a change goes by letters and the answer speaks of another column, the model is asked once which one it means.
 - **Answers count dates and numbers that are texts** as what they say, and tell so. Excel would leave them out, and two months would each be too small.
+- **Formulas in cells for texts work.** Excel keeps a formula as a text where the format is Text, without a word. A new column of months had that format, and the summary of it one group for each order. Such cells get a plain format first, and the look at the result notices a formula that stands there as a text.
 - **A question gets figures, not a sheet.** When the model would summarize to answer, it is shown that summary instead.
 - **Groups that the model looks up come with what they are together.** It added up thirty days in its head.
 - **A change that needs one the person left out** is told under the answer. It was dropped without a word.
