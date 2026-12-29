@@ -10,11 +10,14 @@ import {
   MOST_ROWS,
   parseArea,
   referencesIn,
+  sheetPrefix,
+  sizeOf,
   withSheets,
   type Area,
   type Shift,
 } from '../../workbook/refs';
-import { refuse, type Desk } from './changes';
+import { columnNamed } from '../../workbook/query';
+import { noColumn, refuse, type Desk } from './changes';
 import { sheetNamed } from './read';
 
 /** Full-width signs, which a model that writes Chinese may use, as Excel knows them. */
@@ -80,6 +83,73 @@ function isColumn(formula: string, from: number, to: number): boolean {
   return alone && takesColumn(own.name, at, own.commas.length);
 }
 
+/** A name in brackets, with that of its table or without: Sales[Revenue], 'By month'[@Amount]. */
+const NAMED = /"[^"]*"|('(?:[^']|'')+'|[\p{L}_][\p{L}\p{N}_.]*)?\[(@?)\[?(@?)([^[\]]+)\]?\]/gu;
+/** The table of a sheet that names without another word are about: the largest one. */
+const mainOf = ({ read }: Desk, sheet: string): BlockInfo | undefined =>
+  [...(read.blocks.get(sheet) ?? [])].sort((a, b) => sizeOf(b.area) - sizeOf(a.area))[0];
+/**
+ * Columns of other tables than `own`, the one that a formula is about. Sales[Revenue] is one of a
+ * native table, which Excel knows outside of rules, or of the table on the sheet Sales.
+ */
+function withOthers(
+  desk: Desk,
+  formula: string,
+  own: BlockInfo | undefined,
+  ofRule: boolean,
+): string {
+  const { info, blocks } = desk.read;
+  const all = [...blocks.values()].flat();
+  return formula.replace(
+    NAMED,
+    (text, before: string | undefined, sign: string, again: string, name: string) => {
+      if (!before || !name || name.startsWith('#')) return text;
+      const called = before.replace(/^'|'$/g, '').replace(/''/g, "'");
+      const native = all.find(({ table }) => table?.toLowerCase() === called.toLowerCase());
+      const block = native ?? mainOf(desk, sheetNamed(info, called)?.name ?? '');
+      if (!block) return text;
+      if (block === own) return `[${sign || again}${name}]`;
+      const column = columnNamed(block, name);
+      if (column === undefined) return noColumn(desk, block, name);
+      if (native && !ofRule) return text;
+      if (sign || again)
+        return refuse(`${text} is the cell of a row, and ${addressOf(block.area)} has other rows`);
+      const letter = columnName(column);
+      const { sheet, top, bottom } = block.body;
+      return `${sheetPrefix(sheet)}$${letter}$${top}:$${letter}$${bottom}`;
+    },
+  );
+}
+/** Refuses names in brackets that are nowhere: Excel would take none of them. */
+function checkNames(desk: Desk, formula: string, place: Area) {
+  if (/\[\s*#|\[\[/.test(formula)) return;
+  const near =
+    desk.read.blocks
+      .get(place.sheet)
+      ?.find(({ area }) => place.top >= area.top && place.top <= area.bottom) ??
+    mainOf(desk, place.sheet);
+  for (const [text, before, , , name] of formula.matchAll(NAMED)) {
+    if (!name) continue;
+    if (before) {
+      const isTable = desk.read.info.sheets.some(({ tables }) =>
+        tables.some((one) => one.name.toLowerCase() === before.toLowerCase()),
+      );
+      if (!isTable) refuse(`${text} is no column: there is no table “${before}”`);
+    } else if (!near) refuse(`${text} is no column: there is no table on “${place.sheet}”`);
+    // In a native table [@Amount] is a cell of its row.
+    else if (!near.table || !contains(near.area, place) || !columnNamed(near, name))
+      noColumn(desk, near, name);
+  }
+}
+/** A formula with the cells for the names of columns, of the table it is about and of others. */
+export const withNames = (
+  desk: Desk,
+  formula: string,
+  block: BlockInfo,
+  row: number,
+  { fixed = false } = {},
+): string => withCells(withOthers(desk, formula, block, fixed), block, row, { fixed });
+
 /**
  * A formula in which columns stand by their names, [Revenue] or just Revenue, with the cells of a
  * row of the block instead, or with the whole column where a function takes many cells. In a rule
@@ -115,13 +185,13 @@ export function withCells(
   if (!bare.length) return bracketed;
   const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const any = new RegExp(
-    `"[^"]*"|'(?:[^']|'')+'!|[\\p{L}_][\\p{L}\\p{N}_.]*!|(?:${bare.map(({ name }) => escaped(name)).join('|')})`,
+    `"[^"]*"|\\[(?:[^[\\]]|\\[[^\\]]*\\])*\\]|'(?:[^']|'')+'!|[\\p{L}_][\\p{L}\\p{N}_.]*!|(?:${bare.map(({ name }) => escaped(name)).join('|')})`,
     'giu',
   );
   return bracketed.replace(any, (one, at: number) => {
     const [before, after] = [bracketed[at - 1] ?? '', bracketed[at + one.length] ?? ''];
     const inside = /[\p{L}\p{N}_.]/u;
-    if (/^["']|!$/.test(one) || inside.test(before) || inside.test(after) || after === '(')
+    if (/^["'[]|!$/.test(one) || inside.test(before) || inside.test(after) || after === '(')
       return one;
     return cellOf(one, at, at + one.length, bracketed) ?? one;
   });
@@ -147,14 +217,16 @@ export function rowFormula(desk: Desk, given: string, block: BlockInfo, place: A
           return now && { ...now, top, bottom: top };
         })
       : formulaIn(desk, text, sheet, place);
-  return formulaFor(desk, withCells(own, block, top), place);
+  return formulaFor(desk, withNames(desk, own, block, top), place);
 }
 
 /**
  * Checks a formula for a cell, and gives it as it is written there. That of a rule may look at the
  * cell it is for.
  */
-export function formulaFor({ read }: Desk, text: string, place: Area, ofRule = false): string {
+export function formulaFor(desk: Desk, given: string, place: Area, ofRule = false): string {
+  const { read } = desk;
+  const text = withOthers(desk, given, undefined, ofRule);
   let formula: string;
   try {
     formula = parseFormula(text);
@@ -165,6 +237,7 @@ export function formulaFor({ read }: Desk, text: string, place: Area, ofRule = f
   }
   if (malformed(formula))
     return refuse(`${formula.slice(0, 200)} isn’t a formula that Excel can read`);
+  checkNames(desk, formula, place);
   for (const area of referencesIn(formula, place.sheet)) {
     const sheet =
       area.sheet === place.sheet ? place.sheet : sheetNamed(read.info, area.sheet)?.name;

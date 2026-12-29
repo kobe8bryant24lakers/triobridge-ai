@@ -11,6 +11,7 @@ import {
   MOST_ROWS,
   parseArea,
   rowsOf,
+  sheetPrefix,
   type Area,
 } from '../../workbook/refs';
 import { shiftOf } from '../../workbook/steps';
@@ -156,13 +157,8 @@ export function dedupe(desk: Desk, op: Fields): Made {
 
 export function remove(desk: Desk, op: Fields): Made {
   const { read } = desk;
-  if (
-    op.sheet !== undefined &&
-    op.rows === undefined &&
-    op.columns === undefined &&
-    op.chart === undefined &&
-    op.where === undefined
-  ) {
+  // A sheet goes only where nothing but the sheet is named.
+  if (op.sheet !== undefined && Object.keys(op).every((name) => ['op', 'sheet'].includes(name))) {
     const sheet =
       sheetNamed(read.info, String(op.sheet)) ?? refuse(`there is no sheet “${String(op.sheet)}”`);
     if (read.info.sheets.filter(({ hidden }) => !hidden).length < 2)
@@ -203,7 +199,11 @@ export function remove(desk: Desk, op: Fields): Made {
       const number = own && !/[:!]/.test(String(plain)) ? columnIn(desk, own, one) : undefined;
       const area = number
         ? { ...own!.area, left: number, right: number }
-        : areaIn(desk, plain, 'columns');
+        : areaIn(
+            desk,
+            own && /^[^!]+$/.test(String(plain)) ? sheetPrefix(own.area.sheet) + plain : plain,
+            'columns',
+          );
       const { sheet, left, right } = area;
       const others = (read.blocks.get(sheet) ?? []).filter(
         (one) => one !== own && one.area.left <= right && one.area.right >= left,

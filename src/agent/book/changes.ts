@@ -301,9 +301,18 @@ export function columnIn(desk: Desk, block: BlockInfo, given: unknown): number {
   if (now && now.left === now.right && overlaps({ ...now, top: 1, bottom: MOST_ROWS }, block.area))
     return now.left;
   const own = letter && desk.shifts.length ? undefined : columnNamed(block, given);
-  if (own !== undefined) return own;
+  return own ?? noColumn(desk, block, String(given));
+}
+/** Why a column can’t be meant, with those that there are and the table that has it. */
+export function noColumn({ read }: Desk, block: BlockInfo, given: string): never {
+  const same = (name: string) => name.trim().toLowerCase() === given.trim().toLowerCase();
+  const others = [...read.blocks.values()]
+    .flat()
+    .filter((one) => one !== block && one.columns.some(({ name }) => same(name)))
+    .slice(0, 3)
+    .map(({ area }) => addressOf(area));
   return refuse(
-    `there is no column “${String(given)}” in ${addressOf(block.area)}. Its columns are ${block.columns.map(({ name, column }) => name || columnName(column)).join(', ')}`,
+    `there is no column “${given}” in ${addressOf(block.area)}. Its columns are ${block.columns.map(({ name, column }) => name || columnName(column)).join(', ')}${others.length ? `. ${others.join(' and ')} ${others.length > 1 ? 'have' : 'has'} one` : ''}`,
   );
 }
 /** Cells that can be written to: on a sheet that isn't protected, and not in a pivot table. */
@@ -359,6 +368,36 @@ interface Asked {
 /** Rows such as Sales!3:5, or columns such as C:C. */
 const ROWS = /^(?:.*!)?\$?\d+:\$?\d+$/;
 const COLUMNS = /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i;
+/** Operations whose sheet is what they are about. */
+const OF_SHEETS = ['sheet', 'rename', 'view', 'chart', 'undo'];
+/** Fields that name cells or a table. */
+const PLACES = ['range', 'cell', 'table', 'data', 'from', 'like'];
+/** An operation that has its sheet beside the cells, with the sheet in what it calls them. */
+function onSheet(op: Fields, { info }: BookRead): Fields {
+  const sheet = typeof op.sheet === 'string' ? sheetNamed(info, op.sheet)?.name : undefined;
+  if (!sheet || OF_SHEETS.includes(String(op.op))) return op;
+  const isKnown = (name: string) =>
+    name.includes('!') ||
+    sheetNamed(info, name) !== undefined ||
+    info.sheets.some(({ tables }) =>
+      tables.some((one) => one.name.toLowerCase() === name.trim().toLowerCase()),
+    );
+  const there = (given: unknown): unknown =>
+    Array.isArray(given)
+      ? given.map(there)
+      : typeof given !== 'string' || isKnown(given)
+        ? given
+        : /^all$/i.test(given.trim())
+          ? sheet
+          : sheetPrefix(sheet) + given.trim();
+  const named = PLACES.filter((place) => op[place] !== undefined && op[place] !== null);
+  const isDelete = op.op === 'delete' && !['rows', 'columns', 'where'].some((one) => op[one]);
+  return {
+    ...op,
+    ...Object.fromEntries(named.map((place) => [place, there(op[place])])),
+    ...(!named.some((place) => place !== 'like') && !isDelete && { range: sheet }),
+  };
+}
 /**
  * An operation under the names that it has here: a table with rows of its own is a new sheet, and
  * rows to be put in have their place and their values.
@@ -366,6 +405,15 @@ const COLUMNS = /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i;
 function plainly(op: Fields): Fields {
   if (op.op === 'table' && (op.rows !== undefined || op.headers !== undefined))
     return { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet };
+  if (op.op === 'delete') {
+    // A column or a row alone. With a condition beside it, it is no name of what goes.
+    const { column, row, ...rest } = op;
+    const others = Object.keys(rest).some(
+      (one) => !['op', 'sheet', 'table', 'range'].includes(one),
+    );
+    if (others || (column === undefined) === (row === undefined)) return op;
+    return { ...rest, ...(column === undefined ? { rows: row } : { columns: column }) };
+  }
   if (op.op !== 'insert' || op.columns !== undefined) return op;
   const { rows, range, row, before, after, at = before ?? row, ...rest } = op;
   const isValues = [rows].flat().some((one) => typeof one === 'object' && one !== null);
@@ -379,11 +427,12 @@ function plainly(op: Fields): Fields {
   return isValues ? { ...rest, op: 'append', table: op.table ?? range, rows: values } : op;
 }
 /** The operations in the order they are made. */
-function arranged(given: unknown[], { info }: BookRead): Asked[] {
+function arranged(given: unknown[], read: BookRead): Asked[] {
+  const { info } = read;
   const asked = given.flatMap((one, i): Asked[] => {
     // What is left out keeps its place, so that the others keep theirs.
     if (one === undefined || one === null) return [];
-    const op = plainly(fieldsOf(one));
+    const op = onSheet(plainly(fieldsOf(one)), read);
     const name = String(op.op ?? '');
     const lines = op.rows ?? op.columns ?? op.where;
     const drops = name === 'delete' && lines === undefined && op.range === undefined;

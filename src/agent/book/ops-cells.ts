@@ -39,7 +39,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { around, formulaFor, formulaIn, rowFormula, withCells } from './formula';
+import { around, formulaFor, formulaIn, rowFormula, withNames } from './formula';
 import { sheetNamed } from './read';
 import { figureIn, isSingle, RATE } from './totals';
 
@@ -223,7 +223,7 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     const own = formulaIn(desk, op.formula, sheet);
     formula = formulaFor(
       desk,
-      block && area.top >= block.body.top ? withCells(own, block, area.top) : own,
+      block && area.top >= block.body.top ? withNames(desk, own, block, area.top) : own,
       cellAt(sheet, area.top, area.left),
     );
     if (rowsOf(area) > 1) formula = filledDown(desk, formula, sheet);

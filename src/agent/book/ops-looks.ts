@@ -25,7 +25,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
-import { formulaFor, formulaIn, withCells } from './formula';
+import { formulaFor, formulaIn, withNames } from './formula';
 import { formatOf } from './ops-cells';
 import { sheetNamed } from './read';
 
@@ -239,7 +239,7 @@ function whenIn(desk: Desk, given: unknown, area: Area): Rule['when'] {
     const block = desk.read.blocks.get(area.sheet)?.find((one) => overlaps(one.area, area));
     const own = formulaIn(desk, text, area.sheet);
     // The names of columns mean the same ones for every cell of a row.
-    const formula = block ? withCells(own, block, area.top, { fixed: true }) : own;
+    const formula = block ? withNames(desk, own, block, area.top, { fixed: true }) : own;
     return { is: 'formula', formula: formulaFor(desk, formula, area, true) };
   }
   const [, one, other] =

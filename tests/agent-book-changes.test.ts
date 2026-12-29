@@ -469,6 +469,87 @@ describe('what a model writes loosely', () => {
     setUiLanguage('zh-CN');
   });
 
+  it('is the sheet beside the cells, not with them', async () => {
+    const book = bookWith({
+      Now: [['a', 'Units']],
+      Orders: [
+        ['Item', 'Units', 'Notes', 'Extra'],
+        ['Tea', 2, 'a', null],
+        ['Cups', 1, 'b', null],
+        ['Pans', 5, 'c', null],
+      ],
+    });
+    const sheet = 'Orders';
+    await change(book, [
+      { op: 'sort', sheet, by: [{ column: 'Units' }] },
+      { op: 'set', sheet, range: 'A2', value: 'Mugs' },
+      { op: 'compute', sheet, range: 'Units', times: 2 },
+      { op: 'replace', sheet, find: 'Cups', with: 'a' },
+      { op: 'format', sheet, range: 'A1:C1', bold: true },
+      { op: 'column', sheet, name: 'Half', formula: '=[Units]/2' },
+      { op: 'delete', sheet, columns: ['Notes'] },
+      { op: 'delete', sheet, column: 'Extra' },
+      { op: 'delete', sheet, row: 4 },
+    ]);
+    expect(shown(book, 'Now!A1:B1')).toEqual([['a', 'Units']]);
+    expect(written(book, 'Orders!A1:C4')).toEqual([
+      ['Item', 'Units', 'Half'],
+      ['a', 2, '=B2/2'],
+      ['Mugs', 4, '=B3/2'],
+      [null, null, null],
+    ]);
+    // Something that isn’t known doesn’t take the whole sheet with it.
+    const { changes, refused } = await asked(book, [{ op: 'delete', sheet, cells: 'A1' }]);
+    expect(changes).toEqual([]);
+    expect(refused[0]).toContain('it needs rows, columns, where or sheet');
+  });
+
+  it('is a column of another table, or of none', async () => {
+    const book = bookWith({
+      'By month': [
+        ['Month', 'Amount'],
+        ['Jan', 10],
+        ['Feb', 20],
+      ],
+      Orders: [
+        ['Customer', 'Amount'],
+        ['Ann Lee', 4],
+        ['Bo Kim', 6],
+      ],
+    });
+    const refusal = async (operation: object) =>
+      (await asked(book, [operation])).refused[0].replace(/^1\. \w+: /, '');
+    // Excel would take the name of no column for a mistake, and the cells would stay empty.
+    const first = {
+      op: 'column',
+      table: 'By month',
+      name: 'First',
+      formula: '=LEFT([Customer],2)',
+    };
+    expect(await refusal(first)).toBe(
+      "there is no column “Customer” in 'By month'!A1:B3. Its columns are Month, Amount. Orders!A1:B3 has one",
+    );
+    expect(await refusal({ op: 'set', range: 'D1', formula: '=SUM(Orders[Price])' })).toBe(
+      'there is no column “Price” in Orders!A1:B3. Its columns are Customer, Amount',
+    );
+    const share = "=[Amount]/SUM(Orders[Amount])+SUM('By month'[Amount])";
+    await change(book, [{ op: 'column', table: 'By month', name: 'Share', formula: share }]);
+    expect(written(book, 'C2:C3')).toEqual([
+      ['=B2/SUM(Orders!$B$2:$B$3)+SUM($B$2:$B$3)'],
+      ['=B3/SUM(Orders!$B$2:$B$3)+SUM($B$2:$B$3)'],
+    ]);
+    // Those of a native table Excel knows itself, but for a rule.
+    await change(book, [{ op: 'table', range: 'Orders', name: 'Sold' }]);
+    await change(book, [
+      { op: 'set', range: 'E1', formula: '=SUM(Sold[Amount])' },
+      { op: 'highlight', range: 'B2:B3', when: '=[Amount]>MAX(Sold[Amount])' },
+    ]);
+    expect(written(book, 'E1')).toEqual([['=SUM(Sold[Amount])']]);
+    expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
+      { is: 'formula', formula: '=$B2>MAX(Orders!$B$2:$B$3)' },
+    ]);
+  });
+
   it('is a row put in before the total, which goes with the table', async () => {
     const budget = (): SheetsGiven => ({
       Budget: [
