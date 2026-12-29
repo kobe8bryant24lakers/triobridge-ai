@@ -448,6 +448,22 @@ describe('what a model writes loosely', () => {
     ];
     expect(written(book, 'A3:D5')).toEqual(now);
     expect(shown(book, 'A6')).toEqual([[null]]);
+    // As many rows as there are values for come in, and empty ones when there are none.
+    const several = bookWith(budget());
+    await change(several, [
+      {
+        op: 'insert',
+        rows: '3:3',
+        values: [
+          ['Water', 1, 1],
+          ['Power', 2, 2],
+        ],
+      },
+      { op: 'insert', rows: '2:2', values: [['', '']] },
+    ]);
+    expect(shown(several, 'A1:A7').flat()).toEqual([
+      ...['Item', null, 'Rent', 'Water', 'Power', 'Food', 'Total'],
+    ]);
     // The same when the table is a native one, whose total stands below it.
     const native = bookWith(budget());
     await change(native, [{ op: 'table', range: 'Budget', name: 'Budget' }]);

@@ -284,16 +284,19 @@ export function insert(desk: Desk, op: Fields): Made {
     linesOf(op, read.info.active) ?? refuse('rows can be like 5:6, and columns like C:D');
   const known = sheetNamed(read.info, shown.sheet) ?? refuse(`there is no sheet “${shown.sheet}”`);
   const { name: sheet } = known;
-  // Before the line that was called so when the model saw it. No more rows than there is something
-  // for: models count them loosely.
-  const given = Array.isArray(op.values) ? op.values : [];
-  const filledRows = given.every((one) => typeof one !== 'object' || one === null)
-    ? 1
-    : given.length;
+  const inside = (value: unknown): unknown[] =>
+    typeof value === 'object' && value !== null ? Object.values(value).flatMap(inside) : [value];
+  const isFilled = inside(op.values).some((one) => ![undefined, null, ''].includes(one as null));
+  const given = isFilled && Array.isArray(op.values) ? op.values : [];
+  // Before the line that was called so when the model saw it. As many rows as there are values for:
+  // models count them loosely.
+  const plain = given.every((one) => typeof one !== 'object' || one === null);
   const lines = columns
     ? columnsOf(shown)
     : given.length
-      ? Math.min(rowsOf(shown), filledRows)
+      ? plain
+        ? 1
+        : given.length
       : rowsOf(shown);
   const first = columns
     ? { ...shown, sheet, right: shown.left }
@@ -328,7 +331,7 @@ export function insert(desk: Desk, op: Fields): Made {
       : { ...area, top: area.top + by, bottom: area.bottom + by };
     return { ...one, range: addressOf(there) };
   });
-  if (op.values !== undefined)
+  if (isFilled)
     sets.unshift({
       range: addressOf({
         ...cellAt(sheet, own.top, own.left),
