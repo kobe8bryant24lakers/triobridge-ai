@@ -47,6 +47,10 @@ export class Grid {
       'General'
     );
   }
+  /** Whether any of its formulas couldn’t be worked out. */
+  get hasUnknown(): boolean {
+    return this.unknown.size > 0;
+  }
   /** Whether it has a formula that couldn’t be worked out. */
   isUnknown(row: number, column: number): boolean {
     const { top, left } = this.area;

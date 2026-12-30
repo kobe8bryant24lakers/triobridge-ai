@@ -71,6 +71,54 @@ export function unfounded(say: string, told: string[], read: BookRead): string[]
   });
 }
 
+/**
+ * Figures that an answer gives for its changes, and that no cell will show. What it was told counts
+ * as it is, and not rounded: that is what a change is there for.
+ */
+export function misstated(
+  say: string,
+  told: string[],
+  before: BookRead,
+  after: BookRead,
+): string[] {
+  const figures = extractFigures(say).filter(({ key }) => {
+    const value = Number(key);
+    return !isSmall(value) && !isYear(value);
+  });
+  if (!figures.length) return [];
+  const words = told.flatMap((text) => extractFigures(text).map(({ key }) => Number(key)));
+  const given = [...numbersIn(before), ...words].map((one) =>
+    Number(Math.abs(one).toPrecision(10)),
+  );
+  const exact = new Set(given);
+  // What the cells show then, and by how much they are more or less.
+  const then = numbersIn(after);
+  for (const [sheet, grid] of after.grids) {
+    const was = before.grids.get(sheet);
+    const { top, left, bottom, right } = grid.area;
+    for (let row = top; was && row <= bottom; row++)
+      for (let column = left; column <= right; column++) {
+        const [a, b] = [was.value(row, column), grid.value(row, column)];
+        if (typeof a !== 'number' || typeof b !== 'number' || a === b) continue;
+        then.add(b - a);
+        if (a) then.add((b - a) / a);
+      }
+  }
+  const all = [...then];
+  const known = figures.map(({ key }) => {
+    const value = Number(key);
+    const same = UNITS.filter((unit) => exact.has(Number((value * unit).toPrecision(10))));
+    return same.length ? [value] : all.filter((one) => stands(key, one)).slice(0, 20);
+  });
+  const own = known.flat();
+  return figures.flatMap(({ key, shown }, i) => {
+    const isWorkedOut = own.some((a) =>
+      own.some((b) => stands(key, a - b) || stands(key, a + b) || (b !== 0 && stands(key, a / b))),
+    );
+    return known[i].length || isWorkedOut ? [] : [shown];
+  });
+}
+
 /** What a change writes, as its steps say it. */
 const writtenBy = ({ steps }: BookChange): Cell[] =>
   steps.flatMap((step) => (step.do === 'write' ? step.cells.flat() : []));

@@ -158,6 +158,8 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A formula about its own cells works in place.** `=ROUND(B2,1)` for B2 was refused, since it goes round in circles. Each cell gets what it gives now, and a formula that is there goes into it. So anything that Excel's functions can do to a cell can be asked for.
 - **Tidying never spreads a stray space.** Where most cells said "North " with a space too many, the others got it, too.
 - **What an answer claims and nothing did is said under it,** such as duplicates that are still there or a chart that is missing. Of two attempts the one that leaves out less of the request counts.
+- **What is said of changes is held against what they come to.** "13.55 is 13.6 now" stood over a formula that gave 14. The result is worked out before anything is written, so the model is told, and corrects the one or the other.
+- **A column that nobody named isn't written over without a question.** Asked to work out the end dates, a small model wrote them over the states.
 - **"How many are open? Put that below" is a request,** and not only a question.
 - **A single figure is no column, and numbers of other sheets are referred to,** not written out. The model is asked once in both cases.
 - **The names of columns work in any cell of the sheet.** `=SUM([Units])` below or beside a table had been refused.

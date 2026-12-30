@@ -46,7 +46,7 @@ import {
 } from './changes';
 import { columnNamed, plainWhere } from '../../workbook/query';
 import { Draft } from './draft';
-import { hasExamples, numbersIn, unfounded, unheardNumbers } from './figures';
+import { hasExamples, misstated, numbersIn, unfounded, unheardNumbers } from './figures';
 import { askedFor, eachOf, lookUp, onlySeen, sheetsNeeded } from './look';
 import { bookListing, namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
@@ -113,6 +113,8 @@ export type Why =
   | 'copied'
   /** A condition that nobody spoke of leaves a single group of a summary. */
   | 'narrow'
+  /** What it says of its changes isn't what they come to. */
+  | 'claim'
   /** Amounts were to have the sign of a currency, and don’t. */
   | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
@@ -1027,13 +1029,14 @@ export class BookTurn {
 
   /** What is wrong with changes before any of them is made. */
   private foreseen(
-    { changes, refused, needless, beyond, before, after, shifts }: Resolved,
+    resolved: Resolved,
     {
       answer,
       operations,
       question,
     }: { answer: GivenAnswer; operations: unknown[]; question: boolean },
   ): Problem[] {
+    const { changes, refused, needless, beyond, before, after, shifts } = resolved;
     const { only } = this;
     const problems: Problem[] = refused.map((text) => ({
       ...{ why: 'cannot', text },
@@ -1252,6 +1255,17 @@ export class BookTurn {
         ...{ once: true, why: 'gone', about: gone.map(({ op }) => op) },
         text: `Nobody asked to delete this: ${gone.map(noted).join('; ')}. Leave it in the workbook, unless the request means it.`,
       });
+    const wrong = this.misstated(answer.say, operations, resolved);
+    if (wrong.length && this.firstTime('claim')) {
+      const cells = changes.flatMap(({ preview }) => preview?.cells ?? []).slice(0, 8);
+      const then = cells.map(
+        ({ at, was, now }) => `${at}: ${was === undefined ? '' : `${was} → `}${now}`,
+      );
+      problems.push({
+        ...{ once: true, why: 'claim' },
+        text: `You say ${wrong.join(', ')}, and no cell shows that after these changes${then.length ? `. They give ${then.join(', ')}` : ''}. Look whether they do what you say, and put right what is wrong: the operations or the words.`,
+      });
+    }
     const origin = problems.length ? this.originOf(operations) : undefined;
     if (origin) problems.push({ why: problems[0].why, text: origin, about: [] });
     const unknown = this.fromNowhere(changes);
@@ -1292,7 +1306,7 @@ export class BookTurn {
     if (!this.repairing)
       this.speak(failed ? t('这次没有改动工作簿。', 'Nothing was changed in the workbook.') : say);
     const asks = this.asksFirst(take);
-    this.tell(resolved, {
+    this.tell(take, {
       nothing: nothing && !this.more && (failed || isDone || asksForChanges(answer)),
       claimed: !isDone && claims(answer),
       asked: asks?.kind === 'unknown',
@@ -1357,9 +1371,10 @@ export class BookTurn {
 
   /** Tells the person what became of changes the model asked for, where it isn't as they read. */
   private tell(
-    { changes, refused, beyond, after }: Resolved,
+    { operations, resolved }: Pick<Attempt, 'operations' | 'resolved'>,
     { nothing = false, claimed = false, asked = false, say = '' } = {},
   ) {
+    const { changes, refused, beyond, after } = resolved;
     const notes: (() => string)[] = [];
     if (beyond.length)
       notes.push(() =>
@@ -1418,11 +1433,11 @@ export class BookTurn {
         );
       });
     const unknown = asked ? [] : this.fromNowhere(changes);
-    // Large figures that it says of the result, and that aren’t there: it adds up in its head.
-    const { length: any } = changes;
-    const odd = (any ? this.unfounded(say, after) : []).filter(
-      (one) => !unknown.includes(one) && Number(one.replace(/[^\d.]/g, '')) >= 1000,
-    );
+    // Figures that it says of the result once more, though they aren’t there. A small one may
+    // count something that no cell tells.
+    const odd = (
+      this.askedAbout.has('claim') ? this.misstated(say, operations, resolved) : []
+    ).filter((one) => !unknown.includes(one) && !/^\d{1,2}$/.test(one));
     if (unknown.length + odd.length) notes.push(() => pleaseCheck([...unknown, ...odd]));
     const idle = idleFormulas(changes, after).flatMap(({ op }) =>
       changes.flatMap((one) => (one.op === op && one.kind === 'column' ? [one.name] : [])),
@@ -1829,6 +1844,22 @@ export class BookTurn {
     const { sources } = this;
     if (!sources || !say) return [];
     return unfounded(say, [...sources, bookListing(read)], read);
+  }
+  /** Figures that an answer gives for what its changes bring about, and that they don't. */
+  private misstated(
+    say: string,
+    operations: unknown[],
+    { changes, before, after }: Resolved,
+  ): string[] {
+    const { sources } = this;
+    // What can't be worked out here may well be what it says.
+    if (!sources || !changes.length || [...after.grids.values()].some((one) => one.hasUnknown))
+      return [];
+    const told = [
+      ...[...sources, JSON.stringify(operations), ...changes.map(noted)],
+      ...[before, after].map((read) => bookListing(read)),
+    ];
+    return misstated(say, told, before, after);
   }
   /** The request, and with a yes what it agrees to. */
   private get meant(): string {

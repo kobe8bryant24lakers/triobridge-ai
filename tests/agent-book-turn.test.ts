@@ -453,9 +453,8 @@ describe('changes to the workbook', () => {
       { say: 'The total is 2,500, for 3 shops.', changes: [total] },
     ]);
     expect(right.notes()).toEqual([]);
-    const wrong = await run('Add the total', [
-      { say: 'The total is 25,000, for 13 rows.', changes: [total] },
-    ]);
+    const own = { say: 'The total is 25,000, for 13 rows.', changes: [total] };
+    const wrong = await run('Add the total', [own, own]);
     expect(wrong.state.say).toBe('The total is 25,000, for 13 rows.');
     expect(wrong.notes()).toEqual([
       'Please check: 25,000 is in none of the cells, files and messages.',
@@ -1087,6 +1086,50 @@ describe('changes to the workbook', () => {
     expect(said(2)).toContain('“Sales”');
     expect(state).toMatchObject({ phase: 'done', say: 'I’ve sorted the table.' });
     expect(shown(book, 'B2:B4').flat()).toEqual([500, 800, 1200]);
+  });
+
+  it('go back when they come to something else than what is said of them', async () => {
+    const prices = () =>
+      bookWith({
+        Prices: [
+          ['Item', 'Price', 'Units', 'Revenue'],
+          ['Beans', 13.55, 400, '=B2*C2'],
+          ['Kettle', 51.45, 32, '=B3*C3'],
+          ['Total', null, null, '=SUM(D2:D3)'],
+        ],
+      });
+    const round = (formula: string) => ({ op: 'set', range: 'Prices!Price', formula });
+    const say = 'Rounded to 10 cents: 13.55 is 13.6 now, and 51.45 is 51.5.';
+    const wrong = { say, changes: [round('=MROUND([Price]*10,10)/10')] };
+    const { said, state, book } = await run(
+      'Round the prices to 10 cents',
+      [wrong, { say, changes: [round('=MROUND([Price],0.1)')] }],
+      { book: prices() },
+    );
+    expect(said(1)).toContain('You say 13.6, 51.5, and no cell shows that after these changes');
+    expect(said(1)).toContain('B2: 13.55 → 14, B3: 51.45 → 51');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['claim'] });
+    expect(shown(book, 'B2:B3').flat()).toEqual([13.6, 51.5]);
+    // Said once more, the person is told.
+    const { notes } = await run('Round the prices to 10 cents', [wrong, wrong], {
+      book: prices(),
+    });
+    expect(notes()).toEqual([
+      'Please check: 13.6, 51.5 are in none of the cells, files and messages.',
+    ]);
+    // What can be told from the cells before and after is right: a figure, a sum and a difference.
+    const double = { op: 'compute', range: 'Prices!Units', times: 2 };
+    const right = await run(
+      'Twice the units',
+      [
+        {
+          say: 'Beans have 800 units now instead of 400. The total goes up by 7,066.4 to 14,132.8.',
+          changes: [double],
+        },
+      ],
+      { book: prices() },
+    );
+    expect([right.left, right.notes()]).toEqual([0, []]);
   });
 
   it('are none when the model only says so', async () => {
