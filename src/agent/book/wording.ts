@@ -324,6 +324,7 @@ export function reason(why: Why, some: string[] = []): string {
     sheet: t('没有建要的新工作表', 'the new sheet is missing'),
     single: t('一个数不用写满整列', 'one figure doesn’t need a whole column'),
     copied: t('把别的表里的数字抄了一遍', 'it wrote out the numbers of other sheets'),
+    narrow: t('只取了一部分数据', 'it only took a part of the data'),
     sign: t('没有货币符号', 'the currency sign is missing'),
     values: t('会把公式换成固定数值', 'formulas would become plain values'),
     unknown: t(`${figures} 找不到出处`, `no source for ${figures}`),

@@ -257,9 +257,16 @@ function cellsMeant(desk: Desk, op: Fields): { area: Area; block: BlockInfo | un
   if (block?.header !== undefined && /^(?:.*!)?\$?[A-Z]{1,3}:\$?[A-Z]{1,3}$/i.test(String(where)))
     area = { ...area, top: block.body.top, bottom: block.body.bottom };
   // So is one formula, or one value, for a range that takes in the name: it begins with the values.
+  // Of several there are as many as it has rows.
   const { header, body } = block ?? {};
+  const given = Array.isArray(op.values) ? (op.values as unknown[]) : undefined;
+  const isShort =
+    given?.length === rowsOf(area) - 1 &&
+    rowsOf(area) > 2 &&
+    plainly([given[0]].flat()[0] as Cell) !==
+      plainly(gridOf(desk, area.sheet).value(area.top, area.left));
   if (
-    op.values === undefined &&
+    (op.values === undefined || isShort) &&
     body &&
     header !== undefined &&
     area.top === header &&

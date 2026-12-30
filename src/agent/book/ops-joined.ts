@@ -260,6 +260,8 @@ function criteriaOf(where: unknown, block: BlockInfo): [number, string][] | unde
       if (test === 'contains')
         found.push([column, `"*${quoted('', String(value)).slice(1, -1)}*"`]);
       else if (test === 'blank') found.push([column, value ? '"="' : '"<>"']);
+      // To SUMIFS a text is before or after another by its letters: April before March.
+      else if (/^[<>]=?$/.test(SIGNS[test] ?? '') && Number.isNaN(Number(amount))) return undefined;
       else if (SIGNS[test] && (typeof amount === 'string' || typeof amount === 'number'))
         found.push([column, quoted(SIGNS[test], String(amount))]);
       else return undefined;

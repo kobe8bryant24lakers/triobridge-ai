@@ -216,6 +216,53 @@ describe('what the model asks to have written', () => {
     }
   });
 
+  it('makes the chart that is given with a summary, of any kind of columns', async () => {
+    const book = bookWith(sales());
+    const { changes } = await change(book, [
+      {
+        ...{ op: 'summarize', from: 'Sales', by: 'Region', show: ['sum Units'], to: 'By region' },
+        chart: {
+          type: 'clustered column',
+          labels: 'Region',
+          values: ['sum Units'],
+          title: 'Units',
+        },
+      },
+    ]);
+    expect(changes.map(({ kind, id }) => [kind, id])).toEqual([
+      ['summary', 'c1'],
+      ['chart', 'c1b'],
+    ]);
+    const { charts } = book.info().sheets.find(({ name }) => name === 'By region')!;
+    expect(charts).toMatchObject([{ title: 'Units', type: 'column' }]);
+  });
+
+  it('takes a share for what it is, though the formula makes percents of it', async () => {
+    const book = bookWith(sales());
+    await change(book, [
+      ...['=([Units]/[Price])*100', '=IFERROR([Units]/[Price]*100,"")', '=100*[Units]/[Price]'].map(
+        (formula, i) => ({
+          op: 'column',
+          table: 'Sales',
+          name: `S${i}`,
+          formula,
+          format: 'percent',
+        }),
+      ),
+      // Without the format it is as it says.
+      { op: 'column', table: 'Sales', name: 'Of 100', formula: '=[Units]/[Price]*100' },
+    ]);
+    expect(written(book, 'E2:H2')).toEqual([
+      ['=(B2/C2)', '=IFERROR(B2/C2,"")', '=B2/C2', '=B2/C2*100'],
+    ]);
+  });
+
+  it('takes values for the rows of a column whose name is in the range as well', async () => {
+    const book = bookWith(sales());
+    await change(book, [{ op: 'set', range: 'A1:A4', values: [['N'], ['S'], ['E']] }]);
+    expect(shown(book, 'A1:A5').flat()).toEqual(['Region', 'N', 'S', 'E', 'Total']);
+  });
+
   it('looks up for the table at hand when none is named', async () => {
     const book = bookWith({
       Orders: [

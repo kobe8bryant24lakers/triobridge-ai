@@ -175,6 +175,11 @@ export function plainWhere(where: unknown): Record<string, unknown>[] {
       else put(word, wanted);
     }
     if (rest !== undefined && Object.keys(found).length < 2) found.is = rest;
+    // “is January, to June”: from the one to the other.
+    if (found.is !== undefined && found.to !== undefined && found.from === undefined) {
+      const { is, ...others } = found;
+      return [{ ...others, from: is }];
+    }
     return [found];
   });
 }
@@ -212,9 +217,18 @@ export function readCondition(where: unknown, block: BlockInfo): Condition[] | u
       ['to', (value, limit) => value <= limit],
     ];
     for (const [name, holds] of LIMITS) {
+      if (given[name] === undefined || given[name] === null) continue;
       const limit = amount(given[name]);
+      // Months, quarters and days of the week can be texts, and have their order.
+      const place = placeInTime(given[name] as Cell);
       if (limit !== undefined)
         tests.push((value) => typeof value === 'number' && holds(value, limit));
+      else if (place)
+        tests.push((value) => {
+          const own = placeInTime(value);
+          return own?.of === place.of && holds(own.at, place.at);
+        });
+      else throw new Error(`${name} needs a number or a date, and not “${String(given[name])}”`);
     }
     if (!tests.length)
       throw new Error(

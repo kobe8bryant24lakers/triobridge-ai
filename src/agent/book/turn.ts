@@ -44,6 +44,7 @@ import {
   type Found,
   type Resolved,
 } from './changes';
+import { columnNamed, plainWhere } from '../../workbook/query';
 import { Draft } from './draft';
 import { hasExamples, numbersIn, unfounded, unheardNumbers } from './figures';
 import { askedFor, eachOf, lookUp, onlySeen, sheetsNeeded } from './look';
@@ -110,6 +111,8 @@ export type Why =
   | 'single'
   /** Numbers of other sheets are written out on a new one, and won’t follow them. */
   | 'copied'
+  /** A condition that nobody spoke of leaves a single group of a summary. */
+  | 'narrow'
   /** Amounts were to have the sign of a currency, and don’t. */
   | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
@@ -300,6 +303,8 @@ const ALIKE =
 /** Words for cells that aren't the selected ones, or not only those. */
 const PLACES =
   /表头|标题|抬头|合计|总计|[首末]行|[首末]列|整[个张]?(?:工作)?[表行列簿]|全表|所有的?(?:行|列|数据|单元格|工作表|表)|第\s*[\d一二三四五六七八九十]+\s*[行列]|[A-Z]{1,2}\s*列|\b(?:headers?|headings?|totals?|whole|entire|tables?|sheets?|tabs?|workbook|rows?|columns?|every cell)\b|\ball (?:of )?(?:the )?(?:data|cells)\b|\b[A-Z]{1,3}\d+\b/i;
+/** What is still to be done, as an answer puts it. */
+const TO_DO = /还[要需没剩]|接下来|然后|剩下|\b(?:still|left|remain\w*|next|then|to do)\b/i;
 /** Changes of cells that are there. */
 const OF_CELLS: BookChange['kind'][] = [
   'set',
@@ -1216,6 +1221,17 @@ export class BookTurn {
         text: `The request only adds something, and this writes over what is there: ${places.join('; ')}. A new column is column, with before or after, new rows are append or insert, and anything else goes where the cells are free.`,
       });
     }
+    const narrow = this.narrowed(changes, operations, before);
+    if (narrow.length && this.firstTime('narrow'))
+      problems.push({
+        ...{ once: true, why: 'narrow', about: narrow.map(({ op }) => op) },
+        text: narrow
+          .map(
+            ({ to, column, is }) =>
+              `“${to}” only takes the rows where ${column} is ${is}, which leaves a single group, and nobody asked for that. Leave where out.`,
+          )
+          .join(' '),
+      });
     const out = this.writtenOut(changes, operations);
     if (out.length && this.firstTime('copied'))
       problems.push({
@@ -1261,8 +1277,11 @@ export class BookTurn {
     const nothing = !changes.length && !this.state.rounds.length;
     const isDone = nothing && !refused.length && !beyond.length && this.askedAbout.has('needless');
     // What the person has to say first is no work that is left.
-    const asksPerson = (nothing && ASKS.test(answer.say)) || ASKS.test(answer.more ?? '');
-    this.more = asksPerson ? undefined : answer.more;
+    const { more = '' } = answer;
+    const asksPerson = (nothing && ASKS.test(answer.say)) || ASKS.test(more);
+    // Nor is a remark on what was done.
+    const isRemark = DONE.test(more) && !TO_DO.test(more);
+    this.more = asksPerson || isRemark ? undefined : answer.more;
     const failed =
       nothing &&
       !this.more &&
@@ -1429,7 +1448,14 @@ export class BookTurn {
   }
 
   /** What an answer says is done, or was asked for, and isn't. */
-  private notDone(changes: BookChange[], { blocks }: BookRead, say: string): (() => string)[] {
+  private notDone(changes: BookChange[], after: BookRead, say: string): (() => string)[] {
+    const { blocks, info } = after;
+    const claimsChart =
+      !this.more &&
+      say
+        .split(/[。.!！?？;；\n]/)
+        .some((part) => DONE.test(part) && CHART.test(part) && !NO_CHART.test(part));
+    const hasChart = info.sheets.some(({ charts }) => charts.length > 0);
     const left = REPEATED.test(say)
       ? this.stillThere(changes, say).filter(({ what }) => what === 'repeated')
       : [];
@@ -1449,7 +1475,7 @@ export class BookTurn {
               ),
           ]
         : []),
-      ...(CHART.test(say) && this.lacksChart(changes, { more: this.more } as GivenAnswer)
+      ...(claimsChart && !hasChart
         ? [
             () =>
               t(
@@ -1711,6 +1737,27 @@ export class BookTurn {
       !operations.map(fieldsOf).some(isMaker) &&
       !all.some((one) => one.kind === 'undo' || madeBy(one) !== undefined)
     );
+  }
+  /** Summaries with one group only, for a condition that the conversation doesn't speak of. */
+  private narrowed(changes: BookChange[], operations: unknown[], { blocks }: BookRead) {
+    const { words, turns } = this.options;
+    const said = [words, ...turns.slice(-2).map((turn) => turn.words)].join('\n').toLowerCase();
+    return changes.flatMap((one) => {
+      if (one.kind !== 'summary' || one.groups > 1) return [];
+      const { by, where } = fieldsOf(operations[one.op]);
+      const block = blocks.get(one.from.sheet)?.find(({ area }) => overlaps(area, one.from));
+      const own = block && columnNamed(block, [by].flat()[0]);
+      const found = plainWhere(where).find(
+        ({ column, is }) =>
+          own !== undefined &&
+          columnNamed(block!, column) === own &&
+          is !== undefined &&
+          !said.includes(String([is].flat()[0]).trim().toLowerCase()),
+      );
+      return found
+        ? [{ op: one.op, to: one.area.sheet, column: String(found.column), is: String(found.is) }]
+        : [];
+    });
   }
   /** New sheets that have numbers of other sheets in them, written out. */
   private writtenOut(

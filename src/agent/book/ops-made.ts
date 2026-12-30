@@ -31,6 +31,7 @@ import {
   type Fields,
   type Made,
 } from './changes';
+import { Draft } from './draft';
 import { formulaFor, formulaIn, withCells } from './formula';
 import { dateCode, formatOf, hasNumbers, isDay } from './ops-cells';
 import { TOTAL } from './ops-total';
@@ -290,9 +291,30 @@ const TYPES: Record<string, ChartType> = {
 const MOST_POINTS = 60;
 const MOST_SERIES = 12;
 
-const typeIn = (given: unknown): ChartType =>
-  TYPES[String(given).toLowerCase()] ??
-  refuse(`type can be ${[...new Set(Object.values(TYPES))].join(', ')}`);
+const typeIn = (given: unknown): ChartType => {
+  const words = String(given)
+    .toLowerCase()
+    .replace(/[\s_-]+/g, ' ')
+    .trim();
+  // A clustered column chart is the plain one.
+  const plain = words
+    .replace(/\b(?:clustered|grouped|simple|basic|2 ?d|chart|graph)\b/g, '')
+    .trim();
+  return (
+    TYPES[words] ??
+    TYPES[plain.replace(/\s+/g, ' ')] ??
+    refuse(`type can be ${[...new Set(Object.values(TYPES))].join(', ')}`)
+  );
+};
+/** What makes a table, with the chart of it that may be given in the same operation. */
+export function withChart(made: Made, desk: Desk, op: Fields): Made[] {
+  const own = fieldsOf(op.chart);
+  if (!Object.keys(own).length || (made.kind !== 'summary' && made.kind !== 'sheet')) return [made];
+  const after = new Draft(desk.read, []);
+  after.make(made.steps);
+  const data = addressOf(made.area);
+  return [made, chart({ ...desk, read: after.read, shifts: [] }, { ...own, data })];
+}
 
 /** The chart that a name or a title means, on the sheet that is named or on any. */
 function findChart({ read }: Desk, op: Fields, given: unknown) {

@@ -699,6 +699,15 @@ describe('changes to the workbook', () => {
       },
     ]);
     expect([left, state.phase, state.say]).toEqual([0, 'done', 'Ost is there.']);
+    // So is a remark on what was done.
+    const { left: others } = await run('Add the shop Ost with 80', [
+      {
+        say: 'Ost is there.',
+        changes: [add],
+        more: 'I’ve added the row. Please check the figures.',
+      },
+    ]);
+    expect(others).toBe(0);
   });
 
   it('refer to the numbers of other sheets, and don’t write them out', async () => {
@@ -748,6 +757,10 @@ describe('changes to the workbook', () => {
     const says = { say: 'I’ve added the costs and a chart.', changes: [sheet] };
     const without = await run('Put the costs on a new sheet with a chart', [says, says]);
     expect(without.notes()).toEqual(['There is no chart yet. Say “add a chart” to get one.']);
+    // Whether the request asked for one or not.
+    expect((await run('Put the costs on a new sheet', [says])).notes()).toHaveLength(1);
+    const about = { say: 'I’ve added the costs. A chart of them would be next.', changes: [sheet] };
+    expect((await run('Put the costs on a new sheet', [about])).notes()).toEqual([]);
     // It isn't asked for where it is to come next, or to go.
     for (const [words, answer] of [
       ['Add a sheet with the costs, and a chart', { changes: [sheet], more: 'the chart' }],
@@ -949,6 +962,31 @@ describe('changes to the workbook', () => {
       expect(
         (await run(words, [{ say: 'Done.', changes: [change] }], { book: start() })).left,
       ).toBe(0);
+  });
+
+  it('go back when a condition leaves a single group that nobody asked for', async () => {
+    const book = () =>
+      bookWith({
+        Costs: [['Month', 'Cost'], ...['Jan', 'Feb', 'Mar'].map((m, i) => [m, 10 + i])],
+      });
+    const all = { op: 'summarize', from: 'Costs', by: 'Month', show: 'sum Cost', to: 'By month' };
+    const one = { ...all, where: { column: 'Month', is: 'Jan' } };
+    const { said, state } = await run(
+      'Costs by month on a new sheet',
+      [
+        { say: 'There they are.', changes: [one] },
+        { say: 'There they are.', changes: [all] },
+      ],
+      { book: book() },
+    );
+    expect(said(1)).toContain('only takes the rows where Month is Jan');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['narrow'] });
+    const asked = await run(
+      'Costs of January on a new sheet',
+      [{ say: 'There they are.', changes: [one] }],
+      { book: book() },
+    );
+    expect(asked.left).toBe(0);
   });
 
   it('go back when nothing makes the new sheet that was asked for', async () => {

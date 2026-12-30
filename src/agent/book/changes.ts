@@ -407,10 +407,10 @@ const OPERATIONS: Record<string, Operation> = {
   options: looks.options,
   table: looks.table,
   view: looks.view,
-  summarize: joined.summarize,
+  summarize: (desk, op) => made.withChart(joined.summarize(desk, op), desk, op),
   chart: made.chart,
-  sheet: made.sheet,
-  copy: joined.copy,
+  sheet: (desk, op) => made.withChart(made.sheet(desk, op), desk, op),
+  copy: (desk, op) => made.withChart(joined.copy(desk, op), desk, op),
   lookup: joined.lookup,
   rename: made.rename,
 };
@@ -485,7 +485,7 @@ function plainly(given: Fields): Fields {
     (one) => given[one] !== undefined,
   );
   const hasOwn = ['summarize', 'copy', 'lookup', 'chart', 'rename', 'view'];
-  const op =
+  let op =
     typeof table === 'string' && !isNamed && !hasOwn.includes(String(given.op))
       ? { ...others, table }
       : given;
@@ -497,6 +497,20 @@ function plainly(given: Fields): Fields {
     if (rest.before === undefined && rest.after === undefined)
       return side && beside ? { ...rest, [side.toLowerCase()]: beside } : { ...rest, at: position };
   }
+  // A share that is shown in percent isn't multiplied by 100 as well.
+  const { formula: given_ } = op;
+  if (
+    ['set', 'column'].includes(String(op.op)) &&
+    typeof given_ === 'string' &&
+    given_.includes('/') &&
+    /%|^percent/i.test(String(op.format ?? ''))
+  )
+    op = {
+      ...op,
+      formula: given_
+        .replace(/\s*\*\s*100(?![\d.%])/, '')
+        .replace(/(^\s*[=＝]|[(,])\s*100\s*\*\s*/, '$1'),
+    };
   // Nothing to write but a format is one.
   const isEmpty = [op.value, op.values, op.formula].every(
     (one) => one === undefined || one === null,

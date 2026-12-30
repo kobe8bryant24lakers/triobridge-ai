@@ -4,29 +4,28 @@ import { memoryWorkbook } from '../src/workbook/memory';
 import { blocksOn } from '../src/workbook/profile';
 import { columnNamed, grouped, readCondition, readShow, rowsWhere } from '../src/workbook/query';
 import { parseArea } from '../src/workbook/refs';
-import type { CellsRead } from '../src/workbook/types';
+import type { CellsRead, Entry } from '../src/workbook/types';
 
-async function sales() {
-  const book = memoryWorkbook([
-    {
-      name: 'S',
-      cells: [
-        ['Date', 'Region', 'Status', 'Revenue'],
-        [46023, 'North', 'Paid', 100],
-        [46030, 'South', 'Open', 50],
-        [46060, 'north', 'Paid', 30],
-        [46061, 'South', 'Cancelled', 20],
-        [46062, null, 'Paid', 5],
-        ['Total', null, null, '=SUM(D2:D6)'],
-      ],
-      formats: { 'A2:A6': 'yyyy-mm-dd' },
-    },
-  ]);
+async function table(cells: Entry[][], formats?: Record<string, string>) {
+  const book = memoryWorkbook([{ name: 'S', cells, formats }]);
   const { id, sheets } = await book.overview();
   const { replies } = await book.run([{ do: 'cells', sheet: 'S', range: sheets[0].used! }], id);
   const grid = new Grid(parseArea(sheets[0].used!, 'S')!, replies[0] as CellsRead);
   return { grid, block: blocksOn(grid, sheets[0])[0] };
 }
+const sales = () =>
+  table(
+    [
+      ['Date', 'Region', 'Status', 'Revenue'],
+      [46023, 'North', 'Paid', 100],
+      [46030, 'South', 'Open', 50],
+      [46060, 'north', 'Paid', 30],
+      [46061, 'South', 'Cancelled', 20],
+      [46062, null, 'Paid', 5],
+      ['Total', null, null, '=SUM(D2:D6)'],
+    ],
+    { 'A2:A6': 'yyyy-mm-dd' },
+  );
 
 describe('sums over all rows', () => {
   it('group by what Excel takes for the same, the total row left out', async () => {
@@ -124,6 +123,17 @@ describe('sums over all rows', () => {
       [{ column: 'Status', is: 'Paid', value: true }, [2, 4, 6]],
     ] as [Record<string, unknown>, number[]][])
       expect([given, rows(given)]).toEqual([given, found]);
+  });
+
+  it('go by the order that names of months have', async () => {
+    const months = ['Mar', 'Jan', 'Jun', 'Feb', 'April', null];
+    const { grid, block } = await table([['Month', 'Units'], ...months.map((m, i) => [m, i])]);
+    const rows = (where: unknown) => rowsWhere(grid, block, readCondition(where, block));
+    expect(rows({ column: 'Month', from: 'Feb', to: 'April' })).toEqual([2, 5, 6]);
+    // “is” and “to” are the first and the last one.
+    expect(rows({ column: 'Month', is: 'January', to: 'March' })).toEqual([2, 3, 5]);
+    expect(rows({ column: 'Units', is: 1, to: 3 })).toEqual([3, 4, 5]);
+    expect(() => rows({ column: 'Month', from: 'soon' })).toThrow('from needs a number or a date');
   });
 
   it('say what they can’t find', async () => {
