@@ -1,0 +1,319 @@
+import type { Noticed } from '../../document/noticed';
+import type { CommentInfo, Paragraph } from '../../document/types';
+import { sectionAt, type DocRead, type Stretch } from './read';
+
+/** As much of a document as goes to the model at once. */
+export const DOC_ROOM = 60_000;
+const OUTLINE_ROOM = 6000;
+/** A part may end earlier than it has to, so that the next one begins with a heading. */
+const FULL_ENOUGH = 0.5;
+
+const STYLES: Partial<Record<NonNullable<Paragraph['key']>, string>> = {
+  ...{ title: 'Title', subtitle: 'Subtitle', quote: 'Quote', caption: 'Caption' },
+};
+/** ¶12, or ¶12–¶15. */
+export const placeOf = ({ from, to }: Stretch) => (from === to ? `¶${from}` : `¶${from}–¶${to}`);
+/** Numbers as places: ¶2, ¶4–¶6. */
+export function placesOf(at: number[], most = 12): string {
+  const stretches: Stretch[] = [];
+  for (const one of [...new Set(at)].sort((a, b) => a - b)) {
+    const last = stretches[stretches.length - 1];
+    if (last && one === last.to + 1) last.to = one;
+    else stretches.push({ from: one, to: one });
+  }
+  const more = stretches.length - most;
+  return stretches.slice(0, most).map(placeOf).join(', ') + (more > 0 ? ` and ${more} more` : '');
+}
+
+function commentText({ id, author, on, text, replies, resolved }: CommentInfo): string {
+  const words = on.length > 60 ? `${on.slice(0, 60)}…` : on;
+  const answers = replies.map((one) => ` — ${one.author}: ${one.text}`).join('');
+  return ` [comment ${id} by ${author}${words ? ` on “${words}”` : ''}: ${text}${answers}${resolved ? ' (resolved)' : ''}]`;
+}
+function sayOf(one: Paragraph): string {
+  const { text, level, item, key, style } = one;
+  if (!text.trim()) return '(empty)';
+  // A line break within a paragraph.
+  const words = text.replace(/[\n\v]/g, ' ⏎ ').trimEnd();
+  if (level) return `${'#'.repeat(level)} ${words}`;
+  if (item) return `${'  '.repeat(item.depth)}${item.sign} ${words}`;
+  const name = key === 'normal' ? undefined : key ? STYLES[key as keyof typeof STYLES] : style;
+  return name ? `(${name}) ${words}` : words;
+}
+/** A paragraph, or what goes together: a table, or what Word makes by itself. */
+interface Unit extends Stretch {
+  text: string;
+  level?: number;
+}
+function unitsOf({ info }: DocRead): Unit[] {
+  const { paragraphs, tables, comments } = info;
+  const own = (at: number) => comments.filter((one) => one.at === at).map(commentText);
+  const units: Unit[] = [];
+  for (let i = 0; i < paragraphs.length; i++) {
+    const at = i + 1;
+    const { cell, key, level, tracked } = paragraphs[i];
+    let last = i;
+    if (key === 'contents') {
+      while (paragraphs[last + 1]?.key === 'contents') last++;
+      const text = `${placeOf({ from: at, to: last + 1 })} (table of contents, made by Word)`;
+      units.push({ from: at, to: last + 1, text });
+    } else if (cell) {
+      while (paragraphs[last + 1]?.cell?.table === cell.table) last++;
+      const { rows, columns } = tables[cell.table - 1];
+      const cells: string[][] = [];
+      for (let one = i; one <= last; one++) {
+        const { row, column } = paragraphs[one].cell!;
+        const words = paragraphs[one].text.replace(/[\n\v]/g, ' ').trim() + own(one + 1).join('');
+        const line = (cells[row - 1] ??= []);
+        line[column - 1] = line[column - 1] ? `${line[column - 1]} / ${words}` : words;
+      }
+      const lines = cells.map(
+        (row, r) => `  row ${r + 1}: ${Array.from(row, (one) => one ?? '').join(' | ')}`,
+      );
+      const head = `TABLE ${cell.table}, ${placeOf({ from: at, to: last + 1 })}, ${rows} rows × ${columns} columns`;
+      units.push({ from: at, to: last + 1, text: [head, ...lines].join('\n') });
+    } else {
+      const text = `¶${at} ${sayOf(paragraphs[i])}${own(at).join('')}${tracked ? ' {tracked changes}' : ''}`;
+      units.push({ from: at, to: at, text, ...(level && { level }) });
+    }
+    i = last;
+  }
+  return units;
+}
+const sizeOf = (units: Unit[]) => units.reduce((sum, { text }) => sum + text.length + 1, 0);
+const textOf = (units: Unit[]) => units.map(({ text }) => text).join('\n');
+
+export interface Listing {
+  text: string;
+  /** The paragraphs that are shown in full. */
+  shown: Stretch;
+  /** Where the next part begins, when there is one. */
+  next?: number;
+  part: number;
+  parts: number;
+}
+/**
+ * The document as text. One that is too long is shown as an outline with one part in full, from
+ * the paragraph `from` on, and what is `asked` for besides.
+ */
+export function docListing(
+  read: DocRead,
+  {
+    most = DOC_ROOM,
+    from = 1,
+    asked = [],
+  }: { most?: number; from?: number; asked?: Stretch[] } = {},
+): Listing {
+  const { paragraphs } = read.info;
+  const units = unitsOf(read);
+  const all = { from: 1, to: paragraphs.length };
+  if (sizeOf(units) <= most) return { text: textOf(units), shown: all, part: 1, parts: 1 };
+  const outline = outlineOf(units, paragraphs);
+  const start = Math.max(
+    0,
+    units.findIndex(({ to }) => to >= from),
+  );
+  const wanted = units.filter((one) =>
+    asked.some((own) => one.to >= own.from && one.from <= own.to),
+  );
+  let also = 0;
+  const besides = wanted.filter(({ text }) => (also += text.length + 1) <= most / 4);
+  const room = most - outline.length - sizeOf(besides);
+  let end = start;
+  let size = 0;
+  // One that is longer than all the room there is goes alone.
+  while (end < units.length && (end === start || size + units[end].text.length < room))
+    size += units[end++].text.length + 1;
+  if (end < units.length)
+    for (let i = end; i > start + 1; i--) {
+      const kept = sizeOf(units.slice(start, i));
+      if (kept < room * FULL_ENOUGH) break;
+      if (!units[i].level) continue;
+      end = i;
+      size = kept;
+      break;
+    }
+  const part = units.slice(start, end);
+  const shown = { from: part[0].from, to: part[part.length - 1].to };
+  const number = Math.round(sizeOf(units.slice(0, start)) / size) + 1;
+  const parts = number + Math.ceil(sizeOf(units.slice(end)) / size - 0.05);
+  const others = besides.filter((one) => one.to < shown.from || one.from > shown.to);
+  const text = [
+    ...(outline ? [`OUTLINE\n${outline}`] : []),
+    ...(others.length ? [`ALSO SHOWN\n${textOf(others)}`] : []),
+    `PART ${number} of about ${parts}: ${placeOf(shown)} of ${placeOf(all)}, in full\n${textOf(part)}`,
+  ].join('\n\n');
+  return { text, shown, ...(end < units.length && { next: units[end].from }), part: number, parts };
+}
+/** The headings with the paragraphs that are under them, as many levels as there is room for. */
+function outlineOf(units: Unit[], paragraphs: Paragraph[]): string {
+  for (let most = 9; most > 0; most--) {
+    const text = units
+      .filter(({ level }) => level && level <= most)
+      .map((one) => `${one.text} (${placeOf(sectionAt(paragraphs, one.from))})`)
+      .join('\n');
+    if (text.length <= OUTLINE_ROOM) return text;
+  }
+  return '';
+}
+/** Some paragraphs, as they are shown in the listing. */
+export const stretchListing = (read: DocRead, stretches: Stretch[]): string =>
+  textOf(
+    unitsOf(read).filter((one) =>
+      stretches.some((own) => one.to >= own.from && one.from <= own.to),
+    ),
+  );
+
+const HAN_NUMBER = '[一二两三四五六七八九十\\d]{1,3}';
+const COUNTED = 'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'.split('|');
+/** 三, 3 and third are 3. The last one is -1. */
+function numberOf(words: string): number {
+  const own = words.trim().toLowerCase();
+  if (own === 'last' || own === '最后') return -1;
+  if (/^\d+/.test(own)) return parseInt(own, 10);
+  const counted = COUNTED.indexOf(own);
+  if (counted >= 0) return counted + 1;
+  const digits = '一二三四五六七八九';
+  const [, tens, ones] =
+    /^(?:([一二两三四五六七八九])?十)?([一二两三四五六七八九])?$/.exec(own.replace(/两/g, '二')) ??
+    [];
+  const ten = own.includes('十') ? (tens ? digits.indexOf(tens) + 1 : 1) * 10 : 0;
+  return ten + (ones ? digits.indexOf(ones) + 1 : 0);
+}
+const nth = <T>(all: T[], number: number): T | undefined =>
+  number < 0 ? all[all.length - 1] : all[number - 1];
+/** A heading without its number. */
+const titleOf = (text: string) =>
+  text
+    .replace(
+      /^\s*(?:\d+(?:\.\d+)*[.)、．]?|第[一二三四五六七八九十\d]+[章节条篇部分]*|[（(]?[一二三四五六七八九十]+[）)、.．])\s*/,
+      '',
+    )
+    .trim();
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+export interface NamedPlaces {
+  words: string;
+  at: Stretch[];
+}
+/**
+ * What the words of a request name, which models count and find badly: the second paragraph, a
+ * section by its title or number, a table, and words in quotes.
+ */
+export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
+  const { paragraphs, tables } = info;
+  const found: (NamedPlaces & { place: number })[] = [];
+  const add = (place: number, own: string, at: (Stretch | undefined)[]) => {
+    const places = at.filter((one): one is Stretch => one !== undefined);
+    const isKnown = found.some((one) => one.words.toLowerCase() === own.toLowerCase());
+    if (places.length && !isKnown) found.push({ words: own, at: places, place });
+  };
+  const single = (at: number | undefined) => (at ? { from: at, to: at } : undefined);
+  const texts = paragraphs.flatMap((one, i) => {
+    const isText = one.text.trim() && !one.level && !one.item && !one.cell;
+    return isText && (!one.key || one.key === 'normal' || one.key === 'quote') ? [i + 1] : [];
+  });
+  const headings = paragraphs.flatMap(({ level }, i) => (level ? [{ at: i + 1, level }] : []));
+  const top = Math.min(...headings.map(({ level }) => level));
+
+  for (const { 0: all, 1: number, index } of words.matchAll(
+    new RegExp(`(?:第\\s*(${HAN_NUMBER})|(最后)一?)\\s*(?:个|自然)?段(?!时)`, 'g'),
+  ))
+    add(index, all, [single(nth(texts, numberOf(number ?? '最后')))]);
+  for (const { 0: all, 1: before, 2: after, index } of words.matchAll(
+    new RegExp(
+      `\\b(?:(${COUNTED.join('|')}|last|\\d+(?:st|nd|rd|th)) paragraph|paragraph (\\d+))\\b`,
+      'gi',
+    ),
+  ))
+    add(index, all, [single(nth(texts, numberOf(before ?? after)))]);
+
+  const table = (number: number) => {
+    const wanted = number < 0 ? tables.length : number;
+    const at = paragraphs.flatMap(({ cell }, i) => (cell?.table === wanted ? [i + 1] : []));
+    return at.length ? { from: at[0], to: at[at.length - 1] } : undefined;
+  };
+  for (const { 0: all, 1: number, index } of words.matchAll(
+    new RegExp(`第\\s*(${HAN_NUMBER})\\s*(?:个|张)?表格?`, 'g'),
+  ))
+    add(index, all, [table(numberOf(number))]);
+  // 图表 2 is a picture, and 列表 1 a list.
+  for (const { 1: before, 2: all, 3: number, index } of words.matchAll(
+    /(^|[^列图代发])(表格?\s*(\d+))/g,
+  ))
+    add(index + before.length, all, [table(Number(number))]);
+  for (const { 0: all, 1: before, 2: after, index } of words.matchAll(
+    new RegExp(`\\b(?:(${COUNTED.join('|')}|last) table|table (\\d+))\\b`, 'gi'),
+  ))
+    add(index, all, [table(numberOf(before ?? after))]);
+
+  // By the number that a heading or a clause has, or else by its order.
+  const numbered = (number: string, count: number) => {
+    const own = new RegExp(`^\\s*(?:[A-Za-z]+\\s+)?${escaped(number)}(?![\\d.]*\\d)`);
+    const at = paragraphs.findIndex(({ text }) => own.test(text)) + 1;
+    const heading = nth(
+      headings.filter(({ level }) => level === top),
+      count,
+    )?.at;
+    const start = at || heading;
+    return start ? sectionAt(paragraphs, start) : undefined;
+  };
+  for (const { 0: all, 1: number, 2: kind, index } of words.matchAll(
+    new RegExp(`第\\s*(${HAN_NUMBER})\\s*(章|节|部分|条|篇)`, 'g'),
+  ))
+    add(index, all, [numbered(`第${number}${kind}`, numberOf(number))]);
+  for (const { 0: all, 1: number, index } of words.matchAll(
+    /\b(?:section|chapter|clause|article|part) (\d+(?:\.\d+)*)\b/gi,
+  ))
+    add(index, all, [numbered(number, number.includes('.') ? 0 : Number(number))]);
+
+  for (const { at } of headings) {
+    const title = titleOf(paragraphs[at - 1].text);
+    if (title.length < (/[\u4e00-\u9fff]/.test(title) ? 2 : 4)) continue;
+    const isLatin = /^\w/.test(title) && /\w$/.test(title);
+    const own = new RegExp(isLatin ? `\\b${escaped(title)}\\b` : escaped(title), 'i').exec(words);
+    if (own) add(own.index, own[0], [sectionAt(paragraphs, at)]);
+  }
+  for (const { 0: all, index } of words.matchAll(
+    /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|‘[^’]{2,}’/g,
+  )) {
+    const quoted = all.slice(1, -1).trim();
+    const own = quoted.toLowerCase();
+    const at = paragraphs.flatMap(({ text }, i) =>
+      text.toLowerCase().includes(own) ? [i + 1] : [],
+    );
+    if (own) add(index, quoted, at.map(single));
+  }
+  return found.sort((a, b) => a.place - b.place).map(({ place: _, ...one }) => one);
+}
+
+const LABELS: Record<Noticed['kind'], string> = {
+  repeated: 'WORDS TWICE',
+  spaces: 'STRAY SPACES',
+  punctuation: 'PUNCTUATION',
+  slip: 'MISSPELLED',
+  open: 'NOTHING CLOSES',
+  blank: 'STILL TO BE FILLED IN',
+  spellings: 'SEVERAL SPELLINGS',
+  dates: 'DATES IN SEVERAL FORMS',
+  quotes: 'QUOTES OF TWO KINDS',
+  headings: 'MEANT AS HEADINGS, BUT PLAIN TEXT',
+  levels: 'A HEADING LEVEL IS LEFT OUT',
+  numbers: 'NUMBERS OUT OF ORDER',
+  dashes: 'LISTS TYPED BY HAND',
+  looks: 'LOOKS UNLIKE THE OTHERS',
+  empty: 'EMPTY PARAGRAPHS',
+};
+/** What was noticed, a line for each kind. */
+export function tellNoticed({ noticed }: Pick<DocRead, 'noticed'>): string {
+  const kinds = [...new Set(noticed.map(({ kind }) => kind))];
+  return kinds
+    .map((kind) => {
+      const own = noticed.filter((one) => one.kind === kind).slice(0, 12);
+      const lines = own.map(
+        ({ at, words }) => placesOf(at) + (words.length ? ` (${words.join(', ')})` : ''),
+      );
+      return `${LABELS[kind]}: ${lines.join('; ')}`;
+    })
+    .join('\n');
+}
