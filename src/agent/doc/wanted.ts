@@ -315,8 +315,10 @@ export class Wanted {
   /** Figures of an answer that are nowhere else. */
   unfounded(say: string): string[] {
     const { sources } = this;
-    // ¶12 is no figure.
-    return unknownFigures(withoutDates(say.replace(/¶\s*\d+/g, ''), sources), sources, 'talk');
+    // ¶12 is no figure, nor are the others in ¶12–15 and ¶3, 7 and 9.
+    const others = '(?:\\s*(?:[-–—~～,，、和]|to|and|至|到)\\s*¶?\\s*\\d+(?![\\d.,]*[\\d%]))*';
+    const plain = say.replace(new RegExp(`¶\\s*\\d+${others}`, 'g'), '');
+    return unknownFigures(withoutDates(plain, sources), sources, 'talk');
   }
 
   /**
@@ -448,6 +450,28 @@ export class Wanted {
     });
   }
 
+  /**
+   * Longer words that a term is a part of, and that would change with it: 客户端 is no 客户. Other
+   * languages have blanks between their words.
+   */
+  compounds(changes: DocChange[]): { term: string; words: string[]; at: number[] } | undefined {
+    for (const one of changes) {
+      if (one.kind !== 'words' || !one.term) continue;
+      const { from } = one.term;
+      if (!/^[\u4e00-\u9fff]{2,}$/.test(from)) continue;
+      const longer = new RegExp(`${from}[端器]`, 'g');
+      const words = new Set<string>();
+      const at: number[] = [];
+      for (const { id, was, now } of one.texts)
+        for (const [word] of was.matchAll(longer))
+          if (!now.includes(word)) {
+            words.add(word);
+            at.push(Number(id.slice(1)));
+          }
+      if (words.size) return { term: from, words: [...words], at: [...new Set(at)] };
+    }
+    return undefined;
+  }
   /** A term that is to go everywhere, and where it still is. */
   termsLeft(paragraphs: Paragraph[]): { from: string; to: string; at: number[] }[] {
     return this.terms.flatMap(({ from, to }) => {
@@ -479,7 +503,7 @@ export class Wanted {
     if (!own || !beside || own.from === beside.from) return undefined;
     const now = (at: number) => ids.indexOf(`p${at}`);
     const [first, target] = [now(own.from), now(beside.from)];
-    if (first < 0 || target < 0) return undefined;
+    if (target < 0) return undefined;
     const title = ({ from }: Stretch) => {
       const text = paragraphs[from - 1].text.trim();
       return `“${text.length > 40 ? `${text.slice(0, 40)}…` : text}”`;
@@ -487,16 +511,19 @@ export class Wanted {
     const isSection = levelsOf(paragraphs)[own.from - 1] > 0;
     const p = own.from === own.to ? own.from : `"${own.from}-${own.to}"`;
     const what = isSection ? `"section":${own.from}` : `"p":${p}`;
+    const to = wanted.before ? `"before":${beside.from}` : `"after":${beside.to}`;
+    if (first < 0)
+      return `${title(own)} is to be moved as it is, not deleted and written anew: {"op":"move",${what},${to}} does that.`;
     if (wanted.before)
       return first < target
         ? undefined
-        : `${title(own)} is still behind ${title(beside)}, and is to come before it: {"op":"move",${what},"before":${beside.from}} does that.`;
+        : `${title(own)} is still behind ${title(beside)}, and is to come before it: {"op":"move",${what},${to}} does that.`;
     const last = Math.max(
       ...Array.from({ length: beside.to - beside.from + 1 }, (_, i) => now(beside.from + i)),
     );
     return first === last + 1
       ? undefined
-      : `${title(own)} isn’t right behind ${title(beside)}: {"op":"move",${what},"after":${beside.to}} puts it there.`;
+      : `${title(own)} isn’t right behind ${title(beside)}: {"op":"move",${what},${to}} puts it there.`;
   }
 
   /** New text that is to be at the top and isn't. */

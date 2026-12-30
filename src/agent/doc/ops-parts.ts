@@ -134,7 +134,7 @@ function headed(blocks: Block[], { at, side }: Place, { draft }: Desk): Block[] 
 /** A text that is long enough to tell it from others. */
 const LONG = 30;
 /** Refuses text that is there already: after a look at the result a model may write it once more. */
-function onlyNew(blocks: Block[], { draft }: Desk) {
+function onlyNew(blocks: Block[], { draft, goes }: Desk) {
   const inOne = (rows: string[][]) => rows.flat().join(' ').replace(/\s+/g, ' ').trim();
   const texts = blocks.map((block) =>
     block.kind === 'table' ? inOne(block.rows) : block.parts.map(({ text }) => text).join(''),
@@ -147,11 +147,15 @@ function onlyNew(blocks: Block[], { draft }: Desk) {
       draft.paragraphs.findIndex(({ cell }) => cell?.table === i + 1) + 1,
     ]),
   );
-  const at = (text: string) =>
-    tables.get(text) ??
-    (text.length < LONG
-      ? 0
-      : draft.paragraphs.findIndex((own) => own.text.trim() === text.trim()) + 1);
+  // What is deleted in the same answer moves.
+  const stays = (at: number) => !goes?.has(draft.ids[at - 1]);
+  const at = (text: string) => {
+    const table = tables.get(text);
+    if (table && stays(table)) return table;
+    const isIt = ({ text: own }: { text: string }, i: number) =>
+      own.trim() === text.trim() && stays(i + 1);
+    return text.length < LONG ? 0 : draft.paragraphs.findIndex(isIt) + 1;
+  };
   const there = texts.filter(at);
   if (!there.length || count(there) * 2 < count(texts)) return;
   if (there.length === texts.length) same();

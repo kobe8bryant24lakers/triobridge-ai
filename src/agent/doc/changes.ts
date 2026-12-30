@@ -4,6 +4,9 @@ import { levelsOf } from '../../document/noticed';
 import {
   Draft,
   fieldsOf,
+  paragraphsIn,
+  sectionIn,
+  tableIn,
   Refusal,
   refuse,
   type Change,
@@ -27,7 +30,7 @@ const OPERATIONS: Record<string, (desk: Desk, one: Fields) => Change | Change[]>
     (one.comment ?? one.comments) !== undefined
       ? notes.uncomment(desk, one)
       : parts.remove(desk, one),
-  ...{ style: looks.style, list: looks.list, format: looks.format },
+  ...{ style: looks.style, list: looks.list, format: looks.formats },
   ...{ cells: tables.cells, rows: tables.rows, columns: tables.columns },
   ...{ comment: notes.comment, reply: notes.reply, resolve: notes.resolve, settle: notes.settle },
 };
@@ -60,6 +63,27 @@ export interface Resolved {
   after: DocRead['info'];
   ids: string[];
 }
+/** The paragraphs that an operation takes out, by their ids, as far as they can be told before. */
+function deletedBy(one: Fields, draft: Draft): string[] {
+  const { op, p, section, table } = one;
+  if (op !== 'delete' && op !== 'remove') return [];
+  try {
+    const desk = { draft, can: {} };
+    const places =
+      section !== undefined
+        ? [sectionIn(section, desk)].flatMap(({ from, to }) =>
+            Array.from({ length: to - from + 1 }, (_, i) => from + i),
+          )
+        : table !== undefined
+          ? draft.paragraphs.flatMap(({ cell }, i) =>
+              cell?.table === tableIn(table, desk).now ? [i + 1] : [],
+            )
+          : (paragraphsIn(p, desk) ?? []);
+    return places.map((at) => draft.ids[at - 1]);
+  } catch {
+    return [];
+  }
+}
 export function resolveChanges(
   operations: unknown,
   read: DocRead,
@@ -84,6 +108,7 @@ export function resolveChanges(
   const refused: string[] = [];
   const beyond: { op: number }[] = [];
   let same = 0;
+  const goes = new Set(given.flatMap((one) => deletedBy(fieldsOf(one), draft)));
   given.forEach((operation, op) => {
     if (operation === undefined) return;
     const one = fieldsOf(operation);
@@ -106,7 +131,7 @@ export function resolveChanges(
       const run = Object.prototype.hasOwnProperty.call(OPERATIONS, name)
         ? OPERATIONS[name]
         : refuse('there is no such operation');
-      const made = [run({ draft, can }, one)].flat();
+      const made = [run({ draft, can, goes }, one)].flat();
       changes.push(...made.map((change, part) => ({ ...change, id: id(part), op })));
     } catch (error) {
       const kind = error instanceof Refusal ? error.kind : 'cannot';

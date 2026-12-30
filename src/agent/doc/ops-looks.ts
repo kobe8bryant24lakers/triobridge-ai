@@ -19,6 +19,7 @@ import {
 import {
   fieldsOf,
   outside,
+  Refusal,
   paragraphIn,
   paragraphsIn,
   refuse,
@@ -187,6 +188,11 @@ function cellsOf(one: Fields, desk: Desk): number[] | undefined {
 const MANY: Record<Every, string> = {
   ...{ amount: 'amount of money', date: 'date', percentage: 'percentage', number: 'number' },
 };
+/** What a pattern found: the pattern itself says nothing to a reader. */
+function someOf(found: string[]): string {
+  const all = [...new Set(found)];
+  return all.slice(0, 3).join(', ') + (all.length > 3 ? '…' : '');
+}
 /** Finds what an operation is about within a paragraph; nothing where that is all of it. */
 function seeking(one: Fields, desk: Desk) {
   const { paragraphs } = desk.draft;
@@ -199,6 +205,7 @@ function seeking(one: Fields, desk: Desk) {
   if (every)
     return {
       every,
+      isPattern: false,
       name: MANY[every],
       find: (at: number) => {
         const { text, cell } = paragraphs[at - 1];
@@ -220,6 +227,7 @@ function seeking(one: Fields, desk: Desk) {
   const words = given.join(', ');
   return {
     words,
+    isPattern: pattern !== undefined,
     name: `“${words}”`,
     find: (at: number) => {
       const { text } = paragraphs[at - 1];
@@ -245,6 +253,20 @@ function isForAll(one: Fields, look: Look, named: number[] | undefined, desk: De
   if (isWord.test(given[0])) return places.every((own) => !own.length);
   const isFont = look.font !== undefined || look.size !== undefined;
   return isFont && places.every(([first]) => first?.from === 0);
+}
+/** The look of paragraphs or words, or, with a set, of several cells. */
+export function formats(desk: Desk, one: Fields): Change[] {
+  const { set, ...others } = one;
+  if (!Array.isArray(set)) return [format(desk, one)];
+  const changes = set.flatMap((own) => {
+    try {
+      return [format(desk, { ...others, ...fieldsOf(own) })];
+    } catch (error) {
+      if (error instanceof Refusal && error.kind === 'same') return [];
+      throw error;
+    }
+  });
+  return changes.length ? changes : same();
 }
 /** The look of paragraphs, or of some words wherever they are. */
 export function format(desk: Desk, one: Fields): Change {
@@ -293,6 +315,7 @@ export function format(desk: Desk, one: Fields): Change {
   const ids: string[] = [];
   let count = 0;
   let beyond = false;
+  const found: string[] = [];
   for (const at of places) {
     const { text: was, look: now } = paragraphs[at - 1];
     if (!was.trim()) continue;
@@ -318,6 +341,7 @@ export function format(desk: Desk, one: Fields): Change {
     if (Object.keys(whole).length) some.push({ do: 'dress', at, was, look: whole });
     if (!some.length) continue;
     count += allowed.length;
+    found.push(...allowed.map(({ from, to }) => was.slice(from, to)));
     steps.push(...draft.make(...some));
     ids.push(draft.ids[at - 1]);
   }
@@ -336,11 +360,16 @@ export function format(desk: Desk, one: Fields): Change {
     ids,
     texts: [],
     steps,
-    ...(parted && { count, ...(parted.every ? { every: parted.every } : { words: given }) }),
+    ...(parted && {
+      count,
+      ...(parted.every
+        ? { every: parted.every }
+        : { words: parted.isPattern ? someOf(found) : given }),
+    }),
   };
 }
 /** The look of another paragraph, or that of most of their kind. */
-function alike(desk: Desk, one: Fields): Change {
+export function alike(desk: Desk, one: Fields): Change {
   const { draft } = desk;
   const { paragraphs } = draft;
   const isMost =

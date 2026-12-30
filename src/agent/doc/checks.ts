@@ -27,6 +27,8 @@ export type Why =
   | 'much'
   /** A term that is to go is still there. */
   | 'terms'
+  /** Longer words would change with a term that is a part of them. */
+  | 'compound'
   /** It isn't where it was to be. */
   | 'place'
   /** New text speaks of itself. */
@@ -189,6 +191,12 @@ export function foreseen(
     problems.push({
       ...{ why: 'lumped', about: opsOf(lumped) },
       text: 'This comment has several remarks in it. Give each of them a comment of its own, on the words that it is about: on is what is written there.',
+    });
+  const compound = wants.compounds(changes);
+  if (compound && firstTime('compound'))
+    problems.push({
+      why: 'compound',
+      text: `“${compound.term}” is also a part of ${compound.words.join(', ')} (${placesOf(compound.at)}). Where that is a word of its own, give it in except: it stays then.`,
     });
   const left = changes.length && !hasNext ? wants.termsLeft(after.paragraphs) : [];
   if (left.length && firstTime('terms'))

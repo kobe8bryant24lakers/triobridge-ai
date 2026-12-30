@@ -197,6 +197,16 @@ describe('a change in a line', () => {
     expect(changeLines(changes)[0].text).toBe('2 个标题：文字颜色');
   });
 
+  it('names what a pattern found, and not the pattern', async () => {
+    const doc = documentWith(['We pay 5,400 euros in May, 1,260 euros in June and 90 later.']);
+    const euros = { op: 'format', p: 1, on: '[0-9,]+ euros', bold: true };
+    expect(await lines([euros], doc)).toEqual(['“5,400 euros, 1,260 euros”: bold']);
+    const many = documentWith([
+      Array.from({ length: 9 }, (_, i) => `${i + 1},000 euros`).join(' and '),
+    ]);
+    expect(await lines([euros], many)).toEqual(['“1,000 euros, 2,000 euros, 3,000 euros…”: bold']);
+  });
+
   it('names what changes in a table and in the margin', async () => {
     const doc = contract();
     await carry(doc, [{ do: 'comment', at: 7, was: long, text: 'Not 21?' }]);

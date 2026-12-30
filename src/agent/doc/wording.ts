@@ -408,6 +408,11 @@ export function issueText(issue: Issue): string {
         `${placesOf(issue.at)} 的标题编号不连续`,
         `The numbers of the headings are out of order at ${placesOf(issue.at)}`,
       );
+    case 'headings':
+      return t(
+        `${placesOf(issue.at)} 像标题，但还是普通文字`,
+        `${placesOf(issue.at)} reads like a heading, and is plain text`,
+      );
     case 'levels':
       return t(
         `${placesOf(issue.at)} 跳过了一级标题`,
@@ -438,6 +443,7 @@ export function reason(why: Why, figures: string[] = []): string {
     language: () => t('新内容用了另一种语言', 'the new text was in another language'),
     much: () => t('改得太多，不只是纠正错误', 'it wrote anew what only had to be corrected'),
     terms: () => t('还有没换掉的词', 'the old term would still be there'),
+    compound: () => t('会改到包含它的长词', 'longer words would change with it'),
     place: () => t('没有放在要求的位置', 'it wasn’t where it was to be'),
     elsewhere: () => t('改到了没说要改的地方', 'it changed what wasn’t meant'),
     misfit: () => t('文字和段落对不上', 'its texts were for other paragraphs'),

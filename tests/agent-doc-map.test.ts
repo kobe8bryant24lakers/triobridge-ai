@@ -241,6 +241,14 @@ describe('a document as the model sees it', () => {
     expect(named('分成三段，后半段短一点')).toEqual([]);
   });
 
+  it('takes a short title within other words for none', async () => {
+    const own = await read(['# 第一条 费用', 'A', '# 第二条 期限', 'B']);
+    const named = (words: string) => namedIn(words, own).map(({ words: one }) => one);
+    expect(named('把付款那条改明确，付款期限写成 15 天')).toEqual([]);
+    for (const words of ['把期限那条改明确', '期限部分短一点', '费用和期限都改短', '改一下期限'])
+      expect([words, named(words)]).toEqual([words, expect.arrayContaining(['期限'])]);
+  });
+
   it('takes “the third one” for a paragraph, after a request about another one', async () => {
     const own = await read(['# Plan', 'One.', 'Two.', 'Three.', 'Four.']);
     const at = (words: string, before?: string) =>

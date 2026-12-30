@@ -382,6 +382,41 @@ describe('a request about a document', () => {
     expect(textsOf(doc).slice(0, 2)).toEqual([long, german]);
   });
 
+  it('asks once whether longer words are to change with a term', async () => {
+    const { doc, say, sent } = talk(['客户请使用客户端。']);
+    const replace = { op: 'replace', find: '客户', with: '用户' };
+    await say('把所有“客户”改成“用户”', [
+      does('改好了。', replace),
+      does('改好了。', { ...replace, except: ['客户端'] }),
+    ]);
+    expect(textsOf(doc)).toEqual(['用户请使用客户端。']);
+    const [, again] = sent;
+    expect(textOf(again[again.length - 1])).toContain(
+      '“客户” is also a part of 客户端 (¶1). Where that is a word of its own, give it in except: it stays then.',
+    );
+  });
+
+  it('knows paragraphs by a dash and by several numbers in what it says', async () => {
+    const { say } = talk(['# Terms', long, ...Array.from({ length: 40 }, () => 'More text.')]);
+    const turn = await say('What is agreed on?', [
+      does('Delivery (¶1–32) in 14 days, the rest is in ¶37, 38 and 41.'),
+    ]);
+    expect(notes(turn)).toEqual([]);
+  });
+
+  it('has a heading made one that is still plain text, when headings are asked for', async () => {
+    const bold = { look: { bold: true } };
+    const { doc, say, asked } = talk(['# Terms', long, { text: 'Costs', ...bold }, long]);
+    await say('Fix the headings', [
+      does('Done.', { op: 'edit', p: 1, find: 'Terms', with: 'Our terms' }),
+      does('Done.', { op: 'style', p: 3, style: 'Heading 1' }),
+    ]);
+    expect(asked[1]).toContain(
+      'SEEN AFTER YOUR CHANGES\nMeant as headings, but plain text: ¶3 (Costs)',
+    );
+    expect(doc.info().paragraphs[2].level).toBe(1);
+  });
+
   it('has something moved where it is wanted, though it seems to be there', async () => {
     const { doc, say, sent } = talk(['# Goals', 'A', '# Terms', 'B', '# Dates', 'C']);
     await say('Move “Dates” before “Terms”', [

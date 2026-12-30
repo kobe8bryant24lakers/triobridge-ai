@@ -476,8 +476,25 @@ describe('what a request for a document wants', () => {
     expect(await wrong('Move the last paragraph after the first paragraph')).toEqual(
       '“E” isn’t right behind “A”: {"op":"move","p":8,"after":2} puts it there.',
     );
+    expect(
+      await wrong(words, { op: 'delete', section: 7 }, { op: 'insert', after: 3, text: '# Dates' }),
+    ).toEqual(
+      '“Dates” is to be moved as it is, not deleted and written anew: {"op":"move","section":7,"before":4} does that.',
+    );
     expect(await wrong('Move “Goals” before “Terms”')).toBeUndefined();
     expect(await wrong('Move the photo before the text')).toBeUndefined();
+  });
+
+  it('knows longer words that a term is a part of', async () => {
+    const texts = ['客户须知', '客户请使用客户端。', '大客户和客户群另有约定。', '没有别的。'];
+    const inside = async (operation: object) => {
+      const { wanted, changes } = await wants('把“客户”改成“用户”', texts, [operation]);
+      return wanted.compounds(changes);
+    };
+    const replace = { op: 'replace', find: '客户', with: '用户' };
+    expect(await inside(replace)).toEqual({ term: '客户', words: ['客户端'], at: [2] });
+    expect(await inside({ ...replace, except: ['客户端'] })).toBeUndefined();
+    expect(await inside({ ...replace, find: '约定', with: '协议' })).toBeUndefined();
   });
 
   it('knows which slips a request is about', async () => {

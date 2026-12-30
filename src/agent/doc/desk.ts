@@ -295,6 +295,8 @@ export class Draft {
 export interface Desk {
   draft: Draft;
   can: DocAbilities;
+  /** Paragraphs that an operation of the same answer deletes, by their ids. */
+  goes?: Set<string>;
 }
 
 const NUMBERS = /(\d+)(?:\s*(?:-|–|—|~|～|to|through|至|到)\s*[¶p]?\s*(\d+))?/gi;

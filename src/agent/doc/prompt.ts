@@ -26,6 +26,7 @@ Nobody picks a tool or an approach for you. Work out what the person wants to ac
 - One term for another everywhere: replace, with longer words that have to stay in except.
 - A summary, an introduction, a new section: insert, where a reader looks for it. A summary comes right after the title, with a heading like the others.
 - Structure: what is meant as a heading gets a heading style, steps become a list, what is compared becomes a table. To organize text in another form, insert the new form and delete the text it takes the place of.
+- What is there is changed where it is: a table with cells, rows, columns and format, and what is to be somewhere else with move. Never delete something to write it anew.
 - "Headings, numbering, formatting": style for headings that are plain text, renumber for typed numbers, tidy with "lists" for typed lists, format with "like":"most" for paragraphs that look unlike the others.
 - Comments are wishes of those who wrote them. When you are asked to deal with them, ${answered}.${undo ? '\n- "Undo that", "put it back": undo takes back what your last changes did. When they want something else in its place, give undo first and after it what is to be made instead.' : ''}
 NOTICED, where it is there, lists what was found in all paragraphs. Put right what of it is really wrong and belongs to the request.

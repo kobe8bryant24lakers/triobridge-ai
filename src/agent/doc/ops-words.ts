@@ -17,6 +17,7 @@ import {
   outside,
   paragraphsIn,
   quoted,
+  Refusal,
   refuse,
   same,
   sectionIn,
@@ -28,6 +29,7 @@ import {
   type TextChange,
   type WordsKind,
 } from './desk';
+import { alike } from './ops-looks';
 import { put, takeOut } from './ops-parts';
 import { isBetween } from './apart';
 import { rewriteTables } from './ops-written';
@@ -467,6 +469,7 @@ const TIDY: [RegExp, string][] = [
   [/quot|引号/i, 'quotes'],
   [/list|bullet|列表|项目符号/i, 'lists'],
   [/space|空格/i, 'spaces'],
+  [/font|look|format|size|字体|字号|格式/i, 'looks'],
 ];
 /** Quotes of one kind: that of most of them. */
 function withQuotes(texts: string[]): (text: string) => string {
@@ -494,7 +497,7 @@ export function tidy(desk: Desk, one: Fields): Change[] {
           .flatMap((kinds) => String(kinds).split(/\s*(?:[,，、;；]|\band\b|和)\s*/))
           .filter(Boolean)
           .map((kind) => TIDY.find(([names]) => names.test(kind))?.[1] ?? kind);
-  const known = [...TIDY_KINDS, 'empty', 'quotes', 'lists'];
+  const known = [...TIDY_KINDS, 'empty', 'quotes', 'lists', 'looks'];
   const strange = wanted.find((kind) => !known.includes(kind));
   if (strange) refuse(`do can’t be “${strange}”. There are ${known.join(', ')}`);
   const kinds = wanted.filter((kind): kind is TidyKind =>
@@ -513,6 +516,13 @@ export function tidy(desk: Desk, one: Fields): Change[] {
   if (wanted.includes('lists'))
     for (const list of typedLists(draft.paragraphs))
       if (list.every((at) => places.includes(at))) changes.push(listed(desk, list));
+  if (wanted.includes('looks')) {
+    try {
+      changes.push(alike(desk, { p: one.p, like: 'most' }));
+    } catch (error) {
+      if (!(error instanceof Refusal && error.kind === 'same')) throw error;
+    }
+  }
   if (wanted.includes('empty')) {
     const all = places.filter(
       (at) =>

@@ -1048,6 +1048,33 @@ describe('what a model means and says in another way', () => {
       ]);
   });
 
+  it('moves text that is written anew in one place and deleted in another', async () => {
+    const doc = documentWith(['# Summary', long, '# Terms', 'Text.']);
+    const { refused: none } = await asked(doc, [
+      { op: 'insert', after: 4, text: `# Summary\n\n${long}` },
+      { op: 'delete', p: '1-2' },
+    ]);
+    expect(none).toEqual([]);
+    const { refused: twice } = await asked(doc, [{ op: 'insert', after: 4, text: long }]);
+    expect(twice).toEqual([]);
+    await change(doc, [
+      { op: 'insert', after: 4, text: `# Summary\n\n${long}` },
+      { op: 'delete', section: 1 },
+    ]);
+    expect(textsOf(doc)).toEqual(['Terms', 'Text.', 'Summary', long]);
+  });
+
+  it('takes looks for cells one by one, and the look of most others for tidying', async () => {
+    const doc = plan();
+    const cell = (row: number) => ({ row, column: 3, text: 'x', format: { bold: true } });
+    await change(doc, [{ op: 'format', table: 1, set: [cell(2), cell(3)] }]);
+    expect([doc.partsAt(13)[0].look?.bold, doc.partsAt(16)[0].look?.bold]).toEqual([true, true]);
+    expect(textsOf(doc)[12]).toBe('1,200');
+    const looks = documentWith([long, long, { text: long, look: { font: 'Arial' } }, long]);
+    await change(looks, [{ op: 'tidy', p: 3, do: ['font'] }]);
+    expect(looks.info().paragraphs[2].look.font).toBe('Calibri');
+  });
+
   it('finds a row by what is in it', async () => {
     const doc = plan();
     await change(doc, [

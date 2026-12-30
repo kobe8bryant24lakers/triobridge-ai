@@ -231,6 +231,10 @@ const titleOf = (text: string) =>
     .trim();
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+/** What stands before and behind a short Chinese title that a request names. */
+const BEFORE_TITLE = /(?:^|[把将在从到给对和与跟及的是下看写改]|[^\u4e00-\u9fff])$/;
+const AFTER_TITLE =
+  /^(?:$|[^\u4e00-\u9fff]|[这那里中的和与跟及移放改删写缩都也再先]|部分|一?[节章条段]|[上下前后]面|[之以]?[前后])/;
 export interface NamedPlaces {
   words: string;
   at: Stretch[];
@@ -369,6 +373,14 @@ export function namedIn(given: string, { info }: DocRead, before = ''): NamedPla
     const isLatin = /^\w/.test(title) && /\w$/.test(title);
     const own = new RegExp(isLatin ? `\\b${escaped(title)}\\b` : escaped(title), 'i').exec(words);
     if (!own) continue;
+    // 期限 is a title, and also a part of 付款期限.
+    const isShort = /^[\u4e00-\u9fff]{2,3}$/.test(title);
+    const [start, end] = [own.index, own.index + title.length];
+    if (
+      isShort &&
+      !(BEFORE_TITLE.test(words.slice(0, start)) && AFTER_TITLE.test(words.slice(end)))
+    )
+      continue;
     // “Split it into goals and owners” doesn't mean the section “Goals”.
     const isWord = isLatin && !/\s/.test(title) && own[0] !== title;
     const kind = '(?:section|chapter|clause|article|part|heading)s?';

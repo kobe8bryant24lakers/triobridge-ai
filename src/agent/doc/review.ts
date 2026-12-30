@@ -11,7 +11,7 @@ export type Issue =
   /** Words that come twice, a bracket that is open and the like, which weren't there before. */
   | { kind: 'flaw'; at: number; words: string }
   /** Numbers of headings, or their levels, are out of order now. */
-  | { kind: 'numbers' | 'levels' | 'uneven'; at: number[]; words: string[] }
+  | { kind: 'numbers' | 'levels' | 'uneven' | 'headings'; at: number[]; words: string[] }
   | { kind: 'term'; from: string; at: number[] };
 
 /** What was wrong before is of interest as well, where the request is about it. */
@@ -47,8 +47,9 @@ export function review(
       if (kind !== 'blank' && ((isAsked && kind === 'open') || !before.has(words)))
         issues.push({ kind: 'flaw', at: i + 1, words });
   });
-  for (const kind of ['numbers', 'levels', 'uneven'] as const) {
-    if (!headings && first.noticed.some((one) => one.kind === kind)) continue;
+  for (const kind of ['numbers', 'levels', 'uneven', 'headings'] as const) {
+    if (!headings && (kind === 'headings' || first.noticed.some((one) => one.kind === kind)))
+      continue;
     for (const { at, words } of now.noticed.filter((one) => one.kind === kind))
       issues.push({ kind, at, words });
   }
@@ -63,6 +64,8 @@ export function tellIssue(issue: Issue): string {
       return `¶${issue.at} has “${issue.words}”.`;
     case 'numbers':
       return `Numbers are out of order: ${placesOf(issue.at)} (${issue.words.join(', ')}). renumber puts them right.`;
+    case 'headings':
+      return `Meant as headings, but plain text: ${placesOf(issue.at)} (${issue.words.join(', ')}). style makes them headings.`;
     case 'levels':
       return `A heading level is left out at ${placesOf(issue.at)} (${issue.words.join(', ')}).`;
     case 'uneven':
