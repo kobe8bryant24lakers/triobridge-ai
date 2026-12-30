@@ -1647,6 +1647,31 @@ describe('a conversation', () => {
     expect(sums()).toEqual([4, []]);
   });
 
+  it('goes back once for a request that doesn’t say more', async () => {
+    const book = bookWith(shops());
+    const bold = (range: string) => ({ op: 'format', range, bold: true });
+    const first = await run('Bold names', [{ say: 'Done.', changes: [bold('Shops!A1')] }], {
+      book,
+    });
+    const second = await run('Bold costs', [{ say: 'Done.', changes: [bold('Shops!C1')] }], {
+      ...{ book, before: [first.turn] },
+    });
+    const undo = { say: 'Taken back.', changes: [{ op: 'undo' }] };
+    const { state, said } = await run(
+      'Back to how it looked before',
+      [
+        { ...undo, more: 'the rest of it' },
+        { ...undo, changes: [{ op: 'undo', requests: 1 }], more: 'the rest' },
+        { say: 'It is as it was.', changes: [] },
+      ],
+      { book, before: [first.turn, second.turn] },
+    );
+    expect(state.steps.filter(({ kind }) => kind === 'undone')).toHaveLength(1);
+    expect(said(2)).toContain('there is nothing to take back');
+    expect(first.turn.state.undone).toBeUndefined();
+    expect(second.turn.state.undone).toBeDefined();
+  });
+
   it('goes back as many requests as it is told, whatever they had taken the place of', async () => {
     const summary = { op: 'summarize', from: 'Shops', by: 'Shop', show: 'sum Revenue', to: 'Sums' };
     const visited = { ...summary, where: 'Visits > 0' };

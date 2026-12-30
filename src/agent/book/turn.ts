@@ -1894,7 +1894,9 @@ export class BookTurn {
 
   /** What this Excel can do, and whether there is something to take back. */
   private get abilities(): BookAbilities {
-    return { undo: this.takeable.length > 0 };
+    // One request takes back one other, unless it says more: a model may go on and on.
+    const isDone = this.tookBack.length > 0 && !undoesMore(this.options.words);
+    return { undo: this.takeable.length > 0 && !isDone };
   }
   /** Earlier requests whose changes are still there, the latest first. */
   private get takeable(): BookTurn[] {
