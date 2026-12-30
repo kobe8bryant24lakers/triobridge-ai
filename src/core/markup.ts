@@ -149,8 +149,16 @@ function cleanup(parts: MarkupPart[]): MarkupPart[] {
   return parts;
 }
 
-/** The changes from `before` to `after`, or undefined when there are too many to mark up. */
-export function markupOf(before: string, after: string, maxEdits = 2000): Markup | undefined {
+/**
+ * The changes from `before` to `after`, or undefined when there are too many to mark up. With
+ * `fine` every difference is a change of its own, however little is between two of them.
+ */
+export function markupOf(
+  before: string,
+  after: string,
+  maxEdits = 2000,
+  fine = false,
+): Markup | undefined {
   const a = tokenize(before);
   const b = tokenize(after);
   let start = 0;
@@ -168,7 +176,7 @@ export function markupOf(before: string, after: string, maxEdits = 2000): Markup
     ...middle,
     ...a.slice(endA).map((token) => ({ type: 'same' as const, token })),
   ];
-  const parts = cleanup(group(ops));
+  const parts = fine ? group(ops) : cleanup(group(ops));
   const changes: MarkupChange[] = [];
   for (const part of parts)
     if (part.kind === 'change') {
