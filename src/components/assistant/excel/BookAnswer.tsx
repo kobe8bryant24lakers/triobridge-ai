@@ -110,8 +110,8 @@ function whyAsked(asks: Asks): string {
       );
     case 'other':
       return t(
-        `这样会改写“${asks.column}”列里的 ${asks.count} 格，而你说的是“${asks.named}”，所以还没有改。确定要改就点“应用”。`,
-        `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} in “${asks.column}”, and you spoke of “${asks.named}”, so nothing was changed yet. Apply it if you want that.`,
+        `这样会改写“${asks.column}”列里的 ${asks.count} 格，而你${asks.named ? `说的是“${asks.named}”` : '没有提到这一列'}，所以还没有改。确定要改就点“应用”。`,
+        `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} in “${asks.column}”, ${asks.named ? `and you spoke of “${asks.named}”` : 'which you didn’t speak of'}, so nothing was changed yet. Apply it if you want that.`,
       );
     case 'labels': {
       const { from, to, count, others } = asks;

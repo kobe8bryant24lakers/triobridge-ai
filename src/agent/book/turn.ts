@@ -92,8 +92,8 @@ export type Asks =
   | { kind: 'over'; count: number }
   /** Empty cells would be filled, though nobody spoke of them. */
   | { kind: 'filled'; count: number }
-  /** A column would be written over, and the request names another one. */
-  | { kind: 'other'; column: string; named: string; count: number }
+  /** A column would be written over that the request doesn't speak of, but maybe of another one. */
+  | { kind: 'other'; column: string; named?: string; count: number }
   /** One label would become another, in so many cells, and so many others would as well. */
   | { kind: 'labels'; from: string; to: string; count: number; others: number }
   /** Numbers are from nowhere. */
@@ -1012,6 +1012,9 @@ export class BookTurn {
       one.kind === 'drop' ? [one.name] : one.kind === 'unchart' ? [one.called] : [],
     );
     if (names.length) return { kind: 'final', names };
+    const [replaced] = this.wants.overwritten(changes, before);
+    if (replaced && this.repairing)
+      return { kind: 'other', column: replaced.column, count: replaced.count };
     if (this.repairing) return undefined;
     const count = this.wants.lostFormulas(changes).reduce((sum, { lost = 0 }) => sum + lost, 0);
     if (count) return { kind: 'values', count };
@@ -1025,6 +1028,7 @@ export class BookTurn {
       if (wrong)
         return { kind: 'other', column: wrong.own.name, named: wrong.other.name, count: cells };
     }
+    if (replaced) return { kind: 'other', column: replaced.column, count: replaced.count };
     const [label, ...others] = this.wants.mergedLabels(changes);
     if (label) {
       const { from, to, count: cells } = label;

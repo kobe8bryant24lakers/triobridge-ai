@@ -249,6 +249,14 @@ function acrossIn(values: unknown, area: Area): string[] | undefined {
   return isAcross && areFormulas ? (flat as string[]) : undefined;
 }
 
+/** Whether two formulas have no column in common. */
+function areApart(one: string, other: string, sheet: string): boolean {
+  const [before, after] = [one, other].map((formula) => referencesIn(formula, sheet));
+  const share = before.some((a) =>
+    after.some((b) => a.sheet === b.sheet && a.left <= b.right && a.right >= b.left),
+  );
+  return before.length > 0 && after.length > 0 && !share;
+}
 /** The cells that are to be written, and the table they are in or beside. */
 function cellsMeant(desk: Desk, op: Fields): { area: Area; block: BlockInfo | undefined } {
   const where = op.range ?? op.cell;
@@ -480,12 +488,15 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
   let over = 0;
   entries.forEach((row, r) =>
     row.forEach((entry, c) => {
+      if (entry === null) return;
       const [at, column] = [area.top + r, area.left + c];
-      const plain = entry !== null && !(typeof entry === 'string' && entry.startsWith('='));
-      const there = grid.value(at, column);
-      if (grid.formula(at, column)) lost += plain ? 1 : 0;
+      const [there, before] = [grid.value(at, column), grid.formula(at, column)];
+      const isFormula = typeof entry === 'string' && entry.startsWith('=');
+      if (before && !isFormula) lost++;
+      // A formula that is put right is still about some of the same columns.
+      else if (before) over += areApart(before, String(entry), sheet) ? 1 : 0;
       // What was there may be a part of it: 12 becomes 12 kg.
-      else if (entry !== null && there !== null && !String(entry).includes(String(there))) over++;
+      else if (there !== null && !String(entry).includes(String(there))) over++;
     }),
   );
   return {

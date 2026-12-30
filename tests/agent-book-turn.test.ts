@@ -1130,6 +1130,53 @@ describe('changes to the workbook', () => {
     expect(shown(other.book, 'D2:E2')).toEqual([[46025, 'Open']]);
   });
 
+  it('wait for the person when a column that nobody spoke of becomes something else', async () => {
+    const book = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Customer', 'Units', 'Price', 'Amount'],
+          ...['Ann Berg', 'Tom Weber', 'Lea Koch'].map((name, i) => [
+            ...[`D${i + 1}`, name, 2, 10 + i],
+            `=C${i + 2}*D${i + 2}`,
+          ]),
+        ],
+      });
+    const words = 'Split the names of the people in two';
+    const first = '=LEFT([Customer],FIND(" ",[Customer])-1)';
+    const add = { op: 'column', table: 'Orders', name: 'First', formula: first };
+    const over = { op: 'set', range: 'Orders!E2:E4', formula: first };
+    const answer = { say: 'Split.', changes: [add, over] };
+    const { said, state, book: own } = await run(words, [answer, answer], { book: book() });
+    expect(said(1)).toContain(
+      'writes over the column “Amount” (Orders!E2:E4), and nobody spoke of it',
+    );
+    expect(state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'other', column: 'Amount', count: 3 },
+    });
+    expect(own.log).toEqual([]);
+    // When it puts its own columns right, too.
+    const unknown = { ...add, formula: '=FIRSTNAME([Customer])' };
+    const repair = await run(
+      words,
+      [
+        { say: 'Split.', changes: [unknown] },
+        { say: 'Split.', changes: [{ ...over, range: 'Orders!F2:F4' }, over] },
+      ],
+      { book: book() },
+    );
+    expect(repair.state).toMatchObject({ phase: 'waiting', asks: { kind: 'other', count: 3 } });
+    expect(written(repair.book, 'E2')).toEqual([['=C2*D2']]);
+    // A formula that is put right stays about the same cells, and what is named is meant.
+    for (const [request, change] of [
+      ['Fix this', { ...over, formula: '=IFERROR(C2*D2,0)' }],
+      ['Put the first names into the amounts', over],
+    ] as [string, object][]) {
+      const right = await run(request, [{ say: 'Done.', changes: [change] }], { book: book() });
+      expect([request, right.state.phase]).toEqual([request, 'done']);
+    }
+  });
+
   it('go back when they are about another column than what is said', async () => {
     const book = () =>
       bookWith({

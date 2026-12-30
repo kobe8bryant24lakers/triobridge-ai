@@ -185,6 +185,13 @@ export function foreseen(
     });
   }
   const other = wants.otherColumns(changes, operations, answer, before);
+  const added = wants.writtenOver(changes);
+  for (const { op, column, area } of wants.overwritten(changes, before))
+    if (![...other, ...added].some((one) => one.op === op))
+      other.push({
+        op,
+        text: `This writes over the column “${column}” (${addressOf(area)}), and nobody spoke of it. Something new goes into a column of its own, with column. Keep it only if “${column}” is meant.`,
+      });
   if (other.length && firstTime('other'))
     problems.push({
       ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
@@ -275,14 +282,13 @@ export function foreseen(
       ...{ once: true, why: 'sign', about: codes.map(({ op }) => op) },
       text: `The request asks for ${sign}, and ${codes[0].code} doesn’t show it. Write the sign into the code, such as "${sign}#,##0" or "${sign}#,##0.00".`,
     });
-  const over = wants.writtenOver(changes);
-  if (over.length && firstTime('over')) {
-    const places = over.map(({ area }) => {
+  if (added.length && firstTime('over')) {
+    const places = added.map(({ area }) => {
       const own = before.grids.get(area.sheet)?.value(area.top, area.left);
       return `${addressOf(area)}${own === undefined || own === null ? '' : `, such as ${addressOf(cellAt(area.sheet, area.top, area.left), false)} “${String(own)}”`}`;
     });
     problems.push({
-      ...{ once: true, why: 'over', about: over.map(({ op }) => op) },
+      ...{ once: true, why: 'over', about: added.map(({ op }) => op) },
       text: `The request only adds something, and this writes over what is there: ${places.join('; ')}. A new column is column, with before or after, new rows are append or insert, and anything else goes where the cells are free.`,
     });
   }

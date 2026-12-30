@@ -319,6 +319,32 @@ export class Wanted {
     return other && { area, own, other, body: block.body };
   }
 
+  /** Columns that become something else, though nobody spoke of them. */
+  overwritten(
+    changes: BookChange[],
+    { blocks }: BookRead,
+  ): { op: number; column: string; area: Area; count: number }[] {
+    const { turns, made, read } = this.known;
+    const said = [this.meant, ...turns.slice(-1).map(({ words }) => words)].join('\n');
+    const selected = selectedAreas(read).filter((area) => sizeOf(area) > 1);
+    return changes.flatMap((one) => {
+      if (one.kind !== 'set' || one.area.left !== one.area.right) return [];
+      const { area, over: count = 0 } = one;
+      const block = blocks.get(area.sheet)?.find(({ body }) => overlaps(body, area));
+      const own = block?.columns.find(({ column }) => column === area.left);
+      if (!own?.name || count < 3 || count * 2 < own.filled) return [];
+      // What it made for the request itself it may make otherwise.
+      const isOwn = made.some(
+        (other) =>
+          madeBy(other) === area.sheet ||
+          (other.kind === 'column' && other.name === own.name && other.area.sheet === area.sheet),
+      );
+      const isMeant =
+        isOwn || speaksOf(said, own.name) || selected.some((other) => overlaps(other, area));
+      return isMeant ? [] : [{ op: one.op, column: own.name, area, count }];
+    });
+  }
+
   /** What is written over other contents, though the request only wants something added. */
   writtenOver(changes: BookChange[]) {
     const { meant } = this;

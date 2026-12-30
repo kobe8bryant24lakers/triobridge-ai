@@ -161,7 +161,8 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **What is said of changes is held against what they come to.** "13.55 is 13.6 now" stood over a formula that gave 14. The result is worked out before anything is written, so the model is told, and corrects the one or the other.
 - **Empty cells are filled only on request.** Asked to clean up, a small model copied an example of the prompt and put the note above into 42 empty cells. The person is asked now.
 - **A question that the model would sort for is shown that order,** as one that it would summarize for is shown the sums.
-- **A column that nobody named isn't written over without a question.** Asked to work out the end dates, a small model wrote them over the states.
+- **A column that nobody named isn't written over without a question,** also when the model puts its own columns right. Asked to work out the end dates, a small model wrote them over the states, and first names over the amounts.
+- **A formula for a range that takes in the column's name** goes into its own row as well. The range began with the values, and the formula took the row above.
 - **"How many are open? Put that below" is a request,** and not only a question.
 - **A single figure is no column, and numbers of other sheets are referred to,** not written out. The model is asked once in both cases.
 - **The names of columns work in any cell of the sheet.** `=SUM([Units])` below or beside a table had been refused.
