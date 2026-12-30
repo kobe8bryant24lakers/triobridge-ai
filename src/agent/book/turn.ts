@@ -1,21 +1,14 @@
 import { t } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
-import { asksNothing, asksOfBook, undoAsked, undoesMore } from '../../core/intent';
+import { asksNothing, undoAsked, undoesMore } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
 import {
   addressOf,
   cellAt,
-  columnName,
-  contains,
-  isColumns,
-  MOST_COLUMNS,
   overlaps,
   parseArea,
-  referencesIn,
-  sheetPrefix,
-  shifted,
   sizeOf,
   type Area,
   type Shift,
@@ -29,31 +22,38 @@ import {
   type PastTurn,
   type Progress,
 } from '../shared/conversation';
-import { partsOf } from '../shared/figures';
 import { check, secondsSince } from '../shared/time';
-import { ASKS, DONE, YES } from '../shared/words';
+import { ASKS, DONE } from '../shared/words';
 import { applyChanges, followed, takeBack, type Applied, type Back } from './apply';
 import {
   fieldsOf,
   operationsIn,
   resolveChanges,
-  touched,
   type BookAbilities,
   type BookChange,
   type Fields,
   type Found,
   type Resolved,
 } from './changes';
-import { columnNamed, plainWhere } from '../../workbook/query';
+import {
+  asksForChanges,
+  claims,
+  foreseen,
+  operationsOf,
+  type Checking,
+  type Problem,
+  type Why,
+} from './checks';
 import { Draft } from './draft';
-import { hasExamples, misstated, numbersIn, unfounded, unheardNumbers } from './figures';
+import { hasExamples } from './figures';
 import { askedFor, eachOf, lookUp, onlySeen, sheetsNeeded } from './look';
-import { bookListing, namedCells, type NamedCells } from './map';
+import { namedCells, type NamedCells } from './map';
 import { noted, placeOf } from './noted';
 import { changeText } from './wording';
 import { bookMessages, type Question } from './prompt';
 import { completeSheets, readBook, selectedAreas, type BookRead } from './read';
 import { brokenCells, drift, idleFormulas, tellBroken, type Broken } from './review';
+import { CHART, isMaker, isUndo, madeBy, NO_CHART, REPEATED, Wanted, type Undone } from './wanted';
 
 /** How often the model is asked for one request at most. */
 const MOST_ROUNDS = 12;
@@ -79,44 +79,6 @@ export interface Round {
   changes: BookChange[];
   undo: Back[];
 }
-/**
- * Why an answer goes back: something can't be done, it goes beyond the selected cells, there would
- * be new errors, formulas would become values, numbers have no source, there are no changes, or
- * something would be deleted that nobody asked for.
- */
-export type Why =
-  | ('cannot' | 'beyond' | 'errors' | 'values' | 'unknown' | 'empty' | 'gone')
-  /** Repeated or empty rows that the request names are still there. */
-  | 'left'
-  /** A formula gives nothing in any row. */
-  | 'idle'
-  /** Instead of an answer it says what it is going to do, or has done. */
-  | 'question'
-  /** It is like that already. */
-  | 'needless'
-  /** The request wants a chart, or a column, and there is none. */
-  | 'chart'
-  | 'column'
-  /** Something is only to be added, and it would be written over what is there. */
-  | 'over'
-  /** It is about another column than what the answer speaks of. */
-  | 'other'
-  /** It is about other cells than those that are selected, though the request names none. */
-  | 'selection'
-  /** Two labels that say different things would become one. */
-  | 'labels'
-  /** The request wants something on a new sheet, and there is none. */
-  | 'sheet'
-  /** One figure would stand in every row of a new column. */
-  | 'single'
-  /** Numbers of other sheets are written out on a new one, and won’t follow them. */
-  | 'copied'
-  /** A condition that nobody spoke of leaves a single group of a summary. */
-  | 'narrow'
-  /** What it says of its changes isn't what they come to. */
-  | 'claim'
-  /** Amounts were to have the sign of a currency, and don’t. */
-  | 'sign';
 /** Why changes wait for the person, in Auto-edit too. */
 export type Asks =
   /** The request is a question. */
@@ -135,16 +97,6 @@ export type Asks =
   /** Numbers are from nowhere. */
   | { kind: 'unknown'; figures: string[] };
 
-/** What is wrong with an answer, in the model's terms. */
-interface Problem {
-  why: Why;
-  text: string;
-  figures?: string[];
-  /** It is only asked about once, however often the answer went back before. */
-  once?: boolean;
-  /** The changes it is about, by the place of their operation. */
-  about?: number[];
-}
 /** A step of the thought process: what was read, looked up, thought, checked and made. */
 export type Step =
   | { kind: 'read'; sheets: number; cells: number; selected?: string; only?: boolean }
@@ -248,15 +200,6 @@ function completed(next: unknown[], before?: Attempt): unknown[] {
   return kept.length && next.length < operations.length ? [...kept, ...next] : next;
 }
 
-/** Words that ask for something to go, or that say it is too much. */
-const GONE =
-  /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|剔除|多余|只留|只保留|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|keep only|only keep)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
-/** The same said only of what is there twice, or of nothing: repeated and empty rows, spaces. */
-const OF_CLUTTER =
-  /(?:删除?掉?|去掉?|去除|清除|移除|剔除|不要|\b(?:remove|delete|drop|get rid of|take out|strip|cut)\b)(?:\s|所有的?|全部的?|多余的?|the|all|any|and|extra|stray)*(?:重复|空行|空白|空格|空列|duplicat|repeated|double|empty|blank|(?:white)?spaces?\b)[^，。,.;；]*/gi;
-/** The same said of looks, pictures and formulas: no row has to go for that. */
-const OF_LOOKS =
-  /(?:不要|不需要|不用|别用|去掉|去除|删除?掉?|移除|取消|清除|\b(?:remove|delete|drop|without|no|get rid of|take (?:out|away|off)|clear|don['’]t (?:want|need|use))\b)(?:\s|那个|这个|这些|所有的?|全部的?|任何|\b(?:the|all|any|those|these|that|this|an?)\b)*(?:条件格式|格式|颜色|底色|背景色?|高亮|图表?|[柱条线饼环形]+图|公式|函数|边框|加粗|粗体|小数|千分位|货币符号|百分号|筛选|冻结|(?:conditional )?format\w*|colou?rs?|colou?ring|highlight\w*|shading|fills?|charts?|graphs?|formulas?|borders?|bold|decimals?|filters?)[^，。,.;；]*?(?=[，。,.;；]|和|并|\band\b|$)/gi;
 /** “No colors, …”, “不要条件格式，……”: what was changed last isn’t wanted. */
 const TURNS_DOWN =
   /(?:^|[，。,；;！!.])\s*(?:请|我)?\s*(?:不要|不用|不需要|不想要|别|去掉|取消|不是[要让]|没[让要叫])|(?:^|[,.;!])\s*(?:please\s+)?(?:no\b|not (?:that|this|like|an?|the)\b|undo|remove|(?:i\s+)?(?:do|did)(?:n['’]?t| not) (?:want|need|ask|mean))/i;
@@ -275,76 +218,11 @@ const LEAVES =
 /** Words for what is in a workbook, where an answer says that it was made. */
 const IN_BOOK =
   /工作表|新表|表里|表格|单元格|列|图表|\b(?:sheet|tab|table|column|chart|cells?|rows?)\b/i;
-/** Words that mean rows that come twice, and rows with nothing in them. */
-const REPEATED = /去重|重复|\b(?:duplicat\w*|dedup\w*|repeated)\b/i;
-const EMPTY = /空行|空白行|\b(?:empty|blank) (?:rows?|lines?)\b/i;
-const TIDY = /清理|整理|清洗|\b(?:clean|tidy)\b/i;
-/** A picture of figures, and one that is to go or to stay as it is. */
-const CHART = /图表|[柱条线饼环形积点]图|画[^，。]{0,8}图|作图|\b(?:charts?|graphs?|plot)\b/i;
-const NO_CHART =
-  /(?:删|去掉|移除|不要|不用|不需要|别)[^，。]{0,8}图|图[^，。]{0,6}(?:删|去掉|不要|不变)|\b(?:remove|delete|drop|take|without|no|don['’]t)\b[^,.;]{0,24}\b(?:chart|graph|plot)/i;
-/** A new column that is asked for, and words that mean a row. */
-const COLUMN =
-  /(?:[加添补]|新增|增加|插入)[^，。,；;]{0,10}列|\b(?:add|insert|new|create|append)\b[^,.;]{0,40}\bcolumns?\b/i;
-const ROW = /行|\b(?:rows?|lines?)\b/i;
-/** Currencies as they are asked for, and their signs. */
-const CURRENCIES: [words: RegExp, sign: string][] = [
-  [/人民币|[¥￥]|\b(?:yuan|rmb|yen)\b/i, '¥'],
-  [/美元|\$|\bdollars?\b/i, '$'],
-  [/欧元|€|\beuros?\b/i, '€'],
-  [/英镑|£|\bpounds?\b/i, '£'],
-];
-/** Something that is to be on a new sheet, and that no new one is wanted. */
-const NEW_SHEET =
-  /新(?:的|建的?)?(?:一[个张])?(?:工作)?表(?![头格])|新建[^，。,.；;]{0,8}(?:工作)?表(?![头格])|(?:另|单独)[^，。,.；;]{0,6}(?:工作)?表(?![头格])|\b(?:new|separate|another) (?:work)?(?:sheet|tab)s?\b|\b(?:sheet|tab) of (?:its|their) own\b/i;
-const NO_SHEET =
-  /(?:不要|别|不用|无需|不需要|不想)[^，。,.；;]{0,6}(?:新|另|单独)|\b(?:no|not|without|don['’]t)\b[^,.;]{0,24}\b(?:new|separate|another) (?:work)?(?:sheet|tab)/i;
-/** What is to say the same everywhere: spellings, spaces and short forms. */
-const ALIKE =
-  /统一|一致|规范|标准化|归一|清理|整理|清洗|写法|错别字|拼写|\b(?:consistent\w*|consistency|standardi[sz]\w*|unif(?:y|orm)\w*|normali[sz]\w*|harmoni[sz]\w*|clean\w*|tidy\w*|typos?|(?:mis)?spell\w*)\b/i;
-/** Words for cells that aren't the selected ones, or not only those. */
-const PLACES =
-  /表头|标题|抬头|合计|总计|[首末]行|[首末]列|整[个张]?(?:工作)?[表行列簿]|全表|所有的?(?:行|列|数据|单元格|工作表|表)|第\s*[\d一二三四五六七八九十]+\s*[行列]|[A-Z]{1,2}\s*列|\b(?:headers?|headings?|totals?|whole|entire|tables?|sheets?|tabs?|workbook|rows?|columns?|every cell)\b|\ball (?:of )?(?:the )?(?:data|cells)\b|\b[A-Z]{1,3}\d+\b/i;
 /** What is still to be done, as an answer puts it. */
 const TO_DO = /还[要需没剩]|接下来|然后|剩下|\b(?:still|left|remain\w*|next|then|to do)\b/i;
-/** Changes of cells that are there. */
-const OF_CELLS: BookChange['kind'][] = [
-  'set',
-  'compute',
-  'format',
-  'highlight',
-  'options',
-  'clean',
-];
-/** Whether words speak of a column, in the singular or the plural. */
-function speaksOf(words: string, name: string): boolean {
-  const own = name.trim().toLowerCase();
-  if (own.length < 2) return false;
-  if (!/^[\w .-]+$/.test(own)) return words.toLowerCase().includes(own);
-  const plain = own.replace(/s$/, '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  return new RegExp(`(?:^|\\W)${plain}(?:s|es)?(?:\\W|$)`, 'i').test(words);
-}
-/** Whether words name a label, however short it is. */
-function namesLabel(words: string, label: string): boolean {
-  const own = label.trim();
-  if (!/^[\w .-]+$/.test(own)) return words.toLowerCase().includes(own.toLowerCase());
-  const plain = own.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // “A” is no label in “a table”.
-  return new RegExp(`(?:^|\\W)${plain}(?:\\W|$)`, own.length > 1 ? 'i' : '').test(words);
-}
-/** Words that only add something, and words that change what is there. */
-const ADDS = /(?:加|添|补(?!全|齐)|插入)(?!\s*\d)|\b(?:add|insert|append)\b(?!\s*\d)/i;
-const ALTERS =
-  /改|换|替|更新|修|填|译|转|统一|整理|清|覆盖|重|调整|乘|除|减|四舍五入|\b(?:update|change|replace|fill|translate|convert|fix|correct|clean|standardi[sz]e|overwrite|rewrite|edit|round|turn|adjust|swap|rename|make|set|put)\b/i;
-/** What has numbers of its own, before anybody knows the real ones. */
-const INVENTED =
-  /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
 /** Words that say of numbers that they stand for others. */
 const EXAMPLES =
   /示例|样例|举例|例子|占位|假设|\b(?:example|sample|placeholder|illustrative|made.up|assum\w+)/i;
-/** Words that want what formulas give instead of them. */
-const AS_VALUES =
-  /[转变换改][成为换]?(?:固定|静态)?(?:数值|值|常量)|只[留保][留存]?(?:数值|结果|值)|去掉公式|不要公式|(?:粘贴|贴)[^，。]{0,3}值|\b(?:plain|static|fixed|hard.?coded) (?:values?|numbers?)\b|\b(?:as|into|to|only) values?\b|\bvalues only\b|\bhard.?code\b/i;
 /** An announcement: it comes to nothing, since every answer is the last one until the next request. */
 const WILL = /\bI(?:['’]ll| will|['’]m going to| am going to)\b|我(?:会|将|来|先|马上)|接下来/i;
 /** Thoughts about an answer that went back, not about the workbook. */
@@ -359,24 +237,11 @@ const NAMES = [
 ].map((name) => new RegExp(name, 'gi'));
 const plainly = (text: string) => NAMES.reduce((words, name) => words.replace(name, ''), text);
 
-const operationsOf = ({ changes }: GivenAnswer): unknown[] =>
-  Array.isArray(changes) ? changes : [];
-/** Whether an answer meant to change something. */
-const asksForChanges = (answer: GivenAnswer) =>
-  answer.broken.length > 0 || operationsOf(answer).length > 0;
-const claims = (answer: GivenAnswer) => !asksForChanges(answer) && DONE.test(answer.say);
-type Undone = Extract<BookChange, { kind: 'undo' }>;
-const isUndo = (one: BookChange): one is Undone => one.kind === 'undo';
-/** The sheet that a change makes, and the one it is on. */
-const madeBy = (one: BookChange): string | undefined =>
-  one.kind === 'sheet' ? one.name : one.kind === 'summary' ? one.onNew : undefined;
 const sheetOf = (one: BookChange): string | undefined =>
   madeBy(one) ?? ('sheet' in one ? one.sheet : one.at?.sheet);
 /** An operation that gives a chart that is there another kind or title. */
 const changesChart = ({ op, name, data, values }: Fields) =>
   op === 'chart' && name !== undefined && data === undefined && values === undefined;
-/** Operations that make a sheet. */
-const isMaker = ({ op }: Fields) => ['summarize', 'copy', 'sheet'].includes(String(op));
 /**
  * What an earlier request did on a sheet, for the one of that name that takes its place. Nothing
  * where it is about cells that may be others now.
@@ -617,7 +482,7 @@ export class BookTurn {
 
   private async goOn(signal: AbortSignal): Promise<void> {
     const { words } = this.options;
-    const { question } = this;
+    const { question } = this.wants;
     // “No colors, I just want to know which one”: what was made goes, and the question stays.
     const turnsDown = question && TURNS_DOWN.test(words) && this.takeable.length > 0;
     while (this.asked < MOST_ROUNDS) {
@@ -655,7 +520,7 @@ export class BookTurn {
       }
       const problems = this.repairing
         ? []
-        : this.foreseen(resolved, { answer, operations, question });
+        : foreseen(this.checking, resolved, { answer, operations, question });
       const announces =
         operations.length > 0
           ? WILL.test(answer.say) || DONE.test(answer.say)
@@ -680,7 +545,13 @@ export class BookTurn {
       }
       if (answers) {
         // It is answered at once. What the model would change waits for a click.
-        let take = { answer, operations, resolved, problems, unknown: this.unfounded(answer.say) };
+        let take = {
+          answer,
+          operations,
+          resolved,
+          problems,
+          unknown: this.wants.unfounded(answer.say),
+        };
         if (take.unknown.length && this.firstTime('unknown')) {
           const { unknown: figures } = take;
           this.doubted = take;
@@ -774,9 +645,9 @@ export class BookTurn {
   /** How much of what the request names an answer leaves out. */
   private lacking({ answer, operations, resolved: { changes } }: Attempt): number {
     return (
-      this.stillThere(changes, answer.say).length +
-      Number(this.lacksChart(changes, answer)) +
-      Number(this.lacksSheet(changes, operations, answer))
+      this.wants.stillThere(changes, answer.say).length +
+      Number(this.wants.lacksChart(changes, answer)) +
+      Number(this.wants.lacksSheet(changes, operations, answer))
     );
   }
 
@@ -1032,256 +903,6 @@ export class BookTurn {
     }
   }
 
-  /** What is wrong with changes before any of them is made. */
-  private foreseen(
-    resolved: Resolved,
-    {
-      answer,
-      operations,
-      question,
-    }: { answer: GivenAnswer; operations: unknown[]; question: boolean },
-  ): Problem[] {
-    const { changes, refused, needless, beyond, before, after, shifts } = resolved;
-    const { only } = this;
-    const problems: Problem[] = refused.map((text) => ({
-      ...{ why: 'cannot', text },
-      about: [parseInt(text, 10) - 1],
-    }));
-    if (only && beyond.length)
-      problems.push({
-        why: 'beyond',
-        text: `Only the selected cells may change (${only.map((area) => addressOf(area)).join(', ')}), but these go further: ${beyond.map(noted).join('; ')}. Leave them out.`,
-      });
-    if (changes.length === 1 && changes.some(isUndo)) return problems;
-    const isDone = !changes.length && !problems.length && needless.length > 0;
-    if (isDone && !this.more && this.firstTime('needless'))
-      problems.push({
-        ...{ once: true, why: 'needless' },
-        text: `There is nothing to do: ${needless.join('; ')}. Say so, and leave changes empty.`,
-      });
-    const broken = brokenCells(before, after, shifts);
-    if (broken.length) {
-      const cause = (one: Broken) =>
-        changes.filter(
-          ({ at }) =>
-            at?.sheet === one.at.sheet &&
-            at.left <= one.at.left &&
-            at.right >= one.at.left &&
-            at.top <= one.at.top &&
-            at.bottom >= one.at.top,
-        );
-      problems.push({
-        why: 'errors',
-        about: broken.flatMap((one) => cause(one).map(({ op }) => op)),
-        text: `There would be errors in cells: ${broken.slice(0, 8).map(tellBroken).join('; ')}. Put the formulas right, with IF or IFERROR where a cell can be empty or 0.`,
-      });
-    }
-    const { rounds } = this.state;
-    if (
-      !rounds.length &&
-      claims(answer) &&
-      !this.askedAbout.has('needless') &&
-      this.firstTime('empty')
-    )
-      problems.push({
-        once: true,
-        why: 'empty',
-        text: 'You say that something was done, but changes was empty. Give the operations, or say that nothing was changed.',
-      });
-    if (question) return problems;
-    const idle = idleFormulas(changes, after);
-    const aside = changes.flatMap((one) =>
-      one.kind === 'highlight' && one.none ? [{ op: one.op, why: one.none }] : [],
-    );
-    if (idle.length + aside.length && this.firstTime('idle'))
-      problems.push({
-        ...{ once: true, why: 'idle', about: [...idle, ...aside].map(({ op }) => op) },
-        text: [
-          ...(idle.length
-            ? [
-                `This formula gives nothing in any row: ${idle.map(({ why }) => why).join('; ')}. Look whether it is about the right cells, such as the criterion it looks for. Keep it only if empty cells are right here, and say so.`,
-              ]
-            : []),
-          ...aside.map(
-            ({ why }) =>
-              `The rule colors nothing: ${why}. Look whether it is about the right column. Call it by its name, such as Sales!Revenue. Keep it only if it is.`,
-          ),
-        ].join(' '),
-      });
-    const lost = this.lostFormulas(changes);
-    if (lost.length && this.firstTime('values'))
-      problems.push({
-        ...{ once: true, why: 'values', about: lost.map(({ op }) => op) },
-        text: `Values would be written over formulas: ${lost.map(({ area, lost: count }) => `${count} in ${addressOf(area)}`).join(', ')}. Give formulas there or leave those cells out, unless the person wants values instead of formulas.`,
-      });
-    if (this.lacksChart(changes, answer) && this.firstTime('chart'))
-      problems.push({
-        ...{ once: true, why: 'chart' },
-        text: 'The request speaks of a chart, and no operation makes one. If one is wanted, add {"op":"chart","type":"column","data":"…","labels":"…","values":["…"],"title":"…"} to what you gave.',
-      });
-    const { lostCharts } = this;
-    const wantsNone = NO_CHART.test(this.options.words);
-    if (lostCharts.length && !answer.more && !wantsNone && this.firstTime('chart'))
-      problems.push({
-        ...{ once: true, why: 'chart' },
-        text: `${lostCharts.map((title) => `The chart “${title}”`).join(' and ')} of the last request goes with what is taken back. Add one of what is made instead, unless it isn’t wanted any more.`,
-      });
-    const row = this.rowsForColumn(changes);
-    if (row && this.firstTime('column')) {
-      const { area, columns } = this.read!.blocks.get(row.at!.sheet)?.[0] ?? {};
-      const own = { op: 'column', table: area && addressOf(area), name: '…', formula: '=…' };
-      const first = JSON.stringify({ ...own, before: columns?.[0].name });
-      problems.push({
-        ...{ once: true, why: 'column', about: [row.op] },
-        text: `The request asks for a new column, and no operation makes one. Instead of one there is this: ${noted(row)}. A column at the front is ${first}, and without before it goes to the end. Numbers for the rows are "=ROW()-1".`,
-      });
-    }
-    const other = this.otherColumns(changes, operations, answer, before);
-    if (other.length && this.firstTime('other'))
-      problems.push({
-        ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
-        text: other.map(({ text }) => text).join(' '),
-      });
-    const merged = this.mergedLabels(changes);
-    if (merged.length && this.firstTime('labels'))
-      problems.push({
-        ...{ once: true, why: 'labels', about: merged.map(({ op }) => op) },
-        text: `${merged
-          .slice(0, 6)
-          .map(
-            ({ from, to, column, count }) =>
-              `“${from}” and “${to}” are two different values of that column (${column}), and this turns ${count} of the first into the second.`,
-          )
-          .join(
-            ' ',
-          )} Only make those alike that mean the same: other spellings, spaces and short forms. What is another thing stays as it is.`,
-      });
-    const beside = shifts.length ? [] : this.besideSelection(changes);
-    if (beside.length && this.firstTime('selection'))
-      problems.push({
-        ...{ once: true, why: 'selection', about: beside.map(({ op }) => op) },
-        text: `${selectedAreas(this.read!)
-          .map((area) => addressOf(area))
-          .join(' and ')} is selected, and this is about other cells: ${beside
-          .map((one) =>
-            touched(one)
-              .map((area) => addressOf(area))
-              .join(', '),
-          )
-          .join(
-            '; ',
-          )}. A request that names no cells is about the selected ones, and only those. Keep the others only if it means them.`,
-      });
-    const rest = beside.length || shifts.length ? [] : this.leftOfSelection(changes);
-    if (rest.length && this.firstTime('selection'))
-      problems.push({
-        ...{ once: true, why: 'selection' },
-        text: `${rest.map((area) => addressOf(area)).join(' and ')} is selected as well, and nothing changes there. The request is about all of the selected cells, unless it names some of them.`,
-      });
-    if (this.lacksSheet(changes, operations, answer) && this.firstTime('sheet'))
-      problems.push({
-        ...{ once: true, why: 'sheet' },
-        text: `The request wants something on a new sheet, and no operation makes one. Rows of a table are {"op":"copy","from":${JSON.stringify(this.read!.info.active)},"where":…,"to":"…"} there, sums and counts are summarize, and anything else is sheet. Give all operations again, with that one.`,
-      });
-    // It refers to nothing in its row, and isn't a number of it either.
-    const single = changes.filter(
-      (one) =>
-        one.kind === 'column' &&
-        one.formula !== undefined &&
-        shifted(one.formula, 1, 0) === one.formula &&
-        !/\b(?:ROWS?|RAND\w*)\s*\(/i.test(one.formula),
-    );
-    if (single.length && this.firstTime('single'))
-      problems.push({
-        ...{ once: true, why: 'single', about: single.map(({ op }) => op) },
-        text: `${single
-          .map(
-            (one) =>
-              one.kind === 'column' &&
-              `“${one.name}” would say the same in every row: ${one.formula}.`,
-          )
-          .join(
-            ' ',
-          )} A single figure goes into one free cell, with its name in the cell before it: {"op":"set","range":"…","values":[["Total","=SUM([…])"]]}. Keep the column only if each row needs it.`,
-      });
-    const codes = changes.flatMap((one) =>
-      one.kind === 'format' && one.look.number ? [{ op: one.op, code: one.look.number }] : [],
-    );
-    const [, sign] = CURRENCIES.find(([words]) => words.test(this.options.words)) ?? [];
-    if (
-      sign &&
-      codes.length &&
-      !codes.some(({ code }) => /[¥￥$€£]/.test(code)) &&
-      this.firstTime('sign')
-    )
-      problems.push({
-        ...{ once: true, why: 'sign', about: codes.map(({ op }) => op) },
-        text: `The request asks for ${sign}, and ${codes[0].code} doesn’t show it. Write the sign into the code, such as "${sign}#,##0" or "${sign}#,##0.00".`,
-      });
-    const over = this.writtenOver(changes);
-    if (over.length && this.firstTime('over')) {
-      const places = over.map(({ area }) => {
-        const own = before.grids.get(area.sheet)?.value(area.top, area.left);
-        return `${addressOf(area)}${own === undefined || own === null ? '' : `, such as ${addressOf(cellAt(area.sheet, area.top, area.left), false)} “${String(own)}”`}`;
-      });
-      problems.push({
-        ...{ once: true, why: 'over', about: over.map(({ op }) => op) },
-        text: `The request only adds something, and this writes over what is there: ${places.join('; ')}. A new column is column, with before or after, new rows are append or insert, and anything else goes where the cells are free.`,
-      });
-    }
-    const narrow = this.narrowed(changes, operations, before);
-    if (narrow.length && this.firstTime('narrow'))
-      problems.push({
-        ...{ once: true, why: 'narrow', about: narrow.map(({ op }) => op) },
-        text: narrow
-          .map(
-            ({ to, column, is }) =>
-              `“${to}” only takes the rows where ${column} is ${is}, which leaves a single group, and nobody asked for that. Leave where out.`,
-          )
-          .join(' '),
-      });
-    const out = this.writtenOut(changes, operations);
-    if (out.length && this.firstTime('copied'))
-      problems.push({
-        ...{ once: true, why: 'copied', about: out.map(({ op }) => op) },
-        text: out
-          .map(
-            ({ name, from }) =>
-              `“${name}” writes out numbers that are on ${from.join(' and ')}, and they won’t follow when those change. For sums or a comparison give summarize, with all of the tables in from; for rows copy; for single values formulas such as =${sheetPrefix(from[0])}B2. Keep the numbers only if they are to stay as they are.`,
-          )
-          .join(' '),
-      });
-    const left = this.stillThere(changes, answer.say);
-    if (left.length && this.firstTime('left'))
-      problems.push({ once: true, why: 'left', text: left.map(leftIn).join(' ') });
-    const gone = this.unasked(changes, before);
-    if (gone.length && this.firstTime('gone'))
-      problems.push({
-        ...{ once: true, why: 'gone', about: gone.map(({ op }) => op) },
-        text: `Nobody asked to delete this: ${gone.map(noted).join('; ')}. Leave it in the workbook, unless the request means it.`,
-      });
-    const wrong = this.misstated(answer.say, operations, resolved);
-    if (wrong.length && this.firstTime('claim')) {
-      const cells = changes.flatMap(({ preview }) => preview?.cells ?? []).slice(0, 8);
-      const then = cells.map(
-        ({ at, was, now }) => `${at}: ${was === undefined ? '' : `${was} → `}${now}`,
-      );
-      problems.push({
-        ...{ once: true, why: 'claim' },
-        text: `You say ${wrong.join(', ')}, and no cell shows that after these changes${then.length ? `. They give ${then.join(', ')}` : ''}. Look whether they do what you say, and put right what is wrong: the operations or the words.`,
-      });
-    }
-    const origin = problems.length ? this.originOf(operations) : undefined;
-    if (origin) problems.push({ why: problems[0].why, text: origin, about: [] });
-    const unknown = this.fromNowhere(changes);
-    if (unknown.length && this.firstTime('unknown'))
-      problems.push({
-        ...{ once: true, why: 'unknown', figures: unknown },
-        text: `These numbers are in no cell, file or message: ${unknown.slice(0, 20).join(', ')}. What can be worked out goes in as a formula, not as its result. What the person hasn’t given is left empty, and say so. Keep them only if they asked you for numbers of your own.`,
-      });
-    return problems;
-  }
-
   /** Does what an answer says and tells the person, or proposes it, and then waits. */
   private async settle(take: Attempt, signal: AbortSignal): Promise<boolean> {
     const { answer, resolved } = take;
@@ -1338,29 +959,29 @@ export class BookTurn {
     resolved: { changes, before },
     operations,
   }: Pick<Attempt, 'resolved' | 'operations'>): Asks | undefined {
-    const gone = this.unasked(changes, before);
+    const gone = this.wants.unasked(changes, before);
     if (gone.length) return { kind: 'gone' };
     const names = changes.flatMap((one) =>
       one.kind === 'drop' ? [one.name] : one.kind === 'unchart' ? [one.called] : [],
     );
     if (names.length) return { kind: 'final', names };
     if (this.repairing) return undefined;
-    const count = this.lostFormulas(changes).reduce((sum, { lost = 0 }) => sum + lost, 0);
+    const count = this.wants.lostFormulas(changes).reduce((sum, { lost = 0 }) => sum + lost, 0);
     if (count) return { kind: 'values', count };
-    const over = this.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
+    const over = this.wants.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
     if (over) return { kind: 'over', count: over };
     for (const one of changes) {
       const cells = one.kind === 'set' ? (one.over ?? 0) + (one.lost ?? 0) : 0;
-      const wrong = cells && this.meantColumn(one, operations, this.options.words, before);
+      const wrong = cells && this.wants.meantColumn(one, operations, this.options.words, before);
       if (wrong)
         return { kind: 'other', column: wrong.own.name, named: wrong.other.name, count: cells };
     }
-    const [label, ...others] = this.mergedLabels(changes);
+    const [label, ...others] = this.wants.mergedLabels(changes);
     if (label) {
       const { from, to, count: cells } = label;
       return { kind: 'labels', from, to, count: cells, others: others.length };
     }
-    const figures = this.fromNowhere(changes);
+    const figures = this.wants.fromNowhere(changes);
     return figures.length && this.options.automatic ? { kind: 'unknown', figures } : undefined;
   }
 
@@ -1437,11 +1058,11 @@ export class BookTurn {
           `${some.join(', ')}${more > 0 ? ` and ${more} more` : ''} ${strange.length > 1 ? 'have' : 'has'} something that isn’t in the list, and ${strange.length > 1 ? 'stay as they are' : 'stays as it is'}.`,
         );
       });
-    const unknown = asked ? [] : this.fromNowhere(changes);
+    const unknown = asked ? [] : this.wants.fromNowhere(changes);
     // Figures that it says of the result once more, though they aren’t there. A small one may
     // count something that no cell tells.
     const odd = (
-      this.askedAbout.has('claim') ? this.misstated(say, operations, resolved) : []
+      this.askedAbout.has('claim') ? this.wants.misstated(say, operations, resolved) : []
     ).filter((one) => !unknown.includes(one) && !/^\d{1,2}$/.test(one));
     if (unknown.length + odd.length) notes.push(() => pleaseCheck([...unknown, ...odd]));
     const idle = idleFormulas(changes, after).flatMap(({ op }) =>
@@ -1455,8 +1076,8 @@ export class BookTurn {
           `${names.join(' and ')} ${idle.length > 1 ? 'are' : 'is'} empty in every row for now. Check whether ${idle.length > 1 ? 'their formulas are' : 'its formula is'} right.`,
         );
       });
-    const { sources } = this;
-    const made = sources && this.mayInvent && hasExamples(changes, sources, this.read!);
+    const { sources } = this.wants;
+    const made = sources && this.wants.mayInvent && hasExamples(changes, sources, this.read!);
     if (made && !EXAMPLES.test(this.state.say))
       notes.push(() =>
         t(
@@ -1477,7 +1098,7 @@ export class BookTurn {
         .some((part) => DONE.test(part) && CHART.test(part) && !NO_CHART.test(part));
     const hasChart = info.sheets.some(({ charts }) => charts.length > 0);
     const left = REPEATED.test(say)
-      ? this.stillThere(changes, say).filter(({ what }) => what === 'repeated')
+      ? this.wants.stillThere(changes, say).filter(({ what }) => what === 'repeated')
       : [];
     // Where they are by then.
     const rows = left.flatMap(({ area }) =>
@@ -1507,10 +1128,6 @@ export class BookTurn {
     ];
   }
 
-  /** Whether the request only asks something. */
-  private get question(): boolean {
-    return asksOfBook(this.options.words);
-  }
   /** Whether all that the last request made is of the kind that this one doesn’t want. */
   private get isTurnedDown(): boolean {
     const { words } = this.options;
@@ -1522,136 +1139,6 @@ export class BookTurn {
         ([named, some]) => named.test(words) && kinds?.every((kind) => some.includes(kind)),
       )
     );
-  }
-  /** Values that would take the place of formulas, though nobody asked for that. */
-  private lostFormulas(changes: BookChange[]) {
-    if (AS_VALUES.test(this.meant)) return [];
-    return changes.flatMap((one) => (one.kind === 'set' && one.lost ? [one] : []));
-  }
-  /** What would be deleted though nobody asked for something to go. */
-  private unasked(changes: BookChange[], read: BookRead): BookChange[] {
-    const { meant } = this;
-    // “Clean up” and “remove duplicates” mean no column that has something in it.
-    const said = meant.replace(OF_CLUTTER, ' ');
-    if (GONE.test(said.replace(OF_LOOKS, ' '))) return [];
-    const mayTidy = [TIDY, REPEATED, EMPTY, GONE].some((words) =>
-      words.test(meant.replace(OF_LOOKS, ' ')),
-    );
-    return changes.filter((one) => {
-      if (GONE.test(said) && (one.kind === 'unchart' || this.isNamed(one, read))) return false;
-      if (one.kind === 'delete') return !mayTidy || !this.isClutter(one, read);
-      return one.kind === 'drop' || one.kind === 'unchart';
-    });
-  }
-  /** Whether the request names the columns or the sheet that a change deletes. */
-  private isNamed(one: BookChange, { blocks }: BookRead): boolean {
-    const words = this.meant.toLowerCase();
-    const names =
-      one.kind === 'drop'
-        ? [one.name]
-        : one.kind === 'delete' && one.what === 'columns'
-          ? (blocks.get(one.sheet) ?? []).flatMap(({ columns }) =>
-              columns
-                .filter(({ column }) =>
-                  one.areas.some(({ left, right }) => column >= left && column <= right),
-                )
-                .map(({ name }) => name),
-            )
-          : [];
-    return names.length > 0 && names.every((name) => name && words.includes(name.toLowerCase()));
-  }
-  /** Whether nothing is lost with some rows or columns: they are empty, or come twice. */
-  private isClutter(
-    { what, sheet, areas }: Extract<BookChange, { kind: 'delete' }>,
-    { grids, blocks }: BookRead,
-  ): boolean {
-    if (what === 'repeated' || what === 'empty') return true;
-    const grid = grids.get(sheet);
-    const header = blocks.get(sheet)?.[0]?.header ?? 0;
-    return Boolean(
-      grid &&
-      areas.every((area) => grid.isFree(what === 'columns' ? { ...area, top: header + 1 } : area)),
-    );
-  }
-  /** Whether a chart was asked for that nothing makes, now or in what is left. */
-  private lacksChart(changes: BookChange[], { more }: GivenAnswer): boolean {
-    const { words } = this.options;
-    const all = [...changes, ...this.state.rounds.flatMap((round) => round.changes)];
-    return (
-      changes.length > 0 &&
-      !more &&
-      CHART.test(words) &&
-      !NO_CHART.test(words) &&
-      !all.some(({ kind }) => ['chart', 'rechart', 'unchart', 'undo'].includes(kind))
-    );
-  }
-  /** Rows that are put in where a column was asked for. */
-  private rowsForColumn(changes: BookChange[]): BookChange | undefined {
-    const { words } = this.options;
-    if (!COLUMN.test(words) || ROW.test(words)) return undefined;
-    const rows = changes.filter(
-      (one) => one.kind === 'rows' || (one.kind === 'insert' && !isColumns(one.area)),
-    );
-    const makes = ['column', 'set', 'insert', 'sheet', 'summary'];
-    const isNew = (one: BookChange) =>
-      makes.includes(one.kind) && !rows.includes(one) && !(one.kind === 'set' && one.over);
-    return changes.some(isNew) ? undefined : (rows[0] ?? this.writtenOver(changes)[0]);
-  }
-  /**
-   * Changes of a column that goes by its letter, where the request and the answer speak of another
-   * one: a model counts letters badly.
-   */
-  private otherColumns(
-    changes: BookChange[],
-    operations: unknown[],
-    { say, think }: GivenAnswer,
-    read: BookRead,
-  ): { op: number; text: string }[] {
-    const words = [this.options.words, think, say].join('\n');
-    return changes.flatMap((one) => {
-      const found = this.meantColumn(one, operations, words, read);
-      if (!found) return [];
-      const { area, own, other, body } = found;
-      const there = addressOf({ ...body, left: other.column, right: other.column });
-      return [
-        {
-          op: one.op,
-          text: `${addressOf(area)} is the column “${own.name}”, and you speak of “${other.name}”, which is ${there}. Call a column by its name, such as ${sheetPrefix(area.sheet)}${other.name}. Keep it only if “${own.name}” is meant.`,
-        },
-      ];
-    });
-  }
-  /**
-   * The column that some words mean, where a change goes by letters and is about one that they
-   * don't speak of. What its formula reads is no place for what that gives.
-   */
-  private meantColumn(one: BookChange, operations: unknown[], words: string, { blocks }: BookRead) {
-    const { range } = fieldsOf(operations[one.op]);
-    const [area, ...more] = 'areas' in one ? one.areas : 'area' in one ? [one.area] : [];
-    if (!OF_CELLS.includes(one.kind) || typeof range !== 'string' || !parseArea(range, ''))
-      return undefined;
-    if (!area || more.length || area.left !== area.right || area.top === area.bottom)
-      return undefined;
-    const block = blocks.get(area.sheet)?.find(({ body }) => overlaps(body, area));
-    const own = block?.columns.find(({ column }) => column === area.left);
-    const letter = columnName(area.left);
-    const isMeant = new RegExp(`(?:^|[^A-Za-z])${letter}(?:\\s*列|\\d|:|\\b)`);
-    if (!block || !own?.name || speaksOf(words, own.name) || isMeant.test(this.options.words))
-      return undefined;
-    const formula = one.kind === 'set' ? one.formula : undefined;
-    const reads = formula
-      ? referencesIn(formula, area.sheet).flatMap(({ sheet, left }) =>
-          sheet === area.sheet ? [left] : [],
-        )
-      : [];
-    const spoken = (all: string) =>
-      block.columns
-        .filter(({ name, column }) => name && column !== own.column && speaksOf(all, name))
-        .filter(({ column }) => !reads.includes(column))
-        // “Date” is in “End date” as well.
-        .sort((a, b) => b.name.length - a.name.length)[0];
-    const other = spoken(this.options.words) ?? spoken(words);
-    return other && { area, own, other, body: block.body };
   }
   /**
    * How a summary of an earlier request is had otherwise, for an answer that changes it by hand:
@@ -1678,199 +1165,22 @@ export class BookTurn {
       `“${String(fieldsOf(JSON.parse(made)).to)}” was made by ${made}. When it is wanted otherwise, give that operation once more, changed as they want it, such as with "where" for only some of the rows. The new one takes the place of the old one, with its chart. Then nothing on it has to be deleted or written.`
     );
   }
-  /** What is written over other contents, though the request only wants something added. */
-  private writtenOver(changes: BookChange[]) {
-    const { meant } = this;
-    if (!ADDS.test(meant) || ALTERS.test(meant)) return [];
-    return changes.flatMap((one) => (one.kind === 'set' && one.over ? [one] : []));
-  }
-  /** Labels that become others, where they are only to be alike and the request names neither. */
-  private mergedLabels(changes: BookChange[]) {
-    const { meant } = this;
-    if (!ALIKE.test(meant)) return [];
-    const last = this.options.turns.slice(-1).map(({ words }) => words);
-    const words = [meant, ...last].join('\n');
-    return changes
-      .flatMap(({ op, merged = [] }) => merged.map((one) => ({ op, ...one })))
-      .filter(({ from, to }) => !namesLabel(words, from) && !namesLabel(words, to))
-      .sort((a, b) => b.count - a.count);
-  }
-  /** The selected cells that a request is about: several, and it names no others. */
-  private get aboutSelection(): Area[] {
-    const { words } = this.options;
-    const { grids, blocks, info } = this.read!;
-    if (this.only || this.state.rounds.length || PLACES.test(words)) return [];
-    const areas = selectedAreas(this.read!).filter((area) => !grids.get(area.sheet)?.isFree(area));
-    // One cell stands for its table, and so do all of its rows.
-    if (areas.reduce((sum, area) => sum + sizeOf(area), 0) < 2) return [];
-    const all = [...blocks.values()].flat();
-    if (areas.some((area) => all.some(({ body }) => contains(area, body)))) return [];
-    const names = [
-      ...info.sheets.flatMap(({ name, tables }) => [name, ...tables.map((one) => one.name)]),
-      ...all.flatMap(({ columns }) => columns.map(({ name }) => name)),
-    ];
-    return names.some((name) => speaksOf(words, name)) ? [] : areas;
-  }
-  /** Columns of the selected cells with numbers that a calculation leaves out. */
-  private leftOfSelection(changes: BookChange[]): Area[] {
-    const cells = changes.flatMap((one) => (one.kind === 'compute' ? [one.area] : []));
-    const { grids } = this.read!;
-    const areas = this.aboutSelection;
-    if (!cells.some((one) => areas.some((area) => overlaps(area, one)))) return [];
-    return areas.flatMap((area) => {
-      const grid = grids.get(area.sheet)!;
-      return Array.from({ length: area.right - area.left + 1 }, (_, i) => {
-        const column = area.left + i;
-        return { ...area, left: column, right: column };
-      }).filter((own) => {
-        const { top, bottom, left } = own;
-        const isNumber = (row: number) =>
-          typeof grid.value(row, left) === 'number' && !grid.formula(row, left);
-        const rows = Array.from({ length: Math.min(bottom, grid.area.bottom) - top + 1 });
-        return !cells.some((one) => overlaps(one, own)) && rows.some((_, i) => isNumber(top + i));
-      });
-    });
-  }
-  /** Changes that leave the selected cells for others, where the request names none at all. */
-  private besideSelection(changes: BookChange[]): BookChange[] {
-    const areas = this.aboutSelection;
-    if (!areas.length) return [];
-    return changes.filter((one) => {
-      const isOther =
-        one.kind === 'set'
-          ? Boolean(one.over ?? one.lost)
-          : one.kind === 'delete'
-            ? one.what === 'rows' || one.what === 'columns'
-            : one.kind === 'replace' || OF_CELLS.includes(one.kind);
-      return isOther && touched(one).every((area) => !areas.some((own) => overlaps(own, area)));
-    });
-  }
-  /** Whether something was to go on a new sheet that nothing makes, now or in what is left. */
-  private lacksSheet(changes: BookChange[], operations: unknown[], { more }: GivenAnswer): boolean {
-    const { words } = this.options;
-    const all = [...changes, ...this.state.rounds.flatMap((round) => round.changes)];
-    return (
-      changes.length > 0 &&
-      !more &&
-      NEW_SHEET.test(words) &&
-      !NO_SHEET.test(words) &&
-      !operations.map(fieldsOf).some(isMaker) &&
-      !all.some((one) => one.kind === 'undo' || madeBy(one) !== undefined)
-    );
-  }
-  /** Summaries with one group only, for a condition that the conversation doesn't speak of. */
-  private narrowed(changes: BookChange[], operations: unknown[], { blocks }: BookRead) {
-    const { words, turns } = this.options;
-    const said = [words, ...turns.slice(-2).map((turn) => turn.words)].join('\n').toLowerCase();
-    return changes.flatMap((one) => {
-      if (one.kind !== 'summary' || one.groups > 1) return [];
-      const { by, where } = fieldsOf(operations[one.op]);
-      const block = blocks.get(one.from.sheet)?.find(({ area }) => overlaps(area, one.from));
-      const own = block && columnNamed(block, [by].flat()[0]);
-      const found = plainWhere(where).find(
-        ({ column, is }) =>
-          own !== undefined &&
-          columnNamed(block!, column) === own &&
-          is !== undefined &&
-          !said.includes(String([is].flat()[0]).trim().toLowerCase()),
-      );
-      return found
-        ? [{ op: one.op, to: one.area.sheet, column: String(found.column), is: String(found.is) }]
-        : [];
-    });
-  }
-  /** New sheets that have numbers of other sheets in them, written out. */
-  private writtenOut(
-    changes: BookChange[],
-    operations: unknown[],
-  ): { op: number; name: string; from: string[] }[] {
-    if (AS_VALUES.test(this.meant) || INVENTED.test(this.meant)) return [];
-    const { grids } = this.read!;
-    return changes.flatMap((one) => {
-      // A copy of rows has them on purpose.
-      if (one.kind !== 'sheet' || fieldsOf(operations[one.op]).op !== 'sheet') return [];
-      const numbers = new Set(one.entries.flat().filter((entry) => typeof entry === 'number'));
-      if (numbers.size < 6) return [];
-      const found = new Set<unknown>();
-      const from = [...grids].flatMap(([name, grid]) => {
-        const own = grid.entries(grid.area).flat();
-        const some = own.filter((value) => numbers.has(value as number));
-        some.forEach((value) => found.add(value));
-        return some.length ? [name] : [];
-      });
-      // One or two may be there by chance, or be worked out.
-      return found.size >= numbers.size * 0.9 ? [{ op: one.op, name: one.name, from }] : [];
-    });
-  }
-  /** Repeated and empty rows that the request or the answer names, and that nothing takes out. */
-  private stillThere(changes: BookChange[], say: string): LeftRows[] {
-    const { blocks, info } = this.read!;
-    const goes = (what: string, sheet: string) =>
-      changes.some((one) => one.kind === 'delete' && one.what === what && one.sheet === sheet);
-    const named = (words: RegExp) =>
-      words.test(this.options.words) || (DONE.test(say) && words.test(say));
-    const about = new Set([info.active, ...changes.flatMap(({ at }) => at?.sheet ?? [])]);
-    return [...about].flatMap((sheet) =>
-      (blocks.get(sheet) ?? []).flatMap(({ area, duplicates, emptyRows }): LeftRows[] => [
-        ...(duplicates.length && named(REPEATED) && !goes('repeated', sheet)
-          ? [{ what: 'repeated' as const, area, rows: duplicates }]
-          : []),
-        ...(emptyRows.length && named(EMPTY) && !goes('empty', sheet)
-          ? [{ what: 'empty' as const, area, rows: emptyRows }]
-          : []),
-      ]),
-    );
-  }
-  /** All that a number can be from, besides the cells: the messages and the files. */
-  private get sources(): string[] | undefined {
+
+  /** The request, to hold changes against. */
+  private get wants(): Wanted {
     const { words, turns, context } = this.options;
-    // What the model reads in a picture can't be looked up here.
-    if (context.includeImages && context.materials.some(({ image }) => image)) return undefined;
-    return [
-      words,
-      ...turns.flatMap((turn) => [turn.words, turn.say]),
-      ...partsOf(context.materials),
-      ...(this.looked ? [this.looked] : []),
-    ];
+    const { read, first = read, only, looked } = this;
+    const made = this.state.rounds.flatMap(({ changes }) => changes);
+    return new Wanted({ words, turns, context, read: read!, first: first!, only, made, looked });
   }
-  /** Numbers in new cells that nothing the model was shown accounts for. */
-  private fromNowhere(changes: BookChange[]): string[] {
-    const { sources } = this;
-    return sources
-      ? unheardNumbers(changes, sources, this.read!, { examples: this.mayInvent })
-      : [];
-  }
-  /** Whether a new sheet may have example numbers: a plan, a template, or nothing to go by. */
-  private get mayInvent(): boolean {
-    return INVENTED.test(this.meant) || numbersIn(this.first ?? this.read!).size === 0;
-  }
-  /** The same in an answer to a question. */
-  private unfounded(say: string, read = this.read!): string[] {
-    const { sources } = this;
-    if (!sources || !say) return [];
-    return unfounded(say, [...sources, bookListing(read)], read);
-  }
-  /** Figures that an answer gives for what its changes bring about, and that they don't. */
-  private misstated(
-    say: string,
-    operations: unknown[],
-    { changes, before, after }: Resolved,
-  ): string[] {
-    const { sources } = this;
-    // What can't be worked out here may well be what it says.
-    if (!sources || !changes.length || [...after.grids.values()].some((one) => one.hasUnknown))
-      return [];
-    const told = [
-      ...[...sources, JSON.stringify(operations), ...changes.map(noted)],
-      ...[before, after].map((read) => bookListing(read)),
-    ];
-    return misstated(say, told, before, after);
-  }
-  /** The request, and with a yes what it agrees to. */
-  private get meant(): string {
-    const { words, turns } = this.options;
-    const last = turns[turns.length - 1];
-    return YES.test(words) && last ? `${words}\n${last.words}\n${last.say}` : words;
+  private get checking(): Checking {
+    return {
+      ...{ words: this.options.words, wants: this.wants, read: this.read!, only: this.only },
+      ...{ more: this.more, isMade: this.state.rounds.length > 0, lostCharts: this.lostCharts },
+      firstTime: (about) => this.firstTime(about),
+      hasAsked: (about) => this.askedAbout.has(about),
+      originOf: (operations) => this.originOf(operations),
+    };
   }
 
   /** Whether to ask again. */
@@ -1953,7 +1263,7 @@ export class BookTurn {
   private async carryOut(chosen: BookChange[], signal: AbortSignal) {
     const back = chosen.find(isUndo);
     if (back && chosen.length === 1)
-      return this.takeBackEarlier(back.requests, { isAlone: !this.question });
+      return this.takeBackEarlier(back.requests, { isAlone: !this.wants.question });
     // The person may have gone on working while the model thought.
     let read = await this.look();
     check(signal);
@@ -2224,25 +1534,6 @@ export class BookTurn {
   }
 }
 
-/** Rows that were to go and are still there. */
-interface LeftRows {
-  what: 'repeated' | 'empty';
-  area: Area;
-  rows: number[];
-}
-/** The same for the model, with what takes them out. */
-function leftIn({ what, area, rows }: LeftRows): string {
-  const named = rows
-    .slice(0, 6)
-    .map((row) => addressOf({ ...area, top: row, bottom: row, left: 1, right: MOST_COLUMNS }))
-    .join(' and ');
-  const all = named + (rows.length > 6 ? ` and ${rows.length - 6} more` : '');
-  const table = JSON.stringify(addressOf(area));
-  const several = rows.length > 1;
-  return what === 'repeated'
-    ? `${all} repeat${several ? '' : 's'} other rows, and no operation takes them out. If the person wants that, add {"op":"dedupe","table":${table}}.`
-    : `${all} ${several ? 'are' : 'is'} empty, and no operation takes ${several ? 'them' : 'it'} out. If the person wants that, add {"op":"delete","table":${table},"rows":"empty"}.`;
-}
 /** Figures without a source, for the model and for the person. */
 const noSource = (figures: string[]) =>
   `These figures are in no cell, file or message: ${figures.join(', ')}. Don’t work figures out in your head: ask for them in read, such as {"from":"Sales","by":"Region","show":"sum Revenue"}, and answer once you have them. Or leave them out.`;

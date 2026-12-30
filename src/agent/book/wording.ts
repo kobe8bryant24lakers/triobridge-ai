@@ -12,7 +12,8 @@ import type { ChartType, Look, Rule } from '../../workbook/types';
 import type { BookChange } from './changes';
 import type { Preview } from './preview';
 import type { Broken } from './review';
-import type { Step, TurnState, Why } from './turn';
+import type { Why } from './checks';
+import type { Step, TurnState } from './turn';
 
 /** 1、2 和 3, or 1, 2 and 3. */
 function listed(words: (string | number)[]): string {
