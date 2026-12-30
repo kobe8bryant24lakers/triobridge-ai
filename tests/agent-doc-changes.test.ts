@@ -363,6 +363,38 @@ describe('paragraphs that come, go and move', () => {
     ]);
   });
 
+  it('puts slips of form right in new text, unless the document has them everywhere', async () => {
+    const own = '本次活动持续三天，具体流程如下。';
+    const doc = documentWith([own, own, '# 时间']);
+    await change(doc, [
+      { op: 'insert', after: 3, text: '**上午**:免费试饮,仅限会员 。\n\n- 下午:剪彩' },
+      { op: 'rewrite', p: 1, text: '活动持续三天,流程如下 。' },
+    ]);
+    expect(textsOf(doc)).toEqual([
+      ...['活动持续三天，流程如下。', own, '时间', '上午：免费试饮，仅限会员。', '下午：剪彩'],
+    ]);
+    expect(doc.partsAt(4).map(({ text, look }) => [text, look?.bold ?? false])).toEqual([
+      ['上午', true],
+      ['：免费试饮，仅限会员。', false],
+    ]);
+    const half = documentWith(['本次活动持续三天,流程如下.', '时间:三天,地点:店内.', '# 时间']);
+    await change(half, [{ op: 'insert', after: 3, text: '上午:免费试饮.' }]);
+    expect(textsOf(half)[3]).toBe('上午:免费试饮.');
+  });
+
+  it('gives new text a style that is named', async () => {
+    const doc = documentWith(['Dear tenants,', long]);
+    await change(doc, [
+      { op: 'insert', at: 'start', text: '# The new heating', style: 'Title' },
+      { op: 'insert', at: 'end', text: 'Well said.', style: 'Quote' },
+    ]);
+    const { paragraphs } = doc.info();
+    expect(paragraphs.map(({ key }) => key)).toEqual(['title', 'normal', 'normal', 'quote']);
+    expect(await refused(doc, { op: 'insert', at: 'end', text: 'x', style: 'Fancy' })).toHaveLength(
+      1,
+    );
+  });
+
   it('doesn’t repeat a heading that is there', async () => {
     const doc = documentWith(['# Summary', '# Plan', long]);
     await change(doc, [{ op: 'insert', after: 1, text: '## Summary\nWe grow.' }]);
@@ -558,6 +590,26 @@ describe('how it looks', () => {
     ).toEqual([
       '1 format: “(a+)+\\d” is nowhere in the document.',
       '2 format: there is no date in the document.',
+    ]);
+  });
+
+  it('knows what is meant with a table by what is said of it', async () => {
+    const doc = plan();
+    await change(doc, [
+      { op: 'table', table: 1, set: [{ row: 2, column: 'Owner', text: 'Cid' }] },
+      { op: 'table', table: 1, after: 'Cost', name: 'Due', values: ['May', 'June'] },
+      { op: 'table', table: 1, rows: [['Power', 'Dee', '90', 'July']] },
+      { op: 'table', after: 3, text: '| A | B |\n| --- | --- |\n| 1 | 2 |' },
+    ]);
+    expect(doc.tableTexts(1)).toEqual([
+      ['A', 'B'],
+      ['1', '2'],
+    ]);
+    expect(doc.tableTexts(2)).toEqual([
+      ['Item', 'Owner', 'Cost', 'Due'],
+      ['Rent', 'Cid', '1,200', 'May'],
+      ['Staff', 'Ben', '3,400', 'June'],
+      ['Power', 'Dee', '90', 'July'],
     ]);
   });
 

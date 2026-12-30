@@ -68,6 +68,8 @@ describe('what a request for a document wants', () => {
     expect(await from('Add a summary', 'Goods come within 14 days for 1,200 euros.')).toEqual([]);
     expect(await from('Add a summary', 'Costs fell by 37%, in 2 steps.')).toEqual(['37%']);
     expect(await from('Add that costs fell by 37%', 'Costs fell by 37%.')).toEqual([]);
+    expect(await from('Say when it starts, in May', 'It starts on May 15th.')).toEqual(['15']);
+    expect(await from('Say that it starts on 15 May', 'It starts on May 15th.')).toEqual([]);
     expect(await from('Date it', 'Berlin, December 30, 2026')).toEqual([]);
     const material = { id: 'M1', name: 'a.txt', text: 'Costs fell by 37%.', tables: [] };
     expect(

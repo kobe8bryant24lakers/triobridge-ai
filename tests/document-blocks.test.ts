@@ -90,4 +90,12 @@ describe('new text from Markdown', () => {
       ['body', undefined, 'Text'],
     ]);
   });
+
+  it('leaves what is in brackets as it is: a blank is no link', () => {
+    const text = '- [开始]:[结束]：开业剪彩。\n- [开始]:[结束]：免费试饮，仅限 [人数] 名。';
+    expect(blocksOf(text).map((block) => (block.kind === 'paragraph' ? block.parts : []))).toEqual([
+      [{ text: '[开始]:[结束]：开业剪彩。' }],
+      [{ text: '[开始]:[结束]：免费试饮，仅限 [人数] 名。' }],
+    ]);
+  });
 });

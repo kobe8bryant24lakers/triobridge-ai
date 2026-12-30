@@ -19,8 +19,8 @@ import {
   type Draft,
   type Fields,
 } from './desk';
-import { wordsOf } from './ops-words';
-import { styled } from './styles';
+import { neat, wordsOf } from './ops-words';
+import { styled, styleNamed } from './styles';
 
 const plain = (text: string) =>
   text
@@ -145,6 +145,8 @@ export function insert(desk: Desk, one: Fields): Change[] {
       ? cursor?.isEmpty && cursor.at === at
       : false;
 
+  // A style that is named is for a single paragraph: a title, a quote.
+  const style = one.style && blocks.length === 1 ? styleNamed(String(one.style), draft) : undefined;
   const steps: Step[] = [];
   const ids: string[] = [];
   const made: Extract<Change, { kind: 'add' }>['made'] = [];
@@ -160,7 +162,10 @@ export function insert(desk: Desk, one: Fields): Change[] {
       made.push({ rows });
       at = before + count;
     } else {
-      const paragraphs: NewParagraph[] = group.blocks.map((block) => styled(draft, block, before));
+      const paragraphs: NewParagraph[] = group.blocks.map((block) => {
+        const own = styled(draft, { ...block, parts: neat(block.parts, desk) }, before);
+        return style ? { parts: own.parts, style } : own;
+      });
       numbered ||= group.blocks.some(({ role }) => role === 'heading');
       steps.push(...draft.make({ do: 'add', at, side, was, paragraphs }));
       ids.push(...draft.ids.slice(before, before + paragraphs.length));

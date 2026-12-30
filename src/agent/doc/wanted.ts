@@ -200,8 +200,10 @@ export class Wanted {
   /** Figures of new text that are nowhere else. */
   fromNowhere(changes: DocChange[]): string[] {
     const { sources } = this;
+    // The 15th is a figure as well.
+    const plain = (text: string) => text.replace(/\b(\d{1,2})(?:st|nd|rd|th)\b/g, '$1');
     const all = newTexts(changes).flatMap((text) =>
-      unknownFigures(withoutDates(text, sources), sources),
+      unknownFigures(withoutDates(plain(text), sources), sources),
     );
     return [...new Set(all)];
   }

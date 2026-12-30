@@ -49,7 +49,7 @@ p is a paragraph by the number it is shown with here, before any of these change
 {"op":"edit","p":12,"find":"teh lease","with":"the lease"}: other words for some words of a paragraph. find is exactly what is there, with enough words around it to be found once; "all":true for every place in it.
 {"op":"rewrite","p":12,"text":"…"}: a new text for a paragraph, or "p":"12-14" with a line for each. Words that stay keep their looks. **bold** makes words bold.
 {"op":"replace","find":"client","with":"customer"}: a term everywhere, plurals and capitals too. find can be a list of spellings. Optional "except":["client list"] for longer words that stay, "p" for some paragraphs only, "exactly":true for only what is written just like that.
-{"op":"insert","after":3,"text":"## Costs\\n\\nThe rent is …\\n\\n- first\\n- second"}: new paragraphs in Markdown: #, ## and so on for headings, - and 1. for lists, | a | b | tables with a heading row, **bold**. Every line is a paragraph. Or "before":4, "at":"start", "at":"end", or "section":6 for the end of the section with that heading.
+{"op":"insert","after":3,"text":"## Costs\\n\\nThe rent is …\\n\\n- first\\n- second"}: new paragraphs in Markdown: #, ## and so on for headings, - and 1. for lists, | a | b | tables with a heading row, **bold**. Every line is a paragraph. Or "before":4, "at":"start", "at":"end", or "section":6 for the end of the section with that heading. "style":"Title" makes one paragraph a title.
 {"op":"delete","p":"5-7"}, or "section":6 for a heading with all that is under it, or "table":2.
 {"op":"move","p":"12-15","after":3}, or "section":12, "before":6.
 {"op":"style","p":[3,8],"style":"Heading 2"}: Title, Subtitle, Heading 1 to 9, Normal, Quote, Caption, or a style that is shown in brackets here.

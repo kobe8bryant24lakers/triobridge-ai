@@ -257,11 +257,11 @@ describe('a request about a document', () => {
   it('only puts right what it sees then, and does nothing else once more', async () => {
     const { doc, say } = talk(['# Terms', long]);
     await say('Add a sentence at the top', [
-      does('Done.', { op: 'insert', after: 1, text: 'All the the goods come on time.' }),
+      does('Done.', { op: 'insert', after: 1, text: 'All (the goods come on time.' }),
       does(
         'Done.',
         { op: 'insert', after: 1, text: 'All the goods come on time.' },
-        { op: 'edit', p: 2, find: 'the the', with: 'the' },
+        { op: 'edit', p: 2, find: '(the', with: 'the' },
       ),
     ]);
     expect(textsOf(doc)).toEqual(['Terms', 'All the goods come on time.', long]);

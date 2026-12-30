@@ -34,8 +34,17 @@ const OPERATIONS: Record<string, (desk: Desk, one: Fields) => Change | Change[]>
 /** Other names that models use for them. */
 const ALSO: Record<string, string> = {
   ...{ add: 'insert', append: 'insert', remove: 'delete', set: 'rewrite', heading: 'style' },
-  ...{ cell: 'cells', row: 'rows', column: 'columns', clean: 'tidy', table: 'insert' },
+  ...{ cell: 'cells', row: 'rows', column: 'columns', clean: 'tidy' },
 };
+/** What “table” does: a new one, or something in one that is there. */
+const tableOperation = ({ set, rows: some, name, values }: Fields) =>
+  set !== undefined
+    ? 'cells'
+    : name !== undefined || values !== undefined
+      ? 'columns'
+      : some !== undefined
+        ? 'rows'
+        : 'insert';
 export const OPERATION_NAMES = [...Object.keys(OPERATIONS), 'undo'];
 
 export interface Resolved {
@@ -81,7 +90,11 @@ export function resolveChanges(
     const asked = String(one.op ?? '');
     const isComment = /^(?:uncomment|(?:delete|remove)[ _-]?comments?)$/i.test(asked);
     if (isComment) one.comment ??= one.comments ?? one.id ?? 'all';
-    const name = isComment ? 'delete' : (ALSO[asked] ?? asked);
+    const name = isComment
+      ? 'delete'
+      : asked === 'table'
+        ? tableOperation(one)
+        : (ALSO[asked] ?? asked);
     const id = (part: number) => `c${op + 1}${part ? String.fromCharCode(97 + part) : ''}`;
     try {
       if (name === 'undo') {

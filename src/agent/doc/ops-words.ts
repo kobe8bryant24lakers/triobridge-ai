@@ -10,7 +10,7 @@ import {
 } from '../../document/noticed';
 import { replaceTerm } from '../../document/terms';
 import { TIDY_KINDS, tidied, type TidyKind } from '../../document/tidy';
-import type { Edit, Step } from '../../document/types';
+import type { Edit, Part, Step } from '../../document/types';
 import { blocksOf } from '../../document/blocks';
 import {
   forReaders,
@@ -190,6 +190,41 @@ function withoutMarks(line: string, desk: Desk, at: number): string {
   if (level || key === 'title' || key === 'subtitle') return own.replace(/^#{1,9}\s+/, '');
   return item ? own.replace(/^\s*(?:[-*•◦▪]|\d{1,3}[.)]|[a-z][.)])\s+/, '') : own;
 }
+/** Whether the document writes signs in this way all over: then new text does, too. */
+function isUsual({ draft }: Desk, kind: TidyKind): boolean {
+  const { paragraphs } = draft.read.info;
+  const texts = paragraphs.filter(({ text }) => text.length >= 8);
+  const own = texts.filter(({ text }) => tidied(text, [kind]) !== text);
+  return own.length > 1 && own.length * 3 > texts.length;
+}
+/** New text without slips of form: no reason to ask the model once more. */
+export function neat(parts: Part[], desk: Desk): Part[] {
+  const text = parts.map((part) => part.text).join('');
+  const kinds = (['repeated', 'punctuation', 'spaces'] as const).filter(
+    (kind) => !isUsual(desk, kind),
+  );
+  const now = tidied(text, kinds);
+  if (now === text) return parts;
+  const own = parts.map((part) => ({ ...part }));
+  for (const { from, to, text: words } of editsBetween(text, now, { fine: true }).reverse()) {
+    let at = 0;
+    let isWritten = false;
+    for (const part of own) {
+      const { length } = part.text;
+      const [start, end] = [Math.max(from, at) - at, Math.min(to, at + length) - at];
+      // What is new goes with what it takes the place of, or with what it follows.
+      const isHere: boolean =
+        !isWritten && from >= at && (to > from ? from < at + length : from <= at + length);
+      if (isHere || start < end) {
+        const cut = Math.max(start, end);
+        part.text = part.text.slice(0, start) + (isHere ? words : '') + part.text.slice(cut);
+        isWritten ||= isHere;
+      }
+      at += length;
+    }
+  }
+  return own.filter((part) => part.text);
+}
 /** What an item of a list begins with in Markdown. */
 const SIGN = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(?=\S)/;
 /** A new text for a paragraph, or a line for each of several. */
@@ -230,7 +265,12 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
     desk,
     both.map((at, i) => ({
       at,
-      now: (isList ? lines[i].replace(SIGN, '') : withoutMarks(lines[i], desk, at)).trim(),
+      now: neat(
+        [{ text: (isList ? lines[i].replace(SIGN, '') : withoutMarks(lines[i], desk, at)).trim() }],
+        desk,
+      )
+        .map((part) => part.text)
+        .join(''),
     })),
   );
   if (steps.length)
@@ -248,7 +288,8 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
       const plainText = withoutMarks(line, desk, at).trim();
       if (block?.kind !== 'paragraph') return likeParagraph(draft, at, [{ text: plainText }]);
       const isOther = isHead || block.role === 'heading' || (block.role === 'item' && !item);
-      return isOther ? styled(draft, block, at) : likeParagraph(draft, at, block.parts);
+      const own = { ...block, parts: neat(block.parts, desk) };
+      return isOther ? styled(draft, own, at) : likeParagraph(draft, at, own.parts);
     });
     const own = draft.make({ do: 'add', at, side: 'after', was, paragraphs });
     const ids = draft.ids.slice(at, at + paragraphs.length);

@@ -3,7 +3,10 @@
 import MarkdownIt from 'markdown-it/browser';
 import type { Look, Part } from './types';
 
-const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false });
+// “[start]:[end]” is a blank to be filled in, and defines no link.
+const markdown = new MarkdownIt({ html: false, linkify: false, typographer: false }).disable(
+  'reference',
+);
 type Token = ReturnType<typeof markdown.parse>[number];
 
 export type Role = 'heading' | 'body' | 'quote' | 'item';
