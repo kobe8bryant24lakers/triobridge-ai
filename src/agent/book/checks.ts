@@ -43,6 +43,8 @@ export type Why =
   | 'copied'
   /** A condition that nobody spoke of leaves a single group of a summary. */
   | 'narrow'
+  /** A total was asked for, and nothing adds anything up. */
+  | 'total'
   /** Empty cells would be filled, though nobody spoke of them. */
   | 'filled'
   /** What it says of its changes isn't what they come to. */
@@ -187,6 +189,11 @@ export function foreseen(
     problems.push({
       ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
       text: other.map(({ text }) => text).join(' '),
+    });
+  if (wants.lacksTotal(changes, answer) && firstTime('total'))
+    problems.push({
+      ...{ once: true, why: 'total' },
+      text: 'The request asks for a total, and no operation adds anything up. A row below a table with the sums of its columns is {"op":"total","table":"…"}. Give all operations again, with that one.',
     });
   const filled = wants.filledIn(changes);
   if (filled.length && firstTime('filled')) {

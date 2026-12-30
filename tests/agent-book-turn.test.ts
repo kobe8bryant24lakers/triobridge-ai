@@ -163,6 +163,16 @@ describe('a question about the workbook', () => {
       phase: 'done',
       say: 'Mitte sells most with 1,200, West least with 500.',
     });
+    // What it says besides that is the answer.
+    const both = {
+      say: 'I’ve created the sheet “Totals”.\n\nMitte sells most with 1,200, West least with 500.',
+      changes: [made],
+    };
+    const kept = await run('Compare the shops', [both, both, both]);
+    expect(kept.state).toMatchObject({
+      phase: 'waiting',
+      say: 'Mitte sells most with 1,200, West least with 500.',
+    });
     // Where it insists, the sheet waits for a click, and nothing says that it is there.
     const insists = { say: 'I’ve created a sheet that compares them.', changes: [made] };
     const { state: waits } = await run('Compare the shops', [insists, insists, insists]);
@@ -826,6 +836,27 @@ describe('changes to the workbook', () => {
     }
   });
 
+  it('are complete: a total that was asked for is no word of the answer only', async () => {
+    const table = { op: 'table', range: 'Shops', name: 'Shops' };
+    const total = { op: 'total', table: 'Shops' };
+    const { said, state, book } = await run('Add a total row at the bottom', [
+      { say: 'The total row is there.', changes: [table] },
+      { say: 'The total row is there.', changes: [total] },
+    ]);
+    expect(said(1)).toContain('asks for a total, and no operation adds anything up');
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['total'] });
+    expect(shown(book, 'B5')).toEqual([[2500]]);
+    for (const [words, change] of [
+      ['在最下面加一行合计', { op: 'set', range: 'B5', formula: '=SUM(B2:B4)' }],
+      ['Put the sum of the revenue in H1', { op: 'set', range: 'H1', value: '=SUM([Revenue])' }],
+      ['Make the total row bold', { op: 'format', range: 'A4:D4', bold: true }],
+    ] as [string, object][])
+      expect([words, (await run(words, [{ say: 'Done.', changes: [change] }])).left]).toEqual([
+        words,
+        0,
+      ]);
+  });
+
   it('are complete: a column that was asked for is no row', async () => {
     const rank = { op: 'column', name: 'Rank', at: 'start', formula: '=RANK([Revenue],[Revenue])' };
     const { state, said, book } = await run('Add a column with the rank at the front', [
@@ -1205,6 +1236,14 @@ describe('changes to the workbook', () => {
       book: book(),
     });
     expect(shown(right.book, 'C2:C4').flat()).toEqual(['call back', 'call back', 'call back']);
+  });
+
+  it('are none when the model says that it is about to make them', async () => {
+    const { said } = await run('项目做成下拉选择', [
+      { say: '正在为“项目”列添加下拉菜单。', changes: [] },
+      { say: '没有这一列。', changes: [] },
+    ]);
+    expect(said(1)).toContain('changes was empty');
   });
 
   it('are none when the model only says so', async () => {

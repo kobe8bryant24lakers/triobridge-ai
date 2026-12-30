@@ -321,6 +321,12 @@ export function insert(desk: Desk, op: Fields): Made {
       ...{ table: addressOf(under.area), name: number.trim(), at: 'front' },
       formula: `=ROW()-${under.header}`,
     });
+  // The numbers themselves, once there is a column for them.
+  const isCount = cells.length === 1 && /^\s*[=＝]\s*ROW\s*\(/i.test(String(number));
+  if (!columns && isCount) {
+    const all = (read.blocks.get(sheet) ?? []).flatMap((block) => block.columns);
+    if (all.some(({ name }) => NUMBERS.test(name))) needless('its rows are numbered already');
+  }
   // Among the rows of a table, or right after the last one, they belong to it: they get its
   // formulas, and its sums take them in.
   const over =

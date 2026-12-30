@@ -999,10 +999,26 @@ export function replace(desk: Desk, op: Fields): Made {
       `no cell has only “${find}” in it, but ${within.length} have it in their text, such as ${addressOf(first, false)} “${String(gridOf(desk, first.sheet).value(first.top, first.left))}”. Leave out whole to replace it there`,
     );
   }
-  if (!cells.length)
-    refuse(
-      `“${find}” isn’t in ${everywhere ? 'any cell' : areas.map((area) => addressOf(area)).join(', ')}. Formulas aren’t searched`,
+  if (!cells.length) {
+    // A model may look for it in the column beside.
+    const where = [...read.blocks.values()].flat().flatMap(({ body, columns }) =>
+      columns.flatMap(({ column, name }) => {
+        const grid = gridOf(desk, body.sheet);
+        const own = { ...body, left: column, right: column };
+        const all = Array.from({ length: rowsOf(body) }, (_, i) =>
+          grid.value(body.top + i, column),
+        );
+        const count = all.filter(
+          (value) => typeof value === 'string' && value.toLowerCase().includes(find.toLowerCase()),
+        ).length;
+        const cellsThere = `${count} cell${count > 1 ? 's' : ''}`;
+        return count ? [`${addressOf(own)}${name ? ` (${name})` : ''}, ${cellsThere}`] : [];
+      }),
     );
+    refuse(
+      `“${find}” isn’t in ${everywhere ? 'any cell' : areas.map((area) => addressOf(area)).join(', ')}${where.length ? `, but in ${where.slice(0, 3).join(' and in ')}` : ''}. Formulas aren’t searched`,
+    );
+  }
   const sheets = [...new Set(cells.map(({ at }) => at.sheet))];
   return {
     kind: 'replace',

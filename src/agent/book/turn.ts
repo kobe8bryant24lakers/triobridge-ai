@@ -315,6 +315,16 @@ function notListed(list: string[], { sheet, top, left, bottom, right }: Area, re
   return found;
 }
 
+/** What an answer says besides that something was made, where nothing is yet. */
+function besides(say: string): string {
+  const parts = say.split(/(\n+|[。！？]|[.!?](?=\s|$))/);
+  const sentences = parts.flatMap((part, i) => (i % 2 ? [] : [[part, parts[i + 1] ?? '']]));
+  return sentences
+    .filter(([words]) => !(DONE.test(words) && IN_BOOK.test(words)))
+    .map(([words, end]) => words + end)
+    .join('')
+    .trim();
+}
 /** After what a model asked to see, when its last answer had gone back. */
 const SHOWN =
   'What you asked for is there now, under YOU ASKED TO SEE. Go on from it, and answer with the whole JSON.';
@@ -501,7 +511,12 @@ export class BookTurn {
         this.more = undefined;
         break;
       }
-      const wanted = eachOf(answer.read).filter((one) => !this.shown.has(askedFor(one)));
+      // An answer from what it was shown needs no more, whatever else it asks for.
+      const isAnswer =
+        question && this.looked && answer.say && !this.wants.unfounded(answer.say).length;
+      const wanted = isAnswer
+        ? []
+        : eachOf(answer.read).filter((one) => !this.shown.has(askedFor(one)));
       if (wanted.length && !operations.length && this.looks < MOST_LOOKS) {
         await this.lookFor(wanted);
         check(signal);
@@ -576,7 +591,7 @@ export class BookTurn {
         const { say } = take.answer;
         // Nothing of what waits for a click is there yet.
         const waits = take.resolved.changes.length > 0 && !take.problems.length;
-        this.speak(waits && DONE.test(say) && IN_BOOK.test(say) ? '' : say);
+        this.speak(waits ? besides(say) : say);
         const { unknown } = take;
         if (unknown.length) this.note(() => pleaseCheck(unknown));
         const { changes: proposed } = take.resolved;
@@ -660,6 +675,7 @@ export class BookTurn {
     return (
       this.wants.stillThere(changes, answer.say).length +
       Number(this.wants.lacksChart(changes, answer)) +
+      Number(this.wants.lacksTotal(changes, answer)) +
       Number(this.wants.lacksSheet(changes, operations, answer))
     );
   }

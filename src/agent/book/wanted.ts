@@ -105,6 +105,10 @@ const ALTERS =
 /** What has numbers of its own, before anybody knows the real ones. */
 const INVENTED =
   /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
+/** A total that is to be there, and formulas that add something up. */
+const TOTALS =
+  /(?:加|添|补|算|写)[^，。,.；;]{0,12}(?:合计|总计|小计|总和)|\b(?:add|insert|put|append|write)\b[^.;]{0,30}\b(?:totals?|sums?)\b/i;
+const ADDS_UP = /\b(?:SUM\w*|SUBTOTAL|AGGREGATE|COUNT\w*)\s*\(|\+/i;
 /** Words that speak of cells with nothing in them. */
 const GAPS = /空|缺|补|填|漏|\b(?:empty|blank|missing|fill\w*|gaps?|complete|incomplete)\b/i;
 /** Words that want what formulas give instead of them. */
@@ -227,6 +231,21 @@ export class Wanted {
       !NO_CHART.test(words) &&
       !all.some(({ kind }) => ['chart', 'rechart', 'unchart', 'undo'].includes(kind))
     );
+  }
+
+  /** Whether a total was asked for, and nothing adds anything up. */
+  lacksTotal(changes: BookChange[], { more }: GivenAnswer): boolean {
+    const all = [...changes, ...this.known.made];
+    const isTotal = ({ kind, steps }: BookChange) =>
+      ['total', 'summary', 'sheet', 'undo'].includes(kind) ||
+      steps.some(
+        (step) =>
+          step.do === 'write' &&
+          step.cells
+            .flat()
+            .some((one) => typeof one === 'string' && one.startsWith('=') && ADDS_UP.test(one)),
+      );
+    return changes.length > 0 && !more && TOTALS.test(this.known.words) && !all.some(isTotal);
   }
 
   /** Rows that are put in where a column was asked for. */

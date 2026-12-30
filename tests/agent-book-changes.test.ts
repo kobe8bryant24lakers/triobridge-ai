@@ -169,6 +169,14 @@ describe('what the model asks to have written', () => {
     );
   });
 
+  it('says where a text is that is looked for in the wrong column', async () => {
+    const replace = { op: 'replace', range: 'Sales!Units', find: 'th', with: 'TH' };
+    expect(await only(sales(), replace)).toContain(
+      '“th” isn’t in Sales!B2:B4, but in Sales!A2:A4 (Region), 2 cells',
+    );
+    expect(await only(sales(), { ...replace, find: 'zz' })).toContain('Formulas aren’t searched');
+  });
+
   it('says which column was tidy already, and that a condition may not be needed', async () => {
     const { needless } = await asked(bookWith(sales()), [
       { op: 'clean', range: 'B1:B4', do: ['spaces'] },
@@ -871,6 +879,17 @@ describe('what a model writes loosely', () => {
       ['序号', 'No.', 'Item'],
       [1, 'D1', 'Beans'],
       [2, 'D2', 'Filters'],
+    ]);
+    // What fills it goes with it, and is no row of its own.
+    const both = bookWith(orders());
+    const { changes: some } = await change(both, [
+      { op: 'insert', rows: '1:1', values: [['序号']] },
+      { op: 'insert', rows: '2:4', values: [[{ formula: '=ROW()-1' }]] },
+    ]);
+    expect(some).toHaveLength(1);
+    expect(shown(both, 'A2:B3')).toEqual([
+      [1, 'D1'],
+      [2, 'D2'],
     ]);
     // A title is one.
     const title = bookWith(orders());
