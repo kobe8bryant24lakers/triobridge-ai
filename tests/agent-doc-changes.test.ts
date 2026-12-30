@@ -316,6 +316,9 @@ describe('paragraphs that come, go and move', () => {
     expect(textsOf(doc).filter((text) => /^\d/.test(text))).toEqual([
       ...['1. Risks', '2. Staff', '3. Goals', '4. Budget'],
     ]);
+    // One before the first of them, such as a summary, has none.
+    await change(doc, [{ op: 'insert', at: 'start', text: '# Summary\n\nAll is well.' }]);
+    expect(textsOf(doc).slice(0, 3)).toEqual(['Summary', 'All is well.', '1. Risks']);
   });
 
   it('works operations out one after the other, by the numbers the model was shown', async () => {

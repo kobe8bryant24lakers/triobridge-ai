@@ -1,6 +1,7 @@
 import { uiMessage } from '../i18n-errors';
 import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
 import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
+import type { DocumentAccess, DocumentInfo, Reply as DocumentReply } from '../document/types';
 import type { BookInfo, Reply, WorkbookAccess } from '../workbook/types';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
@@ -92,6 +93,13 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
     run: (steps, id) =>
       inTurn(() => call<{ replies: Reply[]; failed?: string }>('workbookRun', { id, steps })),
   };
+  const document: DocumentAccess = {
+    overview: () => inTurn(() => call<DocumentInfo>('document')),
+    run: (steps, id, track) =>
+      inTurn(() =>
+        call<{ replies: DocumentReply[]; failed?: string }>('documentRun', { id, steps, track }),
+      ),
+  };
   function prepareValue(kind: WriteKind, text: string) {
     if (kind === 'document') return parseReport(text);
     if (kind === 'table') {
@@ -160,6 +168,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
       };
     },
     ...(excel && { workbook }),
+    ...(word && { document }),
     presentation: ppt
       ? {
           capabilities: {

@@ -17,7 +17,9 @@ import { join, dirname } from 'node:path';
 import { constants, rmSync } from 'node:fs';
 import { reportRtf } from './report.mjs';
 import { wordMarkdownFormat } from './word-markdown.mjs';
-import { carryOut, checkedSteps, withoutNulls } from './workbook-steps.mjs';
+import { withoutNulls } from './checks.mjs';
+import * as documentSteps from './document-steps.mjs';
+import { carryOut, checkedSteps } from './workbook-steps.mjs';
 const hosts = {
   word: ['replace', 'insert', 'document'],
   excel: ['formula', 'table'],
@@ -186,6 +188,24 @@ export function createOfficeSession(
     }
     return Object.assign(known, { guard, open, sheets }).id;
   }
+  // And documents: the one that was saved anew has most of its paragraphs still.
+  const documents = [];
+  const has = (all, one) => all.some((other) => isDeepStrictEqual(other, one));
+  function wordId({ guard, open, info }) {
+    const texts = info.paragraphs.map(({ text }) => text).filter((text) => text.trim());
+    const renamed = (one) => {
+      const there = new Set(texts);
+      const kept = one.texts.filter((text) => there.has(text)).length;
+      return !has(open, one.guard) && !has(one.open, guard) && kept * 2 > one.texts.length;
+    };
+    let known =
+      documents.find((one) => isDeepStrictEqual(one.guard, guard)) ?? documents.findLast(renamed);
+    if (!known) {
+      known = { id: randomUUID() };
+      if (documents.push(known) > 32) documents.shift();
+    }
+    return Object.assign(known, { guard, open, texts }).id;
+  }
   function bindPresentation({ guard, snapshot, grouped, quick }) {
     return {
       token: remember({ guard, snapshot, grouped, quick, kind: 'presentation' }),
@@ -292,6 +312,18 @@ export function createOfficeSession(
         ['all', 'selected'].includes(data.scope)
       ) {
         return bindPresentation(await readSlides({ scope: data.scope }));
+      }
+      if (action === 'document' && host === 'word') {
+        const read = await documentSteps.readAll(office);
+        return { id: wordId(read), ...withoutNulls(read.info) };
+      }
+      if (action === 'documentRun' && host === 'word') {
+        const known = documents.find(({ id }) => id === data.id);
+        if (!known) throw Error('要改动的文档无效。');
+        const steps = documentSteps.checkedSteps(data.steps);
+        return withoutNulls(
+          await documentSteps.runSteps(office, known.guard, steps, data.track === true),
+        );
       }
       if (action === 'workbook' && host === 'excel') {
         const read = await office('workbook');

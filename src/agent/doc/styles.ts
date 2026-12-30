@@ -123,7 +123,10 @@ export function styled(
   }
   return like(body, { parts, style: { key: 'normal' } });
 }
-/** A heading among others with typed numbers gets one as well. What it has to be is seen later. */
+/**
+ * A heading among others with typed numbers gets one as well. What it has to be is seen later. One
+ * before the first of them, such as a summary, has none.
+ */
 function numbered(draft: Draft, one: NewParagraph, level: number, at: number): NewParagraph {
   const text = one.parts.map((part) => part.text).join('');
   if (typedNumber(text)) return one;
@@ -131,12 +134,10 @@ function numbered(draft: Draft, one: NewParagraph, level: number, at: number): N
   const siblings = paragraphs.flatMap((own, i) => (own.level === level ? [i + 1] : []));
   const numbers = siblings.filter((own) => typedNumber(paragraphs[own - 1].text));
   if (numbers.length < 2 || numbers.length * 2 < siblings.length) return one;
-  const own = numbers.filter((other) => other <= at).pop() ?? numbers[0];
+  const own = numbers.filter((other) => other <= at).pop();
+  if (!own) return one;
   const typed = typedNumber(paragraphs[own - 1].text)!;
   const [, space = ''] = /^(\s*)/.exec(paragraphs[own - 1].text.slice(typed.length)) ?? [];
-  const parts =
-    own <= at
-      ? [...typed.parts.slice(0, -1), typed.parts[typed.parts.length - 1] + 1]
-      : typed.parts;
+  const parts = [...typed.parts.slice(0, -1), typed.parts[typed.parts.length - 1] + 1];
   return { ...one, parts: [{ text: typed.as(parts) + space }, ...one.parts] };
 }

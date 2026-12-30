@@ -266,7 +266,15 @@ export function headingNumbers(paragraphs: Paragraph[], before?: Paragraph[]): M
   return wrong;
 }
 function numbers(paragraphs: Paragraph[]): Noticed[] {
-  const wrong = [...headingNumbers(paragraphs)];
+  // Those that are only bold text count as well, as the next ones with such a number do.
+  const typed = new Set(typedHeadings(paragraphs));
+  const own = paragraphs.map((one, i) => {
+    const kind = typed.has(i + 1) ? typedNumber(one.text)?.kind : undefined;
+    const like =
+      kind && paragraphs.find(({ text, level }) => level && typedNumber(text)?.kind === kind);
+    return like ? { ...one, level: like.level } : one;
+  });
+  const wrong = [...headingNumbers(own)];
   if (!wrong.length) return [];
   const words = wrong.map(
     ([at, { to, text }]) => `${paragraphs[at - 1].text.slice(0, to)} → ${text}`,

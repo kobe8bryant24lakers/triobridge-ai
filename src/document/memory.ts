@@ -322,6 +322,8 @@ export class MemoryDocument implements DocumentAccess {
       row?: number;
       column?: number;
       hidden: boolean;
+      /** The row it is in came or goes. */
+      marked?: boolean;
     }[] = [];
     let tables = 0;
     this.body.forEach((one, node) => {
@@ -335,7 +337,10 @@ export class MemoryDocument implements DocumentAccess {
         if (!hidden) row++;
         cells.forEach((paras, column) =>
           paras.forEach((para) =>
-            found.push({ para, node, table: tables, row, column: column + 1, hidden }),
+            found.push({
+              ...{ para, node, table: tables, row, column: column + 1, hidden },
+              marked: Boolean(mark),
+            }),
           ),
         );
       }
@@ -366,7 +371,7 @@ export class MemoryDocument implements DocumentAccess {
   info(): DocumentInfo {
     const seen = this.seen();
     const counts = new Map<number, number[]>();
-    const paragraphs = seen.map(({ para, table, row, column }): Paragraph => {
+    const paragraphs = seen.map(({ para, table, row, column, marked }): Paragraph => {
       const { style, item } = para;
       const { key, level } = this.styles.get(style) ?? {};
       let sign = '';
@@ -387,7 +392,7 @@ export class MemoryDocument implements DocumentAccess {
         ...(item && { item: { depth: item.depth, ordered: item.ordered, sign } }),
         ...(table && { cell: { table, row: row!, column: column! } }),
         look: this.lookOf(para),
-        ...((para.mark || para.was || para.runs.some(({ mark, was }) => mark || was)) && {
+        ...((marked || para.mark || para.was || para.runs.some(({ mark, was }) => mark || was)) && {
           tracked: true,
         }),
       };
