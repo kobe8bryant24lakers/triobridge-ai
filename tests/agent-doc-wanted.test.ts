@@ -156,6 +156,39 @@ describe('what a request for a document wants', () => {
     ).toBe(false);
   });
 
+  it('knows a date in another form', async () => {
+    const from = async (text: string) => {
+      const { wanted, changes } = await wants(
+        'Translate the letter into German',
+        ['The new date is 22 April 2027. Please answer by 28 March 2027.'],
+        [{ op: 'rewrite', p: 1, text }],
+      );
+      return wanted.fromNowhere(changes);
+    };
+    expect(await from('Der neue Termin ist der 22.04.2027. Antwort bis 28.03.2027.')).toEqual([]);
+    expect(await from('Neu: 2027-04-22, Antwort bis 28.3.')).toEqual([]);
+    expect(await from('Der neue Termin ist der 23.04.2027.')).toEqual(['23.04']);
+  });
+
+  it('misses paragraphs that a translation leaves as they are', async () => {
+    const letter = [
+      ...['Dear Mr. Lindqvist,', 'The goods come later than we had agreed on.'],
+      ...['Please tell us by Friday whether that is fine with you.', 'Hausmann GmbH'],
+    ];
+    const left = async (words: string, operations: object[]) => {
+      const { wanted, changes, resolved } = await wants(words, letter, operations);
+      return wanted.untranslated(changes, resolved.before.info.paragraphs);
+    };
+    const all = { op: 'rewrite', p: '1-3', text: 'Hallo,\nDie Ware kommt später.\nPasst das?' };
+    expect(await left('Translate the letter into German', [all])).toEqual([]);
+    // All of it in place of the first paragraph.
+    const first = { ...all, p: 1 };
+    expect(await left('Translate the letter into German', [first])).toEqual([2, 3]);
+    expect(await left('Translate the first paragraph into German', [first])).toEqual([]);
+    expect(await left('Make it friendlier', [first])).toEqual([]);
+    expect(await left('Translate the letter into German', [])).toEqual([]);
+  });
+
   it('notices another language', async () => {
     const strange = async (words: string, given: Given[], operations: object[]) => {
       const { wanted, changes } = await wants(words, given, operations);
@@ -288,6 +321,19 @@ describe('what a request for a document wants', () => {
       expect([words, await through(words)]).toEqual([words, undefined]);
     expect(await through('Proofread the section Terms')).toEqual({ from: 4, to: 6 });
     expect(await through('Polish Terms and Dates')).toEqual({ from: 4, to: 8 });
+  });
+
+  it('names no other place with “this paragraph”', async () => {
+    const elsewhere = async (words: string) => {
+      const doc = documentWith([terms, terms]);
+      doc.selected = { from: { at: 2, offset: 0 }, to: { at: 2, offset: 12 } };
+      const read = await readDocument(doc);
+      const context = { materials: [], includeImages: false };
+      return new Wanted({ words, read, turns: [], context, today: '2026-12-30' }).isElsewhere;
+    };
+    expect(await elsewhere('Shorten this sentence')).toBe(false);
+    expect(await elsewhere('把这一段改短')).toBe(false);
+    expect(await elsewhere('Shorten the first paragraph')).toBe(true);
   });
 
   it('knows when all has to be read before anything can be said or written', async () => {

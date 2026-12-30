@@ -195,6 +195,21 @@ describe('a document as the model sees it', () => {
     expect(under('the Rent section')).toEqual([[{ from: 3, to: 4 }]]);
   });
 
+  it('takes “this paragraph” for the one with the cursor, or for what is selected', async () => {
+    const at = async (words: string, from: number, to = from) => {
+      const doc = documentWith([{ text: 'A plan', style: 'title' }, 'One.', 'Two.', '', 'Four.']);
+      doc.selected = { from: { at: from, offset: 0 }, to: { at: to, offset: to > from ? 3 : 0 } };
+      return namedIn(words, await readDocument(doc)).map(({ at: places }) => places);
+    };
+    for (const words of ['这段太长了，拆成两段', '把这一段改短', 'Split this paragraph in two'])
+      expect([words, await at(words, 3)]).toEqual([words, [[{ from: 3, to: 3 }]]]);
+    expect(await at('Merge these paragraphs', 2, 3)).toEqual([[{ from: 2, to: 3 }]]);
+    // At the title or in an empty line the cursor says nothing.
+    expect(await at('这段太长了', 1)).toEqual([]);
+    expect(await at('这段太长了', 4)).toEqual([]);
+    expect(await at('这段时间很忙，写短一点', 3)).toEqual([]);
+  });
+
   it('knows several paragraphs in a row, and some of them', async () => {
     // Text is in ¶2, ¶3, ¶5, ¶6 and ¶7.
     const own = await read(['# Goals', 'One.', 'Two.', '# Terms', 'Three.', 'Four.', 'Five.']);

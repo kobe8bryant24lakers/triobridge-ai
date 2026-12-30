@@ -74,6 +74,20 @@ function keptIn(text: string, others: string): number {
 }
 /** Shorter texts have too few words to tell anything. */
 const ENOUGH = 40;
+const TRANSLATES = /翻译|译[成为]|\btranslat/i;
+const DATE = /\b(\d{4})[-/](\d{1,2})[-/](\d{1,2})\b|\b(\d{1,2})[./](\d{1,2})[./](\d{4}\b)?/g;
+/** A text without the dates that are known in another form: 22.04.2027 for 22 April 2027. */
+function withoutDates(text: string, sources: string[]): string {
+  if (!/\d[./-]\d/.test(text)) return text;
+  const known = new Set(sources.flatMap((source) => source.match(/\d+/g)?.map(Number) ?? []));
+  return text.replace(DATE, (all, ...parts: (string | undefined)[]) => {
+    const [year, month, day, first, second, last] = parts;
+    const own = [year ?? last, day ?? first, day ? month : second].map((one) => Number(one ?? 0));
+    // Of day and month nobody can tell which comes first.
+    const isKnown = own[2] <= 12 ? known.has(own[1]) : known.has(own[2]) && own[1] <= 12;
+    return isKnown && (!own[0] || known.has(own[0])) ? ' ' : all;
+  });
+}
 const wordsIn = (text: string) =>
   tokenize(text).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
 /** A text of which more goes than this is hardly there any more, and one of fewer words is short. */
@@ -118,7 +132,9 @@ export class Wanted {
     this.aboutForm = this.proof || FORM.test(words);
     this.shorter = SHORTER.test(words.replace(ADDS, ' '));
     // Words in quotes are looked for, and are no place.
-    const named = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read);
+    const named = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read).filter(
+      ({ here }) => !here,
+    );
     const places = named.flatMap(({ at }) => at);
     const parts = places.filter(({ from, to }) => to > from);
     const isWhole = WHOLE.test(words);
@@ -184,13 +200,37 @@ export class Wanted {
   /** Figures of new text that are nowhere else. */
   fromNowhere(changes: DocChange[]): string[] {
     const { sources } = this;
-    const all = newTexts(changes).flatMap((text) => unknownFigures(text, sources));
+    const all = newTexts(changes).flatMap((text) =>
+      unknownFigures(withoutDates(text, sources), sources),
+    );
     return [...new Set(all)];
   }
   /** Figures of an answer that are nowhere else. */
   unfounded(say: string): string[] {
+    const { sources } = this;
     // ¶12 is no figure.
-    return unknownFigures(say.replace(/¶\s*\d+/g, ''), this.sources, 'talk');
+    return unknownFigures(withoutDates(say.replace(/¶\s*\d+/g, ''), sources), sources, 'talk');
+  }
+
+  /**
+   * Paragraphs that are to be in another language, and that no change is about. One of a few words
+   * is a name or an address, and reads the same everywhere.
+   */
+  untranslated(changes: DocChange[], before: Paragraph[]): number[] {
+    const { words } = this.options;
+    if (!this.goesThrough || !TRANSLATES.test(words) || !newTexts(changes).length) return [];
+    const { scope } = this;
+    const touched = new Set(changes.flatMap(({ ids }) => ids));
+    const isNow = hanShare(newTexts(changes).join('\n')) > 0.3;
+    return before.flatMap(({ text, key, cell }, i) => {
+      const at = i + 1;
+      if (touched.has(`p${at}`) || key === 'contents' || cell) return [];
+      if (scope && (at < scope.from || at > scope.to)) return [];
+      const isChinese = hanShare(text) > 0.3;
+      // It is in that language already, as far as its letters tell.
+      if (isNow && isChinese) return [];
+      return wordsIn(text) > (isChinese ? 8 : 4) ? [at] : [];
+    });
   }
 
   /** How much of the document would be gone. What takes the place of something counts. */

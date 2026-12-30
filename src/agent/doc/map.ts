@@ -1,7 +1,7 @@
 import { levelsOf, type Noticed } from '../../document/noticed';
 import type { CommentInfo, Paragraph } from '../../document/types';
 import type { Only } from './desk';
-import { sectionAt, type DocRead, type Stretch } from './read';
+import { sectionAt, selectedIn, type DocRead, type Stretch } from './read';
 
 /** As much of a document as goes to the model at once. */
 export const DOC_ROOM = 60_000;
@@ -230,6 +230,8 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 export interface NamedPlaces {
   words: string;
   at: Stretch[];
+  /** It is what is selected, or where the cursor is. */
+  here?: boolean;
 }
 /**
  * What the words of a request name, which models count and find badly: the second paragraph, a
@@ -287,6 +289,17 @@ export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
   several(`第\\s*${han}\\s*(?:、|和|与|,|，)\\s*第?\\s*${han}\\s*${unit}`, each);
   several(`(前|最后|后)\\s*(?!一\\s*段)${han}\\s*${unit}`, ends);
 
+  const here =
+    /[这本该][一]?段(?!时间|日子|话?历史)|\bth(?:is|ese) (?:paragraphs?|sentences?|lines?)\b/i.exec(
+      rest,
+    );
+  const { selected } = info;
+  if (here && selected) {
+    const { from, to } = selectedIn(info) ?? { from: selected.from.at, to: selected.from.at };
+    const own = paragraphs[from - 1];
+    const says = from < to || (own?.text.trim() && own.key !== 'title');
+    if (says) found.push({ words: here[0], at: [{ from, to }], here: true, place: here.index });
+  }
   for (const { 0: all, 1: number, index } of rest.matchAll(
     new RegExp(`(?:第\\s*(${HAN_NUMBER})|(最后)一?)\\s*(?:个|自然)?段(?!时)`, 'g'),
   ))

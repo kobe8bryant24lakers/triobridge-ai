@@ -768,6 +768,11 @@ describe('a request about a document', () => {
       '给我三个标题建议',
       '有没有错别字？',
       '先不要改，看看哪里不通顺',
+      'Give me two other ways to say it',
+      'Show me three better titles',
+      '给我两个别的说法',
+      '换几种说法给我选',
+      '想几个备选标题',
     ])
       expect([text, asksOfText(text)]).toEqual([text, true]);
   });
@@ -788,6 +793,10 @@ describe('a request about a document', () => {
       '把所有“客户”改成“用户”，并统一标题格式',
       '总结全文，写在标题下面',
       '第二段能不能短一点？',
+      'Give the first section another title',
+      'Give it a title',
+      '换个更活泼的说法',
+      '题目换一个更吸引人的',
     ])
       expect([text, asksOfText(text)]).toEqual([text, false]);
   });

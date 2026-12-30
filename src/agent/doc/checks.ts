@@ -4,6 +4,7 @@ import { DONE } from '../shared/words';
 import type { DocChange } from './desk';
 import type { Resolved } from './changes';
 import { placesOf } from './map';
+import { isWithin, type Stretch } from './read';
 import type { Wanted } from './wanted';
 
 /** Why an answer goes back to the model. */
@@ -28,6 +29,8 @@ export type Why =
   | 'meta'
   /** Several remarks are in one comment. */
   | 'lumped'
+  /** Some of what is to be translated isn't. */
+  | 'left'
   /** There are no changes, or it is like that already. */
   | 'empty'
   | 'needless'
@@ -60,12 +63,14 @@ export interface Checking {
   isMade: boolean;
   /** It is shown in parts, and there are others to come. */
   hasNext: boolean;
+  /** The part that is shown. */
+  shown: Stretch;
   /** Whether the model hasn't been asked about something yet. */
   firstTime: (about: Why) => boolean;
 }
 export function foreseen(
-  { wants, isMade, hasNext, firstTime }: Checking,
-  { changes, refused, beyond, same, ids, after }: Resolved,
+  { wants, isMade, hasNext, shown, firstTime }: Checking,
+  { changes, refused, beyond, same, ids, before, after }: Resolved,
   answer: GivenAnswer,
 ): Problem[] {
   const problems: Problem[] = [];
@@ -132,6 +137,14 @@ export function foreseen(
     problems.push({
       why: 'meta',
       text: `This would stand in the document: ${meta.map((text) => `“${text}”`).join(', ')}. Write only the text itself there. What you have to say about it goes into say.`,
+    });
+  const untranslated = hasNext
+    ? wants.untranslated(changes, before.info.paragraphs).filter((at) => isWithin(at, shown))
+    : wants.untranslated(changes, before.info.paragraphs);
+  if (untranslated.length && firstTime('left'))
+    problems.push({
+      why: 'left',
+      text: `${placesOf(untranslated)} would stay as they are, in the other language. Translate them as well: a rewrite with "p":"1-5" takes a line for each of these paragraphs. If they are to stay, leave it so.`,
     });
   const lumped = changes.filter((one) => one.kind === 'comment' && isSeveral(one.text));
   if (lumped.length && firstTime('lumped'))

@@ -147,7 +147,10 @@ export function asksOfBook(text: string): boolean {
 
 // “Compare both clauses and list questions for legal”, “解释一下第四条”: something to be told.
 const TELL =
-  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|解释|说明|说说|讲讲|看看|评估|归纳|梳理|(?:给|想|提|列)(?:我|出)?(?:出|几|一些|[一两三四五\d]+)[^，。]{0,8}(?:建议|想法|选择|方案|标题|例子|问题))|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into|explain|suggest|propose|tell me|identify|find|give me (?:some |a few |two |three |four |five |\d+ )?(?:ideas|options|suggestions|alternatives|examples|titles|reasons|questions))\b/i;
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|解释|说明|说说|讲讲|看看|评估|归纳|梳理|(?:给|想|提|列)(?:我|出)?(?:出|几|一些|[一两三四五\d]+)[^，。]{0,8}(?:建议|想法|选择|方案|标题|例子|问题|说法|写法|表达|版本|备选))|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into|explain|suggest|propose|tell me|identify|find|(?:give|show) me (?:some |a few |two |three |four |five |\d+ )?(?:(?:other|more|better|different|alternative|possible|new) )?(?:ways|wordings|versions|variants|names|ideas|options|suggestions|alternatives|examples|titles|headlines|reasons|questions))\b/i;
+/** Several are wanted to choose from. */
+const TO_CHOOSE =
+  /(?:给|供|让)我(?:来)?(?:选|挑)|备选|\b(?:to choose from|to pick from|so (?:that )?I can (?:choose|pick))\b/i;
 /** Where in a document it is to be, or as what: then it is no answer in words. */
 const IN_TEXT =
   /(?:加|写|插|放|添|补)[^，。]{0,6}?[到在入进上]|[在到](?:开头|结尾|末尾|文末|文首|最后|附录|正文|文中|文档里|标题下)|(?:一|新)[节段章]|批注|\b(?:at|to|on|under|below|above|before|after) (?:the )?(?:very )?(?:top|end|beginning|start|bottom|title|heading)\b|\b(?:in|into|to) (?:the|this|my|an?) (?:document|text|doc|file|appendix|section|table|list)\b|\b(?:in|with) (?:brackets|parentheses|footnotes|comments?)\b|\bwrite\b|\badd\b(?! up\b)/i;
@@ -158,6 +161,7 @@ export function asksOfText(text: string): boolean {
     .replace(NOT_YET, '…')
     .replace(/^[\s…，,、。；;]+/, '');
   if (WISH.test(said)) return false;
+  if (TO_CHOOSE.test(said) && !IN_TEXT.test(said)) return true;
   // “Is there a deadline? If not, add one.”
   const [first] = /^[^?？]*[?？]/.exec(said) ?? [];
   const rest = first ? said.slice(first.length) : '';

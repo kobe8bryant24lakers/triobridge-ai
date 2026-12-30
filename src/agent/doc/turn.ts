@@ -458,6 +458,7 @@ export class DocTurn {
               wants: this.wants,
               isMade: this.state.rounds.length > 0 || this.gathered.length > 0,
               hasNext: this.next !== undefined,
+              shown: this.listing!.shown,
               firstTime: (about) => this.firstTime(about),
             },
             resolved,
