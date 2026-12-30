@@ -704,6 +704,9 @@ textarea.assistant-paste {
 .chat-answer__go:hover {
   text-decoration: underline;
 }
+.chat-answer__all {
+  margin: 8px 0 0 24px;
+}
 .chat-answer__values,
 .chat-answer__pictures {
   margin: 4px 0 0;
@@ -793,7 +796,51 @@ textarea.assistant-paste {
   background: var(--surface);
   font-weight: 600;
 }
-/* A cell that an answer names: pressed, it is selected in the sheet. */
+/* Words of a document as Word marks them: what goes struck through, what comes underlined. */
+.chat-answer__change {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 6px 10px;
+  border-inline-start: 2px solid var(--line);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.chat-answer__marked,
+.chat-answer__new {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.chat-answer__marked del {
+  color: var(--danger);
+}
+.chat-answer__marked ins {
+  color: var(--brand);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.chat-answer__new {
+  color: var(--ink);
+}
+.chat-answer__new[data-level] {
+  margin-top: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.chat-answer__new[data-level='0'] {
+  font-size: 16px;
+}
+.chat-answer__new[data-quote] {
+  color: var(--muted);
+  font-style: italic;
+}
+.chat-answer__change .chat-answer__sheet {
+  margin-inline-start: 0;
+  color: var(--ink);
+}
+/* A place in the file that an answer names: pressed, it is shown there. */
 .chat-answer__cell {
   padding: 0 2px;
   border: 0;

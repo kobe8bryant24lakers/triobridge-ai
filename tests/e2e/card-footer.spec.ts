@@ -45,7 +45,7 @@ async function throughCard(card: Locator, check: () => Promise<void>) {
 async function longRewrite(page: Page, language: 'zh-CN' | 'en' = 'zh-CN') {
   await useTestModel(page, LONG);
   await useLanguage(page, language);
-  await page.goto('/?demo-host=word');
+  await page.goto('/?demo-host=word&demo-office=older');
   await startWith(page, language === 'en' ? 'Rewrite' : '改写润色');
   const card = page.getByRole('region', { name: /^(草稿|Draft)$/ });
   const footer = card.getByRole('group', { name: /^(写入|Write)$/ });

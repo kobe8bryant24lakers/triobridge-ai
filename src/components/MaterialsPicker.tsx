@@ -14,8 +14,8 @@ const EMPTY_LIBRARY: MaterialLibrary = { materials: [], issues: [] };
 
 interface Props {
   compact?: boolean;
-  /** Who reads the files: a deck (the default), a Word report or Excel’s chat, for the wording. */
-  purpose?: 'deck' | 'report' | 'workbook';
+  /** Who reads the files: a deck (the default), a Word report, or Word’s or Excel’s chat. */
+  purpose?: 'deck' | 'report' | 'document' | 'workbook';
   /** The button that sends the checked files: the request box's Send, or a More tools Generate. */
   sendButton?: 'send' | 'generate';
   context: MaterialContext;
@@ -248,7 +248,7 @@ export function MaterialsPicker({
           )}
           {materials.some((m) => m.image) && !context.includeImages && (
             <p className="field-help">
-              {purpose === 'workbook'
+              {purpose === 'workbook' || purpose === 'document'
                 ? t(
                     '只有勾选上方选项时，模型才会读取图片内容。',
                     'The model reads images only when the option above is checked.',

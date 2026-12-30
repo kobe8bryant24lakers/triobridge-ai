@@ -68,6 +68,9 @@ import { getComplexSamples, type DemoScenario } from '../../office/complex-sampl
 import { demoBookAnswer } from '../../agent/book/demo';
 import type { BookTurn, TurnOptions as BookOptions } from '../../agent/book/turn';
 import { phaseLabel as bookPhase } from '../../agent/book/wording';
+import { demoDocAnswer } from '../../agent/doc/demo';
+import type { DocTurn } from '../../agent/doc/turn';
+import { phaseLabel as docPhase } from '../../agent/doc/wording';
 import { demoAnswer } from '../../agent/deck/demo';
 import type { DeckTurn, TurnOptions as DeckOptions } from '../../agent/deck/turn';
 import { demoComplete } from '../../office/demo';
@@ -86,6 +89,7 @@ import {
   ChatAdd,
   Check,
   DesignIdeas,
+  FileTable,
   FileText,
   FolderOpen,
   Formula,
@@ -127,10 +131,12 @@ import { MarkupView } from '../workbench/MarkupView';
 import { Composer, type ActionChoice } from './Composer';
 import { cardTask, pastedSource, pptActions } from './powerpoint/actions';
 import { DeckAnswer } from './powerpoint/DeckAnswer';
-import { editModes, useEditMode, type EditMode } from './chat/edit-mode';
+import { editModes, useEditMode, useTrackChanges, type EditMode } from './chat/edit-mode';
 import { BookAnswer } from './excel/BookAnswer';
 import { useBookChat } from './excel/useBookChat';
 import { useDeckChat } from './powerpoint/useDeckChat';
+import { DocAnswer } from './word/DocAnswer';
+import { useDocChat } from './word/useDocChat';
 import { MoreTools, type MoreToolsPage } from './powerpoint/MoreTools';
 import { PptCard, cardTitle, startTitle } from './powerpoint/PptCard';
 import {
@@ -203,8 +209,11 @@ const PASTE_COUNT_FROM = MAX_SOURCE_LENGTH - 5_000;
 const structured = (output: OutputKind) =>
   output === 'document' || output === 'table' || output === 'outline';
 const NO_REJECTIONS: ReadonlySet<number> = new Set();
-/** Excel's actions that stay beside its conversation: a formula and a table to check first. */
-const BESIDE_CHAT = ['formula', 'table'];
+/**
+ * Actions that stay beside the conversation: a formula and a table to check first in Excel, and in
+ * Word a report with its outline and sources.
+ */
+const BESIDE_CHAT = ['formula', 'table', 'report'];
 /**
  * What can be asked for by name: in the action menu, or in "+" where the box is a conversation
  * that decides by itself what to do.
@@ -223,6 +232,7 @@ const TOOL_ICONS: Record<string, ReactNode> = {
   chart: <Trending size={16} />,
   formula: <Formula size={16} />,
   table: <TableAdd size={16} />,
+  report: <FileTable size={16} />,
 };
 /** What a deck card starts from: the words, the page count read from them, and any paste. */
 interface DeckEntry {
@@ -291,8 +301,9 @@ export function Assistant({
 }: AssistantProps) {
   const host = bridge.host;
   const uiLanguage = useUiLanguage();
-  // The box is a conversation about the whole file. An Excel that is too old keeps its actions.
-  const chats = host === 'powerpoint' || Boolean(bridge.workbook);
+  // The box is a conversation about the whole file. A Word or Excel that is too old keeps its
+  // actions.
+  const chats = host === 'powerpoint' || Boolean(bridge.workbook || bridge.document);
   const tasks = tasksFor(host, chats);
   const [modelId, setModelId] = useState(
     profiles.activeId || (bridge.mode === 'demo' ? DEMO_MODEL : ''),
@@ -457,8 +468,11 @@ export function Assistant({
   const deckChat = useDeckChat(host === 'powerpoint' ? presentation : undefined);
   // Excel's reads the whole workbook, or only the selected cells while that is on.
   const bookChat = useBookChat(bridge.workbook);
+  // And Word's the whole document, or only the selected text.
+  const docChat = useDocChat(bridge.document);
   const [onlySelected, setOnlySelected] = useState(false);
-  const chat = host === 'excel' ? bookChat : deckChat;
+  const [trackChanges, setTrackChanges] = useTrackChanges();
+  const chat = host === 'excel' ? bookChat : host === 'word' ? docChat : deckChat;
   const [editMode, setEditMode] = useEditMode();
   const hasResult = Boolean(resultModel);
   const task = live?.task;
@@ -1601,8 +1615,8 @@ export function Assistant({
   }
 
   /**
-   * A request in the conversation: it goes to the assistant with the whole deck or workbook, what
-   * is selected, the files, and the turns before it. What it does is shown under the message.
+   * A request in the conversation: it goes to the assistant with the whole file, what is selected,
+   * attached files, and the turns before it. What it does is shown under the message.
    */
   async function startAssist(words: string, typed: boolean) {
     if (!words || (typed && text.length > MAX_INSTRUCTION_LENGTH) || pasteTooLong) return;
@@ -1639,10 +1653,17 @@ export function Assistant({
             onlySelected,
             request: asking((shown) => demoBookAnswer(words, shown)),
           })
-        : deckChat.open(id, {
-            ...common,
-            request: asking(() => demoAnswer(words, deckChat.turn(id)?.only)),
-          });
+        : host === 'word'
+          ? docChat.open(id, {
+              ...common,
+              onlySelected,
+              track: trackChanges,
+              request: asking((shown) => demoDocAnswer(words, shown)),
+            })
+          : deckChat.open(id, {
+              ...common,
+              request: asking(() => demoAnswer(words, deckChat.turn(id)?.only)),
+            });
     setLive({
       id,
       task: cardTask('assist'),
@@ -1699,7 +1720,7 @@ export function Assistant({
 
   /** Applies the changes that are ticked. */
   async function applyProposal(id: number) {
-    const turn: DeckTurn | BookTurn | undefined = chat.turn(id);
+    const turn: DeckTurn | BookTurn | DocTurn | undefined = chat.turn(id);
     if (!turn) return;
     await ppt.runtime.run(
       t('应用改动', 'Applying'),
@@ -1861,23 +1882,58 @@ export function Assistant({
       );
     },
   };
+  /** What a request can be kept to, by the names it has in this app. */
+  const selectedOnly = !chats
+    ? undefined
+    : host === 'excel'
+      ? {
+          label: t('只看选中的单元格', 'Selected cells only'),
+          description: t(
+            '只把选中的单元格发给模型，也只改它们。',
+            'Sends the model nothing but the selected cells, and changes only those.',
+          ),
+          leave: t('看整个工作簿', 'Use the whole workbook'),
+        }
+      : host === 'word'
+        ? {
+            label: t('只看选中的文字', 'Selected text only'),
+            description: t(
+              '只把选中的文字发给模型，也只改它们。',
+              'Sends the model nothing but the selected text, and changes only that.',
+            ),
+            leave: t('看整篇文档', 'Use the whole document'),
+          }
+        : undefined;
   const plusEntries: MenuEntry[] = chats
     ? [
         filesEntry,
         pasteEntry,
-        ...(host === 'excel'
+        ...(selectedOnly
           ? [
               {
                 kind: 'checkbox' as const,
                 id: 'only',
-                label: t('只看选中的单元格', 'Selected cells only'),
-                description: t(
-                  '只把选中的单元格发给模型，也只改它们。',
-                  'Sends the model nothing but the selected cells, and changes only those.',
-                ),
+                label: selectedOnly.label,
+                description: selectedOnly.description,
                 checked: onlySelected,
                 disabled: active,
                 onSelect: () => setOnlySelected(!onlySelected),
+              },
+            ]
+          : []),
+        ...(host === 'word'
+          ? [
+              {
+                kind: 'checkbox' as const,
+                id: 'track',
+                label: t('用修订标出改动', 'Track changes'),
+                description: t(
+                  '改动写成 Word 的修订，可以逐处接受或拒绝。',
+                  'Writes changes as Word’s tracked changes, to accept or reject one by one.',
+                ),
+                checked: trackChanges,
+                disabled: active,
+                onSelect: () => setTrackChanges(!trackChanges),
               },
             ]
           : []),
@@ -1947,7 +2003,7 @@ export function Assistant({
         maxRows={8}
         value={pasted}
         placeholder={
-          host === 'excel' && chats && !pinnedTask
+          selectedOnly && !pinnedTask
             ? t('粘贴要参考的文字或表格。', 'Paste text or a table to work from.')
             : t(
                 '粘贴要处理的文字；有内容时不读取选区。',
@@ -1979,7 +2035,15 @@ export function Assistant({
   const referencePanel = takesFiles && filesOpen && (
     <div ref={filesPanel} id={filesPanelId} className="assistant-panel assistant-files">
       <MaterialsPicker
-        purpose={host === 'word' ? 'report' : host === 'excel' ? 'workbook' : 'deck'}
+        purpose={
+          selectedOnly && !pinnedTask
+            ? host === 'word'
+              ? 'document'
+              : 'workbook'
+            : host === 'word'
+              ? 'report'
+              : 'deck'
+        }
         sendButton="send"
         context={files}
         library={library}
@@ -2033,14 +2097,14 @@ export function Assistant({
       />
     </span>
   );
-  // Only the selected cells, while on: every request keeps to them until it is turned off.
-  const onlyChip = onlySelected && host === 'excel' && chats && (
+  // Only what is selected, while on: every request keeps to it until it is turned off.
+  const onlyChip = onlySelected && selectedOnly && (
     <span className="assistant-chip assistant-chip--setting">
       <ShieldCheck size={16} />
-      <span>{t('只看选中的单元格', 'Selected cells only')}</span>
+      <span>{selectedOnly.label}</span>
       <IconButton
         size="compact"
-        label={t('看整个工作簿', 'Use the whole workbook')}
+        label={selectedOnly.leave}
         icon={<X size={14} />}
         disabled={active}
         onClick={() => {
@@ -2305,10 +2369,14 @@ export function Assistant({
   /** The assistant's answer under a message, live or earlier in the conversation. */
   const answerTo = (id: number) => {
     const now = live?.id === id && live.card?.kind === 'assist';
-    const [deck, book] = [deckChat.states[id], bookChat.states[id]];
-    const state = deck ?? book;
+    const [deck, book, doc] = [deckChat.states[id], bookChat.states[id], docChat.states[id]];
+    const state = deck ?? book ?? doc;
     if (!state) return null;
-    const label = deck ? deckPhase(deck, deckChat.turn(id)?.deck) : bookPhase(book);
+    const label = deck
+      ? deckPhase(deck, deckChat.turn(id)?.deck)
+      : book
+        ? bookPhase(book)
+        : docPhase(doc);
     const common = {
       panelRef: now ? card : undefined,
       busy: active,
@@ -2345,6 +2413,24 @@ export function Assistant({
             void turn
               .show(area)
               .catch((error) => setNotice({ text: officeError(error), error: true }))
+          }
+        />
+      );
+    }
+    if (doc) {
+      const turn = docChat.turn(id)!;
+      const orSay = (shown: Promise<void>) =>
+        void shown.catch((error) => setNotice({ text: officeError(error), error: true }));
+      return (
+        <DocAnswer
+          {...common}
+          state={doc}
+          onGoTo={(place, text) => orSay(turn.show(place, text))}
+          onGoToChange={(change, round) => orSay(turn.showChange(change, round))}
+          onAccept={
+            turn.canAccept
+              ? () => void ppt.runtime.run(t('接受修订', 'Accepting'), () => turn.accept())
+              : undefined
           }
         />
       );

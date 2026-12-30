@@ -8,6 +8,7 @@ import {
   FilePenLine,
   FileTable,
   Formula,
+  ListOrdered,
   MessageCircle,
   Pencil,
   Search,
@@ -118,9 +119,63 @@ function bookStarters(): Starter[] {
   ];
 }
 
+/** And Word's, where it can work on the whole document. */
+function documentStarters(): Starter[] {
+  return [
+    {
+      taskId: 'proofread',
+      send: true,
+      label: t('校对全文', 'Proofread the document'),
+      description: t('错别字、标点和不一致的术语', 'Spelling, grammar, mixed terms'),
+      words: t(
+        '校对全文：改正错别字、标点、语病和前后不一致的术语，其他内容保持原样。',
+        'Proofread this document: correct spelling, grammar, punctuation and terms that are used in different ways. Leave everything else as it is.',
+      ),
+    },
+    {
+      taskId: 'abstract',
+      send: true,
+      label: t('在开头加摘要', 'Add a summary at the top'),
+      description: t('主要内容、结论和下一步', 'Main points, conclusions, next steps'),
+      words: t(
+        '在标题后面加一段摘要：主要内容、结论和接下来要做的事。',
+        'Add a summary after the title: the main points, the conclusions and what comes next.',
+      ),
+    },
+    {
+      taskId: 'headings',
+      send: true,
+      label: t('统一标题和格式', 'Fix headings and formatting'),
+      description: t('标题级别、编号、列表和版式', 'Heading levels, numbers, lists, looks'),
+      words: t(
+        '统一全文的标题级别、编号、列表和段落格式，不要改文字内容。',
+        'Put the headings, numbering, lists and paragraph formatting of this document in order. Don’t change its wording.',
+      ),
+    },
+    {
+      taskId: 'draft',
+      send: false,
+      label: t('写一篇新内容…', 'Write something new…'),
+      description: t('说明主题、读者和长度', 'Say what about, for whom, how long'),
+      words: t('写一篇约一页的', 'Write about one page on '),
+    },
+    {
+      taskId: 'review',
+      send: true,
+      label: t('这份文档有什么问题？', 'What should I look at?'),
+      description: t('不清楚、矛盾或有风险的地方', 'Unclear, contradictory, risky'),
+      words: t(
+        '这份文档有什么问题？列出不清楚、前后矛盾或有风险的地方，先不要修改。',
+        'What in this document is unclear, contradictory or risky? List it with the paragraphs. Don’t change anything yet.',
+      ),
+    },
+  ];
+}
+
 function startersFor(host: HostKind, language: UiLanguage, chats: boolean): Starter[] {
   if (host === 'powerpoint') return deckStarters();
   if (host === 'excel' && chats) return bookStarters();
+  if (host === 'word' && chats) return documentStarters();
   // 对话… comes last: a question without the document.
   return [...hostStarters(host, language), { taskId: 'chat', send: false }];
 }
@@ -172,6 +227,11 @@ const ICONS: Record<string, Icon> = {
   summary: Trending,
   plan: TableAdd,
   findings: Search,
+  proofread: Pencil,
+  abstract: BulletList,
+  headings: ListOrdered,
+  draft: FilePenLine,
+  review: Search,
   chat: MessageCircle,
 };
 
@@ -182,6 +242,7 @@ function heading(host: HostKind, chats: boolean): string {
   if (host === 'excel')
     return t('选中数据，然后提问或输入要求', 'Select data, then say what you want');
   if (host === 'powerpoint') return t('要怎么改这份演示稿？', 'What should change in this deck?');
+  if (chats) return t('要对这份文档做什么？', 'What should happen in this document?');
   return t('选中文字，然后输入要求', 'Select text, then say what you want');
 }
 

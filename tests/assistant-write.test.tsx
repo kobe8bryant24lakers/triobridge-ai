@@ -6,9 +6,8 @@ import { complete } from '../src/core/model-client';
 import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge, SelectionSnapshot, WritePlan } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
-import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
-import { olderExcel } from './helpers/excel';
+import { olderExcel, olderWord } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -101,7 +100,7 @@ describe('applying a result', () => {
   it('starter rewrite writes in two clicks', async () => {
     const user = userEvent.setup();
     const onWrite = vi.fn();
-    renderAssistant(createDemoBridge('word', onWrite));
+    renderAssistant(olderWord(onWrite));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
@@ -228,7 +227,7 @@ describe('applying a result', () => {
 describe('earlier runs stay in the thread', () => {
   it('discarding leaves the request and a summary of the unused result', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '放弃' }));
@@ -246,7 +245,7 @@ describe('earlier runs stay in the thread', () => {
   });
 
   it('a new request freezes the live run as unused', async () => {
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     say('更正式一些');
     await findCard('草稿');
     await chooseAuto();
@@ -257,7 +256,7 @@ describe('earlier runs stay in the thread', () => {
 
   it('a written result is summarized as written', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
@@ -286,7 +285,7 @@ describe('earlier runs stay in the thread', () => {
 
   it('新对话 clears the thread and a new run starts fresh', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(card).getByRole('button', { name: '替换选区' }));
@@ -304,7 +303,7 @@ describe('earlier runs stay in the thread', () => {
 describe('Redo as', () => {
   it('sends the same words again as another task, from the live run only', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     say('更正式一些');
     await findCard('草稿');
     await user.click(within(thread()).getByRole('button', { name: '换成…' }));
@@ -319,7 +318,7 @@ describe('Redo as', () => {
 
   it('pins a task that needs words when the request had none', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     await findCard('草稿');
     await user.click(within(thread()).getByRole('button', { name: '换成…' }));
@@ -341,7 +340,7 @@ describe('the write menu, edits and late writes', () => {
 
   it('offers the other ways to use a draft behind the arrow', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     expect(within(card).getByRole('button', { name: '替换选区' })).toBeInTheDocument();
@@ -442,7 +441,7 @@ describe('the write menu, edits and late writes', () => {
   it('lets go of a write that is prepared after the pane is gone', async () => {
     const user = userEvent.setup();
     let resolve!: (value: WritePlan) => void;
-    const bridge = createDemoBridge('word', vi.fn());
+    const bridge = olderWord(vi.fn());
     bridge.prepareWrite = () =>
       new Promise((done) => {
         resolve = done;

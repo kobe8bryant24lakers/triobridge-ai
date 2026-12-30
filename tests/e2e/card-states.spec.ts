@@ -79,7 +79,7 @@ test.describe('stuck', () => {
         await useTestModel(page, 'unused');
         await answers(page, 401, 'A clearer version of the text.', 401);
         await page.setViewportSize({ width, height: 640 });
-        await page.goto('/?demo-host=word');
+        await page.goto('/?demo-host=word&demo-office=older');
         await useOfficeWidths(page);
         await startWith(page, say(language, '改写润色', 'Rewrite'));
         const alone = card(page, RESULT);
@@ -106,7 +106,7 @@ test.describe('stuck', () => {
         await useTestModel(page, 'unused');
         await answers(page, 401, '更清楚的正文。', 401, '更清楚的正文。');
         await page.setViewportSize({ width: 360, height: 700 });
-        await page.goto('/?demo-host=word');
+        await page.goto('/?demo-host=word&demo-office=older');
         await startWith(page, '改写润色');
         const alone = card(page, RESULT);
         await expect(alone.getByRole('alert')).toBeVisible();
@@ -132,7 +132,7 @@ test.describe('stuck', () => {
         await useLanguage(page, language);
         await useTestModel(page, OUTLINE);
         await page.setViewportSize({ width, height: 700 });
-        await page.goto('/?demo-host=word');
+        await page.goto('/?demo-host=word&demo-office=older');
         await useOfficeWidths(page);
         await startWith(page, say(language, '写报告…', 'Report…'));
         await page
@@ -153,7 +153,7 @@ test.describe('stuck', () => {
     await useTestModel(page, 'unused');
     await answers(page, OUTLINE, 401);
     await page.setViewportSize({ width: 360, height: 640 });
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await openPlus(page, '粘贴文字');
     await page.getByRole('textbox', { name: '参考内容' }).fill('九月收入 1840 万。');
     await startWith(page, '写报告…');
@@ -213,13 +213,13 @@ test.describe('waiting', () => {
       page.evaluate(
         () => document.getAnimations().filter(({ playState }) => playState === 'running').length,
       );
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await startWith(page, '改写润色');
     await expect(wait(card(page, RESULT))).toBeVisible();
     // Four lines of the mark and four of the text to come.
     await expect.poll(moving).toBe(8);
     await page.emulateMedia({ reducedMotion: 'reduce' });
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await startWith(page, '改写润色');
     await expect(wait(card(page, RESULT))).toBeVisible();
     await expect.poll(moving).toBe(0);
@@ -237,7 +237,7 @@ test.describe('waiting', () => {
       await useTestModel(page, 'unused', name);
       await thenSilence(page, 'A clearer version of the text.');
       await page.setViewportSize({ width: 320, height: 640 });
-      await page.goto('/?demo-host=word');
+      await page.goto('/?demo-host=word&demo-office=older');
       await useOfficeWidths(page);
       const fits = async (root: Locator) => {
         await expect(wait(root).locator('.waiting__time')).toBeVisible();
@@ -272,7 +272,7 @@ test.describe('waiting', () => {
         await useTestModel(page, 'unused', 'DeepSeek', 'test', 60);
         await thenSilence(page);
         await page.setViewportSize({ width: 360, height: 640 });
-        await page.goto('/?demo-host=word');
+        await page.goto('/?demo-host=word&demo-office=older');
         await page.clock.install();
         await startWith(page, '改写润色');
         await expect(wait(card(page, RESULT))).toBeVisible();
@@ -324,7 +324,7 @@ test.describe('written', () => {
       test.use({ colorScheme });
       test('passes AA contrast, and is one line in a 360px pane', async ({ page }) => {
         await page.setViewportSize({ width: 360, height: 640 });
-        await page.goto('/?demo-host=word');
+        await page.goto('/?demo-host=word&demo-office=older');
         await startWith(page, '改写润色');
         const draft = card(page, DRAFT);
         await draft.getByRole('button', { name: '替换选区' }).click();

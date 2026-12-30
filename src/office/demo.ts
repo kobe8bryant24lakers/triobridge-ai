@@ -10,6 +10,7 @@ import {
   tableToText,
 } from '../core/structured-output';
 import { createDemoPresentation } from './presentation-demo';
+import { createDemoDocument, reportAsText } from './document-demo';
 import { createDemoWorkbook, sheetOf } from './workbook-demo';
 import { getComplexSamples, type DemoScenario } from './complex-samples';
 
@@ -62,10 +63,13 @@ export function createDemoBridge(
   host: HostKind,
   onWrite: (text: string) => void,
   scenario: DemoScenario = 'basic',
+  /** As in an Office that can't give its whole file: single actions instead of the conversation. */
+  older = false,
 ): HostBridge {
   let content: string | undefined;
   let sheetAddress: string;
-  const workbook = host === 'excel' ? createDemoWorkbook(scenario) : undefined;
+  const workbook = host === 'excel' && !older ? createDemoWorkbook(scenario) : undefined;
+  const document = host === 'word' && !older ? createDemoDocument(scenario) : undefined;
   function documentContent() {
     if (content === undefined) {
       sheetAddress = t('销售汇总!A1:D5', 'Sales Summary!A1:D5');
@@ -86,6 +90,7 @@ export function createDemoBridge(
         }
       : {}),
     ...(workbook && { workbook }),
+    ...(document && { document }),
     // The demo's formulas go to B6, under the sample table.
     ...(host === 'excel'
       ? {
@@ -187,7 +192,8 @@ export function createDemoBridge(
                 : text;
           content = `${documentContent()}\n\n${display}`;
           onWrite(content);
-          // In the sample workbook it is where Excel would have it.
+          // In the sample document and workbook it is where Office would have it.
+          if (kind === 'document') document?.append(reportAsText(parseReport(text)));
           if (kind === 'table') workbook?.carryOut(sheetOf(parseTable(text), workbook.active));
           if (kind === 'formula')
             workbook?.carryOut([

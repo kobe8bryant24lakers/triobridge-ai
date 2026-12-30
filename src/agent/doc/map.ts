@@ -328,6 +328,14 @@ export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
   return found.sort((a, b) => a.place - b.place).map(({ place: _, ...one }) => one);
 }
 
+/** The paragraphs that an answer names, such as ¶12 or ¶12–¶15, and where. */
+export function paragraphsNamed(words: string): { at: number; text: string; place: Stretch }[] {
+  return [...words.matchAll(/¶\s*(\d+)(?:\s*[-–—~～]\s*¶?\s*(\d+))?/g)].flatMap(
+    ({ 0: text, 1: from, 2: to = from, index }) =>
+      Number(from) > 0 ? [{ at: index, text, place: { from: Number(from), to: Number(to) } }] : [],
+  );
+}
+
 const LABELS: Record<Noticed['kind'], string> = {
   repeated: 'WORDS TWICE',
   spaces: 'STRAY SPACES',

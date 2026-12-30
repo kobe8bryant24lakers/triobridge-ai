@@ -6,9 +6,8 @@ import { complete } from '../src/core/model-client';
 import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
-import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
-import { olderExcel } from './helpers/excel';
+import { olderExcel, olderWord } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -129,7 +128,7 @@ describe('reviewing a rewrite', () => {
 
   it('checks the figures of the demo rewrite', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     expect(within(card).getByText('原文中的 2 个数字都已保留')).toBeInTheDocument();
@@ -363,7 +362,7 @@ describe('refining the live result', () => {
 
   it('the demo keeps its preview when asked to refine', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     const before = content(card).textContent;

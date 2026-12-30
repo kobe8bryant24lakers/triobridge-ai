@@ -1,4 +1,4 @@
-import { useId, type ReactNode, type Ref } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { t } from '../../../i18n';
 import { Button } from '../../../ui/Button';
 import { AlertCircle, Check, Undo2 } from '../../../ui/icons';
@@ -33,6 +33,8 @@ export interface ChatActions {
   onAlways: () => void;
   /** The changes of this turn can be taken back. */
   onUndo?: () => void;
+  /** Its tracked changes can be taken over. */
+  onAccept?: () => void;
 }
 /** What the pane says of the turn: whether it goes on, or is stuck. */
 export interface ChatRunning {
@@ -55,6 +57,43 @@ function Line({ line, go, lead }: { line: ChatLine; go: string; lead: ReactNode 
       )}
       {line.more}
     </li>
+  );
+}
+
+/** As many of the changes that were made are listed. Proofreading can make a hundred. */
+const MOST_LISTED = 8;
+/** What was done, the first of it where that is a lot. */
+function DoneList({ lines, go, undone }: { lines: ChatLine[]; go: string; undone: boolean }) {
+  const [all, setAll] = useState(false);
+  const more = lines.length - MOST_LISTED;
+  const folds = more > 2 && !all;
+  return (
+    <>
+      <ul className="chat-answer__lines">
+        {(folds ? lines.slice(0, MOST_LISTED) : lines).map((line) => (
+          <Line
+            key={line.ids[0]}
+            line={undone ? { ...line, onGo: undefined } : line}
+            go={go}
+            lead={
+              <span className="chat-answer__made">
+                <Check size={16} />
+                {line.text}
+              </span>
+            }
+          />
+        ))}
+      </ul>
+      {folds && (
+        <button
+          type="button"
+          className="chat-answer__go chat-answer__all"
+          onClick={() => setAll(true)}
+        >
+          {t(`显示其余 ${more} 项改动`, `Show the other ${more} changes`)}
+        </button>
+      )}
+    </>
   );
 }
 
@@ -139,6 +178,8 @@ export interface ChatAnswerProps extends ChatRunning, ChatActions {
   proposal?: ChatProposal;
   /** The person turned the changes down. */
   discarded?: boolean;
+  /** The tracked changes were taken over, in words. */
+  accepted?: string;
   /** The changes were taken back, in words. */
   undone?: string;
   /** What the button to the place in the file is called. */
@@ -154,6 +195,7 @@ export function ChatAnswer({
   notes,
   proposal,
   discarded,
+  accepted,
   undone,
   go,
   panelRef,
@@ -161,6 +203,7 @@ export function ChatAnswer({
   waiting,
   failure,
   onUndo,
+  onAccept,
   ...actions
 }: ChatAnswerProps) {
   return (
@@ -176,21 +219,7 @@ export function ChatAnswer({
       {say}
       {done.map(({ lines, after }, i) => (
         <div key={i} className="chat-answer__done" data-undone={undone ? '' : undefined}>
-          <ul className="chat-answer__lines">
-            {lines.map((line) => (
-              <Line
-                key={line.ids[0]}
-                line={undone ? { ...line, onGo: undefined } : line}
-                go={go}
-                lead={
-                  <span className="chat-answer__made">
-                    <Check size={16} />
-                    {line.text}
-                  </span>
-                }
-              />
-            ))}
-          </ul>
+          <DoneList {...{ lines, go }} undone={Boolean(undone)} />
           {!undone && after}
         </div>
       ))}
@@ -210,19 +239,24 @@ export function ChatAnswer({
       {discarded && <p className="field-help">{t('没有应用这些改动。', 'Not applied.')}</p>}
       {waiting && <Waiting {...waiting} lines={!say && !done.length} />}
       {failure && !waiting && <FailureNote {...failure} inFooter={Boolean(say || done.length)} />}
-      {undone ? (
+      {(undone || accepted) && (
         <p className="field-help" role="status">
-          {undone}
+          {undone || accepted}
         </p>
-      ) : (
-        onUndo &&
-        !waiting && (
-          <div className="chat-answer__actions">
+      )}
+      {!undone && !waiting && (onUndo || onAccept) && (
+        <div className="chat-answer__actions">
+          {onAccept && (
+            <Button size="compact" icon={<Check size={16} />} disabled={busy} onClick={onAccept}>
+              {t('接受修订', 'Accept changes')}
+            </Button>
+          )}
+          {onUndo && (
             <Button size="compact" icon={<Undo2 size={16} />} disabled={busy} onClick={onUndo}>
               {t('撤销', 'Undo')}
             </Button>
-          </div>
-        )
+          )}
+        </div>
       )}
     </section>
   );

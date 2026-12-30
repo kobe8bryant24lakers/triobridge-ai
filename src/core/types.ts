@@ -94,6 +94,8 @@ export interface HostBridge {
   presentation?: import('../presentation/types').PresentationAccess;
   /** The whole workbook, where this connection to Excel can read and change it. */
   workbook?: import('../workbook/types').WorkbookAccess;
+  /** The whole document, where this connection to Word can read and change it. */
+  document?: import('../document/types').DocumentAccess;
   host: HostKind;
   mode: 'office' | 'demo';
   /** Excel: captures the selected cell as a formula's target, with the table around it. */

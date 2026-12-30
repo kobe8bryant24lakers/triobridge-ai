@@ -28,7 +28,7 @@ const content = (card: Locator) =>
 
 test('a request that fits on one line stays on one line', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto('/?demo-host=word');
+  await page.goto('/?demo-host=word&demo-office=older');
   await send(page, '把这段话改得更正式一些');
   const words = page.locator('.assistant-message-text').first();
   await expect(words).toHaveText('把这段话改得更正式一些');
@@ -44,7 +44,7 @@ test('a request that fits on one line stays on one line', async ({ page }) => {
 
 test('a rewrite gets at least 84% of a 360px pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto('/?demo-host=word');
+  await page.goto('/?demo-host=word&demo-office=older');
   const card = await rewritten(page, 'zh-CN');
   const width = await content(card).evaluate((element) => {
     const { paddingLeft, paddingRight } = getComputedStyle(element);
@@ -59,7 +59,7 @@ for (const language of ['zh-CN', 'en'] as const)
   }) => {
     await useLanguage(page, language);
     await page.setViewportSize({ width: 360, height: 720 });
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await useWideFont(page);
     const card = await rewritten(page, language);
     const height = () =>
@@ -72,7 +72,7 @@ for (const language of ['zh-CN', 'en'] as const)
 
 test('the space around a result is even', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto('/?demo-host=word');
+  await page.goto('/?demo-host=word&demo-office=older');
   const card = await rewritten(page, 'zh-CN');
   const gaps = await card.evaluate((element) => {
     const at = (selector: string) => element.querySelector(selector)!.getBoundingClientRect();
@@ -96,7 +96,7 @@ for (const width of [320, 360])
     test(`${width}px ${language}: the main write shows its whole name`, async ({ page }) => {
       await useLanguage(page, language);
       await page.setViewportSize({ width, height: 720 });
-      await page.goto('/?demo-host=word');
+      await page.goto('/?demo-host=word&demo-office=older');
       await useOfficeWidths(page);
       await startWith(page, starter);
       const words = page.getByRole('button', { name: label, exact: true }).locator('span');
@@ -158,7 +158,7 @@ test.describe('in dark mode', () => {
       '## 结论\n\n**华东**最高，见[说明](https://example.test/a)。\n\n| 区域 | 合计 |\n| --- | --- |\n| 华东 | 468 |\n\n`=SUM(B2:B4)`\n\n> 引用一行',
     );
     await page.setViewportSize({ width: 360, height: 720 });
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await chooseAction(page, '提问');
     await send(page, '重点是什么？');
     const answer = page.getByRole('region', { name: '回答', exact: true });
@@ -178,7 +178,7 @@ test.describe('in dark mode', () => {
 
   test('a report and a new sheet follow the theme too', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 860 });
-    await page.goto('/?demo-host=word');
+    await page.goto('/?demo-host=word&demo-office=older');
     await chooseAction(page, '写报告');
     await send(page, '项目验收报告');
     await expect(page.locator('.report-preview')).toBeVisible();

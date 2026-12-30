@@ -6,9 +6,8 @@ import { Assistant } from '../src/components/assistant/Assistant';
 import { Composer } from '../src/components/assistant/Composer';
 import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
-import { createDemoBridge } from '../src/office/demo';
 import { chooseModel, openOverflow, openPage } from './helpers/shell';
-import { olderExcel } from './helpers/excel';
+import { olderExcel, olderWord } from './helpers/older';
 
 function renderAssistant(
   bridge: HostBridge,
@@ -43,7 +42,7 @@ const officeBridge = (host: 'word' | 'excel'): HostBridge => ({
 
 describe('the assistant shell', () => {
   it('renders starters per host', () => {
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     for (const name of ['改写润色', '提炼摘要', '翻译成英文', '起草内容…', '写报告…', '对话…'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     // Each starter is described by its task's description.
@@ -60,7 +59,7 @@ describe('the assistant shell', () => {
   });
 
   it('names the action button and keeps the sr-only heading', () => {
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     expect(screen.getByRole('button', { name: '操作：自动' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { level: 1, name: 'Word 工作台' })).toHaveClass('sr-only');
     expect(screen.getByRole('textbox', { name: '输入要求' })).toHaveAttribute(
@@ -71,7 +70,7 @@ describe('the assistant shell', () => {
 
   it('a starter that needs words pins its task and focuses the box', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '起草内容…' }));
     expect(screen.getByRole('button', { name: '操作：起草内容' })).toBeInTheDocument();
     const box = screen.getByRole('textbox', { name: '输入要求' });
@@ -84,7 +83,7 @@ describe('the assistant shell', () => {
 
   it('the action menu lists Auto and every task, with Word Ask', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '操作：自动' }));
     const items = screen.getAllByRole('menuitemradio').map((item) => item.textContent);
     expect(items).toEqual([
@@ -140,7 +139,7 @@ describe('the assistant shell', () => {
         }),
     );
     const props = {
-      bridge: createDemoBridge('word', vi.fn()),
+      bridge: olderWord(vi.fn()),
       onChooseModel,
       onSettings: vi.fn(),
       onBusyChange: vi.fn(),
@@ -168,7 +167,7 @@ describe('the assistant shell', () => {
   it('keeps the demo note and the sample picker', () => {
     render(
       <Assistant
-        bridge={createDemoBridge('word', vi.fn())}
+        bridge={olderWord(vi.fn())}
         profiles={{ profiles: [], activeId: '' }}
         onChooseModel={vi.fn()}
         onSettings={vi.fn()}
@@ -184,7 +183,7 @@ describe('the assistant shell', () => {
 
 describe('the model menu in the header', () => {
   afterEach(() => vi.unstubAllGlobals());
-  const office = (): HostBridge => ({ ...createDemoBridge('word', vi.fn()), mode: 'office' });
+  const office = (): HostBridge => ({ ...olderWord(vi.fn()), mode: 'office' });
   const profile = (id: string) => ({ ...emptyProfile(), id, name: id, model: id });
   const modelTrigger = () => screen.getByRole('button', { name: /^当前模型：/ });
   function renderWith(profiles: ProfileState, bridge = office()) {
@@ -226,10 +225,7 @@ describe('the model menu in the header', () => {
       vi.fn(() => new Promise<Response>(() => {})),
     );
     const user = userEvent.setup();
-    renderWith(
-      { profiles: [profile('pending')], activeId: 'pending' },
-      createDemoBridge('word', vi.fn()),
-    );
+    renderWith({ profiles: [profile('pending')], activeId: 'pending' }, olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     await screen.findByRole('button', { name: '停止' });
     expect(modelTrigger()).toBeDisabled();
@@ -239,7 +235,7 @@ describe('the model menu in the header', () => {
     const start = document.body.appendChild(document.createElement('div'));
     const end = document.body.appendChild(document.createElement('div'));
     const props = {
-      bridge: createDemoBridge('word', vi.fn()),
+      bridge: olderWord(vi.fn()),
       profiles: { profiles: [], activeId: '' },
       onChooseModel: vi.fn(),
       onSettings: vi.fn(),
@@ -340,8 +336,8 @@ describe('the app', () => {
   it('renders the assistant for every app', async () => {
     const user = userEvent.setup();
     render(<App />);
-    expect(screen.getByRole('button', { name: '改写润色' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '校对全文' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改方式：先问我' })).toBeInTheDocument();
     await openOverflow(user);
     await user.click(screen.getByRole('menuitemradio', { name: 'Excel' }));
     expect(screen.getByRole('button', { name: '整理这张表' })).toBeInTheDocument();
@@ -356,14 +352,15 @@ describe('the app', () => {
   it('keeps the conversation across Settings', async () => {
     const user = userEvent.setup();
     render(<App />);
-    await user.click(screen.getByRole('button', { name: '改写润色' }));
-    const card = await screen.findByRole('region', { name: '草稿' }, { timeout: 5000 });
+    await user.click(screen.getByRole('button', { name: '校对全文' }));
+    const answer = await screen.findByRole('region', { name: '回答' }, { timeout: 5000 });
+    await within(answer).findByRole('group', { name: '准备这样改' }, { timeout: 5000 });
     await openPage(user, '模型设置');
-    expect(screen.queryByRole('region', { name: '草稿' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: '回答' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '返回工作台' }));
-    expect(screen.getByRole('region', { name: '草稿' })).toBe(card);
+    expect(screen.getByRole('region', { name: '回答' })).toBe(answer);
     const thread = screen.getByRole('log', { name: '对话记录' });
-    expect(within(thread).getByText('改写润色')).toBeInTheDocument();
+    expect(within(thread).getByText(/^校对全文：/)).toBeInTheDocument();
   });
 
   it('shows the title in the header', () => {

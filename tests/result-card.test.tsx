@@ -3,8 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
 import type { HostBridge } from '../src/core/types';
-import { createDemoBridge } from '../src/office/demo';
-import { olderExcel } from './helpers/excel';
+import { olderExcel, olderWord } from './helpers/older';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -34,7 +33,7 @@ describe('a result card', () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     await user.click(within(footer(card)).getByRole('button', { name: '更多写入方式' }));
@@ -50,7 +49,7 @@ describe('a result card', () => {
 
   it('writes in the brand colour, and leaves an answer’s Copy quiet', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const draft = await findCard('草稿');
     expect(within(draft).getByRole('button', { name: '替换选区' })).toHaveClass(
@@ -92,7 +91,7 @@ describe('a result card', () => {
 
   it('says where a result came from after its checks', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     const content = within(card).getByRole('region', { name: '结果内容' });
@@ -105,7 +104,7 @@ describe('a result card', () => {
 
   it('opens editing from an icon, and names what ends it', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     const edit = within(card).getByRole('button', { name: '编辑' });
@@ -121,7 +120,7 @@ describe('a result card', () => {
 
   it('keeps its size once written, and the next request puts it away as written', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const card = await findCard('草稿');
     expect(within(card).getByText(/^\d+ 处修改$/)).toBeInTheDocument();

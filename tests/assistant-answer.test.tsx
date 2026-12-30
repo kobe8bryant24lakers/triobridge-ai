@@ -9,7 +9,7 @@ import { askTask } from '../src/core/tasks';
 import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { EMPTY_RANGE, NO_SELECTION } from '../src/office/bridge';
-import { olderBridge } from './helpers/excel';
+import { olderBridge } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),

@@ -114,6 +114,17 @@ function split(look: Look): { letters: Look; whole: Look } {
   };
 }
 
+/** A paragraph as it is shown, with what goes and what comes. */
+export interface Shown {
+  key?: Paragraph['key'];
+  level?: number;
+  sign?: string;
+  depth?: number;
+  mark?: Mark['kind'];
+  runs: { text: string; look: Look; mark?: Mark['kind'] }[];
+  /** The number it has now, unless it is gone. */
+  at?: number;
+}
 /**
  * A paragraph as it is given: `# ` begins a heading, `- ` and `1. ` an item. An object is a
  * footnote or the like. Several rows are a table.
@@ -256,6 +267,14 @@ export class MemoryDocument implements DocumentAccess {
     found(this.seen()[at - 1]).para.id = id;
   }
 
+  /** Adds paragraphs and tables at the end, which the demo's other actions write. */
+  append(given: Given[]) {
+    const last = this.body[this.body.length - 1];
+    if (!isTable(last) && !MemoryDocument.textOf(last)) this.body.pop();
+    for (const one of given) this.body.push(this.nodeOf(one));
+    this.tidyUp();
+    this.listeners.forEach((listener) => listener());
+  }
   /** Calls back after every change. */
   subscribe(listener: () => void): () => void {
     this.listeners.add(listener);
@@ -425,6 +444,41 @@ export class MemoryDocument implements DocumentAccess {
       .join('');
   }
   /** Its words with the looks they have besides those of the paragraph. */
+  /** The document as it is shown with its tracked changes: paragraphs, and tables by their rows. */
+  view(): (Shown | { rows: { mark?: Mark['kind']; cells: Shown[][] }[] })[] {
+    const seen = this.seen().map(({ para }) => para);
+    const { paragraphs } = this.info();
+    const shown = (para: Para): Shown => {
+      const at = seen.indexOf(para) + 1;
+      const { key, level } = this.styles.get(para.style) ?? {};
+      const { item, mark, runs } = para;
+      const sign =
+        item &&
+        (paragraphs[at - 1]?.item?.sign ?? (item.ordered ? '–' : SIGNS.bullets[item.depth % 3]));
+      return {
+        ...(key && { key }),
+        ...(level && { level }),
+        ...(item && { sign, depth: item.depth }),
+        ...(mark && { mark: mark.kind }),
+        ...(at && { at }),
+        runs: runs.map(({ text, look, mark: own }) => ({
+          text,
+          look,
+          ...(own && { mark: own.kind }),
+        })),
+      };
+    };
+    return this.body.map((node) =>
+      isTable(node)
+        ? {
+            rows: node.rows.map(({ cells, mark }) => ({
+              ...(mark && { mark: mark.kind }),
+              cells: cells.map((paras) => paras.map(shown)),
+            })),
+          }
+        : shown(node),
+    );
+  }
   partsAt(at: number): Part[] {
     const parts: Part[] = [];
     for (const { text, look, link, mark } of this.seen()[at - 1].para.runs) {

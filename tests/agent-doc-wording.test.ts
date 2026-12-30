@@ -74,6 +74,20 @@ describe('a change in a line', () => {
     ).toEqual(['Goals：“two” → “three”', expect.stringMatching(/^“the” → “this”，共 \d+ 处$/)]);
   });
 
+  it('tells a single character with the word it is in', async () => {
+    const doc = documentWith(['一个客戶希望安排培训。', '我门在北京见面。', '他跑的很快。']);
+    expect(
+      await lines(
+        [
+          { op: 'edit', p: 1, find: '客戶', with: '客户' },
+          { op: 'edit', p: 2, find: '我门', with: '我们' },
+          { op: 'edit', p: 3, find: '跑的', with: '跑得' },
+        ],
+        doc,
+      ),
+    ).toEqual(['“客戶” → “客户”', '“我门” → “我们”', expect.stringMatching(/^“跑?的” → “跑?得”$/)]);
+  });
+
   it('says that a text is new where the words are too many to tell', async () => {
     expect(
       await lines([

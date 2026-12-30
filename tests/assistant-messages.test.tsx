@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
 import type { HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
-import { DEMO_SOURCES, createDemoBridge } from '../src/office/demo';
+import { DEMO_SOURCES } from '../src/office/demo';
+import { olderWord } from './helpers/older';
 
 afterEach(() => act(() => setUiLanguage('zh-CN')));
 
@@ -33,7 +34,7 @@ const meta = (article: HTMLElement) =>
 
 describe('a sent message', () => {
   it('shows the words sent, and the task that ran under them', async () => {
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     say('更正式一些');
     const article = await message();
     expect(bubble(article)).toHaveTextContent(/^更正式一些$/);
@@ -43,7 +44,7 @@ describe('a sent message', () => {
 
   it('shows its task once, as the bubble, when it was sent without words', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '翻译成英文' }));
     const article = await message();
     expect(bubble(article)).toHaveTextContent(/^翻译 → 英语$/);
@@ -55,7 +56,7 @@ describe('a sent message', () => {
 
   it('opens what was read under the whole message', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     say('更正式一些');
     const article = await message();
     await user.click(within(meta(article)).getByRole('button', { name: /^选区 · / }));
@@ -69,7 +70,7 @@ describe('a sent message', () => {
 
   it('offers 换成… on a request sent without words', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const article = await message();
     await screen.findByRole('region', { name: '草稿' });

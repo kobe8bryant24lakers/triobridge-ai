@@ -87,14 +87,45 @@ function looks(look: Look): string {
   return LOOKS.flatMap(([key, say]) => (look[key] === undefined ? [] : [say()])).join(comma());
 }
 
+type Words = { segment(text: string): Iterable<{ segment: string; index: number }> };
+const { Segmenter } = Intl as {
+  Segmenter?: new (language: string, options: { granularity: 'word' }) => Words;
+};
+/**
+ * How far a word goes on around a place in a text, on each side. Chinese has no spaces: what of it
+ * is one word only a dictionary knows, and the browser has one.
+ */
+function wordAround(text: string, from: number, to: number): [before: number, after: number] {
+  if (!/[\u3400-\u9fff]/.test(text) || !Segmenter) return [0, 0];
+  const start = Math.max(0, from - 12);
+  const near = text.slice(start, to + 12);
+  const words = [...new Segmenter('zh', { granularity: 'word' }).segment(near)].filter(
+    ({ index, segment }) =>
+      start + index < to && start + index + segment.length > from && /[\p{L}\p{N}]/u.test(segment),
+  );
+  if (!words.length) return [0, 0];
+  const last = words[words.length - 1];
+  return [
+    Math.max(0, from - start - words[0].index),
+    Math.max(0, start + last.index + last.segment.length - to),
+  ];
+}
 /** Which words become which, where that is short enough to be told. */
 function inPlace(texts: TextChange[]): string | undefined {
   if (texts.length !== 1) return undefined;
   const [{ was, now }] = texts;
   const edits = editsBetween(was, now);
   if (!edits.length || edits.length > 2) return undefined;
-  const said = edits.map(({ from, to, text }) => {
-    const gone = was.slice(from, to);
+  let moved = 0;
+  const said = edits.map(({ from, to, text: added }) => {
+    // A single character is hard to tell: 客戶 → 客户 says more than 戶 → 户.
+    const [before, after] =
+      to - from === added.length && added.length < 3
+        ? wordAround(now, from + moved, from + moved + added.length)
+        : [0, 0];
+    moved += added.length - (to - from);
+    const gone = was.slice(from - before, to + after);
+    const text = was.slice(from - before, from) + added + was.slice(to, to + after);
     if (!isShort(gone) || !isShort(text)) return undefined;
     if (!text.trim() && gone.trim()) return t(`去掉${quoted(gone)}`, `${quoted(gone)} deleted`);
     if (!gone.trim() && text.trim()) return t(`加上${quoted(text)}`, `${quoted(text)} added`);
@@ -270,6 +301,8 @@ export interface ChangeLine {
   ids: string[];
   text: string;
   preview?: Preview;
+  /** The text names all of the words: the preview only has what is around them. */
+  told?: boolean;
   /** It has a place in the document to be shown. */
   goes: boolean;
 }
@@ -286,8 +319,10 @@ export function changeLines(changes: DocChange[]): ChangeLine[] {
       continue;
     }
     const preview = previewOf(change);
+    const told = change.kind === 'words' && !change.term && inPlace(change.texts) !== undefined;
     lines.push({
       ...{ op, ids: [id], goes: ids.length > 0 },
+      ...(told && { told }),
       // A heading that is quoted begins with its own letters.
       text: under(change) && text.startsWith(under(change)) ? text : capital(text),
       ...(preview && { preview }),
