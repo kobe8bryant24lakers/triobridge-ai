@@ -53,21 +53,25 @@ export function resolveChanges(
     can = {},
     only,
     numbers,
+    track,
   }: {
     can?: DocAbilities;
     /** Nothing but these words may change. */
     only?: Only;
     /** Where the paragraphs are now that the model was shown, by the numbers they had then. */
     numbers?: Map<number, number>;
+    /** They will be tracked changes. */
+    track?: boolean;
   } = {},
 ): Resolved {
   const given = [operations ?? []].flat();
-  let draft = new Draft(read, { numbers, only });
+  let draft = new Draft(read, { numbers, only, track });
   const changes: DocChange[] = [];
   const refused: string[] = [];
   const beyond: { op: number }[] = [];
   let same = 0;
   given.forEach((operation, op) => {
+    if (operation === undefined) return;
     const one = fieldsOf(operation);
     const asked = String(one.op ?? '');
     const name = ALSO[asked] ?? asked;
@@ -93,7 +97,7 @@ export function resolveChanges(
           `${op + 1} ${asked || 'operation'}: ${(error as Error).message.replace(/([^.”?!:])$/, '$1.')}`,
         );
       // It may have been made in part: from the start again, without it.
-      draft = new Draft(read, { numbers, only });
+      draft = new Draft(read, { numbers, only, track });
       for (const { steps } of changes) draft.make(...steps);
     }
   });

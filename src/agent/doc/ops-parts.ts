@@ -210,21 +210,16 @@ export function remove(desk: Desk, one: Fields): Change[] {
     ...(tables.length > 0 && { table: true }),
     steps: [],
   };
-  const others = places.filter((at) => !paragraphs[at - 1].cell);
-  // From the end, so that what is before keeps its number.
-  const parts = [
-    ...tables.map((own) => ({
-      at: places.find((at) => paragraphs[at - 1].cell?.table === own)!,
-      own,
-    })),
-    ...stretchesOf(others).map(({ from, to }) => ({ at: from, to })),
-  ].sort((a, b) => b.at - a.at);
-  for (const own of parts)
-    change.steps.push(
-      ...('own' in own
-        ? draft.make({ do: 'removeTable', table: own.own })
-        : draft.make({ do: 'remove', at: own.at, was: texts.slice(own.at - 1, own.to) })),
-    );
+  // Tables first: a document can't end with one, and those after them stay for that.
+  for (const own of [...tables].sort((a, b) => b - a))
+    change.steps.push(...draft.make({ do: 'removeTable', table: own }));
+  const others = places
+    .filter((at) => !paragraphs[at - 1].cell)
+    .map((at) => draft.numberOf(ids[at - 1]));
+  for (const { from, to } of stretchesOf(others)) {
+    const was = draft.paragraphs.slice(from - 1, to).map(({ text }) => text);
+    change.steps.push(...draft.make({ do: 'remove', at: from, was }));
+  }
   const isHeading = places.some((at) => paragraphs[at - 1].level);
   return isHeading ? [change, ...inOrder(desk)] : [change];
 }

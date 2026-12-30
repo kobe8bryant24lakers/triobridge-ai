@@ -35,13 +35,13 @@ export function tokenize(text: string): string[] {
   return normalizeLines(text).match(TOKEN) ?? [];
 }
 
-type Op = { type: 'same' | 'removed' | 'added'; token: string };
+export type Op = { type: 'same' | 'removed' | 'added'; token: string };
 
 /**
  * Myers' O(ND) diff, giving up past `max` edits so unrelated texts can't freeze the pane.
  * Each step keeps only the diagonals it reached, so memory stays near max².
  */
-function myers(a: string[], b: string[], max: number): Op[] | undefined {
+export function myers(a: string[], b: string[], max: number): Op[] | undefined {
   const n = a.length;
   const m = b.length;
   if (!n) return b.map((token) => ({ type: 'added', token }));

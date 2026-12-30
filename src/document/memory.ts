@@ -165,6 +165,9 @@ export class MemoryDocument implements DocumentAccess {
   private lists = 0;
   private count = 0;
   private made = 0;
+  /** What goes is only marked in the document this one stands for, and there may be some at its end. */
+  private marksOnly = false;
+  private endsHidden = false;
   private listeners = new Set<() => void>();
 
   constructor(given: Given[], options: MemoryOptions = {}) {
@@ -185,8 +188,16 @@ export class MemoryDocument implements DocumentAccess {
     this.made = 0;
   }
 
-  /** A copy of a document as it was read, to try things out on. Its paragraphs are p1, p2 and so on. */
-  static of({ paragraphs, tables, name, comments, ...info }: DocumentInfo): MemoryDocument {
+  /**
+   * A copy of a document as it was read, to try things out on. Its paragraphs are p1, p2 and so
+   * on, or as they are called in `ids`; new ones are n1 and so on. With `track` it is as if what
+   * goes were only marked: nobody sees it, but it is there.
+   */
+  static of(
+    { paragraphs, tables, name, comments, ...info }: DocumentInfo,
+    ids: string[] = paragraphs.map((_, i) => `p${i + 1}`),
+    track = false,
+  ): MemoryDocument {
     const chinese = paragraphs.some(
       ({ style, key }) => key && key !== 'contents' && NAMES[key][1] === style,
     );
@@ -206,7 +217,7 @@ export class MemoryDocument implements DocumentAccess {
       const unknown = Object.keys(PLAIN).filter((one) => !(one in look) && !isParagraphLook(one));
       const looks = { ...Object.fromEntries(unknown.map((one) => [one, undefined])), ...letters };
       const para: Para = {
-        ...{ id: `p${i + 1}`, style, look: whole },
+        ...{ id: ids[i], style, look: whole },
         runs: text ? [{ text, look: looks }] : [],
       };
       const last = own.body[own.body.length - 1];
@@ -230,13 +241,19 @@ export class MemoryDocument implements DocumentAccess {
       para: own.seen()[at - 1].para,
     }));
     if (!own.body.length) own.body.push(own.para(''));
-    own.made = 0;
+    own.made = Math.max(0, ...ids.map((id) => Number(/^n(\d+)$/.exec(id)?.[1] ?? 0)));
+    own.marksOnly = track;
+    // A document that seems to end with a table has something deleted after it.
+    own.endsHidden = Boolean(paragraphs[paragraphs.length - 1]?.cell);
     const { selected, tracking, locked } = info;
     return Object.assign(own, { selected, tracking, locked: locked ?? false });
   }
   /** Which paragraphs there are now, in order: those that were there and new ones. */
   ids(): string[] {
     return this.seen().map(({ para }) => para.id);
+  }
+  rename(at: number, id: string) {
+    found(this.seen()[at - 1]).para.id = id;
   }
 
   /** Calls back after every change. */
@@ -388,7 +405,7 @@ export class MemoryDocument implements DocumentAccess {
     else
       for (const step of steps) {
         try {
-          replies.push(this.do(step, track || this.tracking));
+          replies.push(...this.carryOut([step], track || this.tracking));
           this.log.push(step);
         } catch (error) {
           failed = error instanceof Refused ? error.message : REFUSED;
@@ -431,9 +448,9 @@ export class MemoryDocument implements DocumentAccess {
       .filter(isTable)
       .filter(({ rows }) => rows.some(({ mark }) => mark?.kind !== 'deleted'));
   }
-  private rowsOf(table: number): Row[] {
+  private rowsOf(table: number, all = false): Row[] {
     const { rows } = found(this.tables()[table - 1]);
-    return rows.filter(({ mark }) => mark?.kind !== 'deleted');
+    return rows.filter(({ mark }) => all || mark?.kind !== 'deleted');
   }
   /** A paragraph by its number, if it reads as it should. */
   private at(at: number, was: string) {
@@ -445,6 +462,34 @@ export class MemoryDocument implements DocumentAccess {
     const all = was.map((text, i) => this.at(at + i, text));
     if (all.some(({ table }) => table)) throw new Refused(REFUSED);
     return all;
+  }
+  /** Paragraphs and whole tables that follow each other. */
+  private nodes(at: number, was: string[]): Node[] {
+    const all = was.map((text, i) => this.at(at + i, text));
+    const own = [...new Set(all.map(({ node }) => this.body[node]))];
+    const cells = own
+      .filter(isTable)
+      .flatMap(({ rows }) => rows.filter(({ mark }) => mark?.kind !== 'deleted'))
+      .flatMap((row) => row.cells.flat());
+    if (cells.some((para) => !all.some((one) => one.para === para))) throw new Refused(REFUSED);
+    return own;
+  }
+  /** What is there once more, as something that was added. */
+  private copy(node: Node): Node {
+    const added = this.mark('added', true);
+    const own = (para: Para): Para => ({
+      ...copied(para),
+      id: `n${++this.made}`,
+      runs: para.runs
+        .filter(({ mark }) => mark?.kind !== 'deleted')
+        .map((run) => ({ ...run, ...added })),
+    });
+    if (!isTable(node)) return { ...own(node), ...added };
+    const rows = node.rows.map(({ cells }) => ({
+      ...{ cells: cells.map((paras) => paras.map(own)) },
+      ...added,
+    }));
+    return { header: node.header, rows };
   }
   private mark(kind: Mark['kind'], track: boolean): { mark?: Mark } {
     return track ? { mark: { kind, author: this.author } } : {};
@@ -465,7 +510,14 @@ export class MemoryDocument implements DocumentAccess {
 
   /** Does steps at once, and throws what can’t be done. */
   carryOut(steps: Step[], track = false): Reply[] {
-    return steps.map((step) => this.do(step, track));
+    return steps.map((step) => {
+      const last = this.body[this.body.length - 1];
+      const reply = this.do(step, track);
+      if (this.marksOnly && this.body[this.body.length - 1] !== last && !step.do.startsWith('add'))
+        this.endsHidden = true;
+      if (step.do !== 'tracked' && step.do !== 'select') this.tidyUp();
+      return reply;
+    });
   }
   private do(step: Step, track: boolean): Reply {
     switch (step.do) {
@@ -490,26 +542,23 @@ export class MemoryDocument implements DocumentAccess {
         );
         return {};
       case 'move': {
-        const own = this.several(step.at, step.was).map(({ para }) => para);
-        const { node, para: beside } = this.at(step.to, step.beside);
-        if (own.includes(beside)) throw new Refused(REFUSED);
-        if (!track) {
-          const target = this.body[node];
-          this.body = this.body.filter((one) => isTable(one) || !own.includes(one));
+        const own = this.nodes(step.at, step.was);
+        const { node } = this.at(step.to, step.beside);
+        const target = this.body[node];
+        if (own.includes(target)) throw new Refused(REFUSED);
+        const put = (nodes: Node[]) => {
           const to = this.body.indexOf(target);
-          this.body.splice(step.side === 'after' ? to + 1 : to, 0, ...own);
+          this.body.splice(step.side === 'after' ? to + 1 : to, 0, ...nodes);
+        };
+        if (!track) {
+          this.body = this.body.filter((one) => !own.includes(one));
+          put(own);
           return {};
         }
-        const copies = own.map((para) => ({
-          ...copied(para),
-          id: `n${++this.made}`,
-          runs: para.runs
-            .filter(({ mark }) => mark?.kind !== 'deleted')
-            .map(({ mark: _, ...run }) => ({ ...run, ...this.mark('added', track) })),
-          ...this.mark('added', track),
-        }));
-        this.body.splice(step.side === 'after' ? node + 1 : node, 0, ...copies);
-        this.remove(own, track);
+        put(own.map((one) => this.copy(one)));
+        for (const one of own)
+          if (isTable(one)) this.removeRows(one, one.rows, true);
+          else this.remove([one], true);
         return {};
       }
       case 'dress':
@@ -543,14 +592,16 @@ export class MemoryDocument implements DocumentAccess {
         return {};
       }
       case 'addColumn':
-        this.rowsOf(step.table).forEach(({ cells }, i) =>
-          cells.splice(step.side === 'after' ? step.at : step.at - 1, 0, [
+        // A row that is deleted, but still there, gets a cell as well.
+        this.rowsOf(step.table, true).forEach((row) => {
+          const i = this.rowsOf(step.table).indexOf(row);
+          row.cells.splice(step.side === 'after' ? step.at : step.at - 1, 0, [
             this.para(step.cells[i] ?? ''),
-          ]),
-        );
+          ]);
+        });
         return {};
       case 'removeColumn':
-        for (const { cells } of this.rowsOf(step.table)) cells.splice(step.at - 1, 1);
+        for (const { cells } of this.rowsOf(step.table, true)) cells.splice(step.at - 1, 1);
         return {};
       case 'comment': {
         const { para } = this.at(step.at, step.was);
@@ -583,7 +634,6 @@ export class MemoryDocument implements DocumentAccess {
           if (own >= 0) kept.splice(own, 1);
           else things.forEach((thing) => this.settle(thing, step.how === 'accept'));
         }
-        this.tidyUp();
         return {};
       }
       case 'select': {
@@ -662,25 +712,33 @@ export class MemoryDocument implements DocumentAccess {
     return para;
   }
   private row(cells: string[], track: boolean): Row {
-    return { cells: cells.map((text) => [this.para(text)]), ...this.mark('added', track) };
+    const own = cells.map((text) => [this.para(text)]);
+    for (const { runs } of own.flat())
+      for (const run of runs) Object.assign(run, this.mark('added', track));
+    return { cells: own, ...this.mark('added', track) };
   }
   private remove(paras: Para[], track: boolean) {
     for (const para of paras) {
       if (!track || para.mark) this.body.splice(this.body.indexOf(para), 1);
       else {
-        para.runs = para.runs.flatMap((run) =>
-          run.mark?.kind === 'added' ? [] : [{ ...run, ...this.mark('deleted', true) }],
-        );
+        this.strike(para);
         Object.assign(para, this.mark('deleted', true));
       }
     }
-    if (!this.seen().length) this.body.push(this.para(''));
+  }
+  /** Marks all words of a paragraph as deleted. What was only added goes without a trace. */
+  private strike(para: Para) {
+    para.runs = para.runs.flatMap((run) =>
+      run.mark?.kind === 'added' ? [] : [{ ...run, ...this.mark('deleted', true) }],
+    );
   }
   private removeRows(table: Table, rows: Row[], track: boolean) {
     for (const row of rows)
       if (!track || row.mark) table.rows = table.rows.filter((one) => one !== row);
-      else Object.assign(row, this.mark('deleted', true));
-    this.tidyUp();
+      else {
+        for (const para of row.cells.flat()) this.strike(para);
+        Object.assign(row, this.mark('deleted', true));
+      }
   }
 
   private dress(step: Extract<Step, { do: 'dress' }>, track: boolean) {
@@ -767,7 +825,6 @@ export class MemoryDocument implements DocumentAccess {
               .join('\t');
             add(row.mark, `${text}\n`, { row, table: own as Table });
           }
-          if (row.mark) return;
         }
         for (const run of para.runs) {
           add(run.mark, run.text, { run, para });
@@ -814,12 +871,14 @@ export class MemoryDocument implements DocumentAccess {
     else if (row) row.cells = [];
     else this.body = this.body.filter((one) => one !== para);
   }
-  /** Tables without rows are none, and a document has at least one paragraph. */
+  /** Tables without rows are none, and a document ends with a paragraph, however empty. */
   private tidyUp() {
     for (const one of this.body)
       if (isTable(one)) one.rows = one.rows.filter(({ cells }) => cells.length);
     this.body = this.body.filter((one) => !isTable(one) || one.rows.length);
-    if (!this.seen().length) this.body.push(this.para(''));
+    const last = this.body[this.body.length - 1];
+    const isOpen = !last || (isTable(last) && !this.endsHidden);
+    if (isOpen || !this.seen().length) this.body.push(this.para(''));
   }
 }
 /** What a tracked change is about: words, a row or a whole paragraph, or how one of them looks. */

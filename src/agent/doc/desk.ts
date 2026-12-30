@@ -114,9 +114,20 @@ export class Draft {
 
   constructor(
     readonly read: DocRead,
-    { numbers, only }: { numbers?: Map<number, number>; only?: Only } = {},
+    {
+      numbers,
+      only,
+      ids,
+      track,
+    }: {
+      numbers?: Map<number, number>;
+      only?: Only;
+      ids?: string[];
+      /** The changes will be tracked ones: what goes stays, where nobody sees it. */
+      track?: boolean;
+    } = {},
   ) {
-    this.doc = MemoryDocument.of({ ...read.info, tracking: false, locked: false });
+    this.doc = MemoryDocument.of({ ...read.info, tracking: false, locked: false }, ids, track);
     this.numbers = numbers;
     this.count = numbers ? Math.max(0, ...numbers.keys()) : read.info.paragraphs.length;
     if (only)
@@ -193,6 +204,12 @@ export class Draft {
     if (!only || only.first !== only.last || this.numberOf(only.first) !== at) return undefined;
     const { length } = this.paragraphs[at - 1].text;
     return only.from > 0 || only.to < length ? { from: only.from, to: only.to } : undefined;
+  }
+
+  /** Calls a paragraph as one that was there before. */
+  rename(at: number, id: string) {
+    this.doc.rename(at, id);
+    this.known = undefined;
   }
 
   /** Carries steps out on the draft, and gives them back. */
