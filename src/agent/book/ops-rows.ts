@@ -357,6 +357,10 @@ export function insert(desk: Desk, op: Fields): Made {
       : { ...area, top: area.top + by, bottom: area.bottom + by };
     return { ...one, range: addressOf(there) };
   });
+  // A list for one column goes down, with its name first.
+  const isDown = columns && lines === 1 && plain && given.length > 1;
+  if (isDown && block?.header !== undefined && [null, undefined, ''].includes(given[0] as null))
+    refuse('the first value is the name of the column, and it is empty');
   if (isFilled)
     sets.unshift({
       range: addressOf({
@@ -364,7 +368,7 @@ export function insert(desk: Desk, op: Fields): Made {
         ...(columns ? { top: block?.area.top ?? 1, bottom: block?.area.top ?? 1 } : {}),
         ...(columns ? {} : { left: block?.area.left ?? 1, right: block?.area.left ?? 1 }),
       }),
-      values: op.values,
+      values: isDown ? given.map((one) => [one]) : op.values,
     });
   if (!sets.length) return { kind: 'insert', area: own, at: own, steps: [step] };
   // They are written once the lines are there, which are called what the model calls them.

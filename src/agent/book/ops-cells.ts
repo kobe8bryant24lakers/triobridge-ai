@@ -47,6 +47,7 @@ import {
 } from './changes';
 import {
   around,
+  belowNames,
   formulaFor,
   formulaIn,
   literalOf,
@@ -289,7 +290,8 @@ export function inPlace(desk: Desk, op: Fields): Made | undefined {
   const given = formulaIn(desk, op.formula, sheet);
   const about = tableNear(desk, given, place);
   const inRow = about && area.top >= about.body.top && area.top <= about.body.bottom;
-  const named = inRow ? withNames(desk, given, about, area.top) : given;
+  const plain = inRow ? withNames(desk, given, about, area.top) : given;
+  const named = rowsOf(area) > 1 ? belowNames(plain, about, place) : plain;
   const isOwn = (one: Area) => one.sheet === sheet && contains(one, place);
   const own = referencesIn(named, sheet).filter(isOwn);
   if (!own.length || own.some((one) => sizeOf(one) > 1)) return undefined;
@@ -363,7 +365,12 @@ export function set(desk: Desk, op: Fields): Extract<Made, { kind: 'set' }> {
     const own = formulaIn(desk, given, sheet);
     const about = tableNear(desk, own, place) ?? block;
     const inRow = about && area.top >= about.body.top && area.top <= about.body.bottom;
-    const checked = formulaFor(desk, inRow ? withNames(desk, own, about, area.top) : own, place);
+    const named = inRow ? withNames(desk, own, about, area.top) : own;
+    const checked = formulaFor(
+      desk,
+      rowsOf(area) > 1 ? belowNames(named, about, place) : named,
+      place,
+    );
     const first = rowsOf(area) > 1 ? filledDown(desk, checked, sheet) : checked;
     const dated = isDateFormat(grid.format(area.top, column))
       ? undefined

@@ -51,6 +51,25 @@ function ascii(formula: string): string {
   );
 }
 
+/**
+ * A formula for several rows that only takes cells of the row with the names, as it is for a row of
+ * values: with the name in its range, a model writes it for that row.
+ */
+export function belowNames(
+  formula: string,
+  block: BlockInfo | undefined,
+  { sheet, top }: Area,
+): string {
+  const { header } = block ?? {};
+  // With a $ the names themselves are meant.
+  if (header === undefined || top <= header || /\$\d/.test(formula)) return formula;
+  const cells = referencesIn(formula, sheet).filter((one) => one.sheet === sheet);
+  if (!cells.length || cells.some((one) => one.top !== header || one.bottom !== header))
+    return formula;
+  return mapped(formula, sheet, (one) =>
+    one.sheet === sheet ? { ...one, top, bottom: top } : one,
+  );
+}
 /** What a formula says that is nothing but a text or a number, such as ="North". */
 export function literalOf(formula: string): string | number | undefined {
   const [, text, number] =

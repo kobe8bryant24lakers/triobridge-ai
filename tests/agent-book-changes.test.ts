@@ -83,6 +83,25 @@ describe('what the model asks to have written', () => {
     ]);
   });
 
+  it('takes a formula that was written for the row of the names as one for the values', async () => {
+    for (const formula of ['=B1*C1', '=[B1]*[C1]', '=IFERROR(B1*C1,0)', '=B2*C2']) {
+      const book = bookWith(sales());
+      await change(book, [{ op: 'set', range: 'Sales!D1:D4', formula }]);
+      const plain = formula.includes('IFERROR') ? '=IFERROR(B2*C2,0)' : '=B2*C2';
+      expect([formula, ...written(book, 'D1:D2').flat()]).toEqual([formula, 'Total', plain]);
+    }
+    const book = bookWith(sales());
+    await change(book, [
+      { op: 'set', range: 'C1:C4', formula: '=ROUND(C1*1.1,1)' },
+      // One cell may show a name, and with a $ the names are meant.
+      { op: 'set', cell: 'F3', value: '=B1' },
+      { op: 'set', range: 'G2:G4', formula: '=B$1&A2' },
+    ]);
+    expect(shown(book, 'C2:C4').flat()).toEqual([4.4, 4.4, 5.5]);
+    expect(written(book, 'F3')).toEqual([['=B1']]);
+    expect(written(book, 'G2')).toEqual([['=B$1&A2']]);
+  });
+
   it('knows the names of columns in any cell of the sheet', async () => {
     const book = bookWith(sales());
     await change(book, [
@@ -869,6 +888,20 @@ describe('what a model writes loosely', () => {
     expect(book.sheets[0].rules.map(({ rule }) => rule.when)).toEqual([
       { is: 'formula', formula: '=$B2>MAX(Orders!$B$2:$B$3)' },
     ]);
+  });
+
+  it('are values down a new column, with its name first', async () => {
+    const book = bookWith(orders());
+    await change(book, [{ op: 'insert', columns: 'A:A', values: ['Row', 1, 2, 3] }]);
+    expect(shown(book, 'A1:B3')).toEqual([
+      ['Row', 'No.'],
+      [1, 'D1'],
+      [2, 'D2'],
+    ]);
+    const { refused } = await asked(bookWith(orders()), [
+      { op: 'insert', columns: 'A:A', values: [null, 1, 2, 3] },
+    ]);
+    expect(refused[0]).toContain('the first value is the name of the column');
   });
 
   it('is a column of numbers, where it is put in as a row above the names', async () => {
