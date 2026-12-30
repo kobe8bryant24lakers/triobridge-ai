@@ -196,6 +196,22 @@ describe('a question about the workbook', () => {
     expect(book.log).toEqual([]);
   });
 
+  it('goes back once more when it was shown something new and still only announces', async () => {
+    const clean = { op: 'clean', range: 'Shops!Shop', do: ['upper'] };
+    const plan = {
+      say: '先把门店名统一成大写，然后按收入排序，就能看出哪家最好。',
+      changes: [clean],
+    };
+    const { state, left } = await run('哪家门店卖得最好？', [
+      plan,
+      { say: '', changes: [], read: [{ from: 'Shops', sort: '-Revenue', first: 1 }] },
+      plan,
+      { say: 'Mitte，1,200。', changes: [] },
+    ]);
+    expect(left).toBe(0);
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte，1,200。' });
+  });
+
   it('is answered from what it asked to see after it went back', async () => {
     const { said, asked, state } = await run('Which shop sells most?', [
       {

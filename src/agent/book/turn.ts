@@ -226,7 +226,8 @@ const TO_DO = /还[要需没剩]|接下来|然后|剩下|\b(?:still|left|remain\
 const EXAMPLES =
   /示例|样例|举例|例子|占位|假设|\b(?:example|sample|placeholder|illustrative|made.up|assum\w+)/i;
 /** An announcement: it comes to nothing, since every answer is the last one until the next request. */
-const WILL = /\bI(?:['’]ll| will|['’]m going to| am going to)\b|我(?:会|将|来|先|马上)|接下来/i;
+const WILL =
+  /\bI(?:['’]ll| will|['’]m going to| am going to)\b|我(?:会|将|来|先|马上)|接下来|先[把将给对]/i;
 /** Thoughts about an answer that went back, not about the workbook. */
 const ABOUT_FORM =
   /\b(?:previous|last|earlier|first) (?:attempt|answer|reply|response|try)\b|\bJSON\b|['"‘“`](?:set|column|append|clean|compute|dedupe|summarize|undo|op)['"’”`]|\b(?:set|column|append|clean|summarize) operation|\b(?:fixed|corrected) the (?:error|approach|answer|operation)|(?:set|column|summarize|op) ?(?:操作|指令)|字段|上一?[轮次]的?(?:尝试|回[复答])|之前的(?:尝试|回[复答])|刚才的尝试|无法应用/i;
@@ -357,6 +358,8 @@ export class BookTurn {
   private readonly needed = new Set<string>();
   private asked = 0;
   private looks = 0;
+  /** How often it had looked something up when it was told that this is a question. */
+  private readonly toldAt: number[] = [];
   /** Why its last answer went back. */
   private sentBack: Why[] = [];
   /** The figures that it would have put on a sheet instead of answering. */
@@ -565,7 +568,10 @@ export class BookTurn {
         check(signal);
         continue;
       }
-      if (answers && announces && this.firstTime('question')) {
+      // Once, and once more when it was shown something new since.
+      const isNews = this.toldAt.length < 2 && !this.toldAt.includes(this.looks);
+      if (answers && announces && isNews) {
+        this.toldAt.push(this.looks);
         const text =
           'This is a question, and say only tells what you do. Answer it there, from what you are shown, and leave changes empty: what is wrong with the data doesn’t have to be put right first. What you don’t see, ask for in read, such as {"from":"Sales","sort":"-Revenue","first":10} or {"from":"Sales","by":"Region","show":"sum Revenue"}.';
         this.sendBack(answer, [{ why: 'question', text }]);
