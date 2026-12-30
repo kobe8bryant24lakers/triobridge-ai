@@ -1,7 +1,7 @@
 // Dark mode: the app and its text results follow a dark system theme in the browser demo,
 // slides keep their output colours, and a theme change while the app is open reaches everything.
 import { expect, test, type Locator } from '@playwright/test';
-import { buildDeck, openMoreTools, startWith } from './shell-helpers';
+import { OLDER_WORD, buildDeck, openMoreTools, startWith } from './shell-helpers';
 
 test.use({ colorScheme: 'dark' });
 
@@ -25,7 +25,7 @@ test('the app follows a dark system theme', async ({ page }) => {
 
 test('text results follow the theme, and slides keep their own colours', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
-  await page.goto('/?demo-host=word');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   const result = page.locator('.result-content');
   await expect(result).toBeVisible();
@@ -43,7 +43,7 @@ test('text results follow the theme, and slides keep their own colours', async (
 for (const width of [360, 1280])
   test(`${width}px: the assistant draws in the dark tokens`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
-    await page.goto('/?demo-host=word');
+    await page.goto(OLDER_WORD);
     const starters = page.locator('.assistant-starters ul');
     await expect(starters).toBeVisible();
     expect(await style(starters, 'background-color')).toBe(DARK_BG);

@@ -54,7 +54,10 @@ describe('the document of the browser demo', () => {
         expect(asked.after).toEqual(asked.before);
         for (const words of zh
           ? ['检查错别字和术语', '在开头加一段摘要']
-          : ['Proofread this document', 'Write an executive summary at the top']) {
+          : [
+              'Proofread this document. Leave all that is right as it is.',
+              'Write an executive summary at the top',
+            ]) {
           const { turn, before, after } = await say(words, scenario);
           expect([words, scenario, turn.state.phase]).toEqual([words, scenario, 'done']);
           expect(turn.state.omitted.map((note) => note())).toEqual([]);

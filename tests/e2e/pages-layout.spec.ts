@@ -2,6 +2,7 @@
 // by every screen: fields read in regular weight, pages fit narrow panes, focus and scroll behave.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  OLDER_WORD,
   buildDeck,
   chooseAction,
   chooseService,
@@ -109,7 +110,7 @@ test('a primary button that cannot be used yet is quiet, not a faded indigo', as
   // The fill changes over 120ms.
   await expect.poll(() => look(propose)).toEqual(quiet);
   // A result that can't be written as it stands: its button and its arrow both step back.
-  await page.goto('/?demo-host=word');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   const write = page.getByRole('button', { name: '替换选区' });
   await page.getByRole('button', { name: '编辑', exact: true }).click();
@@ -125,7 +126,7 @@ test('labelled fields read in regular weight', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 860 });
   await page.goto('/?demo-host=word');
   // A field wrapped in its (bold) label on the work page.
-  expect(await weight(page.getByLabel('示例文档'))).toBe('400');
+  expect(await weight(page.getByRole('combobox', { name: '示例文档' }))).toBe('400');
   await page.getByRole('button', { name: '模型设置', exact: true }).click();
   await chooseService(page, '其他兼容服务');
   expect(await weight(page.getByRole('textbox', { name: 'API Base URL' }))).toBe('400');
@@ -136,7 +137,7 @@ for (const language of ['zh-CN', 'en'] as const)
     await useLanguage(page, language);
     await useTestModel(page, '这是一段简短的回答，用于检查输入框不会遮住它。'.repeat(3));
     await page.setViewportSize({ width: 320, height: 640 });
-    await page.goto('/');
+    await page.goto(OLDER_WORD);
     await chat(page, language, ['第一个问题', '第二个问题']);
     const answer = answerCard(page, language);
     const composer = page.locator('.assistant-composer');
@@ -214,7 +215,7 @@ for (const language of ['zh-CN', 'en'] as const)
             '这是一段回答，带一个很长的地址 https://example.test/' + 'a'.repeat(80),
           );
         await page.setViewportSize({ width, height: 700 });
-        await page.goto('/');
+        await page.goto(screen === 'answers' ? OLDER_WORD : '/');
         // Two questions: the first answer stays open above the live one.
         if (screen === 'answers') {
           await chat(page, language, ['一个问题', '第二个问题']);
@@ -233,7 +234,7 @@ for (const language of ['zh-CN', 'en'] as const)
 test('an earlier answer shows in full, with no scroll box of its own', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '一段较长的回答，用于检查高度。\n\n'.repeat(40));
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await chat(page, 'zh-CN', ['一个问题', '第二个问题']);
   const earlier = page.locator('.assistant-answer-text');
   await expect(earlier).toContainText('第一行');
@@ -261,7 +262,7 @@ for (const colorScheme of ['light', 'dark'] as const)
     test('text meets AA contrast on the main screens', async ({ page }) => {
       await useTestModel(page, '这是回答。\n\n- 第一点\n- 第二点');
       await page.setViewportSize({ width: 1280, height: 860 });
-      await page.goto('/?demo-host=word');
+      await page.goto(OLDER_WORD);
       await startWith(page, '改写润色');
       await expect(page.locator('.result-content')).toBeVisible();
       const failures: Record<string, string[]> = { work: await lowContrast(page) };

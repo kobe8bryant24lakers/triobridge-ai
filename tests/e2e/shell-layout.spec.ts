@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import {
+  OLDER_PANE,
+  OLDER_WORD,
   chooseAction,
   openOverflow,
   openPage,
@@ -139,7 +141,7 @@ test('the action menu works from the keyboard', async ({ page, browserName }) =>
   );
   await useTestModel(page, 'unused');
   await page.setViewportSize({ width: 360, height: 720 });
-  await page.goto(OFFICE_PANE + '?host=word');
+  await page.goto(OLDER_PANE);
   const trigger = page.getByRole('button', { name: /^操作：/ });
   for (let i = 0; i < 16 && !(await trigger.evaluate((el) => el === document.activeElement)); i++)
     await page.keyboard.press('Tab');
@@ -180,7 +182,7 @@ test('how PowerPoint changes are made is chosen from the keyboard, and stays', a
 test('the box stays pinned and a long answer starts in view, from its title', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await chooseAction(page, '对话');
   await send(page, '请给一个很长的回答');
   const card = page.getByRole('region', { name: '回答', exact: true });
@@ -195,7 +197,7 @@ test('the box stays pinned and a long answer starts in view, from its title', as
 
 test('what was written shows in view above the pinned box in a narrow pane', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   await page.getByRole('button', { name: '替换选区' }).click();
   // It sits in the card's footer, where the button was, above the box.
@@ -216,7 +218,7 @@ test('pages open at the top and the work page keeps its place', async ({ page })
     Array.from({ length: 40 }, (_, i) => `第 ${i + 1} 段结果。`).join('\n\n'),
   );
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto(OFFICE_PANE + '?host=word');
+  await page.goto(OLDER_PANE);
   await startWith(page, '改写润色');
   // The starter is gone once the conversation starts, so focus moves to the box, where Stop is,
   // and stays there when the result comes.
@@ -270,7 +272,7 @@ test('the header keeps the whole keyboard focus ring visible', async ({ page, br
 test('returning to the work page keeps where you were reading an answer', async ({ page }) => {
   await useTestModel(page, '第一行\n\n' + '很长的回答内容，用于检查滚动位置。'.repeat(300));
   await page.setViewportSize({ width: 360, height: 700 });
-  await page.goto(OFFICE_PANE + '?host=word');
+  await page.goto(OLDER_PANE);
   await chooseAction(page, '对话');
   await send(page, '请给一个很长的回答');
   await expect(page.getByRole('region', { name: '回答', exact: true })).toContainText('第一行');

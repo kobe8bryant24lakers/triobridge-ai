@@ -3,7 +3,7 @@ import { t } from '../../i18n';
 const fixed = () =>
   t('\n\n*固定演示内容，未调用模型。*', '\n\n*Fixed demo content. No model was called.*');
 const QUESTION =
-  /[?？]|吗|什么|哪|为什么|怎么|\b(?:what|why|how|which|where|who|when|is|are|does)\b/i;
+  /[?？]|吗|什么|哪|为什么|怎么|^\s*(?:what|why|how|which|where|who|when|is|are|does|do)\b/i;
 const SUMMARY = /摘要|总结|概括|开头|\b(?:summar\w*|overview|at the top)\b/i;
 
 /**

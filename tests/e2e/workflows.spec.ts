@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import {
+  OLDER_WORD,
   askFormula,
   chooseService,
   openAdvanced,
@@ -16,7 +17,7 @@ const noSideways = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
 
 test('Word: 改写润色 and 替换选区 write the draft in two clicks', async ({ page }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   const card = draft(page);
   await expect(card.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
@@ -31,7 +32,7 @@ test('Word: 改写润色 and 替换选区 write the draft in two clicks', async 
 test("Word previews an edited draft's Markdown as headings and lists, and writes them", async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   const card = draft(page);
   await card.getByRole('button', { name: '编辑', exact: true }).click();
@@ -50,7 +51,7 @@ test("Word previews an edited draft's Markdown as headings and lists, and writes
 test('Word: pasted text is the source, so inserting at the cursor is the main write', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await page.getByRole('button', { name: '添加内容' }).click();
   await page.getByRole('menuitem', { name: '粘贴文字' }).click();
   await page.getByLabel('参考内容').fill('手动粘贴的文本');
@@ -80,7 +81,7 @@ test('Excel: a typed question gets an answer; a formula writes to its empty cell
 });
 
 test('a stopped request and a model HTTP error both stay recoverable', async ({ page }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   await page.getByRole('button', { name: '停止', exact: true }).click();
   await expect(page.getByText('已停止。', { exact: true })).toBeVisible();
@@ -127,7 +128,7 @@ test('360px Office pane has no horizontal overflow on the work page or in settin
   page,
 }) => {
   await page.setViewportSize({ width: 360, height: 800 });
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   expect(await noSideways(page)).toBe(true);
   await startWith(page, '改写润色');
   await expect(draft(page).getByRole('button', { name: '替换选区' })).toBeVisible();
@@ -140,7 +141,7 @@ test('360px Office pane has no horizontal overflow on the work page or in settin
 });
 
 test('Word: a report from a file, outlined first, inserts with its sources', async ({ page }) => {
-  await page.goto('/?demo-host=word');
+  await page.goto(OLDER_WORD);
   await startWith(page, '写报告…');
   await page.getByRole('button', { name: '添加内容' }).click();
   await page.getByRole('menuitem', { name: '参考文件…' }).click();
