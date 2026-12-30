@@ -31,6 +31,8 @@ export type Why =
   | 'lumped'
   /** Some of what is to be translated isn't. */
   | 'left'
+  /** Comments that were dealt with have no answer. */
+  | 'unanswered'
   /** There are no changes, or it is like that already. */
   | 'empty'
   | 'needless'
@@ -145,6 +147,13 @@ export function foreseen(
     problems.push({
       why: 'left',
       text: `${placesOf(untranslated)} would stay as they are, in the other language. Translate them as well: a rewrite with "p":"1-5" takes a line for each of these paragraphs. If they are to stay, leave it so.`,
+    });
+  const answers = changes.some(({ kind }) => ['reply', 'resolve', 'uncomment'].includes(kind));
+  const open = before.info.comments.filter(({ resolved }) => !resolved).map(({ id }) => id);
+  if (wants.aboutComments && changes.length && !answers && open.length && firstTime('unanswered'))
+    problems.push({
+      why: 'unanswered',
+      text: `Say with reply what was done about ${open.slice(0, 20).join(', ')}, a line for each, or why nothing was: those who wrote them want to know. The other changes stay as they are.`,
     });
   const lumped = changes.filter((one) => one.kind === 'comment' && isSeveral(one.text));
   if (lumped.length && firstTime('lumped'))

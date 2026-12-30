@@ -116,6 +116,20 @@ describe('other words', () => {
     ]);
   });
 
+  it('takes a paragraph out whose new text is that of the next one', async () => {
+    const doc = documentWith(['Dear Ann,', 'We are late.', 'We are sorry.', 'Hausmann GmbH']);
+    // The first text has the second paragraph in it, and all others are one too early.
+    const { changes } = await change(doc, [
+      { op: 'rewrite', p: 1, text: 'Dear Ann,\n\nWe are a little late.' },
+      { op: 'rewrite', p: 2, text: 'We are very sorry.' },
+      { op: 'rewrite', p: 3, text: 'Hausmann GmbH' },
+    ]);
+    expect(textsOf(doc)).toEqual([
+      ...['Dear Ann,', 'We are a little late.', 'We are very sorry.', 'Hausmann GmbH'],
+    ]);
+    expect(changes[2]).toMatchObject({ kind: 'remove', texts: ['We are sorry.'] });
+  });
+
   it('puts text of another form in the place of what it is about', async () => {
     const notes = ['- lease signed, 84 sqm', '- hiring: 5 of 12', '- next meeting 23 march'];
     const text =
@@ -643,6 +657,21 @@ describe('how it looks', () => {
       ['Rent', 'Cid', '1,200', 'May'],
       ['Staff', 'Ben', '3,400', 'June'],
       ['Power', 'Dee', '90', 'July'],
+    ]);
+  });
+
+  it('gives a font to whole paragraphs, though only their first words are named', async () => {
+    const doc = documentWith(['Shop manager, Kiel', 'Led a team of nine.', 'BA in Business']);
+    await change(doc, [
+      { op: 'format', p: 1, on: 'all', font: 'Arial' },
+      { op: 'format', p: 2, on: 'Led', font: 'Arial', size: 12 },
+      { op: 'format', p: 3, on: 'BA', bold: true },
+    ]);
+    const looks = doc.info().paragraphs.map(({ look }) => [look.font, look.size, look.bold]);
+    expect(looks).toEqual([
+      ['Arial', 11, false],
+      ['Arial', 12, false],
+      ['Calibri', 11, undefined],
     ]);
   });
 

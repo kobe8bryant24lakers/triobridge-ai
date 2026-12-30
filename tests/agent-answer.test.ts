@@ -3,6 +3,32 @@ import { readGiven } from '../src/agent/shared/answer';
 
 const changesIn = (raw: string) => readGiven(raw, { plainly: (text) => text })?.changes;
 
+describe('an answer that isn’t the JSON it was to be', () => {
+  const read = (raw: string) => readGiven(raw, { plainly: (text) => text });
+
+  it('is read by its labels', () => {
+    const plain =
+      'think: You want the sum.\n\nsay: It is 48,000 a year (¶9).\nNothing else is due.\n\nchanges: []\nread: ["3": "¶8"]\nnext: false\nmore:';
+    expect(read(plain)).toMatchObject({
+      ...{ think: 'You want the sum.', changes: [], read: [] },
+      say: 'It is 48,000 a year (¶9).\nNothing else is due.',
+    });
+    expect(read(plain)).not.toHaveProperty('more');
+    const edit = { op: 'edit', p: 2, find: 'a', with: 'b' };
+    expect(
+      read(`**think**: You want b.\n\n**say**：Done.\n\n**changes**: [${JSON.stringify(edit)}]`),
+    ).toMatchObject({ think: 'You want b.', say: 'Done.', changes: [edit] });
+    // Words that only begin like that are an answer.
+    expect(read('Think: it over, and say so.')?.say).toBe('Think: it over, and say so.');
+  });
+
+  it('doesn’t repeat to the person what is noted for the model', () => {
+    const say = 'It is due in May.\n\n[No changes were made to the document.]';
+    expect(read(JSON.stringify({ say, changes: [] }))?.say).toBe('It is due in May.');
+    expect(read(say)?.say).toBe('It is due in May.');
+  });
+});
+
 describe('two operations that a model put into one object', () => {
   const insert = { op: 'insert', after: 1, text: '## Summary\n\nTwo shops, "small" ones.' };
   const remove = { op: 'delete', p: '2-5' };

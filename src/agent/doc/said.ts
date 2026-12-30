@@ -26,6 +26,26 @@ export const OTHER_PARTS =
 export const TRACKED =
   /修订|\btracked?\b|\brevisions?\b|(?:接受|拒绝)[^，。]{0,8}(?:更改|修改|改动)|\b(?:accept|reject)\b/i;
 
+/**
+ * ¶13 for “第13条” and “paragraph 13”, as only the model calls it: a person counts otherwise. What
+ * the request or the document calls so stays.
+ */
+export function withPlaces(text: string, words: string, texts: string[]): string {
+  const isKnown = (own: string) => {
+    const same = new RegExp(own.replace(/\s+/g, '\\s*'), 'i');
+    return same.test(words) || texts.some((one) => same.test(one));
+  };
+  const place = (all: string, from: string, to?: string) => {
+    const [first, last] = [Number(from), Number(to ?? from)];
+    const isOne = first > 0 && last <= texts.length && first <= last;
+    if (!isOne || isKnown(all)) return all;
+    return to ? `¶${first}–¶${last}` : `¶${first}`;
+  };
+  return text
+    .replace(/\bparagraphs? (\d{1,4})(?: ?(?:-|–|to|through) ?(\d{1,4}))?\b/gi, place)
+    .replace(/第\s*(\d{1,4})\s*(?:(?:-|–|—|~|至|到)\s*第?\s*(\d{1,4})\s*)?(?:条|段落?)/g, place);
+}
+
 /** How many words there are: whole ones, and characters of Chinese. */
 export const wordsIn = (texts: string[]): number =>
   texts.reduce(

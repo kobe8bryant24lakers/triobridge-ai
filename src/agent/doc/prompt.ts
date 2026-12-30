@@ -103,6 +103,8 @@ export interface Question {
   goesThrough?: boolean;
   /** It is about form, so that slips are of interest. */
   aboutForm?: boolean;
+  /** The tracked changes that are there, where it is about them. */
+  tracked?: string;
   room?: number;
 }
 
@@ -143,6 +145,8 @@ function hintFor({ question, needsAll, goesThrough }: Question, { next, parts }:
   ].filter(Boolean);
   return hints.length ? `\n(${hints.join(' ')})` : '';
 }
+/** A longer proposal is only in the conversation. */
+const MOST_PROPOSED = 4000;
 /** The latest changes of a request, when there are many. */
 const MOST_DONE = 30;
 function doneSoFar(done: string[]): string {
@@ -177,7 +181,7 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
     );
   const { info } = read;
   const named = only ? [] : namedIn(words, read);
-  const { places = [] } = turns[turns.length - 1] ?? {};
+  const { places = [], proposed } = turns[turns.length - 1] ?? {};
   // What the request is about is shown in full, wherever it is in a long document.
   const around = within ?? info.selected;
   const asked: Stretch[] = [
@@ -221,6 +225,11 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
       : []),
     `SELECTED\n${selection(read, only ?? within)}${only || within ? '. Only this may be changed' : ''}`,
     ...(places.length ? [`LAST CHANGED\n${places.slice(0, 20).join('\n')}`] : []),
+    ...(proposed && !progress && proposed.length <= MOST_PROPOSED
+      ? [
+          `YOU PROPOSED, AND IT WASN’T APPLIED\n${proposed}\nWhen the request agrees to it, or wants it in another way, give these operations again as they are to be.`,
+        ]
+      : []),
     `MODE\n${
       automatic
         ? 'Auto-edit: your changes are applied at once.'
@@ -235,6 +244,7 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
       : []),
     ...(noted.length ? [`WHAT YOU SAID OF THE PARTS BEFORE THIS ONE\n${noted.join('\n\n')}`] : []),
     ...(seen ? [`NOTICED\n${seen}`] : []),
+    ...(question.tracked ? [`TRACKED CHANGES THAT ARE THERE\n${question.tracked}`] : []),
     `DOCUMENT “${info.name}”${progress ? ' AS IT IS NOW' : ''}\n${listing.text || '(empty)'}`,
     ...(besides.length ? [`(Not shown: ${besides.join(', ')}.)`] : []),
     ...(looked ? [`YOU ASKED TO SEE\n${looked}`] : []),

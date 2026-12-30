@@ -300,6 +300,13 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
   const other = inOtherForm(desk, places, blocks);
   if (other) return other;
   const changes: Change[] = [];
+  // What is written there comes next already: all texts of an answer are one paragraph too early.
+  const [end] = places.slice(-1);
+  const next = draft.paragraphs[end];
+  const last = lines.length === places.length ? lines[lines.length - 1].trim() : '';
+  const isThere = last.length > 3 && next && !next.cell && next.text.trim() === last;
+  if (isThere && places.length === 1 && draft.paragraphs[end - 1].text.trim() !== last)
+    return [removal(desk, places)];
   const both = places.slice(0, lines.length);
   // Written as a list, it is to be one, unless its signs are typed there.
   const isTyped = both.some((at) => {

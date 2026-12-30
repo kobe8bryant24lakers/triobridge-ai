@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setUiLanguage } from '../src/i18n';
+import { withPlaces } from '../src/agent/doc/said';
 import { whatStays } from '../src/agent/doc/wording';
 import { does, kindsOf as kinds, notesOf as notes, signal, talk } from './helpers/doc-talk';
 import { carry, documentWith, textsOf } from './helpers/document';
@@ -454,6 +455,63 @@ describe('a request about a document', () => {
     expect(JSON.stringify(sent[1][0])).not.toContain('"undo"');
     await say('No, not like that: put it back', [does('Done.', { op: 'undo' })]);
     expect(textsOf(doc)).toEqual(['Plan', 'One.', 'Two.']);
+  });
+
+  it('says ¶13 for what only the model calls paragraph 13', async () => {
+    const texts = Array.from({ length: 14 }, (_, i) => `Text ${i + 1} is here.`);
+    const { say } = talk(texts);
+    const answer = 'It is in paragraph 13, and in paragraphs 5 to 7. The second one says more.';
+    const first = await say('Where is it?', [{ think: 'x', say: answer, changes: [] }]);
+    expect(first.state.say).toBe('It is in ¶13, and in ¶5–¶7. The second one says more.');
+    const second = await say('第3段说了什么？', [
+      { think: 'x', say: '第3段说的是期限，第 13 条说的是金额。', changes: [] },
+    ]);
+    expect(second.state.say).toBe('第3段说的是期限，¶13说的是金额。');
+    expect(withPlaces('第99条没有，第2至第4段有。', '', texts)).toBe('第99条没有，¶2–¶4有。');
+    const clause = talk(['见第2条。', '第2条 期限']);
+    const own = await clause.say('有期限吗？', [{ think: 'x', say: '有，见第2条。', changes: [] }]);
+    expect(own.state.say).toBe('有，见第2条。');
+  });
+
+  it('tells the model what is tracked, when that is what is asked', async () => {
+    const doc = documentWith(['# Terms', long, 'Old.', 'The end.'], { author: 'Ben' });
+    await carry(doc, [
+      { do: 'words', at: 2, was: long, edits: [{ from: 39, to: 41, text: '21' }] },
+      { do: 'remove', at: 3, was: ['Old.'] },
+    ]);
+    const { say, asked } = talk(doc);
+    await say('What did Ben change?', [{ think: 'x', say: '14 is 21 now (¶2).', changes: [] }]);
+    expect(asked[0]).toContain(
+      'TRACKED CHANGES THAT ARE THERE\n¶2: Ben deleted “14”; Ben added “21”\nbefore ¶3: Ben deleted “Old.”',
+    );
+    await say('Make it shorter', [
+      does('Done.', { op: 'edit', p: 3, find: 'The end', with: 'End' }),
+    ]);
+    expect(asked[1]).not.toContain('TRACKED CHANGES THAT ARE THERE');
+  });
+
+  it('goes back to what was proposed when they want it in another way', async () => {
+    const { say, asked } = talk(['# Terms', long], { automatic: false });
+    const step = { op: 'rewrite', p: 2, text: 'Goods in 14 days, payment on receipt.' };
+    await say('Make the paragraph shorter', [does('Shorter.', step)]);
+    await say('Yes, but keep the names', [
+      does('Done.', { ...step, text: 'The Supplier delivers in 14 days, the Customer pays then.' }),
+    ]);
+    expect(asked[1]).toContain(`YOU PROPOSED, AND IT WASN’T APPLIED\n[${JSON.stringify(step)}]`);
+  });
+
+  it('wants comments answered that it dealt with', async () => {
+    const doc = documentWith(['# Terms', long], { author: 'Ben' });
+    await carry(doc, [{ do: 'comment', at: 2, was: long, text: 'Make this 21 days.' }]);
+    const [{ id }] = doc.info().comments;
+    const { say, asked } = talk(doc);
+    const edit = { op: 'edit', p: 2, find: '14', with: '21' };
+    await say('Deal with the comments', [
+      does('Done.', edit),
+      does('Done.', edit, { op: 'reply', comment: id, text: 'It is 21 days now.' }),
+    ]);
+    expect(asked[1]).toContain(`Say with reply what was done about ${id}`);
+    expect(doc.info().comments[0].replies).toMatchObject([{ text: 'It is 21 days now.' }]);
   });
 
   it('thanks without asking the model', async () => {

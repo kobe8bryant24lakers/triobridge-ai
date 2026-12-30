@@ -225,6 +225,33 @@ function inParts(raw: string, marks: string[]): Record<string, unknown> & { brok
   };
 }
 
+const LABEL = /^\s*\**(think|say|changes|read|next|more|beyond)\**[ \t]*[:：][ \t]*/m;
+/** The parts of an answer that has labels where its brackets were to be: “think: … say: …”. */
+function labelled(raw: string, marks: string[]): Record<string, unknown> | undefined {
+  if (!/^\s*\**think\**\s*[:：]/.test(raw)) return undefined;
+  const parts = raw.split(LABEL);
+  const own = new Map<string, string>();
+  for (let i = 1; i < parts.length; i += 2) own.set(parts[i], parts[i + 1].trim());
+  if (!own.has('say')) return undefined;
+  const list = (name: string): unknown[] => {
+    const text = own.get(name) ?? '';
+    try {
+      const all: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
+      return Array.isArray(all) ? all : [];
+    } catch {
+      const { changes } = inParts(text, marks);
+      return Array.isArray(changes) ? changes : [];
+    }
+  };
+  return {
+    ...{ think: own.get('think'), say: own.get('say'), changes: list('changes') },
+    ...{ read: list('read'), more: own.get('more'), next: own.get('next') === 'true' },
+  };
+}
+/** What the conversation notes for the model behind an answer: some models write it, too. */
+const NOTES =
+  /(?:\s*\[(?:No changes were made to|Changes made|Proposed, not applied|Not done yet|It was stopped)[^\]]*\])+\s*$/;
+
 /** A model may speak about the person. Where it begins so, it speaks to them instead. */
 const toThem = (thought: string) =>
   thought
@@ -263,14 +290,15 @@ export function readGiven(
 ): GivenAnswer | undefined {
   const given = apart(raw);
   const [from, to] = [given.indexOf('{'), given.lastIndexOf('}')];
-  if (from < 0)
-    return raw.trim()
-      ? { raw, think: '', say: raw.trim(), changes: [], read: [], broken: [] }
-      : undefined;
+  const byLabels = labelled(given, marks);
+  if (from < 0 && !byLabels) {
+    const say = raw.replace(NOTES, '').trim();
+    return say ? { raw, think: '', say, changes: [], read: [], broken: [] } : undefined;
+  }
   let value: Record<string, unknown>;
   let broken: string[] = [];
   try {
-    value = JSON.parse(given.slice(from, to + 1)) as Record<string, unknown>;
+    value = byLabels ?? (JSON.parse(given.slice(from, to + 1)) as Record<string, unknown>);
   } catch {
     ({ broken, ...value } = inParts(given, marks));
   }
@@ -281,7 +309,7 @@ export function readGiven(
   return {
     raw,
     think: typeof think === 'string' ? plainly(toThem(think.trim())) : '',
-    say: typeof say === 'string' ? plainly(say.trim()) : '',
+    say: typeof say === 'string' ? plainly(say.replace(NOTES, '').trim()) : '',
     changes: Array.isArray(changes) ? gathered(changes).filter((one) => one !== BROKEN) : changes,
     read: [read ?? []].flat(),
     ...(typeof more === 'string' && more.trim()

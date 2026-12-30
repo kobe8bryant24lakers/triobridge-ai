@@ -6,7 +6,7 @@ import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { aligned } from '../../document/align';
 import { OTHER_DOCUMENT } from '../../document/messages';
-import type { DocumentAccess } from '../../document/types';
+import type { DocumentAccess, Step as DocumentStep } from '../../document/types';
 import type { MaterialContext } from '../../presentation/types';
 import { readGiven, type GivenAnswer } from '../shared/answer';
 import {
@@ -41,7 +41,17 @@ import { docMessages } from './prompt';
 import { readDocument, selectedIn, type DocRead, type Stretch } from './read';
 import { regionAfter, regionIn } from './region';
 import { review, tellIssue, type Issue } from './review';
-import { ABOUT_FORM, localDay, OTHER_PARTS, plainly, TO_DO, TRACKED, WILL, wordsIn } from './said';
+import {
+  ABOUT_FORM,
+  localDay,
+  OTHER_PARTS,
+  plainly,
+  TO_DO,
+  TRACKED,
+  WILL,
+  withPlaces,
+  wordsIn,
+} from './said';
 import { Wanted } from './wanted';
 import { changeText, noteText, notMade, whatStays, whyNot } from './wording';
 
@@ -265,6 +275,8 @@ export class DocTurn {
   private outside = 0;
   /** What was proposed, for later requests. */
   private offered?: string;
+  /** The tracked changes that are there, in words, where the request is about them. */
+  private trackedThere?: string;
   private more?: string;
   /** The words that may change, when only some are meant. */
   private region?: Only;
@@ -669,6 +681,8 @@ export class DocTurn {
 
   private async ask(signal: AbortSignal): Promise<GivenAnswer> {
     const { words, context, automatic, turns, request, room, onlySelected } = this.options;
+    if (this.wants.aboutTracked && !onlySelected)
+      this.trackedThere = await trackedIn(this.options.access, this.read!);
     for (let misses = 0; ; misses++) {
       check(signal);
       this.set({ phase: 'thinking', progress: undefined });
@@ -680,6 +694,7 @@ export class DocTurn {
         ...{ words, context, automatic, turns, read, track: this.tracks },
         ...{ question, needsAll, goesThrough, aboutForm },
         can: this.abilities,
+        ...(this.trackedThere && { tracked: this.trackedThere }),
         progress: this.progress,
         noted: this.notes,
         ...(room && { room }),
@@ -708,7 +723,10 @@ export class DocTurn {
         continue;
       }
       check(signal);
-      const answer = readGiven(raw, { plainly });
+      const texts = read.info.paragraphs.map(({ text }) => text);
+      const answer = readGiven(raw, {
+        plainly: (text) => withPlaces(plainly(text), words, texts),
+      });
       if (answer) {
         const { think } = answer;
         // Asked again, a model may think the same, or of the form it was told to keep.
@@ -835,7 +853,8 @@ export class DocTurn {
   /** The request, to hold changes against. */
   private get wants(): Wanted {
     const { words, turns, context, today = localDay() } = this.options;
-    const { read, first = read, looked } = this;
+    const { read, first = read, trackedThere } = this;
+    const looked = [this.looked, trackedThere].filter(Boolean).join('\n');
     return new Wanted({
       ...{ words, turns, context, today, noted: this.notes, read: first!, now: read! },
       ...(looked && { looked }),
@@ -1108,6 +1127,41 @@ const told = (changes: string[]) =>
     ? [...changes.slice(0, MOST_TOLD), `${changes.length - MOST_TOLD} more like these`]
     : changes;
 /** What Word says when something fails, in the language of the page. */
+/** As many paragraphs are looked at for what is deleted right before them. */
+const MOST_GAPS = 120;
+const MOST_CHANGES = 80;
+/** Which tracked changes there are, who made them, and where. */
+async function trackedIn(access: DocumentAccess, { info }: DocRead): Promise<string> {
+  const { id, paragraphs, tracked } = info;
+  if (!tracked) return '';
+  const own = paragraphs.flatMap((one, i) => (one.tracked ? [i + 1] : []));
+  const gaps = Array.from({ length: Math.min(MOST_GAPS, paragraphs.length + 1) }, (_, i) => i + 1);
+  const places = [
+    ...own.map((at) => ({ at, count: 1 })),
+    // Paragraphs that are deleted as a whole have no number.
+    ...gaps.map((at) => ({ at, count: 0 })),
+  ];
+  const steps = places.map((place): DocumentStep => ({ do: 'tracked', ...place }));
+  const { replies } = await access.run(steps, id, false);
+  const seen = new Set<string>();
+  const lines = replies.flatMap(({ tracked: all = [] }, i) => {
+    const { at, count } = places[i];
+    const changes = all.map(({ kind, text, author }) => {
+      const words = text.replace(/\s+/g, ' ').trim();
+      const what = kind === 'looks' ? 'changed the look' : `${kind} “${words.slice(0, 200)}”`;
+      return `${author ?? 'somebody'} ${what}`;
+    });
+    if (!changes.length) return [];
+    const line = changes.join('; ');
+    // The same one may meet two paragraphs.
+    if (!count && seen.has(line)) return [];
+    seen.add(line);
+    return [{ at, count, line: `${count ? '' : 'before '}¶${at}: ${line}` }];
+  });
+  const sorted = lines.sort((a, b) => a.at - b.at || a.count - b.count).map(({ line }) => line);
+  const more = sorted.length - MOST_CHANGES;
+  return [...sorted.slice(0, MOST_CHANGES), ...(more > 0 ? [`and ${more} more`] : [])].join('\n');
+}
 const inWords = <T>(result: Promise<T>): Promise<T> =>
   result.catch((error: Error) => {
     throw new Error(uiMessage(error.message));

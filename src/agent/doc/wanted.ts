@@ -12,6 +12,7 @@ import { partsOf, unknownFigures } from '../shared/figures';
 import type { DocChange } from './desk';
 import { namedIn } from './map';
 import type { DocRead, Stretch } from './read';
+import { TRACKED } from './said';
 
 /** Mistakes are to be corrected, and nothing else. */
 const PROOF =
@@ -43,6 +44,10 @@ const ANYWHERE =
 /** How it is written and looks, and what is wrong with that. */
 const FORM =
   /格式|排版|版式|标题|编号|序号|样式|空行|空段|空格|标点|引号|错|统一|规范|整理|清理|美化|问题|一致|检查|毛病|术语|\b(?:format\w*|layout|headings?|(?:re)?number(?:s|ed|ing)?|styl\w+|spac(?:es?|ing)|blank|empty|punctuation|quot\w+|typos?|mistakes?|errors?|wrong|problems?|issues?|(?:in)?consisten\w*|clean|tidy|neat\w*|check\w*|proof\w*|fix\w*|correct\w*|professional\w*|terminology|spell\w*)\b/i;
+/** “What did Ben change?” */
+const CHANGED =
+  /(?:改|删|加)(?:了|过)?(?:什么|哪些?|哪里|几处)|谁(?:改|删|加)|改动|有什么变化|\b(?:what|who|which|where)\b[^?]*\b(?:chang|edit|revis|delet|add|remov)\w*|\bwhat(?:['’]s| is) (?:new|different)\b/i;
+const COMMENTS = /批注|评论|\bcomments?\b/i;
 const AT_TOP =
   /开头|最前|顶部|文首|前面加|\b(?:at|to|on) the (?:top|beginning|start|front|very top)\b|\b(?:open|begin|start) with\b/i;
 /** What a model says about its text, in the text. */
@@ -118,6 +123,10 @@ export class Wanted {
   readonly scope?: Stretch;
   /** It is about form: what slips there are is of interest. */
   readonly aboutForm: boolean;
+  /** It is about tracked changes that are there: who changed what. */
+  readonly aboutTracked: boolean;
+  /** It is about comments that are there. */
+  readonly aboutComments: boolean;
   /** It names a place other than what is selected. */
   readonly isElsewhere: boolean;
   private readonly shorter: boolean;
@@ -130,6 +139,9 @@ export class Wanted {
     this.proof = PROOF.test(words) && !/[?？]\s*$|有没有|有无/.test(words);
     this.question = asksOfText(words) && !this.proof;
     this.aboutForm = this.proof || FORM.test(words);
+    this.aboutTracked = TRACKED.test(words) || CHANGED.test(words);
+    this.aboutComments =
+      COMMENTS.test(words) && !this.question && !GONE.test(words) && read.info.comments.length > 0;
     this.shorter = SHORTER.test(words.replace(ADDS, ' '));
     // Words in quotes are looked for, and are no place.
     const named = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read).filter(

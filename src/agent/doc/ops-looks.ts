@@ -223,6 +223,21 @@ function seeking(one: Fields, desk: Desk) {
   };
 }
 
+/**
+ * Whether whole paragraphs are meant, though on says something: “all”, or, for a font and its
+ * size, only the words that a paragraph begins with.
+ */
+function isForAll(one: Fields, look: Look, named: number[] | undefined, desk: Desk): boolean {
+  const { paragraphs } = desk.draft;
+  const given = [one.on ?? one.words ?? one.find ?? []].flat().map(String);
+  if (!named?.length || given.length !== 1) return false;
+  const places = named.map((at) => whereIn(paragraphs[at - 1].text, given[0]));
+  const isWord =
+    /^\s*(?:all|everything|whole|entire|the (?:whole|entire) paragraph|全部|整段|所有)\s*$/i;
+  if (isWord.test(given[0])) return places.every((own) => !own.length);
+  const isFont = look.font !== undefined || look.size !== undefined;
+  return isFont && places.every(([first]) => first?.from === 0);
+}
 /** The look of paragraphs, or of some words wherever they are. */
 export function format(desk: Desk, one: Fields): Change {
   const { draft } = desk;
@@ -232,7 +247,7 @@ export function format(desk: Desk, one: Fields): Change {
   const look = lookIn({ ...one, ...fieldsOf(one.format) });
   if (!Object.keys(look).length) refuse('say how it is to look, such as "bold":true');
   const named = cellsOf(one, desk) ?? paragraphsIn(one.p, desk);
-  const sought = seeking(one, desk);
+  const sought = isForAll(one, look, named, desk) ? undefined : seeking(one, desk);
   const given = sought?.words;
   if (!sought && !named) refuse('say which paragraphs with p, or which words with on');
   // All the words of a paragraph are the paragraph.

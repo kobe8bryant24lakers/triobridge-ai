@@ -437,6 +437,7 @@ export function reason(why: Why, figures: string[] = []): string {
     meta: () => t('正文里混进了说明', 'a remark had got into the text'),
     lumped: () => t('几条意见挤在一条批注里', 'several remarks were in one comment'),
     left: () => t('还有没翻译的段落', 'some paragraphs weren’t translated'),
+    unanswered: () => t('批注还没有回复', 'the comments had no answer yet'),
     empty: () => t('没有给出改动', 'it gave no changes'),
     needless: () => t('没有需要改的地方', 'there is nothing to change'),
     question: () => t('没有回答问题', 'it didn’t answer the question'),
