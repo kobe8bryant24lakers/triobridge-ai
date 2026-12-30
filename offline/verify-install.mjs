@@ -75,9 +75,9 @@ if (mac) {
     join(bundle, 'TrioBridge AI.service'),
   ]);
   await verifyService(join(bundle, 'TrioBridge AI.service/Contents/MacOS/TrioBridgeService'));
-  // Both scripts are in it, and the system can read them.
+  // All its scripts are in it, and the system can read them.
   const helper = join(resources, 'native/office-mac.js');
-  assert.match(await readFile(helper, 'utf8'), /^function workbook\(/m);
+  assert.match(await readFile(helper, 'utf8'), /^function workbook\([^]*^function wordAll\(/m);
   const answer = execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', helper], {
     input: '{"host":"none"}',
     encoding: 'utf8',

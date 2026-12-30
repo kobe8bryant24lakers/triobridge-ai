@@ -263,6 +263,7 @@ describe('what the desktop window’s helpers say', () => {
   it.each([
     ['offline/mac/office-mac.js', 6],
     ['offline/mac/workbook-mac.js', 6],
+    ['offline/mac/document-mac.js', 5],
     ['offline/windows/Office.cs', 6],
     ['offline/windows/Workbook.cs', 6],
     ['offline/app/office-session.mjs', 6],

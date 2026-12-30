@@ -71,6 +71,7 @@ function col(n) {
 }
 
 function word(a, q) {
+  if (q.op === 'document' || q.op === 'documentRun') return wordAll(a, q);
   const doc = a.activeDocument,
     sel = a.selection;
   function current() {
