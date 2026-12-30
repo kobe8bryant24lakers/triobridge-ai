@@ -425,9 +425,10 @@ export function chart(desk: Desk, op: Fields): Made {
       op.labels === undefined || op.labels === null
         ? columns.find((one) => !isNumber(one) && one.kind !== 'empty')
         : find(op.labels, 'labels');
+    const isAll = op.values === 'all';
     const wanted =
-      op.values === undefined
-        ? columns.filter((one) => one !== label && isNumber(one)).slice(0, 4)
+      op.values === undefined || isAll
+        ? columns.filter((one) => one !== label && isNumber(one)).slice(0, isAll ? MOST_SERIES : 4)
         : [op.values].flat().flatMap((one) => {
             // “Revenue” of a summary of several tables: Revenue 2024, Revenue 2025. It may be
             // called as it was asked for there, “sum Revenue”.

@@ -756,6 +756,13 @@ describe('changes to the workbook', () => {
     const says = { say: 'I’ve added the costs and a chart.', changes: [sheet] };
     const without = await run('Put the costs on a new sheet with a chart', [says, says]);
     expect(without.notes()).toEqual(['There is no chart yet. Say “add a chart” to get one.']);
+    // In Chinese it is said in other ways.
+    setUiLanguage('zh-CN');
+    const zh = { say: '我汇总了成本，并更新了折线图。', changes: [sheet] };
+    expect((await run('把成本放到新工作表', [zh])).notes()).toEqual([
+      '还没有图表。说“画一张图”就可以补上。',
+    ]);
+    setUiLanguage('en');
     // Whether the request asked for one or not.
     expect((await run('Put the costs on a new sheet', [says])).notes()).toHaveLength(1);
     const about = { say: 'I’ve added the costs. A chart of them would be next.', changes: [sheet] };
@@ -1508,6 +1515,37 @@ describe('a conversation', () => {
     });
     expect(kept.said(1)).toContain('there is a sheet “Sums” already');
     expect(shown(book, 'Sums!A5:B5')).toEqual([['Total', 2500]]);
+  });
+
+  it('keeps the chart of a summary whose columns have other names now', async () => {
+    const year = (own: number, cost: number): Entry[][] => [
+      ['Month', 'Revenue', 'Cost'],
+      ...['Jan', 'Feb'].map((m, i) => [m, own + i, cost + i]),
+    ];
+    const book = bookWith({ '2025': year(10, 5), '2026': year(20, 7) });
+    const both = { op: 'summarize', from: ['2025', '2026'], by: 'Month', to: 'Both' };
+    const first = await run(
+      'Revenue of both years by month with a line chart',
+      [
+        {
+          say: 'There it is.',
+          changes: [
+            { ...both, show: 'sum Revenue' },
+            { op: 'chart', type: 'line', data: 'Both', values: ['2025', '2026'], title: 'Years' },
+          ],
+        },
+      ],
+      { book },
+    );
+    const next = await run(
+      'The costs as well',
+      [{ say: 'With costs now.', changes: [{ ...both, show: ['sum Revenue', 'sum Cost'] }] }],
+      { book, before: [first.turn] },
+    );
+    expect(next.left).toBe(0);
+    const { charts } = book.info().sheets.find(({ name }) => name === 'Both')!;
+    expect(charts).toMatchObject([{ title: 'Years', type: 'line' }]);
+    expect(book.sheets.find(({ name }) => name === 'Both')!.charts[0].series).toHaveLength(4);
   });
 
   it('is told what made a summary, when the model changes that by hand', async () => {

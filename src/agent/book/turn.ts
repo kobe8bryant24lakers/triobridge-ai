@@ -877,8 +877,13 @@ export class BookTurn {
     }
     if (!requests) return [];
     const all = [{ op: 'undo' }, ...given];
+    // What a chart showed may be called otherwise now: 2025 is Revenue 2025 beside Cost 2025.
+    const wide = again.map((one) => (one.op === 'chart' ? { ...one, values: 'all' } : one));
     return [
       ...(again.length ? [{ operations: [...all, ...again], requests }] : []),
+      ...(again.some(({ op }) => op === 'chart')
+        ? [{ operations: [...all, ...wide], requests }]
+        : []),
       { operations: all, requests },
     ];
   }
