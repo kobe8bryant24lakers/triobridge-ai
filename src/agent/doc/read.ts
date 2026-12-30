@@ -1,4 +1,4 @@
-import { noticed, type Noticed } from '../../document/noticed';
+import { levelsOf, noticed, type Noticed } from '../../document/noticed';
 import type { DocumentAccess, DocumentInfo, Paragraph } from '../../document/types';
 
 /** The open document as it was read for a request. */
@@ -21,13 +21,15 @@ export const isWithin = (at: number, { from, to }: Stretch) => at >= from && at 
 
 /** A heading with all that is under it. */
 export function sectionAt(paragraphs: Paragraph[], at: number): Stretch {
-  const { level = 9 } = paragraphs[at - 1] ?? {};
-  const next = paragraphs.slice(at).findIndex((one) => one.level && one.level <= level);
+  const levels = levelsOf(paragraphs);
+  const level = levels[at - 1] || 9;
+  const next = levels.slice(at).findIndex((one) => one > 0 && one <= level);
   return { from: at, to: next < 0 ? paragraphs.length : at + next };
 }
 /** The heading a paragraph is under, by number. */
 export function headingAbove(paragraphs: Paragraph[], at: number): number | undefined {
-  for (let i = at - 1; i > 0; i--) if (paragraphs[i - 1].level) return i;
+  const levels = levelsOf(paragraphs);
+  for (let i = at - 1; i > 0; i--) if (levels[i - 1]) return i;
   return undefined;
 }
 /** What is selected, where that is more than a cursor. */

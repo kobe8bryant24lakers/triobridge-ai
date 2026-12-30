@@ -51,7 +51,7 @@ export function noted(change: DocChange): string {
     case 'move':
       return `moved ${change.section ? `the section “${change.section}”` : some(change.texts)} to ${at(change)}`;
     case 'dress': {
-      const { style, list, look, like, words, ids } = change;
+      const { style, list, look, like, words, every, ids } = change;
       const what = style
         ? `style ${'key' in style ? style.key : style.name}`
         : list
@@ -61,6 +61,7 @@ export function noted(change: DocChange): string {
           : like
             ? `the look of ${like === 'most' ? 'most others' : 'another paragraph'}`
             : JSON.stringify(look);
+      if (every) return `every ${every}: ${what}`;
       return `${words ? quoted(words, 40) : ids.length > 1 ? `${ids.length} paragraphs from ${at(change)}` : at(change)}: ${what}`;
     }
     case 'rows':
@@ -71,6 +72,8 @@ export function noted(change: DocChange): string {
       return `comment at ${at(change)}: ${quoted(change.text)}`;
     case 'reply':
       return `answered comment ${change.comment}: ${quoted(change.text)}`;
+    case 'uncomment':
+      return `${change.comments.length} comment${change.comments.length === 1 ? '' : 's'} deleted`;
     case 'resolve':
       return `closed the comments ${change.comments.join(', ')}`;
     case 'settle':

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setUiLanguage } from '../src/i18n';
-import { kindsOf as kinds, notesOf as notes, signal, talk } from './helpers/doc-talk';
+import { whatStays } from '../src/agent/doc/wording';
+import { does, kindsOf as kinds, notesOf as notes, signal, talk } from './helpers/doc-talk';
 import { carry, documentWith, textsOf } from './helpers/document';
 
 const long = 'The Supplier delivers the goods within 14 days, and the Customer pays on receipt.';
@@ -253,6 +254,19 @@ describe('a request about a document', () => {
     expect([turn.state.say, turn.state.issues]).toEqual(['Done.', []]);
   });
 
+  it('only puts right what it sees then, and does nothing else once more', async () => {
+    const { doc, say } = talk(['# Terms', long]);
+    await say('Add a sentence at the top', [
+      does('Done.', { op: 'insert', after: 1, text: 'All the the goods come on time.' }),
+      does(
+        'Done.',
+        { op: 'insert', after: 1, text: 'All the goods come on time.' },
+        { op: 'edit', p: 2, find: 'the the', with: 'the' },
+      ),
+    ]);
+    expect(textsOf(doc)).toEqual(['Terms', 'All the goods come on time.', long]);
+  });
+
   it('works through a long document part by part', async () => {
     const texts = Array.from(
       { length: 60 },
@@ -378,6 +392,54 @@ describe('a request about a document', () => {
     expect(asks.state).toMatchObject({ phase: 'waiting', asks: { kind: 'settled', count: 2 } });
     await say('Accept all tracked changes', [settle]);
     expect([doc.info().tracked, textsOf(doc)[0].slice(0, 3)]).toEqual([0, 'Our']);
+  });
+
+  it('is told of slips only where they are of interest', async () => {
+    const given = ['# Plan', 'In the the end.', 'Fine.'];
+    const { say, asked } = talk(given);
+    await say('Add a sentence about June', [
+      does('Done.', { op: 'insert', after: 3, text: 'June is next.' }),
+    ]);
+    expect(asked[0]).not.toContain('NOTICED');
+    await say('Proofread it', [does('Done.', { op: 'tidy', do: ['repeated'] })]);
+    expect(asked[1]).toContain('NOTICED\nWORDS TWICE: ¶2 (the the)');
+  });
+
+  it('wants a comment for each remark, on the words it is about', async () => {
+    const text = `1. How long is that? ${'It may be a week or a year. '.repeat(5)}\n2. Who pays?`;
+    const { say, asked, doc } = talk(['# Terms', 'Within a reasonable time.', 'Somebody pays.']);
+    const turn = await say('Put these questions into the document as comments', [
+      does('Done.', { op: 'comment', p: 1, text }),
+      does(
+        'Done.',
+        { op: 'comment', p: 2, on: 'reasonable', text: 'How long is that?' },
+        { op: 'comment', p: 3, on: 'Somebody', text: 'Who pays?' },
+      ),
+    ]);
+    expect(asked[1]).toContain('This comment has several remarks in it.');
+    expect(doc.info().comments.map(({ on }) => on)).toEqual(['reasonable', 'Somebody']);
+    expect(kinds(turn)).toContain('returned');
+  });
+
+  it('puts comments back that it took out, and says whose they are now', async () => {
+    const doc = documentWith(['# Terms', 'Within a reasonable time.'], { author: 'Ben' });
+    await carry(doc, [
+      {
+        ...{ do: 'comment', at: 2, was: 'Within a reasonable time.', text: 'How long?' },
+        part: { from: 9, to: 19 },
+      },
+    ]);
+    doc.author = 'You';
+    const { say } = talk(doc);
+    const turn = await say('Delete the comments', [
+      does('Done.', { op: 'delete', comment: 'all' }),
+    ]);
+    expect(doc.info().comments).toEqual([]);
+    await turn.undo();
+    expect(doc.info().comments).toMatchObject([{ on: 'reasonable', text: 'How long?', at: 2 }]);
+    expect(whatStays(turn.state.undone!)).toBe(
+      'The comments that were deleted are back, but under your name.',
+    );
   });
 
   it('thanks without asking the model', async () => {

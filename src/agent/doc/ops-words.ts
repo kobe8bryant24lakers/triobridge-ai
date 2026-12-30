@@ -1,12 +1,19 @@
 // Other words within paragraphs: some, a whole paragraph, a term everywhere, and what is only
 // a matter of form.
 import { applyEdits, editsBetween } from '../../document/edits';
-import { headingNumbers, typedLists, withoutSign } from '../../document/noticed';
+import {
+  asHeadings,
+  headingNumbers,
+  levelsOf,
+  typedLists,
+  withoutSign,
+} from '../../document/noticed';
 import { replaceTerm } from '../../document/terms';
 import { TIDY_KINDS, tidied, type TidyKind } from '../../document/tidy';
 import type { Edit, Step } from '../../document/types';
 import { blocksOf } from '../../document/blocks';
 import {
+  forReaders,
   outside,
   paragraphsIn,
   quoted,
@@ -21,7 +28,7 @@ import {
   type TextChange,
   type WordsKind,
 } from './desk';
-import { likeParagraph } from './styles';
+import { likeParagraph, styled } from './styles';
 
 type Words = Extract<Change, { kind: 'words' }>;
 
@@ -115,12 +122,20 @@ export function edit(desk: Desk, one: Fields): Change {
   const find =
     textIn(one.find ?? one.old ?? one.from) ?? refuse('say in find which words are to change');
   const given = textIn(one.with ?? one.to ?? one.new ?? one.replace ?? one.text);
-  const now = given ?? refuse('say in with what is to be there instead');
+  const now = forReaders(given ?? refuse('say in with what is to be there instead'), desk);
   if (!find.trim())
     refuse('find is empty. To add a paragraph use insert, to write one anew rewrite');
   const named = paragraphsIn(one.p, desk);
-  const having = (numbers: number[]) =>
-    numbers.filter((at) => whereIn(paragraphs[at - 1].text, find).length > 0);
+  /** The words as they are in a paragraph. A model may take the marks of the listing along. */
+  const sought = (at: number): { find: string; now: string } | undefined => {
+    const { text } = paragraphs[at - 1];
+    if (whereIn(text, find).length) return { find, now };
+    const own = withoutMarks(find, desk, at);
+    return own !== find && own.trim() && whereIn(text, own).length
+      ? { find: own, now: withoutMarks(now, desk, at) }
+      : undefined;
+  };
+  const having = (numbers: number[]) => numbers.filter((at) => sought(at));
   let places = named && having(named);
   if (!places?.length) {
     // The number may be wrong where the words are right.
@@ -145,7 +160,8 @@ export function edit(desk: Desk, one: Fields): Change {
     desk,
     places.map((at) => {
       const { text } = paragraphs[at - 1];
-      const own = whereIn(text, find);
+      const { find: words, now: others } = sought(at)!;
+      const own = whereIn(text, words);
       const allowed = own.filter(({ from, to }) => draft.allows(at, from, to));
       if (!allowed.length) outside();
       if (allowed.length > 1 && one.all !== true)
@@ -156,7 +172,7 @@ export function edit(desk: Desk, one: Fields): Change {
         at,
         now: applyEdits(
           text,
-          allowed.map((part) => ({ ...part, text: now })),
+          allowed.map((part) => ({ ...part, text: others })),
         ),
       };
     }),
@@ -166,16 +182,23 @@ export function edit(desk: Desk, one: Fields): Change {
 
 /** What the listing puts before a paragraph, which isn’t in it. */
 function withoutMarks(line: string, desk: Desk, at: number): string {
-  const { level, item } = desk.draft.paragraphs[at - 1];
+  const { level, item, key, text } = desk.draft.paragraphs[at - 1];
   const own = line.replace(/^\s*¶\d+\s+/, '');
-  if (level) return own.replace(/^#{1,9}\s+/, '');
+  // A heading that is only bold text is shown so.
+  const [, bold] = (!text.includes('**') && /^\*\*(.+)\*\*$/.exec(own.trim())) || [];
+  if (bold && levelsOf(desk.draft.paragraphs)[at - 1]) return bold;
+  if (level || key === 'title' || key === 'subtitle') return own.replace(/^#{1,9}\s+/, '');
   return item ? own.replace(/^\s*(?:[-*•◦▪]|\d{1,3}[.)]|[a-z][.)])\s+/, '') : own;
 }
+/** What an item of a list begins with in Markdown. */
+const SIGN = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(?=\S)/;
 /** A new text for a paragraph, or a line for each of several. */
 export function rewrite(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
-  const text =
+  const given =
     textIn(one.text ?? one.with ?? one.to ?? one.new) ?? refuse('say in text how it is to read');
+  // Before a line it is the number of the paragraph that the line is for.
+  const text = forReaders(given.replace(/^\s*¶\d+\s+/gm, ''), desk);
   const named = paragraphsIn(one.p, desk) ?? refuse('say which paragraph, such as "p":12');
   // Empty paragraphs between those that are meant stay as they are.
   const filled = named.filter((at) => draft.paragraphs[at - 1].text.trim());
@@ -197,21 +220,35 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
     refuse('the cells of a table are changed with cells');
   const changes: Change[] = [];
   const both = places.slice(0, lines.length);
+  // Written as a list, it is to be one, unless its signs are typed there.
+  const isTyped = both.some((at) => {
+    const { text: was, item, level } = draft.paragraphs[at - 1];
+    return item || level || SIGN.test(was);
+  });
+  const isList = !isTyped && lines.length > 1 && lines.every((line) => SIGN.test(line));
   const { texts, steps } = wordsOf(
     desk,
-    both.map((at, i) => ({ at, now: withoutMarks(lines[i], desk, at).trim() })),
+    both.map((at, i) => ({
+      at,
+      now: (isList ? lines[i].replace(SIGN, '') : withoutMarks(lines[i], desk, at)).trim(),
+    })),
   );
   if (steps.length)
     changes.push({ kind: 'words', what: 'rewrite', ids: texts.map(({ id }) => id), texts, steps });
+  // Before the others are added: those go on with the list.
+  if (isList) changes.push(listed(desk, both, /^\s*[-*•]/.test(lines[0]) ? 'bullets' : 'numbers'));
   const more = lines.slice(places.length);
   if (more.length) {
     const at = both[both.length - 1];
-    const was = draft.paragraphs[at - 1].text;
-    const paragraphs = more.flatMap((line) => {
+    const { text: was, level, key, item } = draft.paragraphs[at - 1];
+    // After a heading comes text.
+    const isHead = Boolean(level) || key === 'title' || key === 'subtitle';
+    const paragraphs = more.map((line) => {
       const [block] = blocksOf(line);
       const plainText = withoutMarks(line, desk, at).trim();
-      const parts = block?.kind === 'paragraph' ? block.parts : [{ text: plainText }];
-      return [likeParagraph(draft, at, parts)];
+      if (block?.kind !== 'paragraph') return likeParagraph(draft, at, [{ text: plainText }]);
+      const isOther = isHead || block.role === 'heading' || (block.role === 'item' && !item);
+      return isOther ? styled(draft, block, at) : likeParagraph(draft, at, block.parts);
     });
     const own = draft.make({ do: 'add', at, side: 'after', was, paragraphs });
     const ids = draft.ids.slice(at, at + paragraphs.length);
@@ -298,10 +335,16 @@ export function replace(desk: Desk, one: Fields): Change {
   });
 }
 
-const TIDY: Record<string, string> = {
-  ...{ space: 'spaces', whitespace: 'spaces', duplicates: 'repeated', repeats: 'repeated' },
-  ...{ typos: 'slips', spelling: 'slips', misspelled: 'slips', quote: 'quotes', list: 'lists' },
-};
+/** Other names for what can be tidied: “empty paragraphs”, “double spaces”. */
+const TIDY: [RegExp, string][] = [
+  [/empty|blank|空白?[行段]/i, 'empty'],
+  [/repeat|duplicat|doubled|重复/i, 'repeated'],
+  [/punctuat|标点/i, 'punctuation'],
+  [/typo|slip|spell|错别?字|拼写/i, 'slips'],
+  [/quot|引号/i, 'quotes'],
+  [/list|bullet|列表|项目符号/i, 'lists'],
+  [/space|空格/i, 'spaces'],
+];
 /** Quotes of one kind: that of most of them. */
 function withQuotes(texts: string[]): (text: string) => string {
   const count = (sign: RegExp) =>
@@ -323,7 +366,11 @@ export function tidy(desk: Desk, one: Fields): Change[] {
   const wanted =
     one.do === undefined
       ? [...TIDY_KINDS, 'empty']
-      : [one.do].flat().map((kind) => TIDY[String(kind)] ?? String(kind));
+      : [one.do]
+          .flat()
+          .flatMap((kinds) => String(kinds).split(/\s*(?:[,，、;；]|\band\b|和)\s*/))
+          .filter(Boolean)
+          .map((kind) => TIDY.find(([names]) => names.test(kind))?.[1] ?? kind);
   const known = [...TIDY_KINDS, 'empty', 'quotes', 'lists'];
   const strange = wanted.find((kind) => !known.includes(kind));
   if (strange) refuse(`do can’t be “${strange}”. There are ${known.join(', ')}`);
@@ -384,7 +431,7 @@ export function listed(
 /** Typed numbers of headings and clauses in order. */
 export function renumber(desk: Desk): Change {
   const { draft } = desk;
-  const texts = [...headingNumbers(draft.paragraphs)].map(([at, one]) => ({
+  const texts = [...headingNumbers(asHeadings(draft.paragraphs))].map(([at, one]) => ({
     ...{ at, edits: [one] },
     now: applyEdits(draft.paragraphs[at - 1].text, [one]),
   }));

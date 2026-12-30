@@ -133,6 +133,38 @@ class Loose {
   }
 }
 
+const TEXT = /"(?:[^"\\]|\\.)*"/y;
+/**
+ * An answer in which every operation has brackets of its own. A model may go on with the next one
+ * without them, and of two names in one object JSON only keeps the second: an “insert” that is
+ * followed by a “delete” would be nothing but the “delete”.
+ */
+function apart(raw: string): string {
+  const open: { isObject: boolean; named: boolean }[] = [];
+  let now = '';
+  let from = 0;
+  for (let at = 0; at < raw.length; at++) {
+    const one = raw[at];
+    if (one === '{' || one === '[') open.push({ isObject: one === '{', named: false });
+    else if (one === '}' || one === ']') open.pop();
+    if (one !== '"') continue;
+    TEXT.lastIndex = at;
+    const text = TEXT.exec(raw)?.[0];
+    if (!text) break;
+    const end = at + text.length;
+    const own = open[open.length - 1];
+    if (own?.isObject && text === '"op"' && /^\s*:/.test(raw.slice(end, end + 8))) {
+      if (own.named) {
+        now += `${raw.slice(from, at).replace(/,\s*$/, '')}},{`;
+        from = at;
+      }
+      own.named = true;
+    }
+    at = end - 1;
+  }
+  return now + raw.slice(from);
+}
+
 /** The object in a text, however loosely it is written; nothing when there is none. */
 export function readObject(raw: string): Record<string, unknown> | undefined {
   const [from, to] = [raw.indexOf('{'), raw.lastIndexOf('}')];
@@ -229,7 +261,8 @@ export function readGiven(
   raw: string,
   { plainly, marks = ['op'], gathered = (all) => all }: Kind,
 ): GivenAnswer | undefined {
-  const [from, to] = [raw.indexOf('{'), raw.lastIndexOf('}')];
+  const given = apart(raw);
+  const [from, to] = [given.indexOf('{'), given.lastIndexOf('}')];
   if (from < 0)
     return raw.trim()
       ? { raw, think: '', say: raw.trim(), changes: [], read: [], broken: [] }
@@ -237,9 +270,9 @@ export function readGiven(
   let value: Record<string, unknown>;
   let broken: string[] = [];
   try {
-    value = JSON.parse(raw.slice(from, to + 1)) as Record<string, unknown>;
+    value = JSON.parse(given.slice(from, to + 1)) as Record<string, unknown>;
   } catch {
-    ({ broken, ...value } = inParts(raw, marks));
+    ({ broken, ...value } = inParts(given, marks));
   }
   const { think, say, changes, read, beyond, next } = value;
   // A question to the person, or an offer, is no work that is left.

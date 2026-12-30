@@ -4,6 +4,7 @@ import {
   lineNow,
   outside,
   refuse,
+  Refusal,
   same,
   tableIn,
   textIn,
@@ -12,6 +13,7 @@ import {
   type Fields,
   type TableAt,
 } from './desk';
+import { format as formatOf } from './ops-looks';
 import { wordsOf } from './ops-words';
 import type { Step } from '../../document/types';
 
@@ -21,7 +23,7 @@ const plain = (text: unknown) =>
     .replace(/\s+/g, ' ')
     .trim();
 /** A row by its number, as the listing has it: 1 is the first. */
-function rowIn(value: unknown, table: TableAt, desk: Desk): number {
+export function rowIn(value: unknown, table: TableAt, desk: Desk): number {
   const { draft } = desk;
   const text = String(value ?? '').toLowerCase();
   if (/last|end|最后/.test(text)) return draft.tables[table.now - 1].rows;
@@ -31,7 +33,7 @@ function rowIn(value: unknown, table: TableAt, desk: Desk): number {
   return lineNow(table, row, 'row', desk);
 }
 /** A column by what its first cell says, or its number. */
-function columnIn(value: unknown, table: TableAt, desk: Desk): number {
+export function columnIn(value: unknown, table: TableAt, desk: Desk): number {
   const [head] = desk.draft.tableTexts(table.now);
   const own = plain(value);
   const named = head.findIndex((one) => plain(one) === own) + 1;
@@ -57,7 +59,7 @@ function cellAt({ now, shown }: TableAt, row: number, column: number, { draft }:
 const isAllowed = ({ now }: TableAt, { draft }: Desk) =>
   draft.paragraphs.some(({ cell }, i) => cell?.table === now && draft.touches(i + 1));
 
-export function cells(desk: Desk, one: Fields): Change {
+export function cells(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
   const table = tableIn(one.table, desk);
   const wanted = Array.isArray(one.set) ? one.set.map(fieldsOf) : [one];
@@ -67,19 +69,32 @@ export function cells(desk: Desk, one: Fields): Change {
     if (!draft.touches(at)) outside();
     const now =
       textIn(cell.text ?? cell.value ?? cell.with) ??
-      refuse('say in text what the cell is to read');
+      (cell.format
+        ? draft.paragraphs[at - 1].text
+        : refuse('say in text what the cell is to read'));
     return { at, now: now.replace(/\s*\n\s*/g, ' ').trim() };
   });
   const { texts: changed, steps } = wordsOf(desk, texts);
-  if (!steps.length) same();
-  return {
-    kind: 'words',
-    what: 'cells',
-    table: table.shown,
-    ids: changed.map(({ id }) => id),
-    texts: changed,
-    steps,
-  };
+  const changes: Change[] = steps.length
+    ? [
+        {
+          ...{ kind: 'words', what: 'cells', table: table.shown },
+          ...{ ids: changed.map(({ id }) => id), texts: changed, steps },
+        },
+      ]
+    : [];
+  // How they are to look is said with their words as well.
+  const looks = wanted.flatMap(({ format, row, column }) =>
+    format ? [{ ...fieldsOf(format), table: one.table ?? 1, row, column }] : [],
+  );
+  for (const look of looks) {
+    try {
+      changes.push(formatOf(desk, look));
+    } catch (error) {
+      if (!(error instanceof Refusal && error.kind === 'same')) throw error;
+    }
+  }
+  return changes.length ? changes : same();
 }
 
 /** What cells of a row are to read: in order, or by the names of the columns. */
@@ -155,6 +170,10 @@ export function columns(desk: Desk, one: Fields): Change {
     };
   }
   const name = textIn(one.name) ?? refuse('say in name what the new column is called');
+  if (texts[0].some((own) => plain(own) === plain(name)) && !Array.isArray(one.values))
+    refuse(
+      `table ${shown} has a column “${name}” already. To change its cells use cells, and for their look format with "table" and "column"`,
+    );
   const values = Array.isArray(one.values) ? one.values.map((value) => textIn(value) ?? '') : [];
   const side = one.before === undefined ? 'after' : 'before';
   const at =

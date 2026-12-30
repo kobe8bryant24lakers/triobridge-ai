@@ -106,6 +106,54 @@ describe('what a request for a document wants', () => {
       ]),
     ).toEqual([]);
     expect(await gone('Tidy it', [{ op: 'tidy' }])).toEqual([]);
+    // Something new takes nothing away, though “a summary” sounds like less.
+    for (const words of [
+      'Write an executive summary at the top.',
+      'Add a short summary',
+      '在开头加一段摘要',
+      '写一个总结放在最后',
+    ])
+      expect([words, await gone(words, [{ op: 'delete', p: '2-3' }])]).toEqual([words, ['remove']]);
+  });
+
+  it('knows when a request is about form, and slips are of interest', async () => {
+    const form = async (words: string) => (await wants(words, ['A'])).wanted.aboutForm;
+    for (const words of [
+      ...['Proofread this', 'Fix the numbering', 'Clean up the formatting', 'Any typos?'],
+      ...['检查错别字', '统一标题格式', '删掉空行', '有什么问题？', 'Make it consistent'],
+    ])
+      expect([words, await form(words)]).toEqual([words, true]);
+    for (const words of [
+      ...['Delete the comments again', 'Put those questions into the document as comments'],
+      ...['Shorter', 'Translate it into German', '加一段摘要', '付款期限写成 15 天'],
+    ])
+      expect([words, await form(words)]).toEqual([words, false]);
+  });
+
+  it('notices when hardly anything would be left', async () => {
+    const text = [terms, terms.replace('Supplier', 'Seller'), terms.replace('Customer', 'Buyer')];
+    const gone = async (words: string, operations: object[]) => {
+      const { wanted, changes } = await wants(words, ['# Goals', ...text, '# End'], operations);
+      return wanted.unasked(changes).length > 0;
+    };
+    const all = { op: 'delete', p: '2-4' };
+    const five = { op: 'insert', after: 1, text: 'Goods and money change hands.' };
+    // Shorter isn't gone, and a summary is to be read, not to take the place of all of it.
+    expect(await gone('Shorter', [all])).toBe(true);
+    expect(await gone('Summarize this document in one sentence', [all, five])).toBe(true);
+    expect(await gone('删掉重复的内容', [all])).toBe(true);
+    expect(await gone('Shorter', [{ op: 'delete', p: '3-4' }])).toBe(false);
+    // Unless that is what they want.
+    expect(await gone('Delete everything', [all])).toBe(false);
+    expect(await gone('把正文全部删掉', [all])).toBe(false);
+    expect(await gone('Delete paragraphs 2 to 4', [all])).toBe(false);
+    // In another language it has other words, and as many.
+    const chinese = '供应商在十四天内交货，客户收到货物后支付一千二百欧元。';
+    expect(
+      await gone('Shorter, and in Chinese', [
+        { op: 'rewrite', p: '2-4', text: [chinese, chinese, chinese].join('\n') },
+      ]),
+    ).toBe(false);
   });
 
   it('notices another language', async () => {

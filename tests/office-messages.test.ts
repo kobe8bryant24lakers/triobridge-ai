@@ -267,6 +267,7 @@ describe('what the desktop window’s helpers say', () => {
     ['offline/windows/Workbook.cs', 6],
     ['offline/app/office-session.mjs', 6],
     ['offline/app/workbook-steps.mjs', 3],
+    ['offline/app/document-steps.mjs', 3],
   ])('has English for every message: %s', (path, least) => {
     const said = [...source(path).matchAll(/'([^'\n]+)'|"([^"\n]+)"/g)]
       .map(([, single, double]) => single ?? double)

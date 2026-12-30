@@ -26,6 +26,8 @@ export type Why =
   | 'place'
   /** New text speaks of itself. */
   | 'meta'
+  /** Several remarks are in one comment. */
+  | 'lumped'
   /** There are no changes, or it is like that already. */
   | 'empty'
   | 'needless'
@@ -47,6 +49,10 @@ export const asksForChanges = (answer: GivenAnswer) =>
   answer.broken.length > 0 || operationsOf(answer).length > 0;
 /** Whether it only says that something was done. */
 export const claims = (answer: GivenAnswer) => !asksForChanges(answer) && DONE.test(answer.say);
+
+/** Remarks with a line and a number for each. */
+const isSeveral = (text: string) =>
+  text.length > 150 && (text.match(/^\s*(?:\d{1,2}[.)、]|[-*•])\s*\S/gm)?.length ?? 0) > 1;
 
 export interface Checking {
   wants: Wanted;
@@ -126,6 +132,12 @@ export function foreseen(
     problems.push({
       why: 'meta',
       text: `This would stand in the document: ${meta.map((text) => `“${text}”`).join(', ')}. Write only the text itself there. What you have to say about it goes into say.`,
+    });
+  const lumped = changes.filter((one) => one.kind === 'comment' && isSeveral(one.text));
+  if (lumped.length && firstTime('lumped'))
+    problems.push({
+      ...{ why: 'lumped', about: opsOf(lumped) },
+      text: 'This comment has several remarks in it. Give each of them a comment of its own, on the words that it is about: on is what is written there.',
     });
   const left = changes.length && !hasNext ? wants.termsLeft(after.paragraphs) : [];
   if (left.length && firstTime('terms'))

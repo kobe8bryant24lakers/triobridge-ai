@@ -18,7 +18,14 @@ import {
 } from '../shared/conversation';
 import { check, secondsSince } from '../shared/time';
 import { ASKS, DONE } from '../shared/words';
-import { accept, applyChanges, numbersSince, takeBack, type Round as Made } from './apply';
+import {
+  accept,
+  applyChanges,
+  numbersSince,
+  takeBack,
+  type Lost,
+  type Round as Made,
+} from './apply';
 import {
   resolveChanges,
   type DocAbilities,
@@ -51,6 +58,18 @@ const MOST_CORRECTIONS = 2;
 /** How often the result is put right after a look at it. */
 const MOST_REPAIRS = 2;
 /** How often the model may promise more without a change. */
+/** What puts something right that is there. */
+const MENDS = [
+  'edit',
+  'rewrite',
+  'replace',
+  'tidy',
+  'renumber',
+  'style',
+  'format',
+  'list',
+  'cells',
+];
 const MOST_PROMISES = 2;
 /** As much as goes to the model when it asks to see something. */
 const MOST_SHOWN = 24_000;
@@ -125,7 +144,7 @@ export interface TurnState {
   /** The tracked changes were taken over. */
   accepted?: boolean;
   /** The changes were taken back, but for those the person went on with. */
-  undone?: { left: number; stays: string[] };
+  undone?: { left: number; stays: Lost[] };
 }
 export interface TurnOptions {
   words: string;
@@ -426,6 +445,9 @@ export class DocTurn {
       }
       if (this.repairing) {
         // Only what is seen to be wrong counts, and a look at the result follows anyway.
+        const mends = ({ op }: DocChange) => MENDS.includes(nameOf(operations[op]));
+        const all = operations.map((one) => (MENDS.includes(nameOf(one)) ? one : undefined));
+        if (!resolved.changes.every(mends)) Object.assign(resolved, this.resolve(all, answer));
         Object.assign(resolved, { refused: [], beyond: [] });
         answer.more = undefined;
       }
@@ -651,11 +673,11 @@ export class DocTurn {
       this.set({ phase: 'thinking', progress: undefined });
       this.asked++;
       const { region, scope } = this;
-      const { question, needsAll, goesThrough } = this.wants;
+      const { question, needsAll, goesThrough, aboutForm } = this.wants;
       const read = this.read!;
       const { messages, listing } = docMessages({
         ...{ words, context, automatic, turns, read, track: this.tracks },
-        ...{ question, needsAll, goesThrough },
+        ...{ question, needsAll, goesThrough, aboutForm },
         can: this.abilities,
         progress: this.progress,
         noted: this.notes,

@@ -1,6 +1,9 @@
 // What the operations of an answer are worked out on, one after the other.
+import type { Every } from '../../document/kinds';
 import { MemoryDocument } from '../../document/memory';
+import { levelsOf } from '../../document/noticed';
 import type {
+  CommentInfo,
   Look,
   NewParagraph,
   Paragraph,
@@ -11,7 +14,7 @@ import type {
   TableInfo,
 } from '../../document/types';
 import { placeOf } from './map';
-import { sectionAt, type DocRead, type Stretch } from './read';
+import { headingAbove, sectionAt, type DocRead, type Stretch } from './read';
 
 export type Fields = Record<string, unknown>;
 export const fieldsOf = (value: unknown): Fields =>
@@ -74,6 +77,8 @@ export type Change = {
       look?: Look;
       /** The words it is about, where that isn't whole paragraphs, and how often they are there. */
       words?: string;
+      /** Or all amounts, dates and the like. */
+      every?: Every;
       count?: number;
       /** The paragraph whose look they get, or that of most of their kind. */
       like?: string;
@@ -84,9 +89,19 @@ export type Change = {
   | { kind: 'comment'; on: string; text: string }
   | { kind: 'reply'; comment: string; on: string; text: string }
   | { kind: 'resolve'; comments: string[] }
+  | { kind: 'uncomment'; comments: CommentInfo[] }
   | { kind: 'settle'; how: 'accept' | 'reject'; count: number }
   | { kind: 'undo'; requests: number; bare?: boolean }
 );
+export interface Place {
+  at: number;
+  words: string;
+  /** The heading above, where all it is about is under the same one. */
+  heading?: string;
+  /** It is about headings only. */
+  isHeading?: boolean;
+  beside?: string;
+}
 export type DocChange = Change & {
   id: string;
   /** Which operation of the answer it is, counted from 0. */
@@ -95,7 +110,7 @@ export type DocChange = Change & {
    * Where it is, once all changes are made: its first paragraph with its words, the heading above
    * that, and the words of what it was moved to.
    */
-  place?: { at: number; words: string; heading?: string; beside?: string };
+  place?: Place;
 };
 
 export interface DocAbilities {
@@ -181,6 +196,17 @@ export class Draft {
     const at = this.numberOf(`p${present}`);
     return at || refuse(`¶${shown} is gone: an operation before this one deletes it`);
   }
+  /** What a reader calls the paragraph with this number: by the heading it is under. */
+  titleOf(shown: number): string | undefined {
+    const { paragraphs } = this.read.info;
+    const at = this.numbers ? this.numbers.get(shown) : shown;
+    const own = paragraphs[(at ?? 0) - 1];
+    if (!at || !own) return undefined;
+    const isOne = levelsOf(paragraphs)[at - 1] > 0 || own.key === 'title';
+    const heading = isOne ? at : headingAbove(paragraphs, at);
+    const words = (heading ? paragraphs[heading - 1] : own).text.replace(/\s+/g, ' ').trim();
+    return heading || words.length <= 40 ? words : `${words.slice(0, 40).trimEnd()}…`;
+  }
   /** What a paragraph is called for the model: by the number it was shown with. */
   shown(at: number): string {
     const own = Number(/^p(\d+)$/.exec(this.ids[at - 1] ?? '')?.[1]);
@@ -244,6 +270,8 @@ export interface Desk {
 }
 
 const NUMBERS = /(\d+)(?:\s*(?:-|–|—|~|～|to|through|至|到)\s*[¶p]?\s*(\d+))?/gi;
+/** The number of something else: a row, a table. */
+const NO_PARAGRAPH = /row|column|table|cell|section|heading|行|列|表|格|节/i;
 /** The numbers a model means by 12, "¶12", "12-15", [3, "5-7"] or "all". */
 function shownIn(value: unknown, all: number): number[] {
   const numbers = [value].flat().flatMap((one): number[] => {
@@ -252,6 +280,7 @@ function shownIn(value: unknown, all: number): number[] {
     if (from !== undefined) return range(Number(from), Number(to ?? from));
     const text = String(one ?? '');
     if (/^\s*(?:all|everything|document|全文|全部|所有)\s*$/i.test(text)) return range(1, all);
+    if (NO_PARAGRAPH.test(text)) return [];
     return [...text.matchAll(NUMBERS)].flatMap(([, first, last]) =>
       range(Number(first), Number(last ?? first)),
     );
@@ -280,21 +309,22 @@ export function paragraphIn(value: unknown, desk: Desk, which: 'first' | 'last' 
 /** A heading with all under it, by its number or its words. */
 export function sectionIn(value: unknown, { draft }: Desk): Stretch & { title: string } {
   const { paragraphs } = draft;
+  const levels = levelsOf(paragraphs);
   const text = String(value ?? '').trim();
   let at = 0;
   if (typeof value === 'number' || /^[¶p]?\s*\d+$/i.test(text)) {
     const shown = Number(text.replace(/\D/g, ''));
     at = draft.at(shown);
-    if (!paragraphs[at - 1].level) refuse(`¶${shown} is no heading. Name the paragraphs with p`);
+    if (!levels[at - 1]) refuse(`¶${shown} is no heading. Name the paragraphs with p`);
   } else {
     const plain = (words: string) =>
       words
         .toLowerCase()
-        .replace(/[\s#]+/g, ' ')
+        .replace(/[\s#*]+/g, ' ')
         .trim();
     const own = plain(text);
     const headings = paragraphs.flatMap((one, i) =>
-      one.level ? [{ at: i + 1, words: plain(one.text) }] : [],
+      levels[i] ? [{ at: i + 1, words: plain(one.text) }] : [],
     );
     at =
       (
@@ -357,5 +387,17 @@ export function stretchesOf(at: number[]): Stretch[] {
 }
 export const textIn = (value: unknown): string | undefined =>
   value === undefined || value === null ? undefined : String(value);
+/**
+ * Text that others are going to read, in which ¶12 says nothing: only the model is shown such
+ * numbers. The heading takes their place.
+ */
+export function forReaders(text: string, { draft }: Desk): string {
+  if (!text.includes('¶') || draft.read.info.paragraphs.some((one) => one.text.includes('¶')))
+    return text;
+  return text.replace(/¶\s*(\d+)(?:\s*[-–—~～]\s*¶?\s*\d+)?/g, (all, shown: string) => {
+    const title = draft.titleOf(Number(shown));
+    return title ? `“${title}”` : all;
+  });
+}
 export const quoted = (text: string, most = 60) =>
   `“${text.length > most ? `${text.slice(0, most)}…` : text}”`;

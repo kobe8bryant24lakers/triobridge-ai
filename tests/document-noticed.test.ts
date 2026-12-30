@@ -69,6 +69,21 @@ describe('what looks wrong in a document as a whole', () => {
     ]);
   });
 
+  it('finds headings that are counted together and have different levels', () => {
+    expect(
+      of(['# 1. Plan', long, '## 2. Goals', long, '# 3. Terms', '# 4. Dates', long], 'uneven'),
+    ).toEqual([{ kind: 'uneven', at: [3], words: ['level 2, most have level 1'] }]);
+    // Nobody can tell which one is right where there are only two, but they don't belong together.
+    expect(of(['# 一、登录', '## 二、反馈', long], 'uneven')).toEqual([
+      { kind: 'uneven', at: [1, 2], words: ['levels 1 and 2'] },
+    ]);
+    const deep = ['# 1. Plan', '## 1.1 Goals', '## 1.2 Shops', '# 2. Terms', '## 2.1 Rent'];
+    expect(of(deep, 'uneven')).toEqual([]);
+    // Counted anew under each chapter.
+    expect(of(['# First', '## 1. A', '## 2. B', '# Second', '## 1. C'], 'uneven')).toEqual([]);
+    expect(of(['# 1. A', '## Part', '### 1. B', '### 2. C', '# 2. D'], 'uneven')).toEqual([]);
+  });
+
   it('counts typed numbers of headings', () => {
     const wrong = ['# 1. Plan', '## 1.1 Goals', '## 1.3 Shops', '# 3. Budget', '# 4. Staff'];
     expect(of(wrong, 'numbers')).toEqual([
@@ -90,6 +105,14 @@ describe('what looks wrong in a document as a whole', () => {
       [4, { from: 0, to: 2, text: '2.' }],
       [5, { from: 0, to: 2, text: '3.' }],
     ]);
+  });
+
+  it('counts numbers of headings that are only bold text, where there are no others', () => {
+    const plain = [bold('一、经营'), long, bold('二、工作'), long, bold('四、问题'), long];
+    expect(of([...plain, bold('五、计划'), long], 'numbers')).toEqual([
+      { kind: 'numbers', at: [5, 7], words: ['四、 → 三、', '五、 → 四、'] },
+    ]);
+    expect(of(plain.slice(0, 4), 'numbers')).toEqual([]);
   });
 
   it('counts them as they were counted before something moved', () => {

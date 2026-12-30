@@ -59,8 +59,9 @@ function common(
 export function likeParagraph(draft: Draft, at: number, parts: Part[]): NewParagraph {
   const one = draft.paragraphs[at - 1];
   const { item, look } = one;
+  const isHeading = Boolean(one.level) || typedHeadings(draft.paragraphs).includes(at);
   return {
-    ...{ parts, style: styleOf(one), look: common(look, Boolean(one.level)) },
+    ...{ parts, style: styleOf(one), look: common(look, isHeading) },
     ...(item && { item: { depth: item.depth, ordered: item.ordered } }),
   };
 }
@@ -69,7 +70,7 @@ export function likeParagraph(draft: Draft, at: number, parts: Part[]): NewParag
 function nearest(
   paragraphs: Paragraph[],
   at: number,
-  fits: (one: Paragraph, at: number) => boolean,
+  fits: (one: Paragraph, at: number) => unknown,
 ): number | undefined {
   for (let i = at; i > 0; i--) if (fits(paragraphs[i - 1], i)) return i;
   for (let i = at + 1; i <= paragraphs.length; i++) if (fits(paragraphs[i - 1], i)) return i;
@@ -104,6 +105,18 @@ export function styled(
       nearest(paragraphs, at, ({ key }) => key === 'quote'),
       { parts, style: { key: 'quote' } },
     );
+  // A line with a number like those of the headings is one, however they are made.
+  const words = parts.map((part) => part.text).join('');
+  const kind = role === 'body' && words.length <= 40 ? typedNumber(words)?.kind : undefined;
+  if (kind) {
+    const typed = typedHeadings(paragraphs);
+    const heading = nearest(
+      paragraphs,
+      at,
+      (one, i) => (one.level || typed.includes(i)) && typedNumber(one.text)?.kind === kind,
+    );
+    if (heading) return like(heading, { parts, style: { key: 'normal' } });
+  }
   const text = (one: Paragraph) => isBody(one) && !one.look.bold;
   const body =
     nearest(paragraphs, at, (one) => text(one) && one.text.length >= MOST_OF_A_LINE) ??

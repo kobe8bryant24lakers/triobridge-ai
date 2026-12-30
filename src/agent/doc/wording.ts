@@ -1,6 +1,7 @@
 // What the person reads of a request: its changes, its steps and why it asks.
 import { duration, t } from '../../i18n';
 import { editsBetween } from '../../document/edits';
+import type { Every } from '../../document/kinds';
 import type { Highlight, Look, StyleName } from '../../document/types';
 import type { Why } from './checks';
 import type { DocChange, TextChange } from './desk';
@@ -20,11 +21,13 @@ function quoted(text: string): string {
   const shown = own.trim() ? own.trim() : '␣'.repeat(text.length);
   return `“${shown.length > MOST_QUOTED ? `${shown.slice(0, MOST_QUOTED).trimEnd()}…` : shown}”`;
 }
+const before = (words: string) =>
+  `${words.length > 40 ? `${words.slice(0, 40).trimEnd()}…` : words}${colon()}`;
 /** The heading that a change is under. */
-const under = ({ place }: DocChange) =>
-  place?.heading
-    ? `${place.heading.length > 40 ? `${place.heading.slice(0, 40).trimEnd()}…` : place.heading}${colon()}`
-    : '';
+const under = ({ place }: DocChange) => (place?.heading ? before(place.heading) : '');
+/** The same, or the heading itself where the change is in one. */
+const inside = (change: DocChange) =>
+  change.place?.isHeading && change.ids.length === 1 ? before(change.place.words) : under(change);
 
 const STYLES: Record<string, () => string> = {
   normal: () => t('正文', 'Normal'),
@@ -86,6 +89,13 @@ function looks(look: Look): string {
   ];
   return LOOKS.flatMap(([key, say]) => (look[key] === undefined ? [] : [say()])).join(comma());
 }
+
+const EVERY: Record<Every, (n: number) => string> = {
+  amount: (n) => t(`${n} 处金额`, some(n, 'amount')),
+  date: (n) => t(`${n} 处日期`, some(n, 'date')),
+  percentage: (n) => t(`${n} 处百分比`, some(n, 'percentage')),
+  number: (n) => t(`${n} 处数字`, some(n, 'number')),
+};
 
 type Words = { segment(text: string): Iterable<{ segment: string; index: number }> };
 const { Segmenter } = Intl as {
@@ -150,8 +160,10 @@ export function changeText(change: DocChange): string {
       if (what === 'renumber')
         return t(`${count} 个标题重新编号`, `${some(count, 'heading')} renumbered`);
       const where =
-        what === 'cells' ? `${t(`表 ${table}`, `Table ${table}`)}${colon()}` : under(change);
+        what === 'cells' ? `${t(`表 ${table}`, `Table ${table}`)}${colon()}` : inside(change);
       const words = inPlace(texts);
+      // A heading that is new as a whole is named by that.
+      if (words && place?.isHeading && words.includes(quoted(place.words))) return words;
       if (words) return where + words;
       if (what === 'cells') return where + t(`改了 ${count} 格`, `${some(count, 'cell')} changed`);
       return (
@@ -222,13 +234,16 @@ export function changeText(change: DocChange): string {
         : t(`${what}移到${to}之前`, `${what} moved to before ${to}`);
     }
     case 'dress': {
-      const { style, list, look, words, like } = change;
-      const what =
-        words !== undefined
+      const { style, list, look, words, like, every, count = 0 } = change;
+      const what = every
+        ? EVERY[every](count)
+        : words !== undefined
           ? quoted(words)
           : n === 1 && place?.words
             ? quoted(place.words)
-            : t(`${n} 段`, some(n, 'paragraph'));
+            : place?.isHeading
+              ? t(`${n} 个标题`, some(n, 'heading'))
+              : t(`${n} 段`, some(n, 'paragraph'));
       if (list) {
         const made = {
           bullets: t('项目符号列表', 'a bulleted list'),
@@ -250,8 +265,8 @@ export function changeText(change: DocChange): string {
         );
       // “…” bold; for whole paragraphs the heading says where they are.
       const own = looks(look ?? {});
-      if (words !== undefined) return under(change) + t(`${what}${own}`, `${what} ${own}`);
-      return n === 1 ? under(change) + own : under(change) + t(`${what}${own}`, `${what} ${own}`);
+      const isNamed = words === undefined && !every && n === 1 && inside(change);
+      return isNamed ? isNamed + own : `${under(change)}${what}${colon()}${own}`;
     }
     case 'rows': {
       const { added, removed } = change;
@@ -283,6 +298,15 @@ export function changeText(change: DocChange): string {
         `关闭 ${change.comments.length} 条批注`,
         `${some(change.comments.length, 'comment')} closed`,
       );
+    case 'uncomment': {
+      const { comments } = change;
+      return comments.length === 1
+        ? t(
+            `删除批注${quoted(comments[0].text)}`,
+            `The comment ${quoted(comments[0].text)} deleted`,
+          )
+        : t(`删除 ${comments.length} 条批注`, `${some(comments.length, 'comment')} deleted`);
+    }
     case 'settle':
       return change.how === 'accept'
         ? t(`接受 ${change.count} 处修订`, `${some(change.count, 'tracked change')} accepted`)
@@ -306,29 +330,62 @@ export interface ChangeLine {
   /** It has a place in the document to be shown. */
   goes: boolean;
 }
+/** What makes paragraphs or words look alike, if that is all a change does. */
+const lookIn = (change: DocChange) =>
+  change.kind === 'dress'
+    ? JSON.stringify([
+        ...[change.style, change.list, change.look, change.like, change.words, change.every],
+      ])
+    : undefined;
+/** Two changes that do the same to different paragraphs, as one. */
+function both(one: DocChange, other: DocChange): DocChange | undefined {
+  if (one.kind !== 'dress' || other.kind !== 'dress' || lookIn(one) !== lookIn(other))
+    return undefined;
+  const { heading, isHeading, ...place } = one.place ?? { at: 0, words: '' };
+  return {
+    ...{ ...one, ids: [...one.ids, ...other.ids], texts: [...one.texts, ...other.texts] },
+    ...(one.count !== undefined && { count: one.count + (other.count ?? 0) }),
+    place: {
+      ...place,
+      ...(heading && heading === other.place?.heading && { heading }),
+      ...(isHeading && other.place?.isHeading && { isHeading }),
+    },
+  };
+}
 export function changeLines(changes: DocChange[]): ChangeLine[] {
-  const lines: (ChangeLine & { op: number })[] = [];
+  const lines: (ChangeLine & { op: number; only?: DocChange })[] = [];
   for (const change of changes) {
     const { id, ids, op } = change;
     const text = changeText(change);
     const last = lines[lines.length - 1];
+    // A model that says it paragraph by paragraph does one thing all the same.
+    const all = last?.only && last.op !== op && both(last.only, change);
+    if (all) {
+      last.ids.push(id);
+      Object.assign(last, { op, only: all, text: asLine(all) });
+      continue;
+    }
     if (last?.op === op) {
       // What comes with an operation, such as other numbers for the headings after a new one.
       last.ids.push(id);
       last.text += `${t('；', '; ')}${text}`;
+      last.only = undefined;
       continue;
     }
     const preview = previewOf(change);
     const told = change.kind === 'words' && !change.term && inPlace(change.texts) !== undefined;
     lines.push({
-      ...{ op, ids: [id], goes: ids.length > 0 },
+      ...{ op, ids: [id], goes: ids.length > 0, only: change, text: asLine(change) },
       ...(told && { told }),
-      // A heading that is quoted begins with its own letters.
-      text: under(change) && text.startsWith(under(change)) ? text : capital(text),
       ...(preview && { preview }),
     });
   }
-  return lines.map(({ op: _, ...line }) => line);
+  return lines.map(({ op: _, only: __, ...line }) => line);
+}
+/** A heading that is quoted begins with its own letters. */
+function asLine(change: DocChange): string {
+  const [text, where] = [changeText(change), inside(change)];
+  return where && text.startsWith(where) ? text : capital(text);
 }
 
 /** Something that doesn't look right after the changes. */
@@ -350,6 +407,11 @@ export function issueText(issue: Issue): string {
       return t(
         `${placesOf(issue.at)} 跳过了一级标题`,
         `A heading level is left out at ${placesOf(issue.at)}`,
+      );
+    case 'uneven':
+      return t(
+        `${placesOf(issue.at)} 和同一组编号的其他标题级别不一样`,
+        `${placesOf(issue.at)}: other heading levels than those counted with them`,
       );
     case 'term':
       return t(
@@ -373,6 +435,7 @@ export function reason(why: Why, figures: string[] = []): string {
     terms: () => t('还有没换掉的词', 'the old term would still be there'),
     place: () => t('没有放在开头', 'it wasn’t at the top'),
     meta: () => t('正文里混进了说明', 'a remark had got into the text'),
+    lumped: () => t('几条意见挤在一条批注里', 'several remarks were in one comment'),
     empty: () => t('没有给出改动', 'it gave no changes'),
     needless: () => t('没有需要改的地方', 'there is nothing to change'),
     question: () => t('没有回答问题', 'it didn’t answer the question'),
@@ -512,13 +575,19 @@ export function whatStays({ left, stays }: NonNullable<TurnState['undone']>): st
         `${left === 1 ? '1 place was' : `${left} places were`} changed since and stay${left === 1 ? 's' : ''}.`,
       )
     : '';
-  const settled = stays.length
+  const settled = stays.includes('settled')
     ? t(
         '已接受或拒绝的修订没法恢复。',
         'Tracked changes that were accepted or rejected can’t be brought back.',
       )
     : '';
-  return [texts, settled].filter(Boolean).join(t('', ' '));
+  const comments = stays.includes('comments')
+    ? t(
+        '删掉的批注已经加回来，但会显示为你写的。',
+        'The comments that were deleted are back, but under your name.',
+      )
+    : '';
+  return [texts, settled, comments].filter(Boolean).join(t('', ' '));
 }
 
 const isGone = () => t('它需要的内容不在了。', 'What it needs isn’t there any more.');

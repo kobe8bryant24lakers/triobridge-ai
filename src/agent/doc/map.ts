@@ -1,4 +1,4 @@
-import type { Noticed } from '../../document/noticed';
+import { levelsOf, type Noticed } from '../../document/noticed';
 import type { CommentInfo, Paragraph } from '../../document/types';
 import type { Only } from './desk';
 import { sectionAt, type DocRead, type Stretch } from './read';
@@ -31,13 +31,15 @@ function commentText({ id, author, on, text, replies, resolved }: CommentInfo): 
   const answers = replies.map((one) => ` — ${one.author}: ${one.text}`).join('');
   return ` [comment ${id} by ${author}${words ? ` on “${words}”` : ''}: ${text}${answers}${resolved ? ' (resolved)' : ''}]`;
 }
-function sayOf(one: Paragraph): string {
+function sayOf(one: Paragraph, isHeading: boolean): string {
   const { text, level, item, key, style } = one;
   if (!text.trim()) return '(empty)';
   // A line break within a paragraph.
   const words = text.replace(/[\n\v]/g, ' ⏎ ').trimEnd();
   if (level) return `${'#'.repeat(level)} ${words}`;
   if (item) return `${'  '.repeat(item.depth)}${item.sign} ${words}`;
+  // It is one by its looks only.
+  if (isHeading) return `**${words}**`;
   const name = key === 'normal' ? undefined : key ? STYLES[key as keyof typeof STYLES] : style;
   return name ? `(${name}) ${words}` : words;
 }
@@ -49,10 +51,12 @@ interface Unit extends Stretch {
 function unitsOf({ info }: DocRead): Unit[] {
   const { paragraphs, tables, comments } = info;
   const own = (at: number) => comments.filter((one) => one.at === at).map(commentText);
+  const levels = levelsOf(paragraphs);
   const units: Unit[] = [];
   for (let i = 0; i < paragraphs.length; i++) {
     const at = i + 1;
-    const { cell, key, level, tracked } = paragraphs[i];
+    const { cell, key, tracked } = paragraphs[i];
+    const level = levels[i];
     let last = i;
     if (key === 'contents') {
       while (paragraphs[last + 1]?.key === 'contents') last++;
@@ -74,7 +78,7 @@ function unitsOf({ info }: DocRead): Unit[] {
       const head = `TABLE ${cell.table}, ${placeOf({ from: at, to: last + 1 })}, ${rows} rows × ${columns} columns`;
       units.push({ from: at, to: last + 1, text: [head, ...lines].join('\n') });
     } else {
-      const text = `¶${at} ${sayOf(paragraphs[i])}${own(at).join('')}${tracked ? ' {tracked changes}' : ''}`;
+      const text = `¶${at} ${sayOf(paragraphs[i], level > 0)}${own(at).join('')}${tracked ? ' {tracked changes}' : ''}`;
       units.push({ from: at, to: at, text, ...(level && { level }) });
     }
     i = last;
@@ -196,12 +200,13 @@ export const stretchListing = (read: DocRead, stretches: Stretch[]): string =>
 
 const HAN_NUMBER = '[一二两三四五六七八九十\\d]{1,3}';
 const COUNTED = 'first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth'.split('|');
+const WORDS = 'one|two|three|four|five|six|seven|eight|nine|ten'.split('|');
 /** 三, 3 and third are 3. The last one is -1. */
 function numberOf(words: string): number {
   const own = words.trim().toLowerCase();
   if (own === 'last' || own === '最后') return -1;
   if (/^\d+/.test(own)) return parseInt(own, 10);
-  const counted = COUNTED.indexOf(own);
+  const counted = Math.max(COUNTED.indexOf(own), WORDS.indexOf(own));
   if (counted >= 0) return counted + 1;
   const digits = '一二三四五六七八九';
   const [, tens, ones] =
@@ -239,18 +244,54 @@ export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
     if (places.length && !isKnown) found.push({ words: own, at: places, place });
   };
   const single = (at: number | undefined) => (at ? { from: at, to: at } : undefined);
+  const levels = levelsOf(paragraphs);
   const texts = paragraphs.flatMap((one, i) => {
-    const isText = one.text.trim() && !one.level && !one.item && !one.cell;
+    const isText = one.text.trim() && !levels[i] && !one.item && !one.cell;
     return isText && (!one.key || one.key === 'normal' || one.key === 'quote') ? [i + 1] : [];
   });
-  const headings = paragraphs.flatMap(({ level }, i) => (level ? [{ at: i + 1, level }] : []));
-  const top = Math.min(...headings.map(({ level }) => level));
+  const headings = levels.flatMap((level, i) => (level ? [{ at: i + 1, level }] : []));
+  // One heading above all others is the title.
+  const all = headings.map(({ level }) => level);
+  const common = all.filter((level) => all.indexOf(level) !== all.lastIndexOf(level));
+  const top = Math.min(...(common.length ? common : all));
 
-  for (const { 0: all, 1: number, index } of words.matchAll(
+  /** Paragraphs that follow each other, of those with text. */
+  const row = (from: number, to: number): Stretch | undefined => {
+    const own = from > 0 ? texts.slice(from - 1, to) : [];
+    return own.length ? { from: own[0], to: own[own.length - 1] } : undefined;
+  };
+  /** What is taken for several isn't taken for one of them once more. */
+  let rest = words;
+  const several = (pattern: string, at: (...numbers: string[]) => (Stretch | undefined)[]) => {
+    rest = rest.replace(new RegExp(pattern, 'gi'), (all: string, ...others: unknown[]) => {
+      const place = others.find((one) => typeof one === 'number') as number;
+      add(place, all, at(...(others.slice(0, others.indexOf(place)) as string[])));
+      return ' '.repeat(all.length);
+    });
+  };
+  const ordinal = `(?:${COUNTED.join('|')})`;
+  const inWords = `(?:${WORDS.join('|')}|\\d{1,3})`;
+  const fromTo = (from: string, to: string) => [row(numberOf(from), numberOf(to))];
+  const ends = (end: string, count: string) => {
+    const many = Math.min(texts.length, numberOf(count));
+    const isLast = /last|后/i.test(end);
+    return [isLast ? row(texts.length - many + 1, texts.length) : row(1, many)];
+  };
+  const each = (...numbers: string[]) => numbers.map((one) => single(nth(texts, numberOf(one))));
+  const [han, unit] = [`(${HAN_NUMBER})`, '(?:个|自然)?段(?!时)'];
+  several(`\\bparagraphs (\\d+)\\s*(?:-|–|—|to|through)\\s*(\\d+)\\b`, fromTo);
+  several(`\\bparagraphs (\\d+)\\s*(?:and|&|or|,)\\s*(\\d+)\\b`, each);
+  several(`\\b(${ordinal})\\s*(?:and|&|or|,)\\s*(${ordinal}) paragraphs\\b`, each);
+  several(`\\b(first|last) (${inWords}) paragraphs\\b`, ends);
+  several(`第?\\s*${han}\\s*段?\\s*(?:到|至|-|–|—|~|～)\\s*第?\\s*${han}\\s*${unit}`, fromTo);
+  several(`第\\s*${han}\\s*(?:、|和|与|,|，)\\s*第?\\s*${han}\\s*${unit}`, each);
+  several(`(前|最后|后)\\s*(?!一\\s*段)${han}\\s*${unit}`, ends);
+
+  for (const { 0: all, 1: number, index } of rest.matchAll(
     new RegExp(`(?:第\\s*(${HAN_NUMBER})|(最后)一?)\\s*(?:个|自然)?段(?!时)`, 'g'),
   ))
     add(index, all, [single(nth(texts, numberOf(number ?? '最后')))]);
-  for (const { 0: all, 1: before, 2: after, index } of words.matchAll(
+  for (const { 0: all, 1: before, 2: after, index } of rest.matchAll(
     new RegExp(
       `\\b(?:(${COUNTED.join('|')}|last|\\d+(?:st|nd|rd|th)) paragraph|paragraph (\\d+))\\b`,
       'gi',
@@ -348,6 +389,7 @@ const LABELS: Record<Noticed['kind'], string> = {
   quotes: 'QUOTES OF TWO KINDS',
   headings: 'MEANT AS HEADINGS, BUT PLAIN TEXT',
   levels: 'A HEADING LEVEL IS LEFT OUT',
+  uneven: 'HEADINGS COUNTED TOGETHER AT DIFFERENT LEVELS',
   numbers: 'NUMBERS OUT OF ORDER',
   dashes: 'LISTS TYPED BY HAND',
   looks: 'LOOKS UNLIKE THE OTHERS',

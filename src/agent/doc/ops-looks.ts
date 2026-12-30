@@ -9,16 +9,27 @@ import {
 } from '../../document/types';
 import { colorOf } from '../shared/colors';
 import {
+  everyIn,
+  everyNamed,
+  isOfMoney,
+  matchesIn,
+  patternIn,
+  type Every,
+} from '../../document/kinds';
+import {
+  fieldsOf,
   outside,
   paragraphIn,
   paragraphsIn,
   refuse,
   same,
+  tableIn,
   textIn,
   type Change,
   type Desk,
   type Fields,
 } from './desk';
+import { columnIn, rowIn } from './ops-tables';
 import { listed, whereIn } from './ops-words';
 import { styleNamed } from './styles';
 
@@ -150,17 +161,89 @@ const ALIKE = [
   'first',
 ];
 
+/** The cells of a table that an operation names by row and column, or all of them. */
+function cellsOf(one: Fields, desk: Desk): number[] | undefined {
+  if (one.table === undefined && one.row === undefined && one.column === undefined)
+    return undefined;
+  const table = tableIn(one.table, desk);
+  const row = one.row === undefined ? undefined : rowIn(one.row, table, desk);
+  const column = one.column === undefined ? undefined : columnIn(one.column, table, desk);
+  return desk.draft.paragraphs.flatMap(({ cell }, i) =>
+    cell?.table === table.now &&
+    cell.row === (row ?? cell.row) &&
+    cell.column === (column ?? cell.column)
+      ? [i + 1]
+      : [],
+  );
+}
+const MANY: Record<Every, string> = {
+  ...{ amount: 'amount of money', date: 'date', percentage: 'percentage', number: 'number' },
+};
+/** Finds what an operation is about within a paragraph; nothing where that is all of it. */
+function seeking(one: Fields, desk: Desk) {
+  const { paragraphs } = desk.draft;
+  const given = [one.on ?? one.words ?? one.find ?? []].flat().map(String);
+  const every =
+    one.every === undefined || one.every === null
+      ? undefined
+      : (everyNamed(String(one.every)) ??
+        refuse('every is one of amount, date, percentage and number'));
+  if (every)
+    return {
+      every,
+      name: MANY[every],
+      find: (at: number) => {
+        const { text, cell } = paragraphs[at - 1];
+        if (every === 'amount' && cell && cell.row > 1) {
+          const head = paragraphs.find(
+            (own) =>
+              own.cell?.table === cell.table &&
+              own.cell.row === 1 &&
+              own.cell.column === cell.column,
+          );
+          if (head && isOfMoney(head.text)) return everyIn(text, 'number');
+        }
+        return everyIn(text, every);
+      },
+    };
+  if (!given.length) return undefined;
+  const isThere = given.some((own) => paragraphs.some(({ text }) => whereIn(text, own).length));
+  const [pattern] = isThere ? [] : given.flatMap((own) => patternIn(own) ?? []);
+  const words = given.join(', ');
+  return {
+    words,
+    name: `“${words}”`,
+    find: (at: number) => {
+      const { text } = paragraphs[at - 1];
+      if (pattern) return matchesIn(text, pattern);
+      const found = given.flatMap((own) => whereIn(text, own)).sort((a, b) => a.from - b.from);
+      // One may be within another.
+      return found.filter(({ from }, i) => !found.slice(0, i).some(({ to }) => from < to));
+    },
+  };
+}
+
 /** The look of paragraphs, or of some words wherever they are. */
 export function format(desk: Desk, one: Fields): Change {
   const { draft } = desk;
   const { paragraphs } = draft;
-  const words = textIn(one.on ?? one.words ?? one.find);
   const isAlike = one.like !== undefined || one.clear === true;
   if (isAlike) return alike(desk, one);
-  const look = lookIn(one);
+  const look = lookIn({ ...one, ...fieldsOf(one.format) });
   if (!Object.keys(look).length) refuse('say how it is to look, such as "bold":true');
-  const named = paragraphsIn(one.p, desk);
-  if (words === undefined && !named) refuse('say which paragraphs with p, or which words with on');
+  const named = cellsOf(one, desk) ?? paragraphsIn(one.p, desk);
+  const sought = seeking(one, desk);
+  const given = sought?.words;
+  if (!sought && !named) refuse('say which paragraphs with p, or which words with on');
+  // All the words of a paragraph are the paragraph.
+  const isWhole =
+    given !== undefined &&
+    named?.every((at) => {
+      const { text } = paragraphs[at - 1];
+      const [found] = whereIn(text.trim(), given.replace(/^\s*#{1,9}\s+/, '').trim());
+      return found?.from === 0 && found.to === text.trim().length;
+    });
+  const parted = isWhole ? undefined : sought;
   const places = (named ?? paragraphs.map((_, i) => i + 1)).filter(
     (at) => paragraphs[at - 1].key !== 'contents',
   );
@@ -174,11 +257,11 @@ export function format(desk: Desk, one: Fields): Change {
     const letters = Object.fromEntries(
       Object.entries(look).filter(([key]) => !(PARAGRAPH_LOOKS as readonly string[]).includes(key)),
     ) as Look;
-    const part = words === undefined ? draft.partOf(at) : undefined;
-    const parts = words === undefined ? (part ? [part] : []) : whereIn(was, words);
-    if (words !== undefined ? !parts.length : false) continue;
+    const part = parted ? undefined : draft.partOf(at);
+    const parts = parted ? parted.find(at) : part ? [part] : [];
+    if (parted && !parts.length) continue;
     const allowed = parts.filter(({ from, to }) => draft.allows(at, from, to));
-    if (words !== undefined ? !allowed.length : !draft.touches(at)) {
+    if (parted ? !allowed.length : !draft.touches(at)) {
       beyond = true;
       continue;
     }
@@ -195,8 +278,11 @@ export function format(desk: Desk, one: Fields): Change {
     ids.push(draft.ids[at - 1]);
   }
   if (!steps.length) {
-    if (words !== undefined && !places.some((at) => whereIn(paragraphs[at - 1].text, words).length))
-      refuse(`“${words}” is ${named ? 'in none of these paragraphs' : 'nowhere in the document'}`);
+    if (parted && !places.some((at) => parted.find(at).length)) {
+      const { name, every } = parted;
+      if (every) refuse(`there is no ${name} in ${named ? 'these paragraphs' : 'the document'}`);
+      refuse(`${name} is ${named ? 'in none of these paragraphs' : 'nowhere in the document'}`);
+    }
     if (beyond) outside();
     same();
   }
@@ -206,7 +292,7 @@ export function format(desk: Desk, one: Fields): Change {
     ids,
     texts: [],
     steps,
-    ...(words !== undefined && { words, count }),
+    ...(parted && { count, ...(parted.every ? { every: parted.every } : { words: given }) }),
   };
 }
 /** The look of another paragraph, or that of most of their kind. */

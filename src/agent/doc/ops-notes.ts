@@ -1,5 +1,6 @@
 // Comments, and tracked changes that are there.
 import {
+  forReaders,
   outside,
   paragraphIn,
   paragraphsIn,
@@ -15,8 +16,9 @@ import { whereIn } from './ops-words';
 
 export function comment(desk: Desk, one: Fields): Change {
   const { draft } = desk;
-  const text =
+  const given =
     textIn(one.text ?? one.comment)?.trim() || refuse('say in text what the comment says');
+  const text = forReaders(given, desk);
   const on = textIn(one.on ?? one.find);
   const at = one.p === undefined && on ? holding(desk, on) : paragraphIn(one.p, desk);
   if (!draft.touches(at)) outside();
@@ -37,11 +39,11 @@ function holding({ draft }: Desk, on: string): number {
   const at = draft.paragraphs.findIndex(({ text }) => whereIn(text, on).length > 0) + 1;
   return at || refuse(`${quoted(on)} is nowhere in the document`);
 }
+const isAll = (value: unknown) => /^(?:all|全部|所有)$/i.test(String(value));
 /** Comments that are there, by their names or all of them. */
 function commentsIn(value: unknown, { draft }: Desk) {
   const { comments } = draft.read.info;
-  if (/^(?:all|全部|所有)$/i.test(String(value)))
-    return comments.filter(({ resolved }) => !resolved);
+  if (isAll(value)) return comments.filter(({ resolved }) => !resolved);
   return [value].flat().map((one) => {
     const own = comments.find(({ id }) => id === String(one));
     const some = comments.slice(0, 8).map(({ id }) => id);
@@ -55,7 +57,10 @@ function commentsIn(value: unknown, { draft }: Desk) {
 }
 export function reply(desk: Desk, one: Fields): Change {
   const [own] = commentsIn(one.comment ?? one.id, desk);
-  const text = textIn(one.text)?.trim() || refuse('say in text what the answer says');
+  const given =
+    textIn(one.text)?.trim() ||
+    refuse('say in text what the answer says. To take the comment out use delete with "comment"');
+  const text = forReaders(given, desk);
   const steps = desk.draft.make({ do: 'reply', id: own.id, text });
   return {
     kind: 'reply',
@@ -75,6 +80,20 @@ export function resolve(desk: Desk, one: Fields): Change {
     comments: all.map(({ id }) => id),
     ids: all.map(({ at }) => desk.draft.ids[at - 1]),
     steps,
+  };
+}
+
+/** Takes comments out. */
+export function uncomment(desk: Desk, one: Fields): Change {
+  const given = one.comment ?? one.comments ?? one.id ?? 'all';
+  const { comments } = desk.draft.read.info;
+  if (!comments.length) refuse('there are no comments');
+  const all = isAll(given) ? comments : commentsIn(given, desk);
+  return {
+    kind: 'uncomment',
+    comments: all,
+    ids: all.map(({ at }) => desk.draft.ids[at - 1]),
+    steps: all.flatMap(({ id }) => desk.draft.make({ do: 'uncomment', id })),
   };
 }
 

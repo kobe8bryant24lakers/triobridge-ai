@@ -11,7 +11,7 @@ export type Issue =
   /** Words that come twice, a bracket that is open and the like, which weren't there before. */
   | { kind: 'flaw'; at: number; words: string }
   /** Numbers of headings, or their levels, are out of order now. */
-  | { kind: 'numbers' | 'levels'; at: number[]; words: string[] }
+  | { kind: 'numbers' | 'levels' | 'uneven'; at: number[]; words: string[] }
   | { kind: 'term'; from: string; at: number[] };
 
 export function review(
@@ -34,7 +34,7 @@ export function review(
     for (const { kind, words } of flaws(text))
       if (kind !== 'blank' && !before.has(words)) issues.push({ kind: 'flaw', at: i + 1, words });
   });
-  for (const kind of ['numbers', 'levels'] as const) {
+  for (const kind of ['numbers', 'levels', 'uneven'] as const) {
     if (first.noticed.some((one) => one.kind === kind)) continue;
     for (const { at, words } of now.noticed.filter((one) => one.kind === kind))
       issues.push({ kind, at, words });
@@ -52,6 +52,8 @@ export function tellIssue(issue: Issue): string {
       return `Numbers are out of order: ${placesOf(issue.at)} (${issue.words.join(', ')}). renumber puts them right.`;
     case 'levels':
       return `A heading level is left out at ${placesOf(issue.at)} (${issue.words.join(', ')}).`;
+    case 'uneven':
+      return `Headings that are counted together have different levels: ${placesOf(issue.at)} (${issue.words.join(', ')}). style puts them right.`;
     case 'term':
       return `“${issue.from}” is still in ${placesOf(issue.at)}.`;
   }

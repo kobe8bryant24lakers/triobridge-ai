@@ -165,6 +165,67 @@ describe('a document as the model sees it', () => {
     expect(named('Make it shorter')).toEqual([]);
   });
 
+  it('takes short bold lines for the headings they are', async () => {
+    const bold = (text: string, size = 15): Given => ({ text, look: { bold: true, size } });
+    const long = '这一段是正文，写得比标题长，也有标点符号，用来说明情况。';
+    const given = [
+      bold('月度报告', 22),
+      long,
+      bold('一、经营情况'),
+      long,
+      long,
+      bold('二、计划'),
+      long,
+    ];
+    const own = await read(given);
+    expect(docListing(own).text.split('\n').slice(0, 4)).toEqual([
+      '¶1 **月度报告**',
+      `¶2 ${long}`,
+      '¶3 **一、经营情况**',
+      `¶4 ${long}`,
+    ]);
+    const named = (words: string) => namedIn(words, own).map(({ at }) => at);
+    expect(named('经营情况那段改短')).toEqual([[{ from: 3, to: 5 }]]);
+    expect(named('第二节')).toEqual([[{ from: 6, to: 7 }]]);
+    expect(named('第二段')).toEqual([[{ from: 4, to: 4 }]]);
+    // Among real headings they are below the one they are under.
+    const both = await read(['# Terms', long, bold('Rent'), long, '# Dates', long]);
+    const under = (words: string) => namedIn(words, both).map(({ at }) => at);
+    expect(under('the Terms section')).toEqual([[{ from: 1, to: 4 }]]);
+    expect(under('the Rent section')).toEqual([[{ from: 3, to: 4 }]]);
+  });
+
+  it('knows several paragraphs in a row, and some of them', async () => {
+    // Text is in ¶2, ¶3, ¶5, ¶6 and ¶7.
+    const own = await read(['# Goals', 'One.', 'Two.', '# Terms', 'Three.', 'Four.', 'Five.']);
+    const named = (words: string) => namedIn(words, own).map(({ at }) => at);
+    const row = (from: number, to: number) => [[{ from, to }]];
+    for (const words of [
+      ...[
+        'Shorten paragraphs 2 to 4',
+        'Shorten paragraphs 2–4',
+        'Translate paragraphs 2 through 4',
+      ],
+      ...['第二到第四段翻译成英文', '把第2-4段改短', '缩短第二至四段', '第二段到第四段合并'],
+    ])
+      expect([words, named(words)]).toEqual([words, row(3, 6)]);
+    for (const words of ['Merge the first two paragraphs', '前两段合并成一段', '把前2段删掉'])
+      expect([words, named(words)]).toEqual([words, row(2, 3)]);
+    for (const words of ['Delete the last three paragraphs', '删掉最后三段', '后三段太长'])
+      expect([words, named(words)]).toEqual([words, row(5, 7)]);
+    const both = [
+      { from: 3, to: 3 },
+      { from: 6, to: 6 },
+    ];
+    for (const words of [
+      ...['Shorten paragraphs 2 and 4', 'the second and fourth paragraphs', '第二、四段改短'],
+      '缩短第二和第四段',
+    ])
+      expect([words, named(words).flat()]).toEqual([words, both]);
+    expect(named('Delete paragraphs 8 to 9')).toEqual([]);
+    expect(named('分成三段，后半段短一点')).toEqual([]);
+  });
+
   it('tells what it noticed, a line for each kind', async () => {
     const own = await read(['# Plan', 'In the the end.  ', 'Call [name].', 'An e-mail, an email.']);
     expect(tellNoticed(own)).toBe(

@@ -1,9 +1,10 @@
 // Paragraphs that come, go and move.
 import { applyEdits } from '../../document/edits';
 import { blocksOf, type Block } from '../../document/blocks';
-import { headingNumbers } from '../../document/noticed';
+import { asHeadings, headingNumbers, levelsOf } from '../../document/noticed';
 import type { NewParagraph, Side, Step } from '../../document/types';
 import {
+  forReaders,
   outside,
   paragraphIn,
   paragraphsIn,
@@ -75,14 +76,44 @@ function cursorIn(draft: Draft): { at: number; isEmpty: boolean } | undefined {
   return { at, isEmpty: from.at === to.at && from.offset === to.offset };
 }
 
+/** A text that is long enough to tell it from others. */
+const LONG = 30;
+/** Refuses text that is there already: after a look at the result a model may write it once more. */
+function onlyNew(blocks: Block[], { draft }: Desk) {
+  const texts = blocks.map((block) =>
+    block.kind === 'table'
+      ? block.rows.flat().join(' ')
+      : block.parts.map(({ text }) => text).join(''),
+  );
+  const count = (all: string[]) => all.reduce((sum, { length }) => sum + length, 0);
+  const at = (text: string) =>
+    text.length < LONG
+      ? 0
+      : draft.paragraphs.findIndex((own) => own.text.trim() === text.trim()) + 1;
+  const there = texts.filter(at);
+  if (!there.length || count(there) * 2 < count(texts)) return;
+  if (there.length === texts.length) same();
+  refuse(
+    `most of this is there already, at ${draft.shown(at(there[0]))}. To change it use rewrite or edit, to move it move. If it is to be there twice, add "again":true`,
+  );
+}
+
 /** New paragraphs and tables, from Markdown. */
 export function insert(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
-  const text =
+  const given =
     textIn(one.text ?? one.content ?? one.with) ??
     refuse('say in text what is to be new, in Markdown');
-  let blocks = blocksOf(text);
+  let blocks = blocksOf(forReaders(given, desk));
   if (!blocks.length) refuse('text is empty');
+  const isRow = (block: Block) =>
+    block.kind === 'paragraph' &&
+    /^\s*\|.*\|\s*$/.test(block.parts.map(({ text }) => text).join(''));
+  if (blocks.some(isRow))
+    refuse(
+      'this is no table: its lines have to follow each other, with | --- | under the first. For a column or a row of a table that is there use columns or rows',
+    );
+  if (one.again !== true) onlyNew(blocks, desk);
   const cursor = cursorIn(draft);
   const named = one.section !== undefined && one.after === undefined && one.before === undefined;
   const own = named
@@ -94,7 +125,12 @@ export function insert(desk: Desk, one: Fields): Change[] {
   const beside = draft.paragraphs[at - 1];
   // A model likes to say the heading once more that its text goes under.
   const [first] = blocks;
-  if (side === 'after' && beside.level && first.kind === 'paragraph' && blocks.length > 1)
+  if (
+    side === 'after' &&
+    levelsOf(draft.paragraphs)[at - 1] &&
+    first.kind === 'paragraph' &&
+    blocks.length > 1
+  )
     if (
       first.role === 'heading' &&
       plain(first.parts.map((part) => part.text).join('')) === plain(beside.text)
@@ -156,11 +192,11 @@ function grouped(blocks: Block[]) {
 /** Typed numbers of headings that were in order, and aren't any more. */
 function inOrder(desk: Desk): Change[] {
   const { draft } = desk;
-  const { paragraphs: before } = draft.read.info;
+  const before = asHeadings(draft.read.info.paragraphs);
   if (headingNumbers(before).size) return [];
   const { texts, steps } = wordsOf(
     desk,
-    [...headingNumbers(draft.paragraphs, before)].map(([at, one]) => ({
+    [...headingNumbers(asHeadings(draft.paragraphs), before)].map(([at, one]) => ({
       ...{ at, edits: [one] },
       now: applyEdits(draft.paragraphs[at - 1].text, [one]),
     })),
@@ -220,7 +256,7 @@ export function remove(desk: Desk, one: Fields): Change[] {
     const was = draft.paragraphs.slice(from - 1, to).map(({ text }) => text);
     change.steps.push(...draft.make({ do: 'remove', at: from, was }));
   }
-  const isHeading = places.some((at) => paragraphs[at - 1].level);
+  const isHeading = places.some((at) => levelsOf(paragraphs)[at - 1]);
   return isHeading ? [change, ...inOrder(desk)] : [change];
 }
 const stretchTo = (from: number, to: number) =>

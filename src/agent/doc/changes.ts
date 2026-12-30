@@ -1,5 +1,6 @@
 // What the model asks to have done to the document, worked out one operation after the other. The
 // reasons why something can't be done are for the model, which gets them back to correct itself.
+import { levelsOf } from '../../document/noticed';
 import {
   Draft,
   fieldsOf,
@@ -21,7 +22,11 @@ import { headingAbove, type DocRead } from './read';
 
 const OPERATIONS: Record<string, (desk: Desk, one: Fields) => Change | Change[]> = {
   ...{ edit: words.edit, rewrite: words.rewrite, replace: words.replace, tidy: words.tidy },
-  ...{ renumber: words.renumber, insert: parts.insert, delete: parts.remove, move: parts.move },
+  ...{ renumber: words.renumber, insert: parts.insert, move: parts.move },
+  delete: (desk, one) =>
+    (one.comment ?? one.comments) !== undefined
+      ? notes.uncomment(desk, one)
+      : parts.remove(desk, one),
   ...{ style: looks.style, list: looks.list, format: looks.format },
   ...{ cells: tables.cells, rows: tables.rows, columns: tables.columns },
   ...{ comment: notes.comment, reply: notes.reply, resolve: notes.resolve, settle: notes.settle },
@@ -74,7 +79,9 @@ export function resolveChanges(
     if (operation === undefined) return;
     const one = fieldsOf(operation);
     const asked = String(one.op ?? '');
-    const name = ALSO[asked] ?? asked;
+    const isComment = /^(?:uncomment|(?:delete|remove)[ _-]?comments?)$/i.test(asked);
+    if (isComment) one.comment ??= one.comments ?? one.id ?? 'all';
+    const name = isComment ? 'delete' : (ALSO[asked] ?? asked);
     const id = (part: number) => `c${op + 1}${part ? String.fromCharCode(97 + part) : ''}`;
     try {
       if (name === 'undo') {
@@ -105,17 +112,32 @@ export function resolveChanges(
   const [was, now] = [read.info.paragraphs, after.paragraphs];
   /** The first paragraph of a change that is there afterwards, or was before. */
   const placed = (change: DocChange): DocChange => {
-    const own = change.ids.map((id) => ids.indexOf(id) + 1).find((at) => at > 0);
-    const at = own ?? Number(/^p(\d+)$/.exec(change.ids[0] ?? '')?.[1] ?? 0);
-    if (!at) return change;
-    const paragraphs = own ? now : was;
-    const above = headingAbove(paragraphs, at);
-    const textAt = (one: number) => paragraphs[one - 1]?.text.replace(/\s+/g, ' ').trim() ?? '';
-    const heading = above && above !== at ? textAt(above) : '';
+    const present = change.ids.map((id) => ids.indexOf(id) + 1).filter((one) => one > 0);
+    const before = change.ids.flatMap((id) => Number(/^p(\d+)$/.exec(id)?.[1] ?? 0) || []);
+    const paragraphs = present.length ? now : was;
+    const places = present.length ? present : before;
+    if (!places.length) return change;
+    const textAt = (one = 0) => paragraphs[one - 1]?.text.replace(/\s+/g, ' ').trim() ?? '';
+    const [at] = places;
+    // With a style it becomes one, or none: what it was before is what they know.
+    const isStyle = change.kind === 'dress' && change.style && before.length;
+    const isHeading = isStyle
+      ? before.every((one) => levelsOf(was)[one - 1])
+      : places.every((one) => levelsOf(paragraphs)[one - 1]);
+    // What is new begins there. Anything else can be here and there.
+    const headings = new Set(
+      (change.kind === 'add' ? [at] : places).map((one) => headingAbove(paragraphs, one)),
+    );
+    const heading = !isHeading && headings.size === 1 ? textAt([...headings][0]) : '';
     const beside = change.kind === 'move' ? textAt(ids.indexOf(change.beside) + 1) : '';
     return {
       ...change,
-      place: { at, words: textAt(at), ...(heading && { heading }), ...(beside && { beside }) },
+      place: {
+        ...{ at, words: textAt(at) },
+        ...(heading && { heading }),
+        ...(isHeading && { isHeading }),
+        ...(beside && { beside }),
+      },
     };
   };
   return {

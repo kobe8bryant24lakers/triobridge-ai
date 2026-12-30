@@ -141,16 +141,58 @@ describe('a change in a line', () => {
     ];
     expect(await lines(all)).toEqual([
       'Goals: Heading 2 for “We will open two shops. They are small.”',
-      'Terms: a numbered list from 2 paragraphs',
-      'Terms: “within 14 days” bold, text color',
+      'A numbered list from 2 paragraphs',
+      'Terms: “within 14 days”: bold, text color',
       'Terms: justified, line spacing 1.5',
     ]);
     setUiLanguage('zh-CN');
     expect(await lines(all.slice(0, 3))).toEqual([
       'Goals：“We will open two shops. They are small.”设为标题 2',
-      'Terms：2 段设为编号列表',
-      'Terms：“within 14 days”加粗、文字颜色',
+      '2 段设为编号列表',
+      'Terms：“within 14 days”：加粗、文字颜色',
     ]);
+  });
+
+  it('names a heading by its own words, not by the one before it', async () => {
+    const doc = () => documentWith(['# 1. Goals', 'Text.', '# 3. Terms', 'Text.', '# 4. Dates']);
+    expect(await lines([{ op: 'edit', p: 3, find: '3', with: '2' }], doc())).toEqual([
+      '2. Terms: “3” → “2”',
+    ]);
+    expect(await lines([{ op: 'format', p: 3, color: 'dark blue' }], doc())).toEqual([
+      '3. Terms: text color',
+    ]);
+    expect(await lines([{ op: 'style', p: 3, style: 'Heading 2' }], doc())).toEqual([
+      'Heading 2 for “3. Terms”',
+    ]);
+    expect(await lines([{ op: 'delete', p: 5 }], doc())).toEqual(['“4. Dates” deleted']);
+  });
+
+  it('names all of a kind', async () => {
+    const doc = () => documentWith(['Pay $5 or $7 by 1 May 2027.']);
+    const amounts = { op: 'format', every: 'amount', bold: true };
+    expect(await lines([amounts], doc())).toEqual(['2 amounts: bold']);
+    expect(await lines([{ ...amounts, every: 'date' }], doc())).toEqual(['1 date: bold']);
+    setUiLanguage('zh-CN');
+    expect(await lines([amounts], doc())).toEqual(['2 处金额：加粗']);
+  });
+
+  it('says once what several operations do alike', async () => {
+    const doc = () => documentWith(['# 1. Goals', 'Text.', '# 2. Terms', 'A total.', 'No total.']);
+    const blue = { op: 'format', color: '#1F3864' };
+    const { changes } = await asked(doc(), [
+      { ...blue, p: 1, on: '1. Goals' },
+      { ...blue, p: 3, on: '2. Terms' },
+      { op: 'format', p: 4, on: 'total', bold: true },
+      { op: 'format', p: 5, on: 'total', bold: true },
+      { op: 'format', p: 2, italic: true },
+    ]);
+    expect(changeLines(changes).map(({ ids, text }) => [ids, text])).toEqual([
+      [['c1', 'c2'], '2 headings: text color'],
+      [['c3', 'c4'], '2. Terms: “total”: bold'],
+      [['c5'], '1. Goals: italic'],
+    ]);
+    setUiLanguage('zh-CN');
+    expect(changeLines(changes)[0].text).toBe('2 个标题：文字颜色');
   });
 
   it('names what changes in a table and in the margin', async () => {
@@ -178,6 +220,19 @@ describe('a change in a line', () => {
       'Answer to “Not 21?”: No, 14.',
       '1 comment closed',
     ]);
+  });
+
+  it('says that comments go', async () => {
+    const doc = contract();
+    await carry(doc, [
+      { do: 'comment', at: 7, was: long, text: 'Not 21?' },
+      { do: 'comment', at: 2, was: 'Goals', text: 'Aims?' },
+    ]);
+    const [{ id }] = doc.info().comments;
+    expect(await lines([{ op: 'delete', comment: id }], doc)).toEqual([
+      'The comment “Not 21?” deleted',
+    ]);
+    expect(await lines([{ op: 'delete', comment: 'all' }], doc)).toEqual(['2 comments deleted']);
   });
 
   it('says what is taken over or back', async () => {
@@ -338,7 +393,7 @@ describe('what else a turn says', () => {
 
   it('says what wasn’t taken back', () => {
     expect(whatStays({ left: 1, stays: [] })).toBe('1 place was changed since and stays.');
-    expect(whatStays({ left: 2, stays: ['x'] })).toBe(
+    expect(whatStays({ left: 2, stays: ['settled'] })).toBe(
       '2 places were changed since and stay. Tracked changes that were accepted or rejected can’t be brought back.',
     );
   });

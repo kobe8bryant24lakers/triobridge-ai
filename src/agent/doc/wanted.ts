@@ -19,6 +19,9 @@ const PROOF =
 /** It may lose something: shorter, summed up, without. */
 const SHORTER =
   /缩短|精简|压缩|浓缩|简短|简洁|简练|概括|总结|提炼|摘要|删|去掉|去除|减少|一句话|[一两三]句|\b(?:short\w*|condens\w*|summar\w*|cut|trim|concise|tighten\w*|brief\w*|compress\w*|reduce|fewer|less|one sentence|in \w+ (?:words|sentences|lines))\b/i;
+/** A summary that is to be written takes nothing away. */
+const ADDS =
+  /[加添补写做来](?:上|入|个|一[个段份句]|[^。？?！!，,]{0,8})?(?:摘要|总结|概述|小结|概要|提要|要点)|(?:插入|新增|增加|生成|起草|附上)[^。？?！!，,]{0,8}(?:摘要|总结|概述|小结|概要|提要|要点)|\b(?:add|write|insert|put|include|create|draft|give|prepare|need|want)\b[^.?!,]{0,40}\b(?:summar(?:y|ies)|overview|abstract)\b/gi;
 const GONE =
   /删|去掉|去除|移除|拿掉|撤掉|不要|不需要|清除|清理|剔除|多余|重复|替换|代替|换掉|\b(?:delete|remove|drop|discard|get rid|leave out|cut|without|redundant|unnecessary|replace|instead)\b|\btake\b.{0,30}\b(?:out|away|off)\b/i;
 /** All of it is meant, by its words or by what is to be done. */
@@ -37,6 +40,9 @@ const SUMS =
 /** A question about all there is. */
 const ANYWHERE =
   /有没有|有无|是否有|哪些|所有|全部|列出|风险|问题|遗漏|缺少?|矛盾|不一致|讲了|说了|主要|\b(?:any|all|every|each|list|risks?|issues|problems|gaps|missing|unclear|inconsisten\w*|contradict\w*|most important)\b|\bwhat(?:['’]s| is| does) (?:this|the) (?:document|text|report|contract|letter|paper|file)\b/i;
+/** How it is written and looks, and what is wrong with that. */
+const FORM =
+  /格式|排版|版式|标题|编号|序号|样式|空行|空段|空格|标点|引号|错|统一|规范|整理|清理|美化|问题|一致|检查|毛病|术语|\b(?:format\w*|layout|headings?|(?:re)?number(?:s|ed|ing)?|styl\w+|spac(?:es?|ing)|blank|empty|punctuation|quot\w+|typos?|mistakes?|errors?|wrong|problems?|issues?|(?:in)?consisten\w*|clean|tidy|neat\w*|check\w*|proof\w*|fix\w*|correct\w*|professional\w*|terminology|spell\w*)\b/i;
 const AT_TOP =
   /开头|最前|顶部|文首|前面加|\b(?:at|to|on) the (?:top|beginning|start|front|very top)\b|\b(?:open|begin|start) with\b/i;
 /** What a model says about its text, in the text. */
@@ -68,6 +74,11 @@ function keptIn(text: string, others: string): number {
 }
 /** Shorter texts have too few words to tell anything. */
 const ENOUGH = 40;
+const wordsIn = (text: string) =>
+  tokenize(text).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+/** A text of which more goes than this is hardly there any more, and one of fewer words is short. */
+const MOST_LOST = 0.7;
+const FEW_WORDS = 30;
 
 export interface WantedOptions {
   words: string;
@@ -91,16 +102,21 @@ export class Wanted {
   readonly needsAll: boolean;
   /** The part that the request names, when that is more than a paragraph. */
   readonly scope?: Stretch;
+  /** It is about form: what slips there are is of interest. */
+  readonly aboutForm: boolean;
   /** It names a place other than what is selected. */
   readonly isElsewhere: boolean;
   private readonly shorter: boolean;
+  /** What goes is named: some paragraphs, or all there is. */
+  private readonly namesWhatGoes: boolean;
   private readonly terms: { from: string; to: string }[];
 
   constructor(private readonly options: WantedOptions) {
     const { words, read } = options;
     this.proof = PROOF.test(words) && !/[?？]\s*$|有没有|有无/.test(words);
     this.question = asksOfText(words) && !this.proof;
-    this.shorter = SHORTER.test(words);
+    this.aboutForm = this.proof || FORM.test(words);
+    this.shorter = SHORTER.test(words.replace(ADDS, ' '));
     // Words in quotes are looked for, and are no place.
     const named = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read);
     const places = named.flatMap(({ at }) => at);
@@ -112,6 +128,7 @@ export class Wanted {
         to: Math.max(...parts.map(({ to }) => to)),
       };
     this.isElsewhere = isWhole || named.length > 0;
+    this.namesWhatGoes = GONE.test(words) && this.isElsewhere;
     this.goesThrough =
       !this.question &&
       (this.scope || (isWhole && !places.length)
@@ -176,10 +193,27 @@ export class Wanted {
     return unknownFigures(say.replace(/¶\s*\d+/g, ''), this.sources, 'talk');
   }
 
-  /** Changes that take away what nobody wants out: whole paragraphs, or most of one. */
+  /** How much of the document would be gone. What takes the place of something counts. */
+  private lostShare(changes: DocChange[]): number {
+    const all = this.options.read.info.paragraphs.reduce((sum, { text }) => sum + wordsIn(text), 0);
+    const lost = changes.reduce((sum, one) => {
+      if (one.kind === 'remove') return sum + wordsIn(one.texts.join('\n'));
+      if (one.kind === 'add') return sum - wordsIn(newTexts([one]).join('\n'));
+      if (one.kind !== 'words') return sum;
+      return one.texts.reduce((own, { was, now }) => own + wordsIn(was) - wordsIn(now), sum);
+    }, 0);
+    return all < FEW_WORDS ? 0 : lost / all;
+  }
+  /**
+   * Changes that take away what nobody wants out: whole paragraphs, or most of one. Where something
+   * is to go, or to be shorter, that is as much as nearly all of it.
+   */
   unasked(changes: DocChange[]): DocChange[] {
     const { words } = this.options;
-    if (GONE.test(words) || this.shorter) return [];
+    if (GONE.test(words) || this.shorter)
+      return !this.namesWhatGoes && this.lostShare(changes) > MOST_LOST
+        ? changes.filter(({ kind }) => kind === 'remove' || kind === 'words')
+        : [];
     const others = newTexts(changes).join('\n');
     return changes.filter((one) => {
       if (one.kind === 'remove') {
@@ -188,6 +222,7 @@ export class Wanted {
         // It says the same in another form.
         return keptIn(text, others) < 0.5;
       }
+      if (one.kind === 'uncomment') return true;
       if (one.kind === 'rows' && one.removed.length) return true;
       if (one.kind === 'columns' && one.removed !== undefined) return true;
       return (

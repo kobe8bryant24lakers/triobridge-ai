@@ -15,6 +15,8 @@ export interface Noticed {
     | 'headings'
     /** A level is left out. */
     | 'levels'
+    /** Headings whose numbers are counted together have different levels. */
+    | 'uneven'
     /** Typed numbers that are out of order, each with the one it has to be. */
     | 'numbers'
     /** Lists that are typed. */
@@ -265,16 +267,23 @@ export function headingNumbers(paragraphs: Paragraph[], before?: Paragraph[]): M
   });
   return wrong;
 }
-function numbers(paragraphs: Paragraph[]): Noticed[] {
-  // Those that are only bold text count as well, as the next ones with such a number do.
+/**
+ * Paragraphs in which those that are only bold text and have a number count as headings: at the
+ * level of others with such a number, or at the first where there are no others.
+ */
+export function asHeadings(paragraphs: Paragraph[]): Paragraph[] {
   const typed = new Set(typedHeadings(paragraphs));
-  const own = paragraphs.map((one, i) => {
-    const kind = typed.has(i + 1) ? typedNumber(one.text)?.kind : undefined;
-    const like =
-      kind && paragraphs.find(({ text, level }) => level && typedNumber(text)?.kind === kind);
-    return like ? { ...one, level: like.level } : one;
+  const kindOf = (at: number) => (typed.has(at) ? typedNumber(paragraphs[at - 1].text)?.kind : '');
+  return paragraphs.map((one, i) => {
+    const kind = kindOf(i + 1);
+    if (!kind) return one;
+    const like = paragraphs.find(({ text, level }) => level && typedNumber(text)?.kind === kind);
+    const others = paragraphs.filter((_, n) => kindOf(n + 1) === kind).length;
+    return like || others > 1 ? { ...one, level: like?.level ?? 1 } : one;
   });
-  const wrong = [...headingNumbers(own)];
+}
+function numbers(paragraphs: Paragraph[]): Noticed[] {
+  const wrong = [...headingNumbers(asHeadings(paragraphs))];
   if (!wrong.length) return [];
   const words = wrong.map(
     ([at, { to, text }]) => `${paragraphs[at - 1].text.slice(0, to)} → ${text}`,
@@ -331,6 +340,41 @@ export function typedHeadings(paragraphs: Paragraph[]): number[] {
     return (look.bold || isLarger || isNumbered) && leads ? [i + 1] : [];
   });
 }
+function findLevels(paragraphs: Paragraph[]): number[] {
+  const levels = paragraphs.map(({ level = 0 }) => level);
+  const numberOf = ({ text }: Paragraph) => {
+    const { kind, parts } = typedNumber(text) ?? {};
+    return kind && parts ? `${kind} ${parts.length}` : undefined;
+  };
+  /** The kinds of such lines, in the order they come: a later one is below those before it. */
+  const kinds: string[] = [];
+  for (const at of typedHeadings(paragraphs)) {
+    const own = paragraphs[at - 1];
+    const number = numberOf(own);
+    const like = number && paragraphs.find((one) => one.level && numberOf(one) === number);
+    if (like) {
+      levels[at - 1] = like.level!;
+      continue;
+    }
+    const kind = number ?? `${own.look.size ?? ''} ${own.look.bold ?? ''}`;
+    if (!kinds.includes(kind)) kinds.push(kind);
+    let above = at - 2;
+    while (above >= 0 && !paragraphs[above].level) above--;
+    const level = (paragraphs[above]?.level ?? 0) + kinds.indexOf(kind) + 1;
+    levels[at - 1] = Math.min(9, level);
+  }
+  return levels;
+}
+const known = new WeakMap<Paragraph[], number[]>();
+/**
+ * The level that each paragraph has as a heading, and 0 where it is none. A short line that is
+ * bold or larger and leads a text counts as well: many documents have no other headings.
+ */
+export function levelsOf(paragraphs: Paragraph[]): number[] {
+  const levels = known.get(paragraphs) ?? findLevels(paragraphs);
+  known.set(paragraphs, levels);
+  return levels;
+}
 function headings(paragraphs: Paragraph[]): Noticed[] {
   const at = typedHeadings(paragraphs);
   const words = at.slice(0, MOST_WORDS).map((one) => paragraphs[one - 1].text.trim());
@@ -348,6 +392,45 @@ function headings(paragraphs: Paragraph[]): Noticed[] {
     ...(at.length ? [{ kind: 'headings' as const, at, words }] : []),
     ...(levels.at.length ? [levels] : []),
   ];
+}
+/** Headings that are counted together, such as 1., 2. and 3., and aren't of one level. */
+function uneven(paragraphs: Paragraph[]): Noticed[] {
+  interface Series {
+    kind: string;
+    last: number;
+    at: number[];
+  }
+  const all: Series[] = [];
+  const levelOf = (at: number) => paragraphs[at - 1].level!;
+  paragraphs.forEach(({ text, level }, i) => {
+    const typed = level ? typedNumber(text) : undefined;
+    if (!typed) return;
+    const own = typed.parts[typed.parts.length - 1];
+    // 1.1 and 1.2 belong together, and 2.1 doesn't.
+    const kind = `${typed.kind} ${typed.parts.slice(0, -1).join('.')}`;
+    const open = all.filter((one) => one.kind === kind && one.last < own).reverse();
+    const series =
+      own > 1
+        ? (open.find(({ at }) => at.some((one) => levelOf(one) === level)) ??
+          open.find(({ last }) => last === own - 1) ??
+          open[0])
+        : undefined;
+    if (!series) return void all.push({ kind, last: own, at: [i + 1] });
+    series.last = own;
+    series.at.push(i + 1);
+  });
+  return all.flatMap(({ at }): Noticed[] => {
+    const levels = unique(at.map(levelOf));
+    if (levels.length < 2) return [];
+    const count = (level: number) => at.filter((one) => levelOf(one) === level).length;
+    const [most, next] = [...levels].sort((a, b) => count(b) - count(a));
+    // Of two nobody can tell which one is right.
+    if (count(most) === count(next))
+      return [{ kind: 'uneven', at, words: [`levels ${levels.join(' and ')}`] }];
+    const others = at.filter((one) => levelOf(one) !== most);
+    const strange = unique(others.map(levelOf)).join(' and ');
+    return [{ kind: 'uneven', at: others, words: [`level ${strange}, most have level ${most}`] }];
+  });
 }
 function dashes(paragraphs: Paragraph[]): Noticed[] {
   const lists = typedLists(paragraphs);
@@ -419,6 +502,6 @@ function empty(paragraphs: Paragraph[]): Noticed[] {
 
 /** What looks wrong in a document, the slips of form first. */
 export const noticed = (paragraphs: Paragraph[]): Noticed[] =>
-  [form, spellings, dates, quotes, headings, numbers, dashes, looks, empty].flatMap((find) =>
-    find(paragraphs),
+  [form, spellings, dates, quotes, headings, uneven, numbers, dashes, looks, empty].flatMap(
+    (find) => find(paragraphs),
   );

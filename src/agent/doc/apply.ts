@@ -4,6 +4,7 @@ import { aligned } from '../../document/align';
 import { editsBetween } from '../../document/edits';
 import { HAS_OBJECTS } from '../../document/messages';
 import type {
+  CommentInfo,
   DocumentAccess,
   DocumentInfo,
   Look,
@@ -39,6 +40,8 @@ export interface Round {
   kept: Map<string, TrackedChange[]>;
   comments: string[];
   resolved: string[];
+  /** Comments that were taken out, each with the paragraph it was in. */
+  uncommented: { id: string; comment: CommentInfo }[];
   /** Paragraphs that Word made something else of, and how they were to read. */
   differs: { id: string; text: string }[];
 }
@@ -199,6 +202,11 @@ async function applySome(
         after: { info: now.info, ids },
         comments: replies.flatMap((reply) => reply.id ?? []),
         resolved: made.flatMap((one) => (one.kind === 'resolve' ? one.comments : [])),
+        uncommented: made.flatMap((one) =>
+          one.kind === 'uncomment'
+            ? one.comments.map((comment, i) => ({ id: one.ids[i], comment }))
+            : [],
+        ),
         differs: differsFrom(draft, now.info, ids, made),
       }
     : undefined;
@@ -728,8 +736,27 @@ async function takeBackOne(access: DocumentAccess, round: Round): Promise<number
     const own = (await readDocument(access)).info;
     if (own.tracked) await access.run(settleAll('accept', own.paragraphs.length), id, false);
   }
+  await comment(access, round, wanted);
   return left;
 }
+/** Writes comments anew that were taken out, where their paragraphs still are. */
+async function comment(access: DocumentAccess, { uncommented }: Round, wanted: Wanted) {
+  if (!uncommented.length) return;
+  const { info } = await readDocument(access);
+  const { ids } = named(wanted, info, 'back');
+  for (const { id, comment } of uncommented) {
+    const at = ids.indexOf(id) + 1;
+    if (!at) continue;
+    const { text: was } = info.paragraphs[at - 1];
+    const from = comment.on ? was.indexOf(comment.on) : -1;
+    const part = from < 0 ? undefined : { from, to: from + comment.on.length };
+    const answers = comment.replies.map(({ author, text }) => `${author}: ${text}`);
+    const text = [comment.text, ...answers].join('\n');
+    await access.run([{ do: 'comment', at, was, ...(part && { part }), text }], info.id, false);
+  }
+}
+/** What can't be had back as it was: tracked changes that were settled, and who wrote a comment. */
+export type Lost = 'settled' | 'comments';
 /**
  * Takes back what some rounds changed, the last one first. What the person has changed since stays.
  */
@@ -737,15 +764,16 @@ export async function takeBack(
   access: DocumentAccess,
   document: string,
   rounds: Round[],
-): Promise<{ left: number; stays: string[] }> {
+): Promise<{ left: number; stays: Lost[] }> {
   const { failed } = await access.run([], document, false);
   if (failed) throw new Error(failed);
   let left = 0;
-  const stays: string[] = [];
+  const stays: Lost[] = [];
   for (const round of [...rounds].reverse()) {
     left += await takeBackOne(access, round);
     // What others had tracked can't be had back once it is accepted or rejected.
     if (round.changes.some(({ kind }) => kind === 'settle')) stays.push('settled');
+    if (round.uncommented.length) stays.push('comments');
   }
   return { left, stays };
 }
