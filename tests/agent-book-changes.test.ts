@@ -255,6 +255,10 @@ describe('what the model asks to have written', () => {
     expect(written(book, 'E2:H2')).toEqual([
       ['=(B2/C2)', '=IFERROR(B2/C2,"")', '=B2/C2', '=B2/C2*100'],
     ]);
+    // Rounded to a tenth of a percent.
+    const formula = '=ROUND([Units]/[Price]*100,1)';
+    await change(book, [{ op: 'set', range: 'E2:E4', formula, format: '0.0%' }]);
+    expect(written(book, 'E2')).toEqual([['=ROUND(B2/C2,3)']]);
   });
 
   it('takes values for the rows of a column whose name is in the range as well', async () => {

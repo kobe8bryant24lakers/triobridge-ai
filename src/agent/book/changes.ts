@@ -473,6 +473,35 @@ function onSheet(op: Fields, { info }: BookRead): Fields {
     ...(!named.some((place) => place !== 'like') && !isDelete && { range: sheet }),
   };
 }
+/** A formula for a share that is shown in percent, without the 100 that its format stands for. */
+const asShare = (formula: string) =>
+  formula
+    // What is rounded to a tenth of a percent has three decimals.
+    .replace(/\s*\*\s*100\s*,\s*(\d)\s*\)/, (_, digits: string) => `,${Number(digits) + 2})`)
+    .replace(/\s*\*\s*100(?![\d.%])/, '')
+    .replace(/(^\s*[=＝]|[(,])\s*100\s*\*\s*/, '$1');
+/** What is written into cells or into a new column, in the plain way to say it. */
+function writtenPlainly(op: Fields): Fields {
+  const { formula, value, values, format, ...others } = op;
+  const isThere = (one: unknown) => one !== undefined && one !== null;
+  // Nothing to write but a format is one.
+  if (op.op === 'set' && isThere(format) && ![formula, value, values].some(isThere))
+    return { op: 'format', range: op.range ?? op.cell, number: format };
+  // “position”: “after”, “column”: “Units” for a new column of another name.
+  if (op.op === 'column' && isThere(op.position) && isThere(op.name)) {
+    const { position, column, of, ...rest } = op;
+    const [, side, name] = /^\s*(before|after)\b\s*(.*)$/i.exec(String(position)) ?? [];
+    const beside = name || (column ?? of);
+    const place = side && beside ? { [side.toLowerCase()]: beside } : { at: position };
+    return writtenPlainly({ ...place, ...rest });
+  }
+  if (typeof formula !== 'string') return op;
+  // ="North" is a text, and no formula has to stand in the cell for it.
+  const literal = literalOf(formula);
+  if (literal !== undefined) return { ...others, format, value: literal };
+  const isShare = formula.includes('/') && /%|^percent/i.test(String(format ?? ''));
+  return isShare ? { ...op, formula: asShare(formula) } : op;
+}
 /**
  * An operation under the names that it has here: a table with rows of its own is a new sheet, and
  * rows to be put in have their place and their values.
@@ -485,44 +514,11 @@ function plainly(given: Fields): Fields {
     (one) => given[one] !== undefined,
   );
   const hasOwn = ['summarize', 'copy', 'lookup', 'chart', 'rename', 'view'];
-  let op =
+  const op =
     typeof table === 'string' && !isNamed && !hasOwn.includes(String(given.op))
       ? { ...others, table }
       : given;
-  // “position”: “after”, “column”: “Units” for a new column of another name.
-  if (op.op === 'column' && op.position !== undefined && op.name !== undefined) {
-    const { position, column, of, ...rest } = op;
-    const [, side, name] = /^\s*(before|after)\b\s*(.*)$/i.exec(String(position)) ?? [];
-    const beside = name || (column ?? of);
-    if (rest.before === undefined && rest.after === undefined)
-      return side && beside ? { ...rest, [side.toLowerCase()]: beside } : { ...rest, at: position };
-  }
-  // A share that is shown in percent isn't multiplied by 100 as well.
-  const { formula: given_ } = op;
-  if (
-    ['set', 'column'].includes(String(op.op)) &&
-    typeof given_ === 'string' &&
-    given_.includes('/') &&
-    /%|^percent/i.test(String(op.format ?? ''))
-  )
-    op = {
-      ...op,
-      formula: given_
-        .replace(/\s*\*\s*100(?![\d.%])/, '')
-        .replace(/(^\s*[=＝]|[(,])\s*100\s*\*\s*/, '$1'),
-    };
-  // Nothing to write but a format is one.
-  const isEmpty = [op.value, op.values, op.formula].every(
-    (one) => one === undefined || one === null,
-  );
-  if (op.op === 'set' && isEmpty && op.format !== undefined && op.format !== null)
-    return { op: 'format', range: op.range ?? op.cell, number: op.format };
-  // ="North" is a text, and no formula has to stand in the cell for it.
-  const literal = typeof op.formula === 'string' ? literalOf(op.formula) : undefined;
-  if (literal !== undefined && (op.op === 'set' || op.op === 'column')) {
-    const { formula: _formula, ...rest } = op;
-    return { ...rest, value: literal };
-  }
+  if (op.op === 'set' || op.op === 'column') return writtenPlainly(op);
   if (op.op === 'table' && (op.rows !== undefined || op.headers !== undefined))
     return { ...op, op: 'sheet', name: op.name ?? op.to ?? op.sheet };
   if (op.op === 'delete') {
