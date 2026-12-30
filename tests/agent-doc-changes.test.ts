@@ -116,6 +116,39 @@ describe('other words', () => {
     ]);
   });
 
+  it('puts text of another form in the place of what it is about', async () => {
+    const notes = ['- lease signed, 84 sqm', '- hiring: 5 of 12', '- next meeting 23 march'];
+    const text =
+      '# Minutes\n\n**Date:** 9 March\n\n## Decisions\n\n- The lease is signed.\n\n| Owner | Task |\n| --- | --- |\n| Ben | Hire 7 |';
+    const doc = documentWith(['Before.', ...notes, 'After.']);
+    const { changes } = await change(doc, [{ op: 'rewrite', p: '2-4', text }]);
+    const { paragraphs } = doc.info();
+    expect(
+      paragraphs.map(({ level, item, cell, text: own }) => [
+        level ?? (item ? '•' : cell ? '|' : ''),
+        own,
+      ]),
+    ).toEqual([
+      ['', 'Before.'],
+      [1, 'Minutes'],
+      ['', 'Date: 9 March'],
+      [2, 'Decisions'],
+      ['•', 'The lease is signed.'],
+      ...['Owner', 'Task', 'Ben', 'Hire 7'].map((own) => ['|', own]),
+      ['', 'After.'],
+    ]);
+    expect(changes.map(({ kind, op }) => [kind, op])).toEqual([
+      ['add', 0],
+      ['remove', 0],
+    ]);
+    // One paragraph keeps its first line, and the rest comes after it.
+    const single = documentWith(['We need two people.', 'After.']);
+    await change(single, [
+      { op: 'rewrite', p: 1, text: 'We need:\n\n| Who | When |\n| --- | --- |\n| Ann | May |' },
+    ]);
+    expect(textsOf(single)).toEqual(['We need:', 'Who', 'When', 'Ann', 'May', 'After.']);
+  });
+
   it('makes a paragraph a list that is written anew as one', async () => {
     const items = (doc: MemoryDocument) =>
       doc.info().paragraphs.map(({ text, item }) => (item ? `${item.sign} ${text}` : text));
@@ -781,6 +814,11 @@ describe('tables and comments', () => {
     expect(doc.info().comments[0].text).toBe('Does “Goals” mean this, or “Goals”?');
     expect(textsOf(doc)[7]).toBe('More is in “Budget” and in “Operating plan”.');
     expect(textsOf(doc)[9]).toBe('Owner (see “Goals”)');
+    // What only says where something is from isn't for them at all.
+    await change(doc, [
+      { op: 'insert', at: 'end', text: 'We open in June. (¶3, ¶5) The rent is due（¶7–¶8）.' },
+    ]);
+    expect(textsOf(doc)[textsOf(doc).length - 1]).toBe('We open in June. The rent is due.');
     const own = documentWith(['See ¶3 of the act.', 'Other text.']);
     await change(own, [{ op: 'rewrite', p: 2, text: 'As in ¶3 of the act.' }]);
     expect(textsOf(own)[1]).toBe('As in ¶3 of the act.');

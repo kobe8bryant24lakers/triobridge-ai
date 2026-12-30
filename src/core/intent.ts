@@ -604,6 +604,11 @@ export const speaksOfNumbers = (text: string): boolean =>
   /页码|页号|第几页|[每各][一]?[页张][^，。]{0,4}(?:编号|标号|编上号)|\b(?:page|slide)\s*numbers?\b|\bnumber\s+(?:(?:all|the|every|each|these|my|of)\s+)*(?:slides?|pages?)\b/i.test(
     text,
   );
+/** Whether a request may mean to take something back, or to have something else in its place. */
+export const mayGoBack = (text: string): boolean =>
+  /撤|恢复|还原|复原|[改换变]回|回到|回去|退回|原来|原样|原先|之前的?(?:版本|样子)|刚才|上一?版|第一版|上个?版本|[旧老]版|重新(?!编号|排)|重来|重做|另[一外]|不要|不对|不行|不好|不满意|算了|取消|^\s*no\b|\b(?:undo|revert\w*|restore|back|original(?:ly)?|(?:as|like|was) (?:it was )?before|(?:first|last|previous|earlier|old) (?:version|one|text)|redo|instead|(?:an)?other way|differently|rather|wrong|not (?:like|what)|never ?mind|cancel|forget)\b/i.test(
+    text,
+  );
 /** Whether a request to take something back means more than the last change. */
 export const undoesMore = (text: string): boolean =>
   /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(

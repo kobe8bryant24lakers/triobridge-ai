@@ -11,7 +11,7 @@ import {
 import { replaceTerm } from '../../document/terms';
 import { TIDY_KINDS, tidied, type TidyKind } from '../../document/tidy';
 import type { Edit, Part, Step } from '../../document/types';
-import { blocksOf } from '../../document/blocks';
+import { blocksOf, type Block } from '../../document/blocks';
 import {
   forReaders,
   outside,
@@ -28,6 +28,7 @@ import {
   type TextChange,
   type WordsKind,
 } from './desk';
+import { put } from './ops-parts';
 import { likeParagraph, styled } from './styles';
 
 type Words = Extract<Change, { kind: 'words' }>;
@@ -227,6 +228,48 @@ export function neat(parts: Part[], desk: Desk): Part[] {
 }
 /** What an item of a list begins with in Markdown. */
 const SIGN = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(?=\S)/;
+/**
+ * Notes that become minutes, or a paragraph that ends with a table: no line for each of the
+ * paragraphs, but another text in their place.
+ */
+function inOtherForm(desk: Desk, places: number[], blocks: Block[]): Change[] | undefined {
+  const { draft } = desk;
+  const { paragraphs } = draft;
+  const levels = levelsOf(paragraphs);
+  const isHead = (at?: number) =>
+    at !== undefined && (levels[at - 1] > 0 || /title/.test(paragraphs[at - 1].key ?? ''));
+  const hasTable = blocks.some(({ kind }) => kind === 'table');
+  const isOther = blocks.some(
+    (block, i) => block.kind === 'paragraph' && block.role === 'heading' && !isHead(places[i]),
+  );
+  if (places.some((at) => paragraphs[at - 1].cell)) return undefined;
+  const [first, ...rest] = blocks;
+  if (places.length === 1) {
+    if (!hasTable || first.kind === 'table') return undefined;
+    // Its first line stays in its place, and the others come after it.
+    const [at] = places;
+    const id = draft.ids[at - 1];
+    const line = first.parts.map((part) => part.text).join('');
+    const { texts, steps } = wordsOf(desk, [{ at, now: line }]);
+    const { added } = put(desk, rest, { at: draft.numberOf(id), side: 'after' });
+    return [
+      ...(steps.length
+        ? [{ kind: 'words' as const, what: 'rewrite' as const, ids: [id], texts, steps }]
+        : []),
+      added,
+    ];
+  }
+  if (!hasTable && !isOther) return undefined;
+  const ids = places.map((at) => draft.ids[at - 1]);
+  const { added } = put(desk, blocks, { at: places[places.length - 1], side: 'after' });
+  return [
+    added,
+    removal(
+      desk,
+      ids.map((id) => draft.numberOf(id)),
+    ),
+  ];
+}
 /** A new text for a paragraph, or a line for each of several. */
 export function rewrite(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
@@ -253,6 +296,9 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
   }
   if (lines.length !== places.length && places.some((at) => draft.paragraphs[at - 1].cell))
     refuse('the cells of a table are changed with cells');
+  const blocks = blocksOf(text);
+  const other = inOtherForm(desk, places, blocks);
+  if (other) return other;
   const changes: Change[] = [];
   const both = places.slice(0, lines.length);
   // Written as a list, it is to be one, unless its signs are typed there.

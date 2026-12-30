@@ -442,6 +442,20 @@ describe('a request about a document', () => {
     );
   });
 
+  it('takes nothing back that nobody spoke of', async () => {
+    const { doc, say, sent } = talk(['# Plan', 'One.']);
+    await say('Add a paragraph', [does('Done.', { op: 'insert', after: 2, text: 'Two.' })]);
+    // What it gave before wasn't applied, and it takes it for done.
+    await say('Make it friendlier', [
+      does('Done.', { op: 'undo' }, { op: 'edit', p: 2, find: 'One', with: 'Hello, one' }),
+      does('Done.', { op: 'edit', p: 2, find: 'One', with: 'Hello, one' }),
+    ]);
+    expect(textsOf(doc)).toEqual(['Plan', 'Hello, one.', 'Two.']);
+    expect(JSON.stringify(sent[1][0])).not.toContain('"undo"');
+    await say('No, not like that: put it back', [does('Done.', { op: 'undo' })]);
+    expect(textsOf(doc)).toEqual(['Plan', 'One.', 'Two.']);
+  });
+
   it('thanks without asking the model', async () => {
     const { say, asked } = talk(['A']);
     const turn = await say('Thanks!');

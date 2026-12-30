@@ -394,8 +394,11 @@ export const textIn = (value: unknown): string | undefined =>
 export function forReaders(text: string, { draft }: Desk): string {
   if (!text.includes('¶') || draft.read.info.paragraphs.some((one) => one.text.includes('¶')))
     return text;
-  return text.replace(/¶\s*(\d+)(?:\s*[-–—~～]\s*¶?\s*\d+)?/g, (all, shown: string) => {
-    const title = draft.titleOf(Number(shown));
+  const place = '¶\\s*\\d+(?:\\s*[-–—~～]\\s*¶?\\s*\\d+)?';
+  // In brackets it only says where something is from.
+  const source = new RegExp(`\\s*[（(]\\s*${place}(?:\\s*[,，、;；]\\s*${place})*\\s*[）)]`, 'g');
+  return text.replace(source, '').replace(new RegExp(place, 'g'), (all) => {
+    const title = draft.titleOf(Number(/\d+/.exec(all)![0]));
     return title ? `“${title}”` : all;
   });
 }

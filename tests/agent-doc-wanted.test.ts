@@ -55,6 +55,22 @@ describe('what a request for a document wants', () => {
     expect(await lost('Make it clearer', terms.replace('delivers', 'ships'))).toEqual([]);
   });
 
+  it('misses figures of text that goes where other text comes', async () => {
+    const lost = async (words: string, text: string) => {
+      const { wanted, changes } = await wants(
+        words,
+        ['# Notes', '- 84 sqm, keys on 1 feb', '- 5 of 12 people'],
+        [{ op: 'rewrite', p: '2-3', text }],
+      );
+      return wanted.lostFigures(changes).flatMap(({ figures }) => figures);
+    };
+    expect(await lost('Turn this into minutes', '# Minutes\n\nThe lease is signed.')).toEqual([
+      ...['84', '1', '5', '12'],
+    ]);
+    const all = '# Minutes\n\nLease: 84 sqm, 1 February.\n\n5 of 12 are found.';
+    expect(await lost('Turn this into minutes', all)).toEqual([]);
+  });
+
   it('asks where figures of new text are from', async () => {
     const from = async (words: string, text: string, more = {}) => {
       const { wanted, changes } = await wants(

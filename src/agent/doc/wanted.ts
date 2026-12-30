@@ -184,7 +184,16 @@ export class Wanted {
     const all = keysIn(newTexts(changes).join('\n'));
     // One that the request speaks of is to change.
     const asked = keysIn(words);
+    const replaced = new Set(changes.flatMap(({ kind, op }) => (kind === 'add' ? [op] : [])));
     return changes.flatMap((one) => {
+      // Other text comes in its place.
+      if (one.kind === 'remove' && replaced.has(one.op))
+        return one.texts.flatMap((text, i) => {
+          const lost = extractFigures(text).filter(
+            ({ key }) => !all.includes(key) && !asked.includes(key),
+          );
+          return lost.length ? [{ id: one.ids[i], figures: lost.map(({ shown }) => shown) }] : [];
+        });
       if (one.kind !== 'words' || !['edit', 'rewrite', 'cells'].includes(one.what)) return [];
       return one.texts.flatMap(({ id, was, now }) => {
         const lost = extractFigures(was).filter(

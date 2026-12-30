@@ -2,7 +2,7 @@
 import { applyEdits } from '../../document/edits';
 import { blocksOf, type Block } from '../../document/blocks';
 import { asHeadings, headingNumbers, levelsOf } from '../../document/noticed';
-import type { NewParagraph, Side, Step } from '../../document/types';
+import type { NewParagraph, Side, Step, StyleName } from '../../document/types';
 import {
   forReaders,
   outside,
@@ -147,6 +147,23 @@ export function insert(desk: Desk, one: Fields): Change[] {
 
   // A style that is named is for a single paragraph: a title, a quote.
   const style = one.style && blocks.length === 1 ? styleNamed(String(one.style), draft) : undefined;
+  const { added, numbered } = put(desk, blocks, { at, side }, style);
+  const { steps, ids } = added;
+  if (own.side === 'after') draft.tails.set(anchor, ids[ids.length - 1]);
+  if (goes) {
+    const empty = draft.numberOf(anchor);
+    steps.push(...draft.make({ do: 'remove', at: empty, was: [draft.paragraphs[empty - 1].text] }));
+  }
+  return numbered ? [added, ...inOrder(desk)] : [added];
+}
+/** Writes blocks beside a paragraph, one after the other. */
+export function put(
+  desk: Desk,
+  blocks: Block[],
+  { at, side }: Place,
+  style?: StyleName,
+): { added: Extract<Change, { kind: 'add' }>; numbered: boolean } {
+  const { draft } = desk;
   const steps: Step[] = [];
   const ids: string[] = [];
   const made: Extract<Change, { kind: 'add' }>['made'] = [];
@@ -174,13 +191,7 @@ export function insert(desk: Desk, one: Fields): Change[] {
     }
     side = 'after';
   }
-  if (own.side === 'after') draft.tails.set(anchor, ids[ids.length - 1]);
-  if (goes) {
-    const empty = draft.numberOf(anchor);
-    steps.push(...draft.make({ do: 'remove', at: empty, was: [draft.paragraphs[empty - 1].text] }));
-  }
-  const added: Change = { kind: 'add', ids, made, steps };
-  return numbered ? [added, ...inOrder(desk)] : [added];
+  return { added: { kind: 'add', ids, made, steps }, numbered };
 }
 /** Paragraphs that follow each other go in one step, and a table in one of its own. */
 function grouped(blocks: Block[]) {

@@ -1,7 +1,7 @@
 // One request about a document, from reading it to a look at the result.
 import { t } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
-import { asksNothing, undoAsked, undoesMore } from '../../core/intent';
+import { asksNothing, mayGoBack, undoAsked, undoesMore } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import { aligned } from '../../document/align';
@@ -861,7 +861,8 @@ export class DocTurn {
   }
 
   private get abilities(): DocAbilities {
-    return { undo: this.takeable.length > 0 };
+    // A model that takes what it only proposed for done would take back what was there before.
+    return { undo: this.takeable.length > 0 && mayGoBack(this.options.words) };
   }
   /** Earlier requests whose changes are still there, the latest first. */
   private get takeable(): DocTurn[] {

@@ -11,6 +11,7 @@ import {
   asksOnly,
   asksToDropSlides,
   isQuestion,
+  mayGoBack,
   movesBeside,
   redesignCount,
   slideCount,
@@ -775,6 +776,20 @@ describe('a request about a document', () => {
       '想几个备选标题',
     ])
       expect([text, asksOfText(text)]).toEqual([text, true]);
+  });
+
+  it('speaks of going back, or doesn’t', () => {
+    for (const text of [
+      ...['Undo that', 'Back to English', 'Put it back', 'No, that is wrong', 'Not like that'],
+      ...['I liked the first version more', 'Do it another way', 'Use bullets instead'],
+      ...['撤销', '还是用原来的中文吧', '改回去', '不对，重新来', '第一版更好', '不要这一段'],
+    ])
+      expect([text, mayGoBack(text)]).toEqual([text, true]);
+    for (const text of [
+      ...['Shorter', 'Make it friendlier', 'Add a table with the dates', 'As three bullet points'],
+      ...['语气活泼一点', '预算做成表格', '翻译成英文', '再短一点'],
+    ])
+      expect([text, mayGoBack(text)]).toEqual([text, false]);
   });
 
   it('is a task where something is to be written, or put right', () => {
