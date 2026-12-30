@@ -31,6 +31,7 @@ test(
           ...[
             '../offline/windows/Office.cs',
             '../offline/windows/Workbook.cs',
+            '../offline/windows/Document.cs',
             './native-office-windows.cs',
             './native-workbook-windows.cs',
           ].map((file) => fileURLToPath(new URL(file, import.meta.url))),

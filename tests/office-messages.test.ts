@@ -266,6 +266,7 @@ describe('what the desktop window’s helpers say', () => {
     ['offline/mac/document-mac.js', 5],
     ['offline/windows/Office.cs', 6],
     ['offline/windows/Workbook.cs', 6],
+    ['offline/windows/Document.cs', 6],
     ['offline/app/office-session.mjs', 6],
     ['offline/app/workbook-steps.mjs', 3],
     ['offline/app/document-steps.mjs', 3],

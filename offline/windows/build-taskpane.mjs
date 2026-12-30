@@ -75,7 +75,7 @@ export async function addWindowsTaskPane({ root, dest }) {
   compile(
     'library',
     join(pane, 'TrioBridge.TaskPane.dll'),
-    ['Office.cs', 'Workbook.cs', 'WebPage.cs', 'TaskPane.cs'],
+    ['Office.cs', 'Workbook.cs', 'Document.cs', 'WebPage.cs', 'TaskPane.cs'],
     {
       references: [
         ...['System', 'System.Core', 'System.Drawing', 'System.Windows.Forms'],

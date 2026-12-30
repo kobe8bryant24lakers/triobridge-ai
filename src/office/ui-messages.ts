@@ -210,6 +210,8 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '要改动的工作簿无效。': 'The workbook to change isn’t known. Send the request again.',
   // The whole document.
   '请先在 Word 中打开一个文档。': 'Open a document in Word first.',
+  'Word 里开着一个对话框。请先关闭它，再试一次。':
+    'A dialog is open in Word. Close it, then try again.',
   [OTHER_DOCUMENT]:
     'Another document is in front, so nothing was changed. Go back to the first one and try again.',
   [PARAGRAPH_CHANGED]: 'This text has changed in the meantime, so it was left alone.',

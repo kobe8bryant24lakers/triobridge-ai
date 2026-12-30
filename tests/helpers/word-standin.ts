@@ -1,0 +1,696 @@
+// A Word over a text in which every character has its place: the ends of paragraphs, cells and rows,
+// what tracked changes delete, and the code of fields. The helpers of the separate window are run
+// against it, on a Mac in the words of its scripting and on Windows in those of its objects.
+import type { Given, MemoryDocument } from '../../src/document/memory';
+import type { Look } from '../../src/document/types';
+import { documentWith } from './document';
+
+/** What isn't documented about the real Word. */
+export interface Unknowns {
+  /** What a tracked change deletes is in the text it gives. */
+  deletedInText?: boolean;
+  /** The end of a row is one of the paragraphs. */
+  rowEnds?: boolean;
+  /** Formatted text comes with what is deleted in it. */
+  copiesDeleted?: boolean;
+}
+
+export interface Format {
+  style: string;
+  look: Look;
+  item?: { depth: number; ordered: boolean; list: number };
+}
+export interface Char {
+  /** A paragraph ends with \r. */
+  c: string;
+  ends?: 'paragraph' | 'cell' | 'row';
+  format?: Format;
+  table?: Table;
+  look: Look;
+  added?: string;
+  deleted?: string;
+  was?: { look: Look; author: string };
+  wasFormat?: { format: Format; author: string };
+  /** The code of a field, which only has a place. */
+  code?: 'begin' | 'code' | 'between' | 'end';
+  link?: string;
+}
+export interface Table {
+  header: boolean;
+  style: string;
+}
+export interface Style {
+  key?: string;
+  level?: number;
+  look: Look;
+}
+export interface Note {
+  first: Char;
+  last: Char;
+  text: string;
+  author: string;
+  date: Date;
+  resolved?: boolean;
+  /** The one it answers. */
+  parent?: Note;
+}
+export interface Para {
+  start: number;
+  end: number;
+  mark: Char;
+}
+const PLAIN: Required<Look> = {
+  ...{ bold: false, italic: false, underline: false, strike: false, color: '#000000' },
+  ...{ highlight: 'none', size: 11, font: 'Calibri', align: 'left' },
+  ...{ before: 0, after: 8, line: 1.15, left: 0, first: 0 },
+};
+export const copied = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+export const refuse = (why: string): never => {
+  throw Object.assign(new Error(`Word: ${why}`), { errorNumber: -1708 });
+};
+
+/** The inside of a document in memory. */
+interface Inside {
+  styles: Map<string, Style>;
+  lists: number;
+  body: (
+    | InsidePara
+    | {
+        header: boolean;
+        rows: { cells: InsidePara[][]; mark?: { kind: string; author: string } }[];
+      }
+  )[];
+  notes: {
+    para: InsidePara;
+    on: string;
+    text: string;
+    author: string;
+    replies: { author: string; text: string }[];
+  }[];
+}
+interface InsidePara {
+  runs: {
+    text: string;
+    look: Look;
+    link?: string;
+    object?: boolean;
+    mark?: { kind: string; author: string };
+    was?: { look: Look; author: string };
+  }[];
+  style: string;
+  item?: { depth: number; ordered: boolean; list: number };
+  look: Look;
+  mark?: { kind: string; author: string };
+  was?: { style: string; item?: InsidePara['item']; look: Look; author: string };
+}
+
+/** From one place to another. */
+export interface Place {
+  start: number;
+  end: number;
+}
+
+export class WordStandIn {
+  chars: Char[] = [];
+  notes: Note[] = [];
+  tracking = false;
+  author = 'You';
+  readOnly = false;
+  protection = 'no document protection';
+  story = 'main text story';
+  selected = { start: 0, end: 0 };
+  header = '';
+  name = 'Lease.docx';
+  full = 'Disk:Lease.docx';
+  /** Another one that is open, and which one is in front. */
+  others: { name: string; full: string }[] = [];
+  front = 0;
+  lists = 0;
+  readonly styles: Map<string, Style>;
+  readonly known: Required<Unknowns>;
+
+  constructor(given: Given[] | MemoryDocument, unknowns: Unknowns = {}) {
+    this.known = { deletedInText: true, rowEnds: true, copiesDeleted: true, ...unknowns };
+    const doc = Array.isArray(given) ? documentWith(given) : given;
+    const inside = doc as unknown as Inside;
+    this.styles = new Map(copied([...inside.styles]));
+    for (const node of inside.body)
+      if (!('rows' in node) && !this.styles.has(node.style))
+        this.styles.set(node.style, { look: {} });
+    this.lists = inside.lists;
+    this.tracking = doc.tracking;
+    this.author = doc.author;
+    const paras = new Map<InsidePara, Char[]>();
+    for (const node of inside.body) {
+      if (!('rows' in node)) {
+        const own = this.charsOf(node, 'paragraph');
+        paras.set(node, own);
+        this.chars.push(...own);
+        continue;
+      }
+      const table: Table = { header: node.header, style: 'Table Grid' };
+      for (const { cells, mark } of node.rows) {
+        const row: Char[] = [];
+        for (const cell of cells)
+          cell.forEach((para, i) => {
+            const own = this.charsOf(para, i === cell.length - 1 ? 'cell' : 'paragraph');
+            paras.set(para, own);
+            row.push(...own);
+          });
+        row.push({ c: '\r', ends: 'row', look: {} });
+        for (const char of row) {
+          char.table = table;
+          if (mark && char.ends) char[mark.kind === 'added' ? 'added' : 'deleted'] = mark.author;
+        }
+        this.chars.push(...row);
+      }
+    }
+    for (const { para, on, text, author, replies } of inside.notes) {
+      const own = paras.get(para)!;
+      const shown = own.filter((char) => !char.deleted && !char.code && !char.ends);
+      const from = Math.max(
+        0,
+        shown
+          .map(({ c }) => c)
+          .join('')
+          .indexOf(on),
+      );
+      const [first, last] = [shown[from] ?? own[0], shown[from + on.length - 1] ?? own[0]];
+      let parent: Note | undefined;
+      for (const one of [{ author, text }, ...replies]) {
+        const date = new Date(1.8e12 + this.notes.length * 1000);
+        const note: Note = { first, last, ...one, date, ...(parent && { parent }) };
+        this.notes.push(note);
+        parent ??= note;
+      }
+    }
+  }
+  charsOf(para: InsidePara, ends: 'paragraph' | 'cell'): Char[] {
+    const { runs, style, item, look, mark, was } = para;
+    const chars = runs.flatMap((run): Char[] => {
+      const marks = {
+        ...(run.mark && { [run.mark.kind]: run.mark.author }),
+        ...(run.was && { was: copied(run.was) }),
+      };
+      const own = [...(run.object ? '\u0002' : run.text)].flatMap((sign) =>
+        [...Array(sign.length).keys()].map((i): Char => ({
+          ...{ c: sign[i], look: copied(run.look), ...marks },
+          ...(run.link && { link: run.link }),
+        })),
+      );
+      return run.link ? this.fieldOf(own, run.link) : own;
+    });
+    const format = copied({ style, look, ...(item && { item }) });
+    chars.push({
+      ...{ c: '\r', ends, format, look: {} },
+      ...(mark && { [mark.kind]: mark.author }),
+      ...(was && {
+        wasFormat: copied({
+          format: { style: was.style, look: was.look, ...(was.item && { item: was.item }) },
+          author: was.author,
+        }),
+      }),
+    });
+    return chars;
+  }
+  fieldOf(own: Char[], link: string): Char[] {
+    const { look, added, deleted } = own[0];
+    const marks = { ...(added && { added }), ...(deleted && { deleted }) };
+    const hidden = (c: string, code: Char['code']): Char => ({ c, look, code, ...marks });
+    return [
+      hidden('\u0013', 'begin'),
+      ...[...` HYPERLINK "${link}" `].map((c) => hidden(c, 'code')),
+      hidden('\u0014', 'between'),
+      ...own,
+      hidden('\u0015', 'end'),
+    ];
+  }
+
+  // The text, and what it is made of.
+
+  text(start: number, end: number): string {
+    return this.chars
+      .slice(start, end)
+      .filter((char) => !char.code && (this.known.deletedInText || !char.deleted))
+      .map(({ c, ends }) => (ends === 'cell' || ends === 'row' ? '\r\u0007' : c))
+      .join('');
+  }
+  paras(from = 0, to = this.chars.length): Para[] {
+    const found: Para[] = [];
+    let start = 0;
+    this.chars.forEach((mark, i) => {
+      if (!mark.ends) return;
+      if (start < to && i + 1 > from) found.push({ start, end: i + 1, mark });
+      start = i + 1;
+    });
+    return found;
+  }
+  /** The paragraph a place is in. */
+  paraAt(place: number): Para {
+    const all = this.paras();
+    return all.find(({ end }) => place < end) ?? all[all.length - 1];
+  }
+  tables(): { table: Table; start: number; end: number }[] {
+    const found: { table: Table; start: number; end: number }[] = [];
+    this.chars.forEach(({ table }, i) => {
+      if (!table) return;
+      const last = found[found.length - 1];
+      if (last?.table === table) last.end = i + 1;
+      else found.push({ table, start: i, end: i + 1 });
+    });
+    return found;
+  }
+  /** The cells of a table, row by row. */
+  cells({ start, end }: { start: number; end: number }) {
+    const cells: { row: number; column: number; start: number; end: number }[] = [];
+    let [row, column, from] = [1, 1, start];
+    for (let i = start; i < end; i++) {
+      const { ends } = this.chars[i];
+      if (ends === 'cell') cells.push({ row, column: column++, start: from, end: i + 1 });
+      if (ends === 'row') [row, column] = [row + 1, 1];
+      if (ends === 'cell' || ends === 'row') from = i + 1;
+    }
+    return cells;
+  }
+  rowsOf(table: { start: number; end: number }) {
+    const rows: { start: number; end: number }[] = [];
+    let from = table.start;
+    for (let i = table.start; i < table.end; i++)
+      if (this.chars[i].ends === 'row') {
+        rows.push({ start: from, end: i + 1 });
+        from = i + 1;
+      }
+    return rows;
+  }
+
+  // What is done to it.
+
+  get isTracked() {
+    return this.tracking ? { added: this.author } : {};
+  }
+  /** Takes characters out, or marks them. The very last mark stays. */
+  cut(start: number, end: number): number {
+    let last = Math.min(end, this.chars.length - 1);
+    const some = this.chars.slice(start, last);
+    if (some.some(({ ends }) => ends === 'cell' || ends === 'row')) {
+      const whole = this.tables().filter((one) => one.start < last && one.end > start);
+      if (whole.some((one) => one.start < start || one.end > last))
+        refuse('a part of a table can’t go like this');
+    }
+    for (let i = last - 1; i >= start; i--) {
+      const char = this.chars[i];
+      if (this.tracking && !char.added) char.deleted ??= this.author;
+      else {
+        this.chars.splice(i, 1);
+        last--;
+      }
+    }
+    return last;
+  }
+  write(start: number, end: number, words: string) {
+    const from = this.chars[start];
+    const isText = (char?: Char) => char && !char.ends && !char.code;
+    const before = this.chars[start - 1];
+    // Words look like those they take the place of, or like those before them.
+    const like =
+      end > start && isText(from)
+        ? from
+        : isText(before)
+          ? before
+          : isText(from)
+            ? from
+            : undefined;
+    const { mark } = this.paraAt(start);
+    const at = this.cut(start, end);
+    const look = copied(like?.look ?? {});
+    const added = [...words].flatMap((sign) =>
+      sign === '\r'
+        ? [
+            {
+              ...{ c: '\r', ends: 'paragraph' as const, look: {}, ...this.isTracked },
+              format: copied(mark.format!),
+              ...(mark.table && { table: mark.table }),
+            },
+          ]
+        : [...Array(sign.length).keys()].map((i): Char => ({
+            ...{ c: sign[i], look: copied(look), ...this.isTracked },
+            ...(mark.table && { table: mark.table }),
+          })),
+    );
+    this.chars.splice(at, 0, ...added);
+  }
+  keep(char: Char) {
+    if (this.tracking && !char.added) char.was ??= { look: copied(char.look), author: this.author };
+  }
+  keepFormat(mark: Char) {
+    if (this.tracking && !mark.added)
+      mark.wasFormat ??= { format: copied(mark.format!), author: this.author };
+  }
+  lookAt(char: Char, format: Format): Required<Look> {
+    const style = this.styles.get(format.style)?.look;
+    return { ...PLAIN, ...style, ...format.look, ...char.look };
+  }
+  /** What all of some words have, or nothing. */
+  common(start: number, end: number, key: keyof Look): unknown {
+    const values = this.paras(start, end).flatMap((para) => {
+      const { format } = para.mark;
+      if (!format) return [];
+      const some = this.chars
+        .slice(Math.max(start, para.start), Math.min(end, para.end - 1))
+        .filter((char) => !char.deleted && !char.code && char.c.trim());
+      return some.length
+        ? some.map((char) => this.lookAt(char, format)[key])
+        : [this.lookAt({ c: '', look: {} }, format)[key]];
+    });
+    return values.every((value) => value === values[0]) ? values[0] : undefined;
+  }
+  setLetters(start: number, end: number, key: keyof Look, value: unknown) {
+    for (const para of this.paras(start, end)) {
+      const isAll = start <= para.start && end >= para.end - 1;
+      const own = this.chars.slice(Math.max(start, para.start), Math.min(end, para.end - 1));
+      for (const char of own) {
+        this.keep(char);
+        char.look = { ...char.look, [key]: value };
+      }
+      // An empty paragraph has the look of its end.
+      if (isAll && !own.length && para.mark.format) {
+        this.keepFormat(para.mark);
+        para.mark.format.look = { ...para.mark.format.look, [key]: value };
+      }
+    }
+  }
+  setPlace(start: number, end: number, key: keyof Look, value: unknown) {
+    for (const { mark } of this.paras(start, end)) {
+      if (!mark.format) continue;
+      this.keepFormat(mark);
+      mark.format.look = { ...mark.format.look, [key]: value };
+    }
+  }
+  /** Gives paragraphs a style: one of Word's by its key, or any by its name. */
+  setStyle(start: number, end: number, style: { key?: string; name?: string }) {
+    const { key } = style;
+    const name = key ? [...this.styles].find(([, one]) => one.key === key)?.[0] : style.name;
+    if (!name || !this.styles.has(name)) refuse(`there is no style ${key ?? style.name}`);
+    for (const { start: from, end: to, mark } of this.paras(start, end)) {
+      if (!mark.format) continue;
+      this.keepFormat(mark);
+      const { item } = mark.format;
+      mark.format = { style: name!, look: {}, ...(item && { item }) };
+      // What more than half of the words have besides their style goes with it.
+      const own = this.chars.slice(from, to - 1);
+      const shown = own.filter((char) => !char.deleted && !char.code);
+      for (const one of Object.keys(PLAIN) as (keyof Look)[]) {
+        if (shown.filter((char) => one in char.look).length * 2 <= shown.length) continue;
+        for (const char of own) {
+          const { [one]: _, ...rest } = char.look;
+          char.look = rest;
+        }
+      }
+      const list = /^list (bullet|number)$/.exec(this.styles.get(name!)!.key ?? '');
+      if (list) this.join(from, { depth: 0, ordered: list[1] === 'number' });
+    }
+  }
+  /** Puts the paragraph at a place into a list: that of the one before it, if it is of its kind. */
+  join(place: number, { depth, ordered }: { depth: number; ordered: boolean }, list?: number) {
+    const { mark } = this.paraAt(place);
+    const before = place ? this.paraAt(place - 1).mark.format?.item : undefined;
+    const own = list ?? (before?.ordered === ordered ? before.list : ++this.lists);
+    mark.format!.item = { depth, ordered, list: own };
+  }
+
+  // Tracked changes.
+
+  changes(start = 0, end = this.chars.length) {
+    const found: {
+      kind: string;
+      author: string;
+      start: number;
+      end: number;
+      chars: Char[];
+      about?: 'look' | 'format';
+    }[] = [];
+    this.chars.forEach((char, i) => {
+      for (const kind of ['added', 'deleted'] as const) {
+        const author = char[kind];
+        if (!author) continue;
+        const last = [...found].reverse().find((one) => one.kind === kind && !one.about);
+        if (last && last.end === i && last.author === author) {
+          last.end++;
+          last.chars.push(char);
+        } else found.push({ kind, author, start: i, end: i + 1, chars: [char] });
+      }
+      if (char.was) {
+        const last = [...found].reverse().find((one) => one.about === 'look');
+        if (last && last.end === i) {
+          last.end++;
+          last.chars.push(char);
+        } else {
+          const { author } = char.was;
+          found.push({ kind: 'looks', author, start: i, end: i + 1, chars: [char], about: 'look' });
+        }
+      }
+      if (char.wasFormat) {
+        const { start: from, end: to } = this.paraAt(i);
+        const { author } = char.wasFormat;
+        found.push({ kind: 'looks', author, start: from, end: to, chars: [char], about: 'format' });
+      }
+    });
+    return found.filter((one) => one.start < end && one.end > start);
+  }
+  settle(change: ReturnType<WordStandIn['changes']>[number], accept: boolean) {
+    const { kind, chars, about } = change;
+    for (const char of chars) {
+      if (about === 'look') {
+        if (!accept) char.look = char.was!.look;
+        delete char.was;
+      } else if (about === 'format') {
+        if (!accept) char.format = char.wasFormat!.format;
+        delete char.wasFormat;
+      } else {
+        const stays = (kind === 'added') === accept;
+        delete char[kind as 'added' | 'deleted'];
+        if (!stays) this.chars.splice(this.chars.indexOf(char), 1);
+      }
+    }
+    if (!this.chars.length || !this.chars[this.chars.length - 1].ends)
+      this.chars.push({
+        c: '\r',
+        ends: 'paragraph',
+        look: {},
+        format: { style: 'Normal', look: {} },
+      });
+    // A table can't be the last thing there is.
+    if (this.chars[this.chars.length - 1].table)
+      this.chars.push({
+        c: '\r',
+        ends: 'paragraph',
+        look: {},
+        format: { style: 'Normal', look: {} },
+      });
+  }
+
+  signAt(place: number): string {
+    const target = this.paraAt(place).mark;
+    if (!target.format?.item) return '';
+    const counts = new Map<number, number[]>();
+    for (const { mark } of this.paras()) {
+      const { item } = mark.format ?? {};
+      if (!item || mark.deleted) continue;
+      const own = counts.get(item.list) ?? [];
+      counts.set(item.list, own);
+      own.length = Math.min(own.length, item.depth + 1);
+      own[item.depth] = (own[item.depth] ?? 0) + 1;
+      if (mark !== target) continue;
+      if (!item.ordered) return ['\uf0b7', 'o', '\uf0a7'][item.depth % 3];
+      const n = own[item.depth];
+      const letter = String.fromCharCode(96 + ((n - 1) % 26) + 1);
+      return `${[n, letter, ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][n - 1] ?? n][item.depth % 3]}.`;
+    }
+    return '';
+  }
+  /** Formatted text of another place. */
+  paste(start: number, end: number, from: { start: number; end: number }) {
+    if (end > start) refuse('only a place can take formatted text here');
+    const tables = new Map<Table, Table>();
+    const lists = new Map<number, number>();
+    const own = this.chars
+      .slice(from.start, from.end)
+      .filter((char) => this.known.copiesDeleted || !char.deleted)
+      .map((char): Char => {
+        const { table, added: _, deleted: __, was: ___, wasFormat: ____, ...rest } = char;
+        if (table && !tables.has(table)) tables.set(table, { ...table });
+        const one: Char = { ...copied(rest), ...this.isTracked };
+        if (one.format?.item) {
+          const { list } = one.format.item;
+          if (!lists.has(list)) lists.set(list, list);
+        }
+        return table ? { ...one, table: tables.get(table)! } : one;
+      });
+    this.chars.splice(start, 0, ...own);
+  }
+  /** Paragraphs that get all of the format of another one. */
+  formatLike(start: number, end: number, from: number) {
+    const other = this.paraAt(from).mark.format!;
+    for (const { mark } of this.paras(start, end)) {
+      this.keepFormat(mark);
+      mark.format = copied(other);
+    }
+  }
+  fields() {
+    const found: { start: number; end: number; between: number }[] = [];
+    let start = 0;
+    let between = 0;
+    this.chars.forEach(({ code }, i) => {
+      if (code === 'begin') start = i;
+      if (code === 'between') between = i;
+      if (code === 'end') found.push({ start, end: i + 1, between });
+    });
+    return found;
+  }
+  newCell(table: Table, words = ''): Char[] {
+    const format: Format = { style: this.normal, look: {} };
+    return [
+      ...[...words].map((c): Char => ({ c, look: {}, table, ...this.isTracked })),
+      { c: '\r', ends: 'cell', format, look: {}, table, ...this.isTracked },
+    ];
+  }
+  get normal() {
+    return [...this.styles].find(([, { key }]) => key === 'normal')![0];
+  }
+  removeRow(start: number, end: number) {
+    const own = this.chars.slice(start, end);
+    const isNew = own[own.length - 1].added;
+    if (!this.tracking || isNew) return void this.chars.splice(start, end - start);
+    for (const char of own) {
+      if (char.added && !char.ends) this.chars.splice(this.chars.indexOf(char), 1);
+      else char.deleted ??= this.author;
+    }
+  }
+
+  startList({ start, end }: { start: number; end: number }, ordered: boolean) {
+    const list = ++this.lists;
+    for (const { mark } of this.paras(start, end))
+      if (mark.format) {
+        this.keepFormat(mark);
+        mark.format.item = { depth: 0, ordered, list };
+      }
+  }
+  /** Paragraphs that are no items of a list any more. */
+  endList({ start, end }: Place) {
+    for (const { mark } of this.paras(start, end))
+      if (mark.format) {
+        this.keepFormat(mark);
+        delete mark.format.item;
+      }
+  }
+  /** Paragraphs that go on with a list that is there. */
+  continueList({ start, end }: Place, list?: number) {
+    const from = this.paras().find(({ mark }) => mark.format?.item?.list === list);
+    if (!from || list === undefined) return refuse('there is no such list');
+    const { ordered } = from.mark.format!.item!;
+    for (const { mark } of this.paras(start, end)) {
+      this.keepFormat(mark);
+      mark.format!.item = { depth: 0, ordered, list };
+    }
+  }
+  setDepth({ start, end }: Place, depth: number) {
+    for (const { mark } of this.paras(start, end))
+      if (mark.format?.item) {
+        this.keepFormat(mark);
+        mark.format.item = { ...mark.format.item, depth };
+      }
+  }
+
+  // Tables, by their place among all of them, counted from 0.
+
+  tableAt(index: number) {
+    return this.tables()[index] ?? refuse('there is no such table');
+  }
+  /** Writes an empty paragraph before the first row. */
+  splitTable(index: number) {
+    const format: Format = { style: this.normal, look: {} };
+    const mark: Char = { c: '\r', ends: 'paragraph', format, look: {}, ...this.isTracked };
+    this.chars.splice(this.tableAt(index).start, 0, mark);
+  }
+  addTable(start: number, rows: number, columns: number) {
+    if (this.chars[start].table) refuse('a table can’t be made in a table here');
+    if (start && !this.chars[start - 1].ends) refuse('a table begins a line here');
+    // Two tables that touch are one.
+    const { table = { header: false, style: 'Table Normal' } } = this.chars[start - 1] ?? {};
+    const row = () => [
+      ...Array.from({ length: columns }, () => this.newCell(table)).flat(),
+      { c: '\r', ends: 'row' as const, look: {}, table, ...this.isTracked },
+    ];
+    this.chars.splice(start, 0, ...Array.from({ length: rows }, row).flat());
+  }
+  /** Rows beside one of a table, both counted from 0. */
+  addRows(index: number, row: number, side: 'before' | 'after', count: number) {
+    const own = this.tableAt(index);
+    const beside = this.rowsOf(own)[row] ?? refuse('there is no such row');
+    const cells = this.cells(beside).length;
+    const { table } = own;
+    const rows = Array.from({ length: count }, () => [
+      ...Array.from({ length: cells }, () => this.newCell(table)).flat(),
+      { c: '\r', ends: 'row' as const, look: {}, table, ...this.isTracked },
+    ]).flat();
+    this.chars.splice(side === 'after' ? beside.end : beside.start, 0, ...rows);
+  }
+  /** A column beside one, counted from 1. Word tracks no columns. */
+  addColumn(index: number, column: number, side: 'before' | 'after') {
+    const own = this.tableAt(index);
+    for (const { start, end } of this.cells(own)
+      .filter((one) => one.column === column)
+      .reverse()) {
+      const cell = this.newCell(own.table).map(({ added: _, ...char }) => char);
+      this.chars.splice(side === 'after' ? end : start, 0, ...cell);
+    }
+  }
+  removeTable(index: number) {
+    for (const { start, end } of this.rowsOf(this.tableAt(index)).reverse())
+      this.removeRow(start, end);
+  }
+  removeColumn(index: number, column: number) {
+    const own = this.cells(this.tableAt(index)).filter((one) => one.column === column);
+    for (const { start, end } of own.reverse()) this.chars.splice(start, end - start);
+  }
+
+  addNote({ start, end }: Place, text: string, parent?: Note): Note {
+    const note: Note = {
+      ...{ first: this.chars[start], last: this.chars[Math.max(start, end - 1)] },
+      ...{ text, author: this.author, date: new Date(1.9e12 + this.notes.length * 1000) },
+      ...(parent && { parent }),
+    };
+    // They are counted by where they are.
+    const before = this.notes.filter((one) => this.chars.indexOf(one.first) <= start).length;
+    this.notes.splice(before, 0, note);
+    return note;
+  }
+  removeNote(note: Note) {
+    this.notes = this.notes.filter((one) => one !== note && one.parent !== note);
+  }
+  addLink({ start, end }: Place, link: string) {
+    const own = this.chars.slice(start, end);
+    for (const char of own) char.link = link;
+    this.chars.splice(start, end - start, ...this.fieldOf(own, link));
+  }
+
+  /** The words of the paragraphs that are seen, with what is tracked in them. */
+  markup(): string[] {
+    return this.paras().flatMap(({ start, end, mark }) => {
+      if (mark.ends === 'row') return [];
+      const own = this.chars.slice(start, end - 1).filter(({ code }) => !code);
+      let words = '';
+      let open = '';
+      for (const { c, added, deleted } of own) {
+        const sign = deleted ? '-' : added ? '+' : '';
+        if (sign !== open) {
+          if (open) words += `${open}]`;
+          if (sign) words += `[${sign}`;
+          open = sign;
+        }
+        words += c;
+      }
+      return [`${words}${open ? `${open}]` : ''}${mark.deleted ? ' ¶-' : mark.added ? ' ¶+' : ''}`];
+    });
+  }
+}
