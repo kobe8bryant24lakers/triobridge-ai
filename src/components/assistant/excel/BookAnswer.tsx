@@ -103,6 +103,11 @@ function whyAsked(asks: Asks): string {
         `这样会盖住 ${asks.count} 格已有的内容，而你只是要添加，所以还没有改。确定要盖住就点“应用”。`,
         `This would write over ${asks.count} cell${asks.count > 1 ? 's' : ''} with something in ${asks.count > 1 ? 'them' : 'it'}, and you only asked to add something, so nothing was changed yet. Apply it if you want that.`,
       );
+    case 'filled':
+      return t(
+        `这样会在 ${asks.count} 个空格里填上内容，而你没有这样要求，所以还没有改。确定要填就点“应用”。`,
+        `This would fill ${asks.count} empty cell${asks.count > 1 ? 's' : ''}, and you didn’t ask for that, so nothing was changed yet. Apply it if you want that.`,
+      );
     case 'other':
       return t(
         `这样会改写“${asks.column}”列里的 ${asks.count} 格，而你说的是“${asks.named}”，所以还没有改。确定要改就点“应用”。`,

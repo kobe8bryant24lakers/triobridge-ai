@@ -90,6 +90,8 @@ export type Asks =
   | { kind: 'values'; count: number }
   /** What is there would be written over, where something is only to be added. */
   | { kind: 'over'; count: number }
+  /** Empty cells would be filled, though nobody spoke of them. */
+  | { kind: 'filled'; count: number }
   /** A column would be written over, and the request names another one. */
   | { kind: 'other'; column: string; named: string; count: number }
   /** One label would become another, in so many cells, and so many others would as well. */
@@ -166,7 +168,7 @@ interface Attempt {
   problems: Problem[];
 }
 /** What the person loses, and is asked about first. */
-const HARMS: Asks['kind'][] = ['gone', 'values', 'over', 'other', 'labels'];
+const HARMS: Asks['kind'][] = ['gone', 'values', 'over', 'filled', 'other', 'labels'];
 /** What is wrong with a part of an answer only: the rest of it is right as it is. */
 const PARTIAL: Why[] = ['cannot', 'beyond', 'errors', 'idle', 'values', 'unknown'];
 /** What an operation is about, to tell whether another one is meant to take its place. */
@@ -313,6 +315,9 @@ function notListed(list: string[], { sheet, top, left, bottom, right }: Area, re
   return found;
 }
 
+/** After what a model asked to see, when its last answer had gone back. */
+const SHOWN =
+  'What you asked for is there now, under YOU ASKED TO SEE. Go on from it, and answer with the whole JSON.';
 /** As much of what was proposed as goes along for later requests. */
 const MOST_OFFERED = 6000;
 
@@ -342,6 +347,8 @@ export class BookTurn {
   private readonly needed = new Set<string>();
   private asked = 0;
   private looks = 0;
+  /** Why its last answer went back. */
+  private sentBack: Why[] = [];
   /** The figures that it would have put on a sheet instead of answering. */
   private wasShown = false;
   private corrections = 0;
@@ -498,6 +505,7 @@ export class BookTurn {
       if (wanted.length && !operations.length && this.looks < MOST_LOOKS) {
         await this.lookFor(wanted);
         check(signal);
+        this.goOnFrom(answer);
         continue;
       }
       if (answer.read.length && !operations.length && !answer.say && this.firstTime('empty')) {
@@ -525,11 +533,16 @@ export class BookTurn {
         operations.length > 0
           ? WILL.test(answer.say) || DONE.test(answer.say)
           : DONE.test(answer.say) && IN_BOOK.test(answer.say);
-      // What it would put together on a sheet is what it has to see to answer.
+      // What it would put together on a sheet is what it has to see to answer, and so is the
+      // order that it would put a table into.
       const figures = operations
         .map(fieldsOf)
         .flatMap(({ op, to: _to, name: _name, ...one }) =>
-          op === 'summarize' || op === 'copy' ? [one] : [],
+          op === 'summarize' || op === 'copy'
+            ? [one]
+            : op === 'sort'
+              ? [{ from: one.table ?? one.range, sort: one.by, first: one.first ?? 10 }]
+              : [],
         );
       if (answers && figures.length && this.looks < MOST_LOOKS && !this.wasShown) {
         this.wasShown = true;
@@ -829,12 +842,24 @@ export class BookTurn {
     this.step({ kind: 'looked', count: wanted.length });
   }
 
+  /** The model has what it asked to see. What it had to put right comes after that. */
+  private goOnFrom({ raw }: GivenAnswer) {
+    // A question is asked anew, with that in it.
+    if (this.sentBack.every((why) => why === 'question')) this.extra = [];
+    if (this.extra.length)
+      this.extra = [
+        ...this.extra,
+        { role: 'assistant', content: raw },
+        { role: 'user', content: SHOWN },
+      ];
+  }
   /** An answer goes back to the model with what is wrong with it. */
   private sendBack(answer: GivenAnswer, problems: Problem[]) {
     const why = [...new Set(problems.map((one) => one.why))];
     const figures = problems.flatMap((one) => one.figures ?? []);
     this.step({ kind: 'returned', why, ...(figures.length && { figures }) });
     this.returned = answer.raw;
+    this.sentBack = why;
     if (!ABOUT_FORM.test(answer.say)) this.said ||= answer.say;
     this.extra = [
       ...this.extra,
@@ -970,6 +995,8 @@ export class BookTurn {
     if (count) return { kind: 'values', count };
     const over = this.wants.writtenOver(changes).reduce((sum, one) => sum + (one.over ?? 0), 0);
     if (over) return { kind: 'over', count: over };
+    const filled = this.wants.filledIn(changes).reduce((sum, { cells }) => sum + cells.length, 0);
+    if (filled) return { kind: 'filled', count: filled };
     for (const one of changes) {
       const cells = one.kind === 'set' ? (one.over ?? 0) + (one.lost ?? 0) : 0;
       const wrong = cells && this.wants.meantColumn(one, operations, this.options.words, before);

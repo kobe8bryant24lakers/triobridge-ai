@@ -17,7 +17,14 @@ import type { GivenAnswer } from '../shared/answer';
 import type { PastTurn } from '../shared/conversation';
 import { partsOf } from '../shared/figures';
 import { DONE, YES } from '../shared/words';
-import { fieldsOf, touched, type BookChange, type Fields, type Resolved } from './changes';
+import {
+  fieldsOf,
+  touched,
+  type BookChange,
+  type CellChange,
+  type Fields,
+  type Resolved,
+} from './changes';
 import { columnNamed, plainWhere } from '../../workbook/query';
 import { misstated, numbersIn, unfounded, unheardNumbers } from './figures';
 import { bookListing } from './map';
@@ -98,6 +105,8 @@ const ALTERS =
 /** What has numbers of its own, before anybody knows the real ones. */
 const INVENTED =
   /预算|计划|规划|模板|样例|示例|例子|排期|进度|清单|待办|日程|排班|课程表|\b(?:budget|plan(?:ner)?|template|examples?|samples?|schedule|tracker|check.?list|to-?do|forecast|roadmap|timeline)\b/i;
+/** Words that speak of cells with nothing in them. */
+const GAPS = /空|缺|补|填|漏|\b(?:empty|blank|missing|fill\w*|gaps?|complete|incomplete)\b/i;
 /** Words that want what formulas give instead of them. */
 const AS_VALUES =
   /[转变换改][成为换]?(?:固定|静态)?(?:数值|值|常量)|只[留保][留存]?(?:数值|结果|值)|去掉公式|不要公式|(?:粘贴|贴)[^，。]{0,3}值|\b(?:plain|static|fixed|hard.?coded) (?:values?|numbers?)\b|\b(?:as|into|to|only) values?\b|\bvalues only\b|\bhard.?code\b/i;
@@ -296,6 +305,15 @@ export class Wanted {
     const { meant } = this;
     if (!ADDS.test(meant) || ALTERS.test(meant)) return [];
     return changes.flatMap((one) => (one.kind === 'set' && one.over ? [one] : []));
+  }
+
+  /** Empty cells that get something, though nobody spoke of any. */
+  filledIn(changes: BookChange[]): { op: number; cells: CellChange[] }[] {
+    if (GAPS.test(this.meant)) return [];
+    return changes.flatMap((one) => {
+      const cells = one.kind === 'clean' ? one.cells.filter(({ from }) => from === null) : [];
+      return cells.length ? [{ op: one.op, cells }] : [];
+    });
   }
 
   /** Labels that become others, where they are only to be alike and the request names neither. */

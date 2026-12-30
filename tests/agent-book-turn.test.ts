@@ -132,9 +132,9 @@ describe('a question about the workbook', () => {
   });
 
   it('goes back when the model only says what it is going to do', async () => {
-    const sort = { op: 'sort', table: 'Shops', by: [{ column: 'Revenue', descending: true }] };
+    const view = { op: 'view', sheet: 'Shops', filter: true };
     const { state, said } = await run('Which shop sells most?', [
-      { say: 'I will sort the shops by revenue, the largest first.', changes: [sort] },
+      { say: 'I will add filters, so that you can sort by revenue.', changes: [view] },
       { say: 'Mitte, with 1,200 (Shops!B2).', changes: [] },
     ]);
     expect(said(1)).toContain('This is a question');
@@ -167,6 +167,48 @@ describe('a question about the workbook', () => {
     const insists = { say: 'I’ve created a sheet that compares them.', changes: [made] };
     const { state: waits } = await run('Compare the shops', [insists, insists, insists]);
     expect(waits).toMatchObject({ phase: 'waiting', say: '', asks: { kind: 'question' } });
+  });
+
+  it('is shown the order that it wants to sort for, and answers then', async () => {
+    const sort = { op: 'sort', table: 'Shops', by: [{ column: 'Revenue', descending: true }] };
+    const { state, said, asked, book } = await run('Which two shops sell most?', [
+      {
+        say: 'I’ve sorted the table by revenue. First comes Nord.',
+        changes: [{ ...sort, first: 2 }],
+      },
+      { say: 'Mitte with 1,200 and Nord with 800.', changes: [] },
+    ]);
+    expect(said(1)).toContain('Row | Shop | Revenue');
+    expect(said(1)).toContain('2 | Mitte | 1200');
+    expect(said(1)).toContain('… and 1 more');
+    expect(asked[1]).toHaveLength(2);
+    expect(state).toMatchObject({ phase: 'done', say: 'Mitte with 1,200 and Nord with 800.' });
+    expect(book.log).toEqual([]);
+  });
+
+  it('is answered from what it asked to see after it went back', async () => {
+    const { said, asked, state } = await run('Which shop sells most?', [
+      {
+        say: 'I will look it up in the table.',
+        changes: [{ op: 'view', sheet: 'Shops', filter: true }],
+      },
+      { say: '', changes: [], read: [{ from: 'Shops', sort: '-Revenue', first: 1 }] },
+      { say: 'Mitte, with 1,200.', changes: [] },
+    ]);
+    expect(said(1)).toContain('This is a question');
+    // The request with what it wanted to see, and nothing of the first try.
+    expect(asked[2]).toHaveLength(2);
+    expect(said(2)).toContain('YOU ASKED TO SEE');
+    expect(state.say).toBe('Mitte, with 1,200.');
+    // What had to be put right is still to be: it comes after what it is shown.
+    const bold = (range: string) => ({ op: 'format', range, bold: true });
+    const other = await run('Make the shops bold', [
+      { say: 'Bold.', changes: [bold('Nowhere!A1')] },
+      { say: '', changes: [], read: ['Shops!A1:A4'] },
+      { say: 'Bold.', changes: [bold('Shops!A2:A4')] },
+    ]);
+    expect(other.asked[2]).toHaveLength(6);
+    expect(other.said(2)).toContain('is there now, under YOU ASKED TO SEE');
   });
 
   it('goes back when it says that something was made', async () => {
@@ -1137,6 +1179,32 @@ describe('changes to the workbook', () => {
       { book: prices() },
     );
     expect([right.left, right.notes()]).toEqual([0, []]);
+  });
+
+  it('wait for the person when they fill in cells that nobody spoke of', async () => {
+    const book = () =>
+      bookWith({
+        Orders: [
+          ['No.', 'Shop', 'Note'],
+          ...[
+            ['D1', 'Mitte ', 'call back'],
+            ['D2', 'Nord', null],
+            ['D3', 'West', null],
+          ],
+        ],
+      });
+    const filled = { op: 'clean', range: 'Orders', do: ['spaces'], empty: 'above' };
+    const answer = { say: 'All tidy.', changes: [filled] };
+    const { said, state } = await run('Clean up this sheet', [answer, answer], { book: book() });
+    expect(said(1)).toContain(
+      'fills 2 empty cells, such as C3 “call back”, and nobody asked for that',
+    );
+    expect(state.steps[2]).toMatchObject({ kind: 'returned', why: ['filled'] });
+    expect(state).toMatchObject({ phase: 'waiting', asks: { kind: 'filled', count: 2 } });
+    const right = await run('Fill the gaps in the notes with the one above', [answer], {
+      book: book(),
+    });
+    expect(shown(right.book, 'C2:C4').flat()).toEqual(['call back', 'call back', 'call back']);
   });
 
   it('are none when the model only says so', async () => {

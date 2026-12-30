@@ -159,6 +159,8 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **Tidying never spreads a stray space.** Where most cells said "North " with a space too many, the others got it, too.
 - **What an answer claims and nothing did is said under it,** such as duplicates that are still there or a chart that is missing. Of two attempts the one that leaves out less of the request counts.
 - **What is said of changes is held against what they come to.** "13.55 is 13.6 now" stood over a formula that gave 14. The result is worked out before anything is written, so the model is told, and corrects the one or the other.
+- **Empty cells are filled only on request.** Asked to clean up, a small model copied an example of the prompt and put the note above into 42 empty cells. The person is asked now.
+- **A question that the model would sort for is shown that order,** as one that it would summarize for is shown the sums.
 - **A column that nobody named isn't written over without a question.** Asked to work out the end dates, a small model wrote them over the states.
 - **"How many are open? Put that below" is a request,** and not only a question.
 - **A single figure is no column, and numbers of other sheets are referred to,** not written out. The model is asked once in both cases.

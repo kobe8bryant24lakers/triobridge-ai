@@ -43,6 +43,8 @@ export type Why =
   | 'copied'
   /** A condition that nobody spoke of leaves a single group of a summary. */
   | 'narrow'
+  /** Empty cells would be filled, though nobody spoke of them. */
+  | 'filled'
   /** What it says of its changes isn't what they come to. */
   | 'claim'
   /** Amounts were to have the sign of a currency, and don’t. */
@@ -186,6 +188,15 @@ export function foreseen(
       ...{ once: true, why: 'other', about: other.map(({ op }) => op) },
       text: other.map(({ text }) => text).join(' '),
     });
+  const filled = wants.filledIn(changes);
+  if (filled.length && firstTime('filled')) {
+    const cells = filled.flatMap((one) => one.cells);
+    const [first] = cells;
+    problems.push({
+      ...{ once: true, why: 'filled', about: filled.map(({ op }) => op) },
+      text: `This fills ${cells.length} empty cell${cells.length > 1 ? 's' : ''}, such as ${addressOf(first.at, false)} “${String(first.to)}”, and nobody asked for that. Leave "empty" out, unless the request means it.`,
+    });
+  }
   const merged = wants.mergedLabels(changes);
   if (merged.length && firstTime('labels'))
     problems.push({
