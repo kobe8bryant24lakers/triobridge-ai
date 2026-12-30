@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MemoryDocument } from '../src/document/memory';
 import { HAS_OBJECTS, LOCKED, OTHER_DOCUMENT, PARAGRAPH_CHANGED } from '../src/document/messages';
 import { carry, documentWith, textsOf } from './helpers/document';
 
@@ -246,6 +247,51 @@ describe('a document in memory', () => {
     ]);
     await carry(doc, [{ do: 'uncomment', id: id! }]);
     expect(doc.info().comments).toEqual([]);
+  });
+
+  it('can be made of what was read, and knows its paragraphs again wherever they are', async () => {
+    const own = documentWith(
+      [
+        { text: '目标', style: 'heading 1', look: { color: '#008000' } },
+        '- 北方',
+        { parts: [{ text: '很' }, { text: '重要', look: { bold: true } }] },
+        [
+          ['甲', '乙'],
+          ['丙', '丁'],
+        ],
+        { text: '条款', style: '合同条款' },
+        '1. 一',
+        '1. 二',
+      ],
+      { language: 'zh', name: '计划.docx' },
+    );
+    const { id: _, ...info } = own.info();
+    const copy = MemoryDocument.of(own.info());
+    expect(copy.info()).toMatchObject(info);
+    expect(copy.ids()).toEqual(Array.from({ length: 10 }, (_one, i) => `p${i + 1}`));
+    await carry(
+      copy,
+      [
+        { do: 'move', at: 9, was: ['一', '二'], to: 1, side: 'after', beside: '目标' },
+        { do: 'remove', at: 4, was: ['北方'] },
+        {
+          ...{ do: 'add', at: 1, side: 'before', was: '目标' },
+          paragraphs: [{ parts: [{ text: '新' }], style: { key: 'heading 1' } }],
+        },
+        { do: 'addRows', table: 1, at: 1, side: 'after', rows: [['x', 'y']] },
+      ],
+      false,
+    );
+    expect(copy.ids()).toEqual([
+      ...['n1', 'p1', 'p9', 'p10', 'p3', 'p4', 'p5', 'n2', 'n3', 'p6', 'p7', 'p8'],
+    ]);
+    // A heading that is new looks like those of its style that are there.
+    expect(copy.info().paragraphs[0]).toMatchObject({
+      style: '标题 1',
+      look: { color: '#008000' },
+    });
+    // What differed within a paragraph isn't known, and stays so.
+    expect(copy.info().paragraphs[4].look.bold).toBeUndefined();
   });
 
   it('refuses a step whose paragraph reads otherwise by now, after doing those before it', async () => {

@@ -36,6 +36,8 @@ interface ListItem {
   list: number;
 }
 interface Para {
+  /** Tells it apart from the others, wherever it is. */
+  id: string;
   runs: Run[];
   style: string;
   item?: ListItem;
@@ -54,6 +56,12 @@ interface Table {
   header: boolean;
 }
 type Node = Para | Table;
+/** What a style is, and how it looks. */
+interface Style {
+  key?: Paragraph['key'];
+  level?: number;
+  look: Look;
+}
 const isTable = (node: Node): node is Table => 'rows' in node;
 
 const NAMES: Record<StyleKey, [en: string, zh: string]> = {
@@ -142,6 +150,7 @@ export class MemoryDocument implements DocumentAccess {
   readonly log: Step[] = [];
   private readonly id = `document-${++documents}`;
   private readonly language: 0 | 1;
+  private readonly styles = new Map<string, Style>();
   private readonly besides?: DocumentInfo['besides'];
   private body: Node[] = [];
   private notes: {
@@ -155,6 +164,7 @@ export class MemoryDocument implements DocumentAccess {
   }[] = [];
   private lists = 0;
   private count = 0;
+  private made = 0;
   private listeners = new Set<() => void>();
 
   constructor(given: Given[], options: MemoryOptions = {}) {
@@ -165,8 +175,68 @@ export class MemoryDocument implements DocumentAccess {
     this.tracking = options.tracking ?? false;
     this.locked = options.locked ?? false;
     this.besides = options.besides;
+    for (const key of Object.keys(NAMES) as StyleKey[])
+      this.styles.set(NAMES[key][this.language], {
+        ...{ key, look: lookOfStyle(key) },
+        ...(levelOf(key) && { level: levelOf(key) }),
+      });
     for (const one of given) this.body.push(this.nodeOf(one));
     if (!this.body.length) this.body.push(this.para(''));
+    this.made = 0;
+  }
+
+  /** A copy of a document as it was read, to try things out on. Its paragraphs are p1, p2 and so on. */
+  static of({ paragraphs, tables, name, comments, ...info }: DocumentInfo): MemoryDocument {
+    const chinese = paragraphs.some(
+      ({ style, key }) => key && key !== 'contents' && NAMES[key][1] === style,
+    );
+    const own = new MemoryDocument([], { name, language: chinese ? 'zh' : 'en' });
+    own.body = [];
+    paragraphs.forEach(({ text, style, key, level, item, cell, look }, i) => {
+      const known = own.styles.get(style);
+      if (!known || known.key !== key)
+        own.styles.set(style, { ...(key && { key }), ...(level && { level }), look: {} });
+      // One look stands for the style: that of the first paragraph that has it.
+      if (!paragraphs.slice(0, i).some((one) => one.style === style)) {
+        const { bold: _, italic: __, ...common } = look;
+        own.styles.get(style)!.look = { ...own.styles.get(style)!.look, ...common };
+      }
+      const { letters, whole } = split(look);
+      // What isn't said differs within it.
+      const unknown = Object.keys(PLAIN).filter((one) => !(one in look) && !isParagraphLook(one));
+      const looks = { ...Object.fromEntries(unknown.map((one) => [one, undefined])), ...letters };
+      const para: Para = {
+        ...{ id: `p${i + 1}`, style, look: whole },
+        runs: text ? [{ text, look: looks }] : [],
+      };
+      const last = own.body[own.body.length - 1];
+      if (item) {
+        const before = last && !isTable(last) && !cell ? last.item : undefined;
+        const goesOn = before && (before.ordered === item.ordered || item.depth !== before.depth);
+        para.item = {
+          ...{ depth: item.depth, ordered: item.ordered },
+          list: goesOn && !/^(?:1|a|i)[.)]?$/.test(item.sign) ? before.list : ++own.lists,
+        };
+      }
+      if (!cell) return own.body.push(para);
+      let table = last;
+      if (!table || !isTable(table) || cell.table > own.body.filter(isTable).length)
+        own.body.push((table = { rows: [], header: tables[cell.table - 1]?.header ?? false }));
+      const row = (table.rows[cell.row - 1] ??= { cells: [] });
+      (row.cells[cell.column - 1] ??= []).push(para);
+    });
+    own.notes = comments.map(({ at, ...one }) => ({
+      ...{ ...one, replies: [...one.replies] },
+      para: own.seen()[at - 1].para,
+    }));
+    if (!own.body.length) own.body.push(own.para(''));
+    own.made = 0;
+    const { selected, tracking, locked } = info;
+    return Object.assign(own, { selected, tracking, locked: locked ?? false });
+  }
+  /** Which paragraphs there are now, in order: those that were there and new ones. */
+  ids(): string[] {
+    return this.seen().map(({ para }) => para.id);
   }
 
   /** Calls back after every change. */
@@ -198,13 +268,13 @@ export class MemoryDocument implements DocumentAccess {
     return para;
   }
   private para(text: string, style: StyleName = { key: 'normal' }): Para {
-    return { runs: text ? [{ text, look: {} }] : [], style: this.nameOf(style), look: {} };
+    return {
+      ...{ id: `n${++this.made}`, style: this.nameOf(style), look: {} },
+      runs: text ? [{ text, look: {} }] : [],
+    };
   }
   private nameOf(style: StyleName): string {
     return 'key' in style ? NAMES[style.key][this.language] : style.name;
-  }
-  private keyOf(name: string): StyleKey | undefined {
-    return (Object.keys(NAMES) as StyleKey[]).find((key) => NAMES[key][this.language] === name);
   }
 
   /** All paragraphs in order, those that are deleted included. */
@@ -247,7 +317,7 @@ export class MemoryDocument implements DocumentAccess {
       .join('');
   }
   private lookOf({ runs, style, look }: Para): Look {
-    const base = { ...PLAIN, ...lookOfStyle(this.keyOf(style)), ...look };
+    const base = { ...PLAIN, ...this.styles.get(style)?.look, ...look };
     const now = runs.filter(({ mark, text }) => mark?.kind !== 'deleted' && text.trim());
     const own = Object.keys(PLAIN).flatMap((key) => {
       const values = now.map((run) => ({ ...base, ...run.look })[key as keyof Look]);
@@ -262,8 +332,7 @@ export class MemoryDocument implements DocumentAccess {
     const counts = new Map<number, number[]>();
     const paragraphs = seen.map(({ para, table, row, column }): Paragraph => {
       const { style, item } = para;
-      const key = this.keyOf(style);
-      const level = levelOf(key);
+      const { key, level } = this.styles.get(style) ?? {};
       let sign = '';
       if (item) {
         const own = counts.get(item.list) ?? [];
@@ -319,7 +388,7 @@ export class MemoryDocument implements DocumentAccess {
     else
       for (const step of steps) {
         try {
-          replies.push(this.carryOut(step, track || this.tracking));
+          replies.push(this.do(step, track || this.tracking));
           this.log.push(step);
         } catch (error) {
           failed = error instanceof Refused ? error.message : REFUSED;
@@ -394,7 +463,11 @@ export class MemoryDocument implements DocumentAccess {
     para.item = { depth, ordered, list: own?.list ?? ++this.lists };
   }
 
-  private carryOut(step: Step, track: boolean): Reply {
+  /** Does steps at once, and throws what can’t be done. */
+  carryOut(steps: Step[], track = false): Reply[] {
+    return steps.map((step) => this.do(step, track));
+  }
+  private do(step: Step, track: boolean): Reply {
     switch (step.do) {
       case 'words':
         this.change(this.at(step.at, step.was).para, step, track);
@@ -405,7 +478,7 @@ export class MemoryDocument implements DocumentAccess {
         const made: Para[] = [];
         for (const one of step.paragraphs) {
           const before = made[made.length - 1] ?? this.body[at - 1];
-          made.push(this.made(one, before, track));
+          made.push(this.making(one, before, track));
         }
         this.body.splice(at, 0, ...made);
         return {};
@@ -418,9 +491,18 @@ export class MemoryDocument implements DocumentAccess {
         return {};
       case 'move': {
         const own = this.several(step.at, step.was).map(({ para }) => para);
-        const { node } = this.at(step.to, step.beside);
+        const { node, para: beside } = this.at(step.to, step.beside);
+        if (own.includes(beside)) throw new Refused(REFUSED);
+        if (!track) {
+          const target = this.body[node];
+          this.body = this.body.filter((one) => isTable(one) || !own.includes(one));
+          const to = this.body.indexOf(target);
+          this.body.splice(step.side === 'after' ? to + 1 : to, 0, ...own);
+          return {};
+        }
         const copies = own.map((para) => ({
           ...copied(para),
+          id: `n${++this.made}`,
           runs: para.runs
             .filter(({ mark }) => mark?.kind !== 'deleted')
             .map(({ mark: _, ...run }) => ({ ...run, ...this.mark('added', track) })),
@@ -559,13 +641,14 @@ export class MemoryDocument implements DocumentAccess {
       );
     }
   }
-  private made(
+  private making(
     { parts, style, item, look = {} }: NewParagraph,
     before: Node | undefined,
     track: boolean,
   ): Para {
     const { letters, whole } = split(look);
     const para: Para = {
+      id: `n${++this.made}`,
       runs: parts.map((part) => ({
         ...part,
         look: { ...letters, ...part.look },

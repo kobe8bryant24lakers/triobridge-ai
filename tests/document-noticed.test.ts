@@ -92,6 +92,26 @@ describe('what looks wrong in a document as a whole', () => {
     ]);
   });
 
+  it('counts them as they were counted before something moved', () => {
+    const texts = (given: Given[]) => memoryDocument(given).info().paragraphs;
+    const before = texts(['# 2. A', '# 3. B', '# 4. C']);
+    const moved = texts(['# 4. C', '# 2. A', '# 3. B']);
+    const now = [...headingNumbers(moved, before)].map(([at, { text }]) => [at, text]);
+    expect(now).toEqual([
+      [1, '2.'],
+      [2, '3.'],
+      [3, '4.'],
+    ]);
+    const chapters = ['# 一、甲', '# 二、乙', '# 三、丙'];
+    const [a, b, c] = chapters;
+    expect(
+      [...headingNumbers(texts([c, a, b]), texts(chapters))].map(([, { text }]) => text),
+    ).toEqual(['一、', '二、', '三、']);
+    // Two parts that each begin with 1 still do.
+    const parts = ['# 1. A', '# 2. B', '# 1. C', '# 2. D'];
+    expect(headingNumbers(texts(parts), texts(parts)).size).toBe(0);
+  });
+
   it('finds lists that are typed', () => {
     expect(of([long, '- one', '- two'], 'dashes')).toEqual([]);
     expect(

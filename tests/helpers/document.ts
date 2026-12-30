@@ -1,3 +1,5 @@
+import { resolveChanges, type Resolved } from '../../src/agent/doc/changes';
+import { readDocument } from '../../src/agent/doc/read';
 import { memoryDocument, type Given, type MemoryDocument } from '../../src/document/memory';
 import type { Step } from '../../src/document/types';
 
@@ -14,4 +16,27 @@ export async function carry(doc: MemoryDocument, steps: Step[], track = true) {
   const { replies, failed } = await doc.run(steps, doc.info().id, track);
   if (failed) throw new Error(failed);
   return replies;
+}
+
+type Options = Parameters<typeof resolveChanges>[2];
+/** What the model asks for, worked out on a document. */
+export const asked = async (
+  doc: MemoryDocument,
+  operations: unknown,
+  options?: Options,
+): Promise<Resolved> => resolveChanges(operations, await readDocument(doc), options);
+/** The same, and done. What can't be made fails the test, unless `refusals` says so. */
+export async function change(
+  doc: MemoryDocument,
+  operations: unknown,
+  { refusals, track = false, ...options }: Options & { refusals?: boolean; track?: boolean } = {},
+): Promise<Resolved> {
+  const resolved = await asked(doc, operations, options);
+  if (resolved.refused.length && !refusals) throw new Error(resolved.refused.join('\n'));
+  await carry(
+    doc,
+    resolved.changes.flatMap(({ steps }) => steps),
+    track,
+  );
+  return resolved;
 }

@@ -30,7 +30,7 @@ export interface Noticed {
 const MOST_WORDS = 8;
 const isEmpty = ({ text }: Paragraph) => !text.trim();
 /** Text of the document itself: no heading, item, cell or anything that Word makes. */
-const isBody = (one: Paragraph) =>
+export const isBody = (one: Paragraph) =>
   !one.level && !one.item && !one.cell && (!one.key || one.key === 'normal') && !isEmpty(one);
 
 /** Slips of form, kind by kind. */
@@ -175,7 +175,7 @@ function toHan(value: number): string {
   return `${tens > 1 ? DIGITS[tens - 1] : ''}${tens ? '十' : ''}${ones ? DIGITS[ones - 1] : ''}`;
 }
 /** A number that is typed at the beginning of a paragraph. */
-interface Typed {
+export interface Typed {
   /** 1.2 is [1, 2]. */
   parts: number[];
   /** What kind of number it is: those of one kind are counted together. */
@@ -184,7 +184,7 @@ interface Typed {
   /** The same with other numbers. */
   as: (parts: number[]) => string;
 }
-function typedNumber(text: string): Typed | undefined {
+export function typedNumber(text: string): Typed | undefined {
   const [decimal, digits, sign] =
     /^(\d{1,2}(?:\.\d{1,2})*)([.)、．]?)(?=\s|[\u4e00-\u9fff])/.exec(text) ?? [];
   // 0.21.0 is a version.
@@ -209,40 +209,57 @@ function typedNumber(text: string): Typed | undefined {
 }
 /** The clauses of a contract are counted through all of its chapters. */
 const RUNS_ON = '第条';
+/** Whether a paragraph has a typed number that is counted: a heading, or a clause of a contract. */
+function countedNumber({ text, level, item, cell }: Paragraph): Typed | undefined {
+  if (item || cell) return undefined;
+  const typed = typedNumber(text);
+  return typed && (level || typed.parts.length > 1 || typed.kind === RUNS_ON) ? typed : undefined;
+}
 /**
  * Typed numbers of headings and clauses that are out of order: what has to be written instead,
- * when everything is counted from the first one on.
+ * when everything is counted from the first one on. After something moved they are counted as they
+ * were `before`: from the same number on, and anew only as often as then.
  */
-export function headingNumbers(paragraphs: Paragraph[]): Map<number, Edit> {
+export function headingNumbers(paragraphs: Paragraph[], before?: Paragraph[]): Map<number, Edit> {
   const wrong = new Map<number, Edit>();
+  const first = new Map<string, number>();
+  const starts = new Map<string, number>();
+  for (const one of before ?? []) {
+    const { parts, kind } = countedNumber(one) ?? {};
+    if (!parts || !kind || parts.length > 1) continue;
+    if (!first.has(kind)) first.set(kind, parts[0]);
+    if (parts[0] === 1) starts.set(kind, (starts.get(kind) ?? 0) + 1);
+  }
+  /** A number that begins anew, where that is how the document is counted. */
+  const beginsAnew = (kind: string, value: number) =>
+    value === 1 && (!before || (starts.get(kind) ?? 0) > 1);
   /** The last number of each kind, and the level of its heading. */
-  const last = new Map<string, { value: number; level: number; parent: string }>();
+  const last = new Map<string, { value: number; level: number }>();
   let decimal: number[] = [];
-  paragraphs.forEach(({ text, level, item, cell }, i) => {
-    if (item || cell) return;
-    const typed = typedNumber(text);
-    const isClause = typed && (typed.parts.length > 1 || typed.kind === RUNS_ON);
-    if (level && !typed)
-      for (const [kind, one] of last) if (kind !== RUNS_ON && one.level > level) last.delete(kind);
-    if (!typed || !(level || isClause)) return;
+  paragraphs.forEach((one, i) => {
+    const { level = 9 } = one;
+    const typed = countedNumber(one);
+    // What is under another heading is counted anew.
+    for (const [kind, own] of last)
+      if (one.level && kind !== RUNS_ON && kind !== typed?.kind && own.level > level)
+        last.delete(kind);
+    if (!typed) return;
     const { parts, kind, length, as } = typed;
     let now: number[];
     if (kind === '1') {
       const depth = parts.length;
-      const before = decimal.slice(0, depth - 1);
+      const above = decimal.slice(0, depth - 1);
       // The first of all may begin anywhere, and one below another at 1.
-      if (!decimal.length || before.length < depth - 1) now = parts;
-      else now = [...before, decimal.length >= depth ? decimal[depth - 1] + 1 : 1];
-      // A new part of the document may begin anew.
-      if (depth === 1 && parts[0] === 1) now = parts;
+      if (!decimal.length) now = depth === 1 ? [first.get(kind) ?? parts[0]] : parts;
+      else if (above.length < depth - 1) now = parts;
+      else now = [...above, decimal.length >= depth ? decimal[depth - 1] + 1 : 1];
+      if (depth === 1 && decimal.length && beginsAnew(kind, parts[0])) now = parts;
       decimal = now;
     } else {
       const own = last.get(kind);
-      now = [own ? own.value + 1 : parts[0]];
-      if (parts[0] === 1) now = parts;
-      last.set(kind, { value: now[0], level: level ?? 9, parent: '' });
-      for (const [other, one] of last)
-        if (level && other !== kind && other !== RUNS_ON && one.level > level) last.delete(other);
+      now = [own ? own.value + 1 : last.size || !first.has(kind) ? parts[0] : first.get(kind)!];
+      if (own && beginsAnew(kind, parts[0])) now = parts;
+      last.set(kind, { value: now[0], level });
     }
     if (now.join('.') !== parts.join('.')) wrong.set(i + 1, { from: 0, to: length, text: as(now) });
   });
@@ -260,6 +277,12 @@ function numbers(paragraphs: Paragraph[]): Noticed[] {
 /** A list that is typed: what each of its lines begins with. */
 const TYPED_ITEM =
   /^\s*(?:([-*•·●▪◦‣–—])\s|(\d{1,2})([.)、])\s?(?=\D)|[（(](\d{1,2})[）)]|([①-⑳]))\s*\S/;
+/** An item without the sign that was typed before it. */
+export function withoutSign(text: string): string {
+  const typed = TYPED_ITEM.exec(text);
+  // What was found ends with the first character of the words.
+  return typed ? text.slice(typed[0].length - 1) : text;
+}
 /** The paragraphs of lists that are typed, list by list. */
 export function typedLists(paragraphs: Paragraph[]): number[][] {
   const lists: number[][] = [];
@@ -338,7 +361,7 @@ function mostOf<T>(values: (T | undefined)[]): T | undefined {
 }
 const LOOK_KEYS = ['font', 'size', 'color', 'align', 'line'] as const;
 /** Paragraphs that are held against each other: headings of one level, items, and longer text. */
-function kindOf(one: Paragraph): string | undefined {
+export function kindOf(one: Paragraph): string | undefined {
   if (one.level) return `heading ${one.level}`;
   if (one.item && !one.cell) return 'item';
   return isBody(one) && !isShort(one.text) ? 'body' : undefined;
