@@ -15,6 +15,7 @@ import type {
   StyleName,
   TrackedChange,
 } from '../../document/types';
+import { keepApart } from './apart';
 import { Draft, type DocChange } from './desk';
 import { readDocument, type DocRead } from './read';
 
@@ -530,23 +531,29 @@ function towards(now: Snapshot, wanted: Wanted, first?: Snapshot): ByHand[] {
   const there = goal.filter((node) => numbersOf(node).length > 0);
   const stay = inOrder(there.map((node) => numbersOf(node)[0]));
   const placed = new Set(there.filter((_, i) => stay.has(i)));
-  const stays = new Set(placed);
-  let previous: Node | undefined;
-  goal.forEach((node, i) => {
-    const before = previous && numbersOf(previous);
-    previous = node;
-    if (placed.has(node)) return;
-    const next = goal.slice(i + 1).find((one) => stays.has(one));
+  const others = goal.filter((node) => !placed.has(node));
+  // The tables come last: without the paragraphs between them two of them would become one.
+  const inTurn = [...others.filter((one) => 'id' in one), ...others.filter((one) => 'rows' in one)];
+  inTurn.forEach((node) => {
+    const i = goal.indexOf(node);
+    const isPlaced = (one: Node) => placed.has(one);
+    const above = goal.slice(0, i).reverse().find(isPlaced);
+    const next = goal.slice(i + 1).find(isPlaced);
+    const before = above && numbersOf(above);
     // In a document that is empty now there is one paragraph all the same.
-    const beside = before?.length ? before[before.length - 1] : next ? numbersOf(next)[0] : 1;
+    let beside = before?.length ? before[before.length - 1] : next ? numbersOf(next)[0] : 1;
     const side = before?.length ? 'after' : 'before';
     placed.add(node);
     const own = numbersOf(node);
     const place = side === 'after' ? beside + 1 : beside;
     if (own.length) {
       if (own.includes(beside)) return;
+      const blank = keepApart(draft, own[0], own[own.length - 1]);
+      steps.push(...blank.map((step) => ({ step, track: false })));
+      if (beside > own[0]) beside += blank.length;
+      const now = own.map((one) => one + blank.length);
       make({
-        ...{ do: 'move', at: own[0], was: own.map(textAt) },
+        ...{ do: 'move', at: now[0], was: now.map(textAt) },
         ...{ to: beside, side, beside: textAt(beside) },
       });
     } else if ('id' in node) {
@@ -630,11 +637,16 @@ function trackedNow(round: Round, now: Snapshot, edited: Set<string>): Step[] {
   const wasTracked = (id: string) =>
     before.info.paragraphs[before.ids.indexOf(id)]?.tracked === true;
   const tables = new Set<number>();
+  /** Tables of which something isn't new, or was changed since. */
+  const others = new Set<number>();
   for (let i = 0; i < length; i++) {
     const { cell } = paragraphs[i];
-    if (cell && touched.has(now.ids[i])) tables.add(cell.table);
+    const id = now.ids[i];
+    if (cell && touched.has(id)) tables.add(cell.table);
+    if (cell && !(isNew(id) && after.ids.includes(id) && !edited.has(id))) others.add(cell.table);
   }
   for (const table of tables) {
+    if (!others.has(table)) continue;
     const own = paragraphs.flatMap(({ cell }, i) => (cell?.table === table ? [i + 1] : []));
     if (own.some((at) => wasTracked(now.ids[at - 1]))) continue;
     const isEdited = own.some((at) => edited.has(now.ids[at - 1]));
@@ -653,13 +665,19 @@ function trackedNow(round: Round, now: Snapshot, edited: Set<string>): Step[] {
   const moved = new Set(
     changes.flatMap((one) => (one.kind === 'move' && !stuck.includes(one) ? one.ids : [])),
   );
+  // So are the tables between them: one that goes later could touch another one.
+  const isWhole = (at: number) => {
+    const { cell } = paragraphs[at] ?? {};
+    return cell !== undefined && tables.has(cell.table) && !others.has(cell.table);
+  };
   for (let i = 0; i < length; i++) {
     const own = (at: number) =>
-      now.ids[at] !== undefined &&
-      !paragraphs[at].cell &&
-      ((isNew(now.ids[at]) && after.ids.includes(now.ids[at])) || moved.has(now.ids[at])) &&
-      !edited.has(now.ids[at]);
-    if (paragraphs[i].cell || edited.has(now.ids[i])) continue;
+      isWhole(at) ||
+      (now.ids[at] !== undefined &&
+        !paragraphs[at].cell &&
+        ((isNew(now.ids[at]) && after.ids.includes(now.ids[at])) || moved.has(now.ids[at])) &&
+        !edited.has(now.ids[at]));
+    if ((paragraphs[i].cell && !isWhole(i)) || edited.has(now.ids[i])) continue;
     if (own(i)) {
       let last = i;
       while (own(last + 1)) last++;

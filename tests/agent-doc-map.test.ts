@@ -50,8 +50,8 @@ describe('a document as the model sees it', () => {
     ).toEqual([
       '¶1 Before',
       'TABLE 1, ¶2–¶5, 2 rows × 2 columns',
-      '  row 1: Milestone | Owner',
-      '  row 2: Lease | Ann',
+      '  row 1 (¶2–¶3): Milestone | Owner',
+      '  row 2 (¶4–¶5): Lease | Ann',
       '¶6 After',
     ]);
   });
@@ -241,6 +241,18 @@ describe('a document as the model sees it', () => {
     expect(named('分成三段，后半段短一点')).toEqual([]);
   });
 
+  it('takes “the third one” for a paragraph, after a request about another one', async () => {
+    const own = await read(['# Plan', 'One.', 'Two.', 'Three.', 'Four.']);
+    const at = (words: string, before?: string) =>
+      namedIn(words, own, before).flatMap((one) => one.at.map(({ from }) => from));
+    expect(at('Now the third one', 'Make the second paragraph shorter')).toEqual([4]);
+    expect(at('第三个也改一下', '把第二段改短')).toEqual([4]);
+    expect(at('最后一个呢', '把第二段改短')).toEqual([5]);
+    expect(at('Now the third one', 'What are the risks?')).toEqual([]);
+    expect(at('第三个问题呢', '把第二段改短')).toEqual([]);
+    expect(at('Now the third one')).toEqual([]);
+  });
+
   it('tells what it noticed, a line for each kind', async () => {
     const own = await read(['# Plan', 'In the the end.  ', 'Call [name].', 'An e-mail, an email.']);
     expect(tellNoticed(own)).toBe(
@@ -270,7 +282,7 @@ describe('a part of a document', () => {
     const read = await readDocument(doc);
     const only = { from: { at: 2, offset: 5 }, to: { at: 4, offset: 5 } };
     expect(docListing(read, { only })).toEqual({
-      text: '¶2 private words.\nTABLE 1, ¶3–¶6, 2 rows × 2 columns\n  row 1: Item | Price\n  row 2: … | …',
+      text: '¶2 private words.\nTABLE 1, ¶3–¶6, 2 rows × 2 columns\n  row 1 (¶3–¶4): Item | Price\n  row 2 (¶5–¶6): … | …',
       ...{ shown: { from: 2, to: 4 }, part: 1, parts: 1 },
     });
   });

@@ -38,9 +38,10 @@ import { fieldsOf } from './desk';
 import { placesOf as numbersAsPlaces, stretchListing, type Listing } from './map';
 import { noted, placesOf } from './noted';
 import { docMessages } from './prompt';
-import { readDocument, selectedIn, type DocRead, type Stretch } from './read';
+import { isWithin, readDocument, selectedIn, type DocRead, type Stretch } from './read';
 import { regionAfter, regionIn } from './region';
 import { review, tellIssue, type Issue } from './review';
+import { overlooked } from './slips';
 import {
   ABOUT_FORM,
   localDay,
@@ -189,7 +190,7 @@ interface Attempt {
   problems: Problem[];
 }
 /** What is wrong with a part of an answer only: the rest of it is right as it is. */
-const PARTIAL: Why[] = ['cannot', 'beyond', 'lost', 'unknown'];
+const PARTIAL: Why[] = ['cannot', 'beyond', 'elsewhere', 'lost', 'misfit', 'unknown'];
 /** Operations that are about the whole document at once, however much of it is shown. */
 const EVERYWHERE = ['replace', 'tidy', 'renumber', 'undo', 'settle'];
 const nameOf = (operation: unknown) => String(fieldsOf(operation).op ?? '');
@@ -445,7 +446,18 @@ export class DocTurn {
         continue;
       }
       operations = completed(operations, this.best);
-      const resolved = this.resolve(operations, answer);
+      let resolved = this.resolve(operations, answer);
+      if (this.wants.proof && !question && resolved.changes.length) {
+        const { listing, scope } = this;
+        const slips = overlooked(
+          resolved,
+          (at) => isWithin(at, listing!.shown) && (!scope || isWithin(at, scope)),
+        );
+        if (slips) {
+          operations = [...operations, slips];
+          resolved = this.resolve(operations, answer);
+        }
+      }
       resolved.refused.push(...answer.broken);
       const back = resolved.changes.find(({ kind }) => kind === 'undo');
       if (back?.kind === 'undo') {
@@ -471,6 +483,7 @@ export class DocTurn {
               isMade: this.state.rounds.length > 0 || this.gathered.length > 0,
               hasNext: this.next !== undefined,
               shown: this.listing!.shown,
+              ...(this.region && { within: { from: this.region.from.at, to: this.region.to.at } }),
               firstTime: (about) => this.firstTime(about),
             },
             resolved,
@@ -688,11 +701,13 @@ export class DocTurn {
       this.set({ phase: 'thinking', progress: undefined });
       this.asked++;
       const { region, scope } = this;
-      const { question, needsAll, goesThrough, aboutForm } = this.wants;
+      const { question, needsAll, goesThrough, aboutForm, noticing, follows } = this.wants;
       const read = this.read!;
       const { messages, listing } = docMessages({
         ...{ words, context, automatic, turns, read, track: this.tracks },
         ...{ question, needsAll, goesThrough, aboutForm },
+        ...(noticing && { noticing }),
+        ...(follows && !region && !this.state.rounds.length && { follows }),
         can: this.abilities,
         ...(this.trackedThere && { tracked: this.trackedThere }),
         progress: this.progress,
@@ -780,7 +795,7 @@ export class DocTurn {
     if (!this.repairing) this.speak(failed ? noteText.unchanged() : say);
     this.gathered = [];
     if (answer.beyond && !this.options.onlySelected) this.region = undefined;
-    const asks = this.asksFirst(changes);
+    const asks = this.asksFirst(resolved);
     this.tell(
       { ...take, resolved },
       {
@@ -806,14 +821,15 @@ export class DocTurn {
     return false;
   }
   /** Why changes wait for a click, whatever the mode is. */
-  private asksFirst(changes: DocChange[]): Asks | undefined {
+  private asksFirst(resolved: Resolved): Asks | undefined {
+    const { changes } = resolved;
     const settled = changes.flatMap((one) => (one.kind === 'settle' ? [one.count] : []));
     if (settled.length && !TRACKED.test(this.options.words))
       return { kind: 'settled', count: settled.reduce((sum, one) => sum + one, 0) };
     if (this.repairing) return undefined;
     const { wants } = this;
     if (wants.inAnotherLanguage(changes).length) return { kind: 'language' };
-    if (wants.unasked(changes).length) return { kind: 'gone' };
+    if (wants.unasked(changes, resolved).length) return { kind: 'gone' };
     const figures = wants.fromNowhere(changes);
     return figures.length && this.options.automatic ? { kind: 'unknown', figures } : undefined;
   }
@@ -881,7 +897,10 @@ export class DocTurn {
 
   private get abilities(): DocAbilities {
     // A model that takes what it only proposed for done would take back what was there before.
-    return { undo: this.takeable.length > 0 && mayGoBack(this.options.words) };
+    const { earlier = [], words } = this.options;
+    const last = earlier[earlier.length - 1]?.state;
+    const isOpen = last && !last.rounds.length && Boolean(last.proposal ?? last.discarded);
+    return { undo: this.takeable.length > 0 && mayGoBack(words) && !isOpen };
   }
   /** Earlier requests whose changes are still there, the latest first. */
   private get takeable(): DocTurn[] {
@@ -1002,8 +1021,14 @@ export class DocTurn {
     this.looked = undefined;
     if (!done.length && refused.length) throw new Error(uiMessage(refused[0].why));
     this.set({ phase: 'checking', progress: undefined });
-    const left = this.next === undefined ? this.wants.termsLeft(this.read.info.paragraphs) : [];
-    const issues = review(rounds, this.first!, this.read, left);
+    const { wants, scope } = this;
+    // What is still wrong counts once all of the document has been gone through.
+    const isLast = this.next === undefined;
+    const left = isLast ? wants.termsLeft(this.read.info.paragraphs) : [];
+    const issues = review(rounds, this.first!, this.read, left, {
+      ...(isLast && { slips: wants.proof, headings: wants.aboutHeadings }),
+      ...(scope && { within: scope }),
+    });
     this.set({ issues });
     if (rounds.length) this.step({ kind: 'made', changes: done.length, issues: issues.length });
     if (applied.stopped) check(signal);

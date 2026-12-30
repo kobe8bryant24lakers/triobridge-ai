@@ -42,6 +42,38 @@ const PHRASE_TWICE = new RegExp(
   '(我们|你们|他们|它们|以及|进行|并且|因为|所以|可以|已经|如果|但是|或者|通过|根据|目前|公司|用户|客户|项目|产品|需要|没有|这个|那个|一个)\\1',
   'g',
 );
+/** Two words in a row that nobody means: “the invoice the invoice”, but not “more and more and”. */
+const PAIR_TWICE =
+  /^(?:the|a|an|this|these|those|our|your|their|his|her|its|my|of|in|for|with|from|at) (?!(?:and|or|by|after)$)\p{Ll}+$/iu;
+/** Several words or characters that come twice in a row. */
+function phrases(text: string): Slip[] {
+  const kind = 'repeated' as const;
+  const word = "[\\p{L}\\p{N}'’-]";
+  const latin = new RegExp(
+    `(^|[^\\p{L}\\p{N}'’-])((?:${word}+ ){1,9}${word}+) \\2(?!${word})`,
+    'giu',
+  );
+  const words = every(text, latin).flatMap(({ match: [all, before, phrase], at }) => {
+    const own = phrase.split(' ');
+    // “Again and again and again” is meant, and so is a line of names.
+    const isSlip =
+      own.length > 2
+        ? new Set(own.map((one) => one.toLowerCase())).size > 2 &&
+          own.filter((one) => /^\p{Ll}{2,}$/u.test(one)).length > 1
+        : PAIR_TWICE.test(phrase);
+    const from = at + before.length + phrase.length;
+    return isSlip
+      ? [{ kind, from, to: at + all.length, now: '', words: all.slice(before.length) }]
+      : [];
+  });
+  const han = every(text, /([\u4e00-\u9fff]{4,24}?)\1/g).flatMap(({ match: [two, one], at }) =>
+    // 哈哈哈哈
+    /^(.+?)\1+$/.test(one)
+      ? []
+      : [{ kind, from: at + one.length, to: at + two.length, now: '', words: two }],
+  );
+  return [...words, ...han];
+}
 function repeated(text: string): Slip[] {
   const latin = /(^|[^\p{L}\p{N}'’-])(\p{L}+)([ \u00a0]+)(\2)(?![\p{L}\p{N}'’-])/giu;
   const words = every(text, latin).flatMap(({ match: [all, before, one, space, other], at }) => {
@@ -61,10 +93,10 @@ function repeated(text: string): Slip[] {
       ? []
       : [{ kind: 'repeated' as const, from: at, to: at + 2, now: one, words: two }];
   });
-  const phrases = every(text, PHRASE_TWICE).map(({ match: [two, one], at }) => ({
+  const common = every(text, PHRASE_TWICE).map(({ match: [two, one], at }) => ({
     ...{ kind: 'repeated' as const, from: at, to: at + two.length, now: one, words: two },
   }));
-  return [...words, ...characters, ...phrases];
+  return [...words, ...characters, ...common, ...phrases(text)];
 }
 
 const FULL: Record<string, string> = {

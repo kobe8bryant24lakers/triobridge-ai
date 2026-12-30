@@ -1,5 +1,5 @@
 // How paragraphs and words look: styles, lists and formats.
-import { commonLook, kindOf } from '../../document/noticed';
+import { commonLook, kindOf, levelsOf, typedNumber } from '../../document/noticed';
 import {
   HIGHLIGHTS,
   PARAGRAPH_LOOKS,
@@ -84,6 +84,14 @@ export function list(desk: Desk, one: Fields): Change {
   const places = paragraphsIn(one.p, desk) ?? refuse('say which paragraphs, such as "p":"5-9"');
   const allowed = places.filter((at) => draft.touches(at) && draft.paragraphs[at - 1].text.trim());
   if (!allowed.length) outside();
+  const [only, ...others] = allowed;
+  const isAlone = !others.length && ![only - 2, only].some((i) => draft.paragraphs[i]?.item);
+  // “Languages: English. Tools: Excel. Other: first aid.”
+  const parts = draft.paragraphs[only - 1].text.split(/[.;。；]\s*(?=\S)/).length;
+  if (kind !== 'none' && isAlone && parts > 1 && !draft.paragraphs[only - 1].item)
+    refuse(
+      'one paragraph makes one item. To make a list of what is in it give rewrite with a line for each: "- first\\n- second"',
+    );
   const depth = Math.min(8, Math.max(0, Math.round(Number(one.level ?? 1)) - 1 || 0));
   return listed(desk, allowed, kind, depth);
 }
@@ -250,18 +258,37 @@ export function format(desk: Desk, one: Fields): Change {
   const sought = isForAll(one, look, named, desk) ? undefined : seeking(one, desk);
   const given = sought?.words;
   if (!sought && !named) refuse('say which paragraphs with p, or which words with on');
+  const levels = levelsOf(paragraphs);
   // All the words of a paragraph are the paragraph.
   const isWhole =
     given !== undefined &&
     named?.every((at) => {
-      const { text } = paragraphs[at - 1];
-      const [found] = whereIn(text.trim(), given.replace(/^\s*#{1,9}\s+/, '').trim());
-      return found?.from === 0 && found.to === text.trim().length;
+      const text = paragraphs[at - 1].text.trim();
+      const [found] = whereIn(text, given.replace(/^\s*#{1,9}\s+/, '').trim());
+      // The number of a heading belongs to it.
+      const number = levels[at - 1] ? (typedNumber(text)?.length ?? 0) : 0;
+      const start = text.slice(number).length - text.slice(number).trimStart().length + number;
+      return found?.to === text.length && (found.from === 0 || found.from === start);
     });
   const parted = isWhole ? undefined : sought;
-  const places = (named ?? paragraphs.map((_, i) => i + 1)).filter(
-    (at) => paragraphs[at - 1].key !== 'contents',
-  );
+  const all = paragraphs.flatMap(({ key }, i) => (key === 'contents' ? [] : [i + 1]));
+  let places = named?.filter((at) => all.includes(at)) ?? all;
+  if (parted && named && !places.some((at) => parted.find(at).length)) {
+    // The number may be wrong where the words are right.
+    const others = all.filter((at) => parted.find(at).length);
+    if (others.length === 1 && draft.touches(others[0])) places = others;
+    else if (others.length && !parted.every)
+      refuse(
+        `${parted.name} is in none of these paragraphs. It is in ${others
+          .slice(0, 8)
+          .map((at) => draft.shown(at))
+          .join(', ')}`,
+      );
+  }
+  const isHead = (at: number) => levels[at - 1] > 0 || /title/.test(paragraphs[at - 1].key ?? '');
+  // Text that gets another size takes the headings between it along, but not to the same size.
+  const isMixed =
+    !parted && places.some(isHead) && places.some((at) => !isHead(at) && paragraphs[at - 1].text);
   const steps: Step[] = [];
   const ids: string[] = [];
   let count = 0;
@@ -269,8 +296,10 @@ export function format(desk: Desk, one: Fields): Change {
   for (const at of places) {
     const { text: was, look: now } = paragraphs[at - 1];
     if (!was.trim()) continue;
+    const { size, ...others } = look;
+    const own = isMixed && isHead(at) ? others : { ...others, ...(size && { size }) };
     const letters = Object.fromEntries(
-      Object.entries(look).filter(([key]) => !(PARAGRAPH_LOOKS as readonly string[]).includes(key)),
+      Object.entries(own).filter(([key]) => !(PARAGRAPH_LOOKS as readonly string[]).includes(key)),
     ) as Look;
     const part = parted ? undefined : draft.partOf(at);
     const parts = parted ? parted.find(at) : part ? [part] : [];
@@ -280,16 +309,16 @@ export function format(desk: Desk, one: Fields): Change {
       beyond = true;
       continue;
     }
-    const own: Step[] = [];
+    const some: Step[] = [];
     for (const { from, to } of allowed)
       if (Object.keys(differs(now, letters)).length)
-        own.push({ do: 'dress', at, was, part: { from, to }, look: letters });
+        some.push({ do: 'dress', at, was, part: { from, to }, look: letters });
     // What only a paragraph can have, it gets as a whole.
-    const whole = differs(now, allowed.length ? pick(look, PARAGRAPH_LOOKS) : look);
-    if (Object.keys(whole).length) own.push({ do: 'dress', at, was, look: whole });
-    if (!own.length) continue;
+    const whole = differs(now, allowed.length ? pick(own, PARAGRAPH_LOOKS) : own);
+    if (Object.keys(whole).length) some.push({ do: 'dress', at, was, look: whole });
+    if (!some.length) continue;
     count += allowed.length;
-    steps.push(...draft.make(...own));
+    steps.push(...draft.make(...some));
     ids.push(draft.ids[at - 1]);
   }
   if (!steps.length) {

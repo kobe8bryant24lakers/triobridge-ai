@@ -79,3 +79,17 @@ describe('what is wrong with the form of a text', () => {
     expect(found('部队在诺曼底登陆。')).toEqual([]);
   });
 });
+
+describe('several words that come twice', () => {
+  it('are found in a row, in Chinese and in English', () => {
+    expect(tidied('应在收到发票后收到发票后 15 天内付款。')).toBe('应在收到发票后 15 天内付款。');
+    expect(tidied('Pay at the end of the end of the month.')).toBe('Pay at the end of the month.');
+    for (const text of [
+      '讨论讨论再说。',
+      '一步一步来。',
+      'They had had enough of it.',
+      '哈哈哈哈！',
+    ])
+      expect(tidied(text)).toBe(text);
+  });
+});

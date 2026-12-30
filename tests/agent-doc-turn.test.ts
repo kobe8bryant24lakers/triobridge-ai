@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { setUiLanguage } from '../src/i18n';
 import { withPlaces } from '../src/agent/doc/said';
 import { whatStays } from '../src/agent/doc/wording';
-import { does, kindsOf as kinds, notesOf as notes, signal, talk } from './helpers/doc-talk';
-import { carry, documentWith, textsOf } from './helpers/document';
+import { does, kindsOf as kinds, notesOf as notes, signal, talk, textOf } from './helpers/doc-talk';
+import { carry, documentWith, FILLER, textsOf } from './helpers/document';
 
 const long = 'The Supplier delivers the goods within 14 days, and the Customer pays on receipt.';
 
@@ -246,13 +246,31 @@ describe('a request about a document', () => {
       {
         think: 'x',
         say: 'Done.',
-        changes: [{ op: 'edit', p: 2, find: 'the goods', with: 'all the the goods' }],
+        changes: [{ op: 'edit', p: 2, find: 'the goods', with: 'all (the goods' }],
       },
-      { think: 'x', say: '', changes: [{ op: 'edit', p: 2, find: 'the the', with: 'the' }] },
+      { think: 'x', say: '', changes: [{ op: 'edit', p: 2, find: '(the', with: 'the' }] },
     ]);
-    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶2 has “the the”.');
+    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶2 has “(the goods');
     expect(textsOf(doc)[1]).toContain('delivers all the goods');
     expect([turn.state.say, turn.state.issues]).toEqual(['Done.', []]);
+  });
+
+  it('has what is out of order put right when that is what is asked', async () => {
+    const given = ['# 1. Hygiene', long, '## 2. Storage', long, '# 4. Closing', long];
+    const { doc, say, asked } = talk(given);
+    const turn = await say('Fix the headings and their numbers', [
+      does('Done.', { op: 'style', p: 3, style: 'Heading 1' }),
+      does('Done.', { op: 'renumber' }),
+    ]);
+    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\nNumbers are out of order: ¶5');
+    expect(textsOf(doc)[4]).toBe('3. Closing');
+    expect(turn.state.issues).toEqual([]);
+    // For anything else what was wrong before is left alone.
+    const other = talk(given);
+    await other.say('Make the first paragraph shorter', [
+      does('Done.', { op: 'edit', p: 2, find: ', and the Customer pays on receipt', with: '' }),
+    ]);
+    expect(other.asked).toHaveLength(1);
   });
 
   it('only puts right what it sees then, and does nothing else once more', async () => {
@@ -268,10 +286,117 @@ describe('a request about a document', () => {
     expect(textsOf(doc)).toEqual(['Terms', 'All the goods come on time.', long]);
   });
 
+  it('corrects what is plainly wrong, though the model overlooks it', async () => {
+    const given = [
+      '# Terms',
+      'We recieve the goods at the the office , and pay (on receipt.',
+      'Nothing is wrong here, but for a blank at its end. ',
+    ];
+    const { doc, say, asked } = talk(given);
+    const turn = await say('Proofread it', [
+      does('One misspelling.', { op: 'edit', p: 2, find: 'recieve', with: 'receive' }),
+      // What nobody can put right without reading it is the model's.
+      does('', { op: 'edit', p: 2, find: '(on', with: 'on' }),
+    ]);
+    expect(textsOf(doc).slice(1)).toEqual([
+      ...['We receive the goods at the office, and pay on receipt.', given[2]],
+    ]);
+    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶2 has “(on receipt.”.');
+    expect(turn.state.issues).toEqual([]);
+    // Only what is selected, and nothing where another thing is asked for.
+    const part = talk([given[1], given[1]]);
+    part.doc.selected = { from: { at: 1, offset: 0 }, to: { at: 1, offset: given[1].length } };
+    await part.say('Correct the spelling mistakes here', [
+      does('Done.', { op: 'edit', p: 1, find: 'recieve', with: 'receive' }),
+      does(''),
+    ]);
+    expect(textsOf(part.doc)[1]).toBe(given[1]);
+    const other = talk(given);
+    await other.say('Say “fetch” instead', [
+      does('Done.', { op: 'edit', p: 2, find: 'recieve', with: 'fetch' }),
+    ]);
+    expect(textsOf(other.doc)[1]).toContain('the the office ,');
+    // It has a way of its own to write signs.
+    const signs = [
+      '甲方负责供货,乙方负责付款.',
+      '合同期为一年,到期续签.',
+      '双方各执一份,自签字生效.',
+    ];
+    const chinese = talk([...signs, '我们们会及时付款。']);
+    await chinese.say('检查错别字', [
+      does('改好了。', { op: 'edit', p: 4, find: '我们们', with: '我们' }),
+    ]);
+    expect(textsOf(chinese.doc)).toEqual([...signs, '我们会及时付款。']);
+  });
+
+  it('says what a short request goes on with, and asks about anything else that would change', async () => {
+    const { doc, say, asked } = talk([{ text: 'Plan', style: 'title' }, long, 'The end of it.']);
+    const summary = 'Goods come in 14 days and are paid at once, as both of them agreed.';
+    await say('Add a summary at the top', [
+      does('Done.', { op: 'insert', after: 1, text: summary }),
+    ]);
+    const changes = [
+      { op: 'edit', p: 2, find: ', as both of them agreed', with: '' },
+      { op: 'edit', p: 3, find: ', and the Customer pays on receipt', with: '' },
+    ];
+    await say('Shorter', [does('Done.', ...changes), does('Done.', changes[0])]);
+    expect(asked[1]).toContain(
+      'REQUEST\nShorter\n(This goes on with what is under LAST CHANGED, ¶2. Nothing else is meant.)',
+    );
+    expect(textsOf(doc).slice(1, 3)).toEqual([
+      ...['Goods come in 14 days and are paid at once.', long],
+    ]);
+  });
+
+  it('shows only the slips that a request is about', async () => {
+    const given = ['# 1. Terms', long, '', '', '# 3. Costs', 'We pay for the the goods.'];
+    const { say, asked } = talk(given);
+    await say('Delete the empty lines', [does('Done.', { op: 'delete', p: '3-4' })]);
+    expect(asked[0]).toContain('NOTICED\nEMPTY PARAGRAPHS: ¶3–¶4\n\n');
+  });
+
+  it('takes nothing back that was made before a proposal nobody applied', async () => {
+    const { doc, say, sent } = talk(['# Terms', long]);
+    await say('Make it 21 days', [does('Done.', { op: 'edit', p: 2, find: '14', with: '21' })]);
+    const german = 'Der Lieferant liefert in 21 Tagen, und der Kunde zahlt bei Erhalt.';
+    await say(
+      'Translate it into German',
+      [does('Proposed.', { op: 'rewrite', p: 2, text: german })],
+      { automatic: false },
+    );
+    const turn = await say('Back to English', [
+      does('Done.', { op: 'undo' }),
+      does('It is in English.'),
+    ]);
+    expect(textOf(sent[sent.length - 1][0])).not.toContain('"op":"undo"');
+    expect([textsOf(doc)[1], turn.state.say]).toEqual([
+      ...[long.replace('14', '21'), 'It is in English.'],
+    ]);
+  });
+
+  it('translates only what is selected, and asks for nothing else', async () => {
+    const { doc, say } = talk([long, long, 'The end of it comes with the last paragraph.']);
+    doc.selected = { from: { at: 2, offset: 0 }, to: { at: 2, offset: long.length } };
+    const german = 'Der Lieferant liefert in 14 Tagen, und der Kunde zahlt bei Erhalt der Ware.';
+    await say('Translate it into German', [does('Done.', { op: 'rewrite', p: 2, text: german })]);
+    expect(textsOf(doc).slice(0, 2)).toEqual([long, german]);
+  });
+
+  it('has something moved where it is wanted, though it seems to be there', async () => {
+    const { doc, say, sent } = talk(['# Goals', 'A', '# Terms', 'B', '# Dates', 'C']);
+    await say('Move “Dates” before “Terms”', [
+      does('Done.', { op: 'move', section: 5, after: 4 }),
+      does('Done.', { op: 'move', section: 5, before: 3 }),
+    ]);
+    expect(textsOf(doc)).toEqual(['Goals', 'A', 'Dates', 'C', 'Terms', 'B']);
+    const [, again] = sent;
+    expect(textOf(again[again.length - 1])).toContain('because:\n“Dates” is still behind “Terms”');
+  });
+
   it('works through a long document part by part', async () => {
     const texts = Array.from(
       { length: 60 },
-      (_, i) => `Paragraph ${i + 1} has a mistke. ${'word '.repeat(40)}`,
+      (_, i) => `Paragraph ${i + 1} has a mistke. ${FILLER}`,
     );
     const { doc, say, asked } = talk(texts, { room: 6000 });
     const correct = (message: string) => {
@@ -300,7 +425,7 @@ describe('a request about a document', () => {
   it('gathers the changes of all parts in Ask first', async () => {
     const texts = Array.from(
       { length: 40 },
-      (_, i) => `Paragraph ${i + 1} has a mistke. ${'word '.repeat(40)}`,
+      (_, i) => `Paragraph ${i + 1} has a mistke. ${FILLER}`,
     );
     const { doc, say } = talk(texts, { room: 6000, automatic: false });
     const answers = Array.from({ length: 2 }, () => (message: string) => ({
@@ -320,7 +445,7 @@ describe('a request about a document', () => {
 
   it('looks up what it isn’t shown', async () => {
     const texts = Array.from({ length: 80 }, (_, i) =>
-      i === 70 ? 'Termination: 30 days.' : `Text ${i} ${'word '.repeat(40)}`,
+      i === 70 ? 'Termination: 30 days.' : `Text ${i} ${FILLER}`,
     );
     const { say, asked } = talk(texts, { room: 6000 });
     const turn = await say('How can it be ended?', [

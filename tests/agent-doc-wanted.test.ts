@@ -377,4 +377,117 @@ describe('what a request for a document wants', () => {
     ])
       expect([words, await needs(words)]).toEqual([words, false]);
   });
+
+  it('notices changes to what the request isn’t about', async () => {
+    const strays = async (words: string, operations: object[], turns: object[] = []) => {
+      const { wanted, changes } = await wants(words, plan, operations, { turns });
+      return wanted.elsewhere(changes).at;
+    };
+    const both = [
+      { op: 'rewrite', p: 5, text: 'C again' },
+      { op: 'rewrite', p: 2, text: 'A again' },
+    ];
+    expect(await strays('Make the section Terms clearer', both)).toEqual([2]);
+    expect(await strays('把第二段改短', [{ op: 'format', p: '1-3', bold: true }])).toEqual([1, 2]);
+    expect(await strays('Delete the last paragraph', [{ op: 'delete', p: '7-8' }])).toEqual([7]);
+    // What comes from there may go anywhere, and so may a remark.
+    expect(
+      await strays('Sum up the section Terms at the top', [
+        { op: 'insert', at: 'start', text: 'C and D.' },
+        { op: 'comment', p: 1, text: 'Which ones?' },
+      ]),
+    ).toEqual([]);
+    for (const words of ['Make it clearer', 'Shorten the whole document', 'Polish all but Terms'])
+      expect([words, await strays(words, both)]).toEqual([words, []]);
+    // “Shorter” goes on with what was changed last, where that is one place.
+    const after = (...places: string[]) => [{ words: 'x', say: '', done: ['x'], places }];
+    for (const words of [
+      'Shorter',
+      'a bit friendlier please',
+      'As three bullet points',
+      '再短一点',
+    ])
+      expect([words, await strays(words, both, after('¶5 “C”', '¶6 “D”'))]).toEqual([words, [2]]);
+    expect(await strays('改成英文', both, after('¶5 “C”'))).toEqual([2]);
+    expect(await strays('Shorter', both, after('¶2 “A”', '¶8 “E”'))).toEqual([]);
+    expect(await strays('Shorter', both, after('¶5 “It read otherwise”'))).toEqual([]);
+    expect(await strays('Shorter', both)).toEqual([]);
+    expect(await strays('Proofread the document', both, after('¶5 “C”'))).toEqual([]);
+    expect(await strays('Add a summary', both, after('¶5 “C”'))).toEqual([]);
+  });
+
+  it('holds texts of several languages against each other by how much they say', async () => {
+    const gone = async (words: string, given: Given[], operations: object[]) => {
+      const { wanted, changes, resolved } = await wants(words, given, operations);
+      return wanted.unasked(changes, resolved).length > 0;
+    };
+    const chinese = '供应商在十四天内交货，客户收到货物后支付一千二百欧元。';
+    const rewrite = (text: string) => [{ op: 'rewrite', p: 1, text }];
+    expect(await gone('翻译成中文', [terms], rewrite(chinese))).toBe(false);
+    expect(await gone('Translate it', [chinese], rewrite(terms))).toBe(false);
+    expect(await gone('翻译成中文', [terms], rewrite('供应商交货。'))).toBe(true);
+    // One that is deleted and written anew at its place is rewritten.
+    const anew = (after: number) => [
+      { op: 'delete', p: 2 },
+      { op: 'insert', after, text: chinese },
+    ];
+    const given = ['# Terms', terms, 'Another one.', 'The end.'];
+    expect(await gone('Translate it into Chinese', given, anew(2))).toBe(false);
+    expect(await gone('Say it in your own words', given, anew(1))).toBe(false);
+    expect(await gone('Say it in your own words', given, anew(4))).toBe(true);
+  });
+
+  it('notices texts that are for other paragraphs', async () => {
+    const letter = ['Dear Mr. Lindqvist,', terms, 'Hausmann GmbH'];
+    const wrong = async (words: string, ...texts: string[]) => {
+      const { wanted, changes, resolved } = await wants(
+        words,
+        letter,
+        texts.map((text, i) => ({ op: 'rewrite', p: i + 1, text })),
+      );
+      const strange = wanted.misfits(changes).map(({ was }) => was);
+      expect(wanted.unasked(changes, resolved).length > 0).toBe(strange.length > 0);
+      return strange;
+    };
+    const german = 'Der Lieferant liefert in 14 Tagen, und der Kunde zahlt 1.200 Euro bei Erhalt.';
+    const all = 'Translate the letter into German';
+    expect(await wrong(all, 'Sehr geehrter Herr Lindqvist,', german, 'Hausmann GmbH')).toEqual([]);
+    expect(await wrong(all, german, 'Hausmann GmbH')).toEqual(['Dear Mr. Lindqvist,']);
+    expect(await wrong('Shorter', letter[0], terms.slice(0, 60), german)).toEqual([letter[2]]);
+    // More words for the same are no others.
+    const more = 'Dear Mr. Lindqvist, we hope that this letter finds you well after a long year.';
+    expect(await wrong('Make it friendlier', more)).toEqual([]);
+    expect(await wrong('Replace the greeting with a sentence', german)).toEqual([]);
+  });
+
+  it('knows whether what is to be moved is where it is wanted', async () => {
+    const wrong = async (words: string, ...operations: object[]) => {
+      const { wanted, resolved } = await wants(words, plan, operations);
+      return wanted.notBeside(resolved);
+    };
+    const words = 'Move “Dates” before “Terms”';
+    expect(await wrong(words)).toEqual(
+      '“Dates” is still behind “Terms”, and is to come before it: {"op":"move","section":7,"before":4} does that.',
+    );
+    expect(await wrong(words, { op: 'move', section: 7, before: 4 })).toBeUndefined();
+    expect(await wrong('把“Dates”移到“Goals”后面', { op: 'move', p: 8, after: 3 })).toEqual(
+      '“Dates” isn’t right behind “Goals”: {"op":"move","section":7,"after":3} puts it there.',
+    );
+    expect(await wrong('Move the last paragraph after the first paragraph')).toEqual(
+      '“E” isn’t right behind “A”: {"op":"move","p":8,"after":2} puts it there.',
+    );
+    expect(await wrong('Move “Goals” before “Terms”')).toBeUndefined();
+    expect(await wrong('Move the photo before the text')).toBeUndefined();
+  });
+
+  it('knows which slips a request is about', async () => {
+    const kinds = async (words: string) => (await wants(words, ['A'])).wanted.noticing?.join(' ');
+    expect(await kinds('删掉空行')).toBe('empty');
+    expect(await kinds('标题编号不对，改一下')).toBe('headings levels uneven numbers');
+    expect(await kinds('Fix the typos')).toContain('slip');
+    expect(await kinds('Fix the typos')).not.toContain('looks');
+    expect(await kinds('Adjust the headings, numbering and formatting.')).toContain('looks');
+    for (const words of ['Clean it up', 'What is wrong with it?', '检查一下'])
+      expect([words, await kinds(words)]).toEqual([words, undefined]);
+  });
 });

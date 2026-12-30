@@ -143,12 +143,15 @@ export function resolveChanges(
     );
     const heading = !isHeading && headings.size === 1 ? textAt([...headings][0]) : '';
     const beside = change.kind === 'move' ? textAt(ids.indexOf(change.beside) + 1) : '';
+    const tables = new Set(places.map((one) => paragraphs[one - 1]?.cell?.table));
+    const [table] = change.kind === 'dress' && tables.size === 1 ? tables : [];
     return {
       ...change,
       place: {
         ...{ at, words: textAt(at) },
         ...(heading && { heading }),
         ...(isHeading && { isHeading }),
+        ...(table && { table }),
         ...(beside && { beside }),
       },
     };

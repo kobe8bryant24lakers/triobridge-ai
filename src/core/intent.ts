@@ -614,6 +614,22 @@ export const undoesMore = (text: string): boolean =>
   /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(
     text,
   );
+/** How something is to be, and not what: “shorter”, “more formal”, “as three bullet points”. */
+const HOW_EN = [
+  '(?:much |a (?:bit|little) |even |still |slightly |somewhat )*(?:short|long|brief|simpl|clear|friendl|warm|polit|strong|soft|formal|casual|crisp|concise|bigg|small|larg|plain|bold|tight|punch|live)\\w*',
+  '(?:much |a (?:bit|little) |even |still |slightly )*(?:more|less) \\w+(?: (?:and|but|or) (?:more |less )?\\w+)?',
+  'as (?:an? |one |two |three |four |five |six |\\d+ )?[a-z -]{3,24}',
+  'in (?:one|two|three|four|five|\\d+) \\w+',
+  'in (?:plain |simple |proper )?[A-Z][a-z]+',
+].join('|');
+const GOES_ON_EN = new RegExp(
+  `^\\W*(?:(?:please|now|and|ok(?:ay)?|good|great|nice|fine|perfect|thanks?|yes|but|then|make (?:it|that|this|them)|keep (?:it|that)|turn (?:it|that|them) into|rewrite (?:it|that)|(?:can|could) you make (?:it|that)|put (?:it|that|them)|i want (?:it|that)|say (?:it|that))\\W+)*(?:${HOW_EN})(?:\\W+(?:please|now|again|too|though))*\\W*$`,
+  'i',
+);
+const GOES_ON_ZH =
+  /^[\s，,。.!！]*(?:(?:请|麻烦|那就?|好的?|不错|但是?|不过|再|更|还要|还是|稍微?|有点|一点|把它|它|改|改成|改得|改为|写得|写成|弄|变成|做成|换成|翻译?成|译成|要|太|能不能|可以|用)[\s，,]*)*(?:短|长|简|精[简炼]|口语|正式|客气|礼貌|委婉|强硬|通俗|易懂|清楚|友好|亲切|有力|具体|详细|活泼|生动|轻松|严肃|[英中日韩德法]文|列表|要点|表格|一句话|[一二两三四五六七八九十\d]+[句条段点个行])[^，。,；;]{0,6}[\s。.!！]*$/;
+/** Whether a request only says how something is to be: it goes on with what was done last. */
+export const goesOn = (text: string): boolean => GOES_ON_EN.test(text) || GOES_ON_ZH.test(text);
 /** Whether a request wants two things to change places. */
 export const asksToSwap = (text: string): boolean =>
   /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);

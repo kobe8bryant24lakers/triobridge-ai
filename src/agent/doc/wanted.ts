@@ -5,13 +5,15 @@ import { hanShare } from '../../document/tidy';
 import type { Paragraph } from '../../document/types';
 import { tokenize } from '../../core/markup';
 import { extractFigures } from '../../core/figures';
-import { asksOfText, namesLanguage } from '../../core/intent';
+import { asksOfText, goesOn, movesBeside, namesLanguage } from '../../core/intent';
+import { levelsOf, type Noticed } from '../../document/noticed';
 import type { MaterialContext } from '../../presentation/types';
 import type { PastTurn } from '../shared/conversation';
 import { partsOf, unknownFigures } from '../shared/figures';
+import type { Resolved } from './changes';
 import type { DocChange } from './desk';
 import { namedIn } from './map';
-import type { DocRead, Stretch } from './read';
+import { isWithin, type DocRead, type Stretch } from './read';
 import { TRACKED } from './said';
 
 /** Mistakes are to be corrected, and nothing else. */
@@ -44,10 +46,15 @@ const ANYWHERE =
 /** How it is written and looks, and what is wrong with that. */
 const FORM =
   /格式|排版|版式|标题|编号|序号|样式|空行|空段|空格|标点|引号|错|统一|规范|整理|清理|美化|问题|一致|检查|毛病|术语|\b(?:format\w*|layout|headings?|(?:re)?number(?:s|ed|ing)?|styl\w+|spac(?:es?|ing)|blank|empty|punctuation|quot\w+|typos?|mistakes?|errors?|wrong|problems?|issues?|(?:in)?consisten\w*|clean|tidy|neat\w*|check\w*|proof\w*|fix\w*|correct\w*|professional\w*|terminology|spell\w*)\b/i;
+/** Which headings there are, how they are numbered, and how all of it looks. */
+const HEADINGS =
+  /标题|编号|序号|层级|级别|格式|排版|版式|样式|规范|美化|\b(?:headings?|titles?|(?:re)?number(?:s|ed|ing)?|levels?|outline|structur\w*|format\w*|layout|styl\w+|professional\w*|tidy|clean)\b/i;
 /** “What did Ben change?” */
 const CHANGED =
   /(?:改|删|加)(?:了|过)?(?:什么|哪些?|哪里|几处)|谁(?:改|删|加)|改动|有什么变化|\b(?:what|who|which|where)\b[^?]*\b(?:chang|edit|revis|delet|add|remov)\w*|\bwhat(?:['’]s| is) (?:new|different)\b/i;
 const COMMENTS = /批注|评论|\bcomments?\b/i;
+/** All of it but for something. */
+const EXCEPT = /除了?|以外|之外|\b(?:except|but for|all but|other than|apart from)\b/i;
 const AT_TOP =
   /开头|最前|顶部|文首|前面加|\b(?:at|to|on) the (?:top|beginning|start|front|very top)\b|\b(?:open|begin|start) with\b/i;
 /** What a model says about its text, in the text. */
@@ -95,6 +102,36 @@ function withoutDates(text: string, sources: string[]): string {
 }
 const wordsIn = (text: string) =>
   tokenize(text).filter((token) => /[\p{L}\p{N}]/u.test(token)).length;
+/** How much a text says, by its length: a Chinese character is worth about three letters. */
+const sizeOf = (text: string) => {
+  const han = text.match(/[\u3400-\u9fff]/g)?.length ?? 0;
+  return text.trim().length + 2 * han;
+};
+/** A short line, such as a name or a heading, and a text that is much longer than that. */
+const MUCH_MORE = 45;
+const FIGURE = /^[\s\d.,:%‰+\-–—()/€$£¥￥]*\d[\s\d.,:%‰+\-–—()/€$£¥￥]*$/;
+
+/** The slips that each of these words is about. Where a request has none of them, it is about all. */
+const SLIPS: [RegExp, Noticed['kind'][]][] = [
+  [/空行|空段|\b(?:empty|blank) (?:lines?|paragraphs?|rows?)\b/i, ['empty']],
+  [/编号|序号|\b(?:re)?number(?:s|ed|ing)?\b/i, ['headings', 'levels', 'uneven', 'numbers']],
+  [/标题|\bheadings?\b/i, ['headings', 'levels', 'uneven', 'numbers']],
+  [/空格|\bspac(?:es?|ing)\b/i, ['spaces']],
+  [/标点|\bpunctuation\b/i, ['punctuation', 'quotes', 'open']],
+  [/引号|\bquot\w+/i, ['quotes', 'open']],
+  [
+    /错别?字|拼写|语法|语病|校对|勘误|\b(?:typos?|spell\w*|mis-?spell\w*|grammar|mistakes?|errors?|proof-?read\w*)\b/i,
+    ['repeated', 'spaces', 'punctuation', 'slip', 'open', 'blank', 'spellings', 'dates', 'quotes'],
+  ],
+  [/术语|一致|\b(?:terminology|terms|(?:in)?consisten\w*)\b/i, ['spellings', 'dates', 'quotes']],
+  [
+    /格式|排版|版式|样式|美化|规范|\b(?:format\w*|layout|styl\w+|professional\w*)\b/i,
+    [
+      ...(['headings', 'levels', 'uneven', 'numbers', 'dashes', 'looks', 'empty'] as const),
+      ...(['spaces', 'quotes', 'dates'] as const),
+    ],
+  ],
+];
 /** A text of which more goes than this is hardly there any more, and one of fewer words is short. */
 const MOST_LOST = 0.7;
 const FEW_WORDS = 30;
@@ -123,12 +160,20 @@ export class Wanted {
   readonly scope?: Stretch;
   /** It is about form: what slips there are is of interest. */
   readonly aboutForm: boolean;
+  /** The kinds of slips it is about, where it doesn't speak of all there may be. */
+  readonly noticing?: Noticed['kind'][];
+  /** It is about headings, their numbers and levels, among others. */
+  readonly aboutHeadings: boolean;
   /** It is about tracked changes that are there: who changed what. */
   readonly aboutTracked: boolean;
   /** It is about comments that are there. */
   readonly aboutComments: boolean;
   /** It names a place other than what is selected. */
   readonly isElsewhere: boolean;
+  /** What was changed last, where the request only says how that is to be. */
+  readonly follows?: Stretch;
+  /** What it names, or goes on with: only that is to change. */
+  private readonly focus: Stretch[];
   private readonly shorter: boolean;
   /** What goes is named: some paragraphs, or all there is. */
   private readonly namesWhatGoes: boolean;
@@ -139,14 +184,17 @@ export class Wanted {
     this.proof = PROOF.test(words) && !/[?？]\s*$|有没有|有无/.test(words);
     this.question = asksOfText(words) && !this.proof;
     this.aboutForm = this.proof || FORM.test(words);
+    this.aboutHeadings = !this.question && HEADINGS.test(words);
+    const slips = SLIPS.flatMap(([names, kinds]) => (names.test(words) ? kinds : []));
+    if (slips.length) this.noticing = [...new Set(slips)];
     this.aboutTracked = TRACKED.test(words) || CHANGED.test(words);
     this.aboutComments =
       COMMENTS.test(words) && !this.question && !GONE.test(words) && read.info.comments.length > 0;
     this.shorter = SHORTER.test(words.replace(ADDS, ' '));
     // Words in quotes are looked for, and are no place.
-    const named = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read).filter(
-      ({ here }) => !here,
-    );
+    const before = options.turns[options.turns.length - 1]?.words;
+    const all = namedIn(words.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…'), read, before);
+    const named = all.filter(({ here }) => !here);
     const places = named.flatMap(({ at }) => at);
     const parts = places.filter(({ from, to }) => to > from);
     const isWhole = WHOLE.test(words);
@@ -156,6 +204,11 @@ export class Wanted {
         to: Math.max(...parts.map(({ to }) => to)),
       };
     this.isElsewhere = isWhole || named.length > 0;
+    const isAll = isWhole || EXCEPT.test(words) || this.question;
+    if (!all.length && !isAll && goesOn(words)) this.follows = this.lastPlace();
+    this.focus = isAll
+      ? []
+      : [...all.flatMap(({ at }) => at), ...(this.follows ? [this.follows] : [])];
     this.namesWhatGoes = GONE.test(words) && this.isElsewhere;
     this.goesThrough =
       !this.question &&
@@ -171,6 +224,37 @@ export class Wanted {
       const [, from, to] = ask.exec(words) ?? [];
       return from && to && from !== to ? [{ from, to }] : [];
     }).slice(0, 1);
+  }
+
+  /** Where the last request changed something, if that is one place and still reads like that. */
+  private lastPlace(): Stretch | undefined {
+    const { turns, read } = this.options;
+    const { places = [] } = turns[turns.length - 1] ?? {};
+    const at = places.flatMap((place) => {
+      const [, number, start, more] = /^¶(\d+) “([^]*?)(…)?”$/.exec(place) ?? [];
+      const text = read.info.paragraphs[Number(number) - 1]?.text.replace(/\s+/g, ' ').trim();
+      const isSame = text !== undefined && (more ? text.startsWith(start) : text === start);
+      return isSame ? [Number(number)] : [];
+    });
+    if (!at.length || at.length < places.length) return undefined;
+    const [from, to] = [Math.min(...at), Math.max(...at)];
+    // An empty paragraph may be between them.
+    return to - from < at.length * 1.5 ? { from, to } : undefined;
+  }
+  /** Changes to paragraphs that the request isn't about, and which operations make them. */
+  elsewhere(changes: DocChange[]): { at: number[]; ops: number[] } {
+    const { focus } = this;
+    const strays = changes.flatMap((one) => {
+      const isChange =
+        ['remove', 'dress', 'rows', 'columns'].includes(one.kind) ||
+        (one.kind === 'words' && one.what !== 'renumber');
+      if (!focus.length || !isChange) return [];
+      const at = one.ids.flatMap((id) => Number(/^p(\d+)$/.exec(id)?.[1] ?? 0) || []);
+      const others = at.filter((own) => !focus.some((stretch) => isWithin(own, stretch)));
+      return others.map((own) => ({ at: own, op: one.op }));
+    });
+    const unique = (numbers: number[]) => [...new Set(numbers)].sort((a, b) => a - b);
+    return { at: unique(strays.map(({ at }) => at)), ops: unique(strays.map(({ op }) => op)) };
   }
 
   /** What is known: the document, the files and what was said. */
@@ -239,7 +323,7 @@ export class Wanted {
    * Paragraphs that are to be in another language, and that no change is about. One of a few words
    * is a name or an address, and reads the same everywhere.
    */
-  untranslated(changes: DocChange[], before: Paragraph[]): number[] {
+  untranslated(changes: DocChange[], before: Paragraph[], within?: Stretch): number[] {
     const { words } = this.options;
     if (!this.goesThrough || !TRANSLATES.test(words) || !newTexts(changes).length) return [];
     const { scope } = this;
@@ -248,7 +332,7 @@ export class Wanted {
     return before.flatMap(({ text, key, cell }, i) => {
       const at = i + 1;
       if (touched.has(`p${at}`) || key === 'contents' || cell) return [];
-      if (scope && (at < scope.from || at > scope.to)) return [];
+      if ((scope && !isWithin(at, scope)) || (within && !isWithin(at, within))) return [];
       const isChinese = hanShare(text) > 0.3;
       // It is in that language already, as far as its letters tell.
       if (isNow && isChinese) return [];
@@ -268,21 +352,50 @@ export class Wanted {
     return all < FEW_WORDS ? 0 : lost / all;
   }
   /**
+   * Texts that are for other paragraphs than those they would take the place of: a name that becomes
+   * a long text, a figure that becomes words. A model that miscounts writes all of them one too far.
+   */
+  misfits(changes: DocChange[]): { id: string; was: string; now: string; op: number }[] {
+    if (GONE.test(this.options.words)) return [];
+    return changes.flatMap((one) => {
+      if (one.kind !== 'words' || !['edit', 'rewrite', 'cells'].includes(one.what)) return [];
+      return one.texts.flatMap(({ id, was, now }) => {
+        const isShort = was.trim().length > 0 && sizeOf(was) < ENOUGH;
+        const isLonger = isShort && sizeOf(now) > sizeOf(was) + MUCH_MORE && keptIn(was, now) < 0.3;
+        const isFigure = FIGURE.test(was) && !/\d/.test(now) && wordsIn(now) > 3;
+        return isLonger || isFigure ? [{ id, was: was.trim(), now: now.trim(), op: one.op }] : [];
+      });
+    });
+  }
+  /** How much new text there is right where something was taken out. */
+  private inPlaceOf(ids: string[], { ids: now, after }: Pick<Resolved, 'ids' | 'after'>): number {
+    let above = Math.min(...ids.map((id) => Number(id.slice(1)) || 1)) - 1;
+    while (above > 0 && !now.includes(`p${above}`)) above--;
+    let size = 0;
+    for (let i = above ? now.indexOf(`p${above}`) + 1 : 0; now[i]?.startsWith('n'); i++)
+      size += sizeOf(after.paragraphs[i].text);
+    return size;
+  }
+  /**
    * Changes that take away what nobody wants out: whole paragraphs, or most of one. Where something
    * is to go, or to be shorter, that is as much as nearly all of it.
    */
-  unasked(changes: DocChange[]): DocChange[] {
+  unasked(changes: DocChange[], now?: Pick<Resolved, 'ids' | 'after'>): DocChange[] {
     const { words } = this.options;
+    const wrong = new Set(this.misfits(changes).map(({ op }) => op));
+    const strange = changes.filter(({ op, kind }) => kind === 'words' && wrong.has(op));
     if (GONE.test(words) || this.shorter)
       return !this.namesWhatGoes && this.lostShare(changes) > MOST_LOST
         ? changes.filter(({ kind }) => kind === 'remove' || kind === 'words')
-        : [];
+        : strange;
     const others = newTexts(changes).join('\n');
     return changes.filter((one) => {
+      if (strange.includes(one)) return true;
       if (one.kind === 'remove') {
         const text = one.texts.join('\n');
         if (one.empty || !text.trim()) return Boolean(one.table);
-        // It says the same in another form.
+        // It says the same in another form, or was written anew.
+        if (now && this.inPlaceOf(one.ids, now) >= sizeOf(text) / 2) return false;
         return keptIn(text, others) < 0.5;
       }
       if (one.kind === 'uncomment') return true;
@@ -292,8 +405,8 @@ export class Wanted {
         one.kind === 'words' &&
         ['edit', 'rewrite'].includes(one.what) &&
         one.texts.some(
-          ({ was, now }) =>
-            was.length >= ENOUGH && now.length < was.length / 2 && keptIn(was, others) < 0.5,
+          ({ was, now: text }) =>
+            sizeOf(was) >= ENOUGH && sizeOf(text) < sizeOf(was) / 2 && keptIn(was, others) < 0.5,
         )
       );
     });
@@ -345,6 +458,43 @@ export class Wanted {
       });
       return at.length ? [{ from, to, at }] : [];
     });
+  }
+
+  /**
+   * What is to be moved before or behind something and isn't there after the changes, for the model:
+   * it may take the one for the other.
+   */
+  notBeside({
+    before,
+    after: _,
+    ids,
+  }: Pick<Resolved, 'before' | 'after' | 'ids'>): string | undefined {
+    const wanted = movesBeside(this.options.words);
+    if (!wanted) return undefined;
+    const { paragraphs } = before.info;
+    const place = (words: string) => namedIn(words, before)[0]?.at[0];
+    const [own, beside] = [place(wanted.what), place(wanted.to)];
+    if (!own || !beside || own.from === beside.from) return undefined;
+    const now = (at: number) => ids.indexOf(`p${at}`);
+    const [first, target] = [now(own.from), now(beside.from)];
+    if (first < 0 || target < 0) return undefined;
+    const title = ({ from }: Stretch) => {
+      const text = paragraphs[from - 1].text.trim();
+      return `“${text.length > 40 ? `${text.slice(0, 40)}…` : text}”`;
+    };
+    const isSection = levelsOf(paragraphs)[own.from - 1] > 0;
+    const p = own.from === own.to ? own.from : `"${own.from}-${own.to}"`;
+    const what = isSection ? `"section":${own.from}` : `"p":${p}`;
+    if (wanted.before)
+      return first < target
+        ? undefined
+        : `${title(own)} is still behind ${title(beside)}, and is to come before it: {"op":"move",${what},"before":${beside.from}} does that.`;
+    const last = Math.max(
+      ...Array.from({ length: beside.to - beside.from + 1 }, (_, i) => now(beside.from + i)),
+    );
+    return first === last + 1
+      ? undefined
+      : `${title(own)} isn’t right behind ${title(beside)}: {"op":"move",${what},"after":${beside.to}} puts it there.`;
   }
 
   /** New text that is to be at the top and isn't. */

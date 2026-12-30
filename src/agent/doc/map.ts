@@ -1,7 +1,7 @@
 import { levelsOf, type Noticed } from '../../document/noticed';
 import type { CommentInfo, Paragraph } from '../../document/types';
 import type { Only } from './desk';
-import { sectionAt, selectedIn, type DocRead, type Stretch } from './read';
+import { sectionAt, selectedIn, topLevel, type DocRead, type Stretch } from './read';
 
 /** As much of a document as goes to the model at once. */
 export const DOC_ROOM = 60_000;
@@ -66,14 +66,18 @@ function unitsOf({ info }: DocRead): Unit[] {
       while (paragraphs[last + 1]?.cell?.table === cell.table) last++;
       const { rows, columns } = tables[cell.table - 1];
       const cells: string[][] = [];
+      // Which numbers its rows have: a model would count each of them as one paragraph.
+      const places: Stretch[] = [];
       for (let one = i; one <= last; one++) {
         const { row, column } = paragraphs[one].cell!;
+        (places[row - 1] ??= { from: one + 1, to: one + 1 }).to = one + 1;
         const words = paragraphs[one].text.replace(/[\n\v]/g, ' ').trim() + own(one + 1).join('');
         const line = (cells[row - 1] ??= []);
         line[column - 1] = line[column - 1] ? `${line[column - 1]} / ${words}` : words;
       }
       const lines = cells.map(
-        (row, r) => `  row ${r + 1}: ${Array.from(row, (one) => one ?? '').join(' | ')}`,
+        (row, r) =>
+          `  row ${r + 1} (${placeOf(places[r])}): ${Array.from(row, (one) => one ?? '').join(' | ')}`,
       );
       const head = `TABLE ${cell.table}, ${placeOf({ from: at, to: last + 1 })}, ${rows} rows × ${columns} columns`;
       units.push({ from: at, to: last + 1, text: [head, ...lines].join('\n') });
@@ -233,11 +237,22 @@ export interface NamedPlaces {
   /** It is what is selected, or where the cursor is. */
   here?: boolean;
 }
+/** “The third one” is a paragraph after a request about the second paragraph. */
+function inFull(words: string, before: string): string {
+  const others = '(?=$|[\\s，,。.!！?？]|也|呢|同样|一样|改|写)';
+  const english = new RegExp(`\\b(${COUNTED.join('|')}|last) one\\b`, 'gi');
+  const chinese = new RegExp(`(第\\s*${HAN_NUMBER}\\s*|最后一?)个${others}`, 'g');
+  const inEnglish = /\bparagraphs?\b/i.test(before)
+    ? words.replace(english, '$1 paragraph')
+    : words;
+  return before.includes('段') ? inEnglish.replace(chinese, '$1段') : inEnglish;
+}
 /**
  * What the words of a request name, which models count and find badly: the second paragraph, a
  * section by its title or number, a table, and words in quotes.
  */
-export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
+export function namedIn(given: string, { info }: DocRead, before = ''): NamedPlaces[] {
+  const words = inFull(given, before);
   const { paragraphs, tables } = info;
   const found: (NamedPlaces & { place: number })[] = [];
   const add = (place: number, own: string, at: (Stretch | undefined)[]) => {
@@ -252,10 +267,7 @@ export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
     return isText && (!one.key || one.key === 'normal' || one.key === 'quote') ? [i + 1] : [];
   });
   const headings = levels.flatMap((level, i) => (level ? [{ at: i + 1, level }] : []));
-  // One heading above all others is the title.
-  const all = headings.map(({ level }) => level);
-  const common = all.filter((level) => all.indexOf(level) !== all.lastIndexOf(level));
-  const top = Math.min(...(common.length ? common : all));
+  const top = topLevel(levels);
 
   /** Paragraphs that follow each other, of those with text. */
   const row = (from: number, to: number): Stretch | undefined => {
@@ -408,9 +420,14 @@ const LABELS: Record<Noticed['kind'], string> = {
   looks: 'LOOKS UNLIKE THE OTHERS',
   empty: 'EMPTY PARAGRAPHS',
 };
-/** What was noticed, a line for each kind. */
-export function tellNoticed({ noticed }: Pick<DocRead, 'noticed'>): string {
-  const kinds = [...new Set(noticed.map(({ kind }) => kind))];
+/** What was noticed, a line for each kind, or only for some of them. */
+export function tellNoticed(
+  { noticed }: Pick<DocRead, 'noticed'>,
+  only?: Noticed['kind'][],
+): string {
+  const kinds = [...new Set(noticed.map(({ kind }) => kind))].filter(
+    (kind) => !only || only.includes(kind),
+  );
   return kinds
     .map((kind) => {
       const own = noticed.filter((one) => one.kind === kind).slice(0, 12);

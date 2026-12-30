@@ -17,6 +17,10 @@ export type Why =
   | 'unknown'
   /** Something would go that nobody asked for. */
   | 'gone'
+  /** Something would change that the request isn't about. */
+  | 'elsewhere'
+  /** Texts are for other paragraphs. */
+  | 'misfit'
   /** The new text is in another language than the document. */
   | 'language'
   /** Proofreading would write a text anew. */
@@ -67,14 +71,17 @@ export interface Checking {
   hasNext: boolean;
   /** The part that is shown. */
   shown: Stretch;
+  /** What is selected, when only that may change. */
+  within?: Stretch;
   /** Whether the model hasn't been asked about something yet. */
   firstTime: (about: Why) => boolean;
 }
 export function foreseen(
-  { wants, isMade, hasNext, shown, firstTime }: Checking,
-  { changes, refused, beyond, same, ids, before, after }: Resolved,
+  { wants, isMade, hasNext, shown, within, firstTime }: Checking,
+  resolved: Resolved,
   answer: GivenAnswer,
 ): Problem[] {
+  const { changes, refused, beyond, same, ids, before, after } = resolved;
   const problems: Problem[] = [];
   const numbers = (own: string[]) => {
     const at = own.map((id) => Number(/^p(\d+)$/.exec(id)?.[1] ?? 0)).filter(Boolean);
@@ -119,7 +126,27 @@ export function foreseen(
       ...{ why: 'unknown', figures: unknown },
       text: `These figures are nowhere in the document, the files or the conversation: ${unknown.join(', ')}. Leave them out, or put a blank there such as [amount].`,
     });
-  const gone = wants.unasked(changes);
+  const misfits = wants.misfits(changes);
+  if (misfits.length && firstTime('misfit')) {
+    const own = (text: string) => `“${text.length > 60 ? `${text.slice(0, 60)}…` : text}”`;
+    problems.push({
+      ...{ why: 'misfit', about: [...new Set(misfits.map(({ op }) => op))] },
+      text: `These texts don’t fit the paragraphs they are for: ${misfits
+        .slice(0, 6)
+        .map((one) => `${numbers([one.id])} ${own(one.was)} would read ${own(one.now)}`)
+        .join(
+          '; ',
+        )}. Look up the number of each paragraph in the document as it is shown, and give each the text that belongs there.`,
+    });
+  }
+  const elsewhere = wants.elsewhere(changes);
+  if (elsewhere.at.length && firstTime('elsewhere'))
+    problems.push({
+      ...{ why: 'elsewhere', about: elsewhere.ops },
+      text: `The request isn’t about ${placesOf(elsewhere.at)}, and this changes it as well. Leave all else as it is. If the request does mean it, give your answer once more.`,
+    });
+  const wrong = new Set(misfits.map(({ op }) => op));
+  const gone = wants.unasked(changes, resolved).filter(({ op }) => !wrong.has(op));
   if (gone.length && firstTime('gone'))
     problems.push({
       ...{ why: 'gone', about: opsOf(gone) },
@@ -140,9 +167,9 @@ export function foreseen(
       why: 'meta',
       text: `This would stand in the document: ${meta.map((text) => `“${text}”`).join(', ')}. Write only the text itself there. What you have to say about it goes into say.`,
     });
-  const untranslated = hasNext
-    ? wants.untranslated(changes, before.info.paragraphs).filter((at) => isWithin(at, shown))
-    : wants.untranslated(changes, before.info.paragraphs);
+  const untranslated = wants
+    .untranslated(changes, before.info.paragraphs, within)
+    .filter((at) => !hasNext || isWithin(at, shown));
   if (untranslated.length && firstTime('left'))
     problems.push({
       why: 'left',
@@ -177,7 +204,9 @@ export function foreseen(
       why: 'place',
       text: 'They want it at the top: after the title, or before the first paragraph when there is none.',
     });
-  if (!changes.length && !refused.length && !beyond.length && !isMade) {
+  const beside = hasNext ? undefined : wants.notBeside(resolved);
+  if (beside && firstTime('place')) problems.push({ why: 'place', text: beside });
+  else if (!changes.length && !refused.length && !beyond.length && !isMade) {
     if (same && firstTime('needless'))
       problems.push({
         why: 'needless',

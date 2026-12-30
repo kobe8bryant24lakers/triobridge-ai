@@ -22,15 +22,29 @@ const plain = (text: unknown) =>
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .trim();
-/** A row by its number, as the listing has it: 1 is the first. */
+/** A row by its number, as the listing has it, or by what is in it: 1 is the first. */
 export function rowIn(value: unknown, table: TableAt, desk: Desk): number {
   const { draft } = desk;
-  const text = String(value ?? '').toLowerCase();
-  if (/last|end|最后/.test(text)) return draft.tables[table.now - 1].rows;
+  const text = plain(value);
   const { rows: count } = draft.read.info.tables[table.shown - 1];
-  const row = Number(text.replace(/\D/g, '') || NaN);
-  if (!(row >= 1 && row <= count)) refuse(`table ${table.shown} has rows 1 to ${count}`);
-  return lineNow(table, row, 'row', desk);
+  const row = Number(/^(?:row|第)?\s*(\d+)\s*(?:行)?$/.exec(text)?.[1] ?? NaN);
+  if (row >= 1 && row <= count) return lineNow(table, row, 'row', desk);
+  const texts = draft.tableTexts(table.now).map((cells) => cells.map(plain));
+  const only = (is: (cells: string[]) => boolean) => {
+    const own = texts.flatMap((cells, i) => (is(cells) ? [i + 1] : []));
+    return own.length === 1 ? own[0] : 0;
+  };
+  const named =
+    text &&
+    (only(([first]) => first === text) ||
+      only((cells) => cells.includes(text)) ||
+      only(([first]) => first.startsWith(text)));
+  if (named) return named;
+  if (/^(?:the )?(?:last|end|bottom)\b|^最后/.test(text)) return draft.tables[table.now - 1].rows;
+  const strange = text && !Number.isFinite(Number(text)) ? String(value) : '';
+  return refuse(
+    `table ${table.shown} has rows 1 to ${count}${strange ? `, and none of them begins with “${strange}”` : ''}`,
+  );
 }
 /** A column by what its first cell says, or its number. */
 export function columnIn(value: unknown, table: TableAt, desk: Desk): number {
@@ -74,7 +88,7 @@ export function cells(desk: Desk, one: Fields): Change[] {
         : refuse('say in text what the cell is to read'));
     return { at, now: now.replace(/\s*\n\s*/g, ' ').trim() };
   });
-  const { texts: changed, steps } = wordsOf(desk, texts);
+  const { texts: changed, steps, bold } = wordsOf(desk, texts);
   const changes: Change[] = steps.length
     ? [
         {
@@ -83,6 +97,7 @@ export function cells(desk: Desk, one: Fields): Change[] {
         },
       ]
     : [];
+  changes.push(...bold);
   // How they are to look is said with their words as well.
   const looks = wanted.flatMap(({ format, row, column }) =>
     format ? [{ ...fieldsOf(format), table: one.table ?? 1, row, column }] : [],

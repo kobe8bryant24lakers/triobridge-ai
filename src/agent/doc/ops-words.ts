@@ -28,7 +28,10 @@ import {
   type TextChange,
   type WordsKind,
 } from './desk';
-import { put } from './ops-parts';
+import { put, takeOut } from './ops-parts';
+import { isBetween } from './apart';
+import { rewriteTables } from './ops-written';
+import { isUsual } from './slips';
 import { likeParagraph, styled } from './styles';
 
 type Words = Extract<Change, { kind: 'words' }>;
@@ -86,10 +89,18 @@ interface NewText {
   /** Only these edits, where that isn’t all that differs. */
   edits?: Edit[];
 }
-/** Other words for paragraphs, as steps. Nothing for those that read like that already. */
-export function wordsOf({ draft }: Desk, texts: NewText[]): { texts: TextChange[]; steps: Step[] } {
+/**
+ * Other words for paragraphs, as steps. Nothing for those that read like that already, and those in
+ * which words only become bold are a change of their own.
+ */
+export function wordsOf(
+  { draft }: Desk,
+  texts: NewText[],
+): { texts: TextChange[]; steps: Step[]; bold: Change[] } {
   const changed: TextChange[] = [];
   const steps: Step[] = [];
+  const others: Step[] = [];
+  const named: string[] = [];
   for (const { at, now: wanted, edits: given } of texts) {
     const { text: was, look } = draft.paragraphs[at - 1];
     const { text: now, bold } = unmarked(wanted, was);
@@ -104,20 +115,47 @@ export function wordsOf({ draft }: Desk, texts: NewText[]): { texts: TextChange[
       look.bold === undefined
         ? bold.filter((one) => !was.includes(now.slice(one.from, one.to)))
         : bold;
-    for (const part of own)
-      steps.push(...draft.make({ do: 'dress', at, was: now, part, look: { bold: true } }));
+    for (const part of own) {
+      const isWhole = part.from === 0 && part.to === now.length;
+      if (!edits.length && !isWhole) named.push(now.slice(part.from, part.to));
+      (edits.length ? steps : others).push(
+        ...draft.make({ do: 'dress', at, was: now, part, look: { bold: true } }),
+      );
+    }
   }
-  return { texts: changed, steps };
+  const ids = [...new Set(others.flatMap((one) => ('at' in one ? [draft.ids[one.at - 1]] : [])))];
+  const bold: Change[] = others.length
+    ? [
+        {
+          ...{ kind: 'dress', look: { bold: true }, ids, texts: [], steps: others },
+          // Words of several paragraphs can’t be told in a line.
+          ...(named.length === others.length &&
+            ids.length === 1 && { words: named.join(', '), count: named.length }),
+        },
+      ]
+    : [];
+  return { texts: changed, steps, bold };
 }
-function changeOf(desk: Desk, texts: NewText[], what: WordsKind, more: Partial<Words> = {}): Words {
-  const { texts: changed, steps } = wordsOf(desk, texts);
-  if (!steps.length) same();
-  return { kind: 'words', what, ids: changed.map(({ id }) => id), texts: changed, steps, ...more };
+function changeOf(
+  desk: Desk,
+  texts: NewText[],
+  what: WordsKind,
+  more: Partial<Words> = {},
+): Change[] {
+  const { texts: changed, steps, bold } = wordsOf(desk, texts);
+  if (!steps.length && !bold.length) same();
+  const ids = changed.map(({ id }) => id);
+  return [
+    ...(steps.length
+      ? [{ kind: 'words' as const, what, ids, texts: changed, steps, ...more }]
+      : []),
+    ...bold,
+  ];
 }
 
 const reads = (text: string) => `It reads: ${quoted(text, 300)}`;
 /** Some words of a paragraph for others. */
-export function edit(desk: Desk, one: Fields): Change {
+export function edit(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
   const { paragraphs } = draft;
   const find =
@@ -169,20 +207,20 @@ export function edit(desk: Desk, one: Fields): Change {
         refuse(
           `${quoted(find)} is ${allowed.length} times in ${draft.shown(at)}. Give more of the words around it, or "all":true`,
         );
-      return {
-        at,
-        now: applyEdits(
-          text,
-          allowed.map((part) => ({ ...part, text: others })),
-        ),
-      };
+      const edited = applyEdits(
+        text,
+        allowed.map((part) => ({ ...part, text: others })),
+      );
+      // A model may write again what is there right before or behind.
+      const isClean = tidied(text, ['repeated']) === text;
+      return { at, now: isClean ? tidied(edited, ['repeated']) : edited };
     }),
     'edit',
   );
 }
 
 /** What the listing puts before a paragraph, which isn’t in it. */
-function withoutMarks(line: string, desk: Desk, at: number): string {
+export function withoutMarks(line: string, desk: Desk, at: number): string {
   const { level, item, key, text } = desk.draft.paragraphs[at - 1];
   const own = line.replace(/^\s*¶\d+\s+/, '');
   // A heading that is only bold text is shown so.
@@ -191,18 +229,11 @@ function withoutMarks(line: string, desk: Desk, at: number): string {
   if (level || key === 'title' || key === 'subtitle') return own.replace(/^#{1,9}\s+/, '');
   return item ? own.replace(/^\s*(?:[-*•◦▪]|\d{1,3}[.)]|[a-z][.)])\s+/, '') : own;
 }
-/** Whether the document writes signs in this way all over: then new text does, too. */
-function isUsual({ draft }: Desk, kind: TidyKind): boolean {
-  const { paragraphs } = draft.read.info;
-  const texts = paragraphs.filter(({ text }) => text.length >= 8);
-  const own = texts.filter(({ text }) => tidied(text, [kind]) !== text);
-  return own.length > 1 && own.length * 3 > texts.length;
-}
 /** New text without slips of form: no reason to ask the model once more. */
 export function neat(parts: Part[], desk: Desk): Part[] {
   const text = parts.map((part) => part.text).join('');
   const kinds = (['repeated', 'punctuation', 'spaces'] as const).filter(
-    (kind) => !isUsual(desk, kind),
+    (kind) => !isUsual(desk.draft.read.info.paragraphs, kind),
   );
   const now = tidied(text, kinds);
   if (now === text) return parts;
@@ -242,7 +273,6 @@ function inOtherForm(desk: Desk, places: number[], blocks: Block[]): Change[] | 
   const isOther = blocks.some(
     (block, i) => block.kind === 'paragraph' && block.role === 'heading' && !isHead(places[i]),
   );
-  if (places.some((at) => paragraphs[at - 1].cell)) return undefined;
   const [first, ...rest] = blocks;
   if (places.length === 1) {
     if (!hasTable || first.kind === 'table') return undefined;
@@ -250,12 +280,13 @@ function inOtherForm(desk: Desk, places: number[], blocks: Block[]): Change[] | 
     const [at] = places;
     const id = draft.ids[at - 1];
     const line = first.parts.map((part) => part.text).join('');
-    const { texts, steps } = wordsOf(desk, [{ at, now: line }]);
+    const { texts, steps, bold } = wordsOf(desk, [{ at, now: line }]);
     const { added } = put(desk, rest, { at: draft.numberOf(id), side: 'after' });
     return [
       ...(steps.length
         ? [{ kind: 'words' as const, what: 'rewrite' as const, ids: [id], texts, steps }]
         : []),
+      ...bold,
       added,
     ];
   }
@@ -278,6 +309,7 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
   // Before a line it is the number of the paragraph that the line is for.
   const text = forReaders(given.replace(/^\s*¶\d+\s+/gm, ''), desk);
   const named = paragraphsIn(one.p, desk) ?? refuse('say which paragraph, such as "p":12');
+  if (named.some((at) => draft.paragraphs[at - 1].cell)) return rewriteTables(desk, named, text);
   // Empty paragraphs between those that are meant stay as they are.
   const filled = named.filter((at) => draft.paragraphs[at - 1].text.trim());
   const places = filled.length ? filled : named;
@@ -292,10 +324,8 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
     const now = lines[0].trim();
     const [before, after] = [was.slice(0, part!.from), was.slice(part!.to)];
     const whole = now.startsWith(before) && now.endsWith(after) ? now : before + now + after;
-    return [changeOf(desk, [{ at, now: whole }], 'rewrite')];
+    return changeOf(desk, [{ at, now: whole }], 'rewrite');
   }
-  if (lines.length !== places.length && places.some((at) => draft.paragraphs[at - 1].cell))
-    refuse('the cells of a table are changed with cells');
   const blocks = blocksOf(text);
   const other = inOtherForm(desk, places, blocks);
   if (other) return other;
@@ -314,7 +344,7 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
     return item || level || SIGN.test(was);
   });
   const isList = !isTyped && lines.length > 1 && lines.every((line) => SIGN.test(line));
-  const { texts, steps } = wordsOf(
+  const { texts, steps, bold } = wordsOf(
     desk,
     both.map((at, i) => ({
       at,
@@ -328,6 +358,7 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
   );
   if (steps.length)
     changes.push({ kind: 'words', what: 'rewrite', ids: texts.map(({ id }) => id), texts, steps });
+  changes.push(...bold);
   // Before the others are added: those go on with the list.
   if (isList) changes.push(listed(desk, both, /^\s*[-*•]/.test(lines[0]) ? 'bullets' : 'numbers'));
   const more = lines.slice(places.length);
@@ -357,9 +388,7 @@ export function rewrite(desk: Desk, one: Fields): Change[] {
 export function removal(desk: Desk, places: number[], more: { empty?: boolean } = {}): Change {
   const { draft } = desk;
   const [ids, texts] = [draft.ids, draft.paragraphs.map(({ text }) => text)];
-  const steps = stretchesOf(places).flatMap(({ from, to }) =>
-    draft.make({ do: 'remove', at: from, was: texts.slice(from - 1, to) }),
-  );
+  const steps = takeOut(draft, places);
   return {
     ...{ kind: 'remove', steps, ...more },
     ids: places.map((at) => ids[at - 1]),
@@ -368,7 +397,7 @@ export function removal(desk: Desk, places: number[], more: { empty?: boolean } 
 }
 
 /** One term in the place of another, wherever it is. */
-export function replace(desk: Desk, one: Fields): Change {
+export function replace(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
   const terms = [one.find ?? one.old ?? one.from]
     .flat()
@@ -485,12 +514,17 @@ export function tidy(desk: Desk, one: Fields): Change[] {
     for (const list of typedLists(draft.paragraphs))
       if (list.every((at) => places.includes(at))) changes.push(listed(desk, list));
   if (wanted.includes('empty')) {
-    const empty = places.filter(
+    const all = places.filter(
       (at) =>
         !draft.paragraphs[at - 1].text.trim() &&
         !draft.paragraphs[at - 1].cell &&
         at < draft.paragraphs.length,
     );
+    // One of them has to stay between two tables.
+    const needed = stretchesOf(all).flatMap(({ from, to }) =>
+      isBetween(draft, from, to) ? [from] : [],
+    );
+    const empty = all.filter((at) => !needed.includes(at));
     if (empty.length) changes.push(removal(desk, empty, { empty: true }));
   }
   return changes.length ? changes : same();
@@ -523,7 +557,7 @@ export function listed(
 }
 
 /** Typed numbers of headings and clauses in order. */
-export function renumber(desk: Desk): Change {
+export function renumber(desk: Desk): Change[] {
   const { draft } = desk;
   const texts = [...headingNumbers(asHeadings(draft.paragraphs))].map(([at, one]) => ({
     ...{ at, edits: [one] },

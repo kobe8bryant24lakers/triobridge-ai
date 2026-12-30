@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { DocChange } from '../src/agent/doc/changes';
+import type { Why } from '../src/agent/doc/checks';
 import { previewOf } from '../src/agent/doc/preview';
 import {
   changeLines,
@@ -181,7 +182,8 @@ describe('a change in a line', () => {
     const blue = { op: 'format', color: '#1F3864' };
     const { changes } = await asked(doc(), [
       { ...blue, p: 1, on: '1. Goals' },
-      { ...blue, p: 3, on: '2. Terms' },
+      // Its number belongs to it.
+      { ...blue, p: 3, on: 'Terms' },
       { op: 'format', p: 4, on: 'total', bold: true },
       { op: 'format', p: 5, on: 'total', bold: true },
       { op: 'format', p: 2, italic: true },
@@ -219,6 +221,25 @@ describe('a change in a line', () => {
       'Comment on “something else”: Such as?',
       'Answer to “Not 21?”: No, 14.',
       '1 comment closed',
+    ]);
+  });
+
+  it('names the look of cells by their table, also where bold is all that is new', async () => {
+    const cell = (row: number, text: string) => ({ row, column: 'Owner', text });
+    expect(
+      await lines([
+        { op: 'cells', table: 1, set: [cell(2, '**Ann**'), cell(3, '**Ben**')] },
+        { op: 'format', table: 1, row: 1, bold: true, highlight: 'yellow' },
+        { op: 'format', table: 1, row: 3, column: 'Item', italic: true },
+        { op: 'rewrite', p: 7, text: long.replace('14 days', '**14 days**') },
+        { op: 'rewrite', p: 17, text: '**The end.**' },
+      ]),
+    ).toEqual([
+      'Table 1: 2 cells: bold',
+      'Table 1: 2 cells: bold, highlighted in yellow',
+      'Table 1: “Staff”: italic',
+      'Terms: “14 days”: bold',
+      'Dates: bold',
     ]);
   });
 
@@ -331,6 +352,14 @@ describe('what is to be seen of a change', () => {
 });
 
 describe('what else a turn says', () => {
+  it('says why an answer went back', () => {
+    const back = (...why: Why[]) => stepText({ kind: 'returned', why });
+    expect(back('elsewhere', 'misfit')).toBe(
+      'Thought again: it changed what wasn’t meant; its texts were for other paragraphs',
+    );
+    expect(back('place')).toBe('Thought again: it wasn’t where it was to be');
+  });
+
   it('tells its steps', () => {
     expect(stepText({ kind: 'read', paragraphs: 41, words: 1234 })).toBe(
       'Read 41 paragraphs, 1,234 words',

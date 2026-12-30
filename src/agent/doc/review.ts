@@ -3,7 +3,7 @@
 import { flaws } from '../../document/tidy';
 import type { Round } from './apply';
 import { placesOf } from './map';
-import type { DocRead } from './read';
+import { isWithin, type DocRead, type Stretch } from './read';
 
 export type Issue =
   /** A paragraph reads otherwise than it was to. */
@@ -14,11 +14,21 @@ export type Issue =
   | { kind: 'numbers' | 'levels' | 'uneven'; at: number[]; words: string[] }
   | { kind: 'term'; from: string; at: number[] };
 
+/** What was wrong before is of interest as well, where the request is about it. */
+export interface Asked {
+  /** Mistakes are to be corrected: what is open has to be closed. */
+  slips?: boolean;
+  /** Headings and their numbers are to be put in order. */
+  headings?: boolean;
+  /** Only in these paragraphs. */
+  within?: Stretch;
+}
 export function review(
   rounds: Round[],
   first: DocRead,
   now: DocRead,
   termsLeft: { from: string; at: number[] }[],
+  { slips, headings, within }: Asked = {},
 ): Issue[] {
   const issues: Issue[] = [];
   const last = rounds[rounds.length - 1];
@@ -30,12 +40,15 @@ export function review(
   const before = new Set(
     first.info.paragraphs.flatMap(({ text }) => flaws(text).map(({ words }) => words)),
   );
-  paragraphs.forEach(({ text }, i) => {
+  const isMeant = (at: number) => !within || isWithin(at, within);
+  paragraphs.forEach(({ text, key }, i) => {
+    const isAsked = slips && key !== 'contents' && isMeant(i + 1);
     for (const { kind, words } of flaws(text))
-      if (kind !== 'blank' && !before.has(words)) issues.push({ kind: 'flaw', at: i + 1, words });
+      if (kind !== 'blank' && ((isAsked && kind === 'open') || !before.has(words)))
+        issues.push({ kind: 'flaw', at: i + 1, words });
   });
   for (const kind of ['numbers', 'levels', 'uneven'] as const) {
-    if (first.noticed.some((one) => one.kind === kind)) continue;
+    if (!headings && first.noticed.some((one) => one.kind === kind)) continue;
     for (const { at, words } of now.noticed.filter((one) => one.kind === kind))
       issues.push({ kind, at, words });
   }

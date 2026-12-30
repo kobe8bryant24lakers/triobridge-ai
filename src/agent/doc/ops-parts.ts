@@ -1,17 +1,20 @@
 // Paragraphs that come, go and move.
 import { applyEdits } from '../../document/edits';
 import { blocksOf, type Block } from '../../document/blocks';
-import { asHeadings, headingNumbers, levelsOf } from '../../document/noticed';
+import { asHeadings, headingNumbers, isShort, levelsOf } from '../../document/noticed';
 import type { NewParagraph, Side, Step, StyleName } from '../../document/types';
+import { BLANK, isBetween, keepApart } from './apart';
 import {
   forReaders,
   outside,
-  paragraphIn,
+  paragraphNamed,
   paragraphsIn,
   refuse,
   same,
   sectionIn,
+  shownLast,
   stretchesOf,
+  stretchNamed,
   tableIn,
   textIn,
   type Change,
@@ -20,6 +23,7 @@ import {
   type Fields,
 } from './desk';
 import { neat, wordsOf } from './ops-words';
+import { titleEnd, topLevel } from './read';
 import { styled, styleNamed } from './styles';
 
 const plain = (text: string) =>
@@ -53,19 +57,27 @@ function placeIn(one: Fields, desk: Desk, fallback?: Place): Place {
   if (isStart) return { at: 1, side: 'before' };
   // The last paragraph is mostly an empty one, and stays the last.
   if (isEnd) return { at: last, side: draft.paragraphs[last - 1].text.trim() ? 'after' : 'before' };
+  /** A paragraph is called by its number, or by its words. */
+  const isNamed = (value: unknown): value is string =>
+    typeof value === 'string' && (!/\d/.test(value) || isCalled(value, desk));
+  const edge = ({ at, side }: Place): Place => ({ at: edgeOfTable(draft, at, side), side });
   if (one.after !== undefined) {
-    const named = typeof one.after === 'string' && !/\d/.test(one.after);
-    if (named) return { at: sectionIn(one.after, desk).to, side: 'after' };
+    if (isNamed(one.after)) return edge({ at: stretchNamed(one.after, desk).to, side: 'after' });
     if (Number(one.after) === 0) return { at: 1, side: 'before' };
-    return { at: edgeOfTable(draft, paragraphIn(one.after, desk, 'last'), 'after'), side: 'after' };
+    return edge(draft.beside(shownLast(one.after, desk), 'after'));
   }
   if (one.before !== undefined) {
-    const named = typeof one.before === 'string' && !/\d/.test(one.before);
-    if (named) return { at: sectionIn(one.before, desk).from, side: 'before' };
-    return { at: edgeOfTable(draft, paragraphIn(one.before, desk), 'before'), side: 'before' };
+    if (isNamed(one.before))
+      return edge({ at: stretchNamed(one.before, desk).from, side: 'before' });
+    const [first] = [one.before].flat();
+    return edge(draft.beside(Number(/\d+/.exec(String(first))?.[0] ?? NaN), 'before'));
   }
   return fallback ?? refuse('say where: "after":12, "before":12 or "at":"end"');
 }
+/** Whether something that has a number in it is the words of a paragraph: “Hausmann & Co. 24”. */
+const isCalled = (value: string, desk: Desk) =>
+  !/^\s*(?:¶|p|paragraph)?\s*\d+(?:\s*(?:-|–|—|~|to)\s*¶?\s*\d+)?\s*$|¶\s*\d/i.test(value) &&
+  paragraphNamed(value, desk) > 0;
 
 /** Where the selection ends by now, and whether it is only a cursor. */
 function cursorIn(draft: Draft): { at: number; isEmpty: boolean } | undefined {
@@ -76,20 +88,70 @@ function cursorIn(draft: Draft): { at: number; isEmpty: boolean } | undefined {
   return { at, isEmpty: from.at === to.at && from.offset === to.offset };
 }
 
+const wordsOfBlock = (block: Block) =>
+  block.kind === 'table' ? '' : block.parts.map(({ text }) => text).join('');
+/** One line may stand above the title, such as “Draft”. */
+const A_LINE = 60;
+/** Text that is to be at the top comes behind the title. */
+function belowTitle(place: Place, blocks: Block[], { draft }: Desk): Place {
+  if (place.side !== 'before' || place.at !== 1) return place;
+  const end = titleEnd(draft.paragraphs);
+  const isLine = blocks.length === 1 && wordsOfBlock(blocks[0]).length <= A_LINE;
+  return end && !isLine ? { at: end, side: 'after' } : place;
+}
+/** How a letter begins, and what stands above its text. */
+const LETTER = /^(?:dear|hello|hi|to|from|date|subject|re)\b|^(?:尊敬|亲爱|各位|致|主题|日期)/i;
+/**
+ * A short line above a text that is a section of its own is the heading of it, also where a model
+ * doesn’t say so.
+ */
+function headed(blocks: Block[], { at, side }: Place, { draft }: Desk): Block[] {
+  const { paragraphs } = draft;
+  const [first, second] = blocks;
+  if (!second || first.kind === 'table' || first.role !== 'body') return blocks;
+  const levels = levelsOf(paragraphs);
+  const isStyled = levels.some(Boolean) || paragraphs.some(({ key }) => key === 'title');
+  const own = wordsOfBlock(first).trim();
+  const leads =
+    second.kind === 'table' ||
+    second.role === 'item' ||
+    (second.role === 'body' && wordsOfBlock(second).length > Math.max(A_LINE, own.length * 1.5));
+  if (!isStyled || !leads || !isShort(own) || LETTER.test(own)) return blocks;
+  const before = side === 'after' ? at : at - 1;
+  const rest = paragraphs.slice(before).findIndex(({ text }) => text.trim());
+  const next = rest < 0 ? undefined : levels[before + rest];
+  // Below the title, before another section or at the end.
+  if (before > titleEnd(paragraphs) && next === 0) return blocks;
+  const parts = first.parts.map(({ look, ...part }) => {
+    const { bold: _, ...others } = look ?? {};
+    return { ...part, ...(Object.keys(others).length && { look: others }) };
+  });
+  return [
+    { ...first, role: 'heading', level: next || topLevel(levels), parts },
+    ...blocks.slice(1),
+  ];
+}
 /** A text that is long enough to tell it from others. */
 const LONG = 30;
 /** Refuses text that is there already: after a look at the result a model may write it once more. */
 function onlyNew(blocks: Block[], { draft }: Desk) {
+  const inOne = (rows: string[][]) => rows.flat().join(' ').replace(/\s+/g, ' ').trim();
   const texts = blocks.map((block) =>
-    block.kind === 'table'
-      ? block.rows.flat().join(' ')
-      : block.parts.map(({ text }) => text).join(''),
+    block.kind === 'table' ? inOne(block.rows) : block.parts.map(({ text }) => text).join(''),
   );
   const count = (all: string[]) => all.reduce((sum, { length }) => sum + length, 0);
+  /** The first cell of each table, by all that is in it. */
+  const tables = new Map(
+    draft.tables.map((_, i) => [
+      inOne(draft.tableTexts(i + 1)),
+      draft.paragraphs.findIndex(({ cell }) => cell?.table === i + 1) + 1,
+    ]),
+  );
   const at = (text: string) =>
-    text.length < LONG
+    tables.get(text) ??
+    (text.length < LONG
       ? 0
-      : draft.paragraphs.findIndex((own) => own.text.trim() === text.trim()) + 1;
+      : draft.paragraphs.findIndex((own) => own.text.trim() === text.trim()) + 1);
   const there = texts.filter(at);
   if (!there.length || count(there) * 2 < count(texts)) return;
   if (there.length === texts.length) same();
@@ -98,6 +160,10 @@ function onlyNew(blocks: Block[], { draft }: Desk) {
   );
 }
 
+/** A number without a word behind it: a model that means to number headings anew. */
+const ONLY_NUMBER =
+  /^(?:\d{1,2}(?:\.\d{1,2})*[.)、．]|第?[一二三四五六七八九十]{1,3}[、.．章节条篇部]|[（(][一二三四五六七八九十\d]{1,3}[）)])$/;
+const isHeading = (block: Block) => block.kind === 'paragraph' && block.role === 'heading';
 /** New paragraphs and tables, from Markdown. */
 export function insert(desk: Desk, one: Fields): Change[] {
   const { draft } = desk;
@@ -105,7 +171,7 @@ export function insert(desk: Desk, one: Fields): Change[] {
     textIn(one.text ?? one.content ?? one.with) ??
     refuse('say in text what is to be new, in Markdown');
   let blocks = blocksOf(forReaders(given, desk));
-  if (!blocks.length) refuse('text is empty');
+  if (!blocks.length && !ONLY_NUMBER.test(given.trim())) refuse('text is empty');
   const isRow = (block: Block) =>
     block.kind === 'paragraph' &&
     /^\s*\|.*\|\s*$/.test(block.parts.map(({ text }) => text).join(''));
@@ -113,12 +179,17 @@ export function insert(desk: Desk, one: Fields): Change[] {
     refuse(
       'this is no table: its lines have to follow each other, with | --- | under the first. For a column or a row of a table that is there use columns or rows',
     );
+  const number = [given, ...blocks.map((block) => (isHeading(block) ? wordsOfBlock(block) : ''))]
+    .map((words) => words.replace(/^\s*#+\s*/, '').trim())
+    .find((words) => ONLY_NUMBER.test(words));
+  if (number) refuse(`“${number}” is only a number. renumber puts typed numbers in order`);
   if (one.again !== true) onlyNew(blocks, desk);
   const cursor = cursorIn(draft);
   const named = one.section !== undefined && one.after === undefined && one.before === undefined;
   const own = named
     ? { at: sectionIn(one.section, desk).to, side: 'after' as const }
-    : placeIn(one, desk, cursor && { at: cursor.at, side: 'after' });
+    : belowTitle(placeIn(one, desk, cursor && { at: cursor.at, side: 'after' }), blocks, desk);
+  blocks = headed(blocks, own, desk);
   let { at, side } = own;
   if (!draft.touches(at)) outside();
   const anchor = draft.ids[at - 1];
@@ -150,8 +221,8 @@ export function insert(desk: Desk, one: Fields): Change[] {
   const { added, numbered } = put(desk, blocks, { at, side }, style);
   const { steps, ids } = added;
   if (own.side === 'after') draft.tails.set(anchor, ids[ids.length - 1]);
-  if (goes) {
-    const empty = draft.numberOf(anchor);
+  const empty = draft.numberOf(anchor);
+  if (goes && !isBetween(draft, empty, empty)) {
     steps.push(...draft.make({ do: 'remove', at: empty, was: [draft.paragraphs[empty - 1].text] }));
   }
   return numbered ? [added, ...inOrder(desk)] : [added];
@@ -160,43 +231,70 @@ export function insert(desk: Desk, one: Fields): Change[] {
 export function put(
   desk: Desk,
   blocks: Block[],
-  { at, side }: Place,
+  place: Place,
   style?: StyleName,
 ): { added: Extract<Change, { kind: 'add' }>; numbered: boolean } {
   const { draft } = desk;
   const steps: Step[] = [];
-  const ids: string[] = [];
-  const made: Extract<Change, { kind: 'add' }>['made'] = [];
-  let numbered = false;
-  for (const group of grouped(blocks)) {
+  const groups = grouped(blocks);
+  const own = groups.map(() => ({ ids: [] as string[], made: [] as Made[] }));
+  /** Writes one of them, and says where the next one goes. */
+  const write = (group: Group, { at, side }: Place, into?: (typeof own)[number]): Place => {
     const { text: was } = draft.paragraphs[at - 1];
     const before = side === 'after' ? at : at - 1;
+    let count: number;
     if (group.kind === 'table') {
       const { rows } = group;
       steps.push(...draft.make({ do: 'addTable', at, side, was, rows }));
-      const count = rows.length * rows[0].length;
-      ids.push(...draft.ids.slice(before, before + count));
-      made.push({ rows });
-      at = before + count;
+      count = rows.length * rows[0].length;
+      into?.made.push({ rows });
     } else {
       const paragraphs: NewParagraph[] = group.blocks.map((block) => {
-        const own = styled(draft, { ...block, parts: neat(block.parts, desk) }, before);
-        return style ? { parts: own.parts, style } : own;
+        const one = styled(draft, { ...block, parts: neat(block.parts, desk) }, before);
+        return style ? { parts: one.parts, style } : one;
       });
-      numbered ||= group.blocks.some(({ role }) => role === 'heading');
       steps.push(...draft.make({ do: 'add', at, side, was, paragraphs }));
-      ids.push(...draft.ids.slice(before, before + paragraphs.length));
-      made.push(...paragraphs);
-      at = before + paragraphs.length;
+      count = paragraphs.length;
+      into?.made.push(...paragraphs);
     }
-    side = 'after';
+    into?.ids.push(...draft.ids.slice(before, before + count));
+    return { at: before + count, side: 'after' };
+  };
+  /** An empty paragraph, and where it is. */
+  const blank = ({ at, side }: Place): number => {
+    const { text: was } = draft.paragraphs[at - 1];
+    steps.push(...draft.make({ do: 'add', at, side, was, paragraphs: [BLANK] }));
+    return side === 'after' ? at + 1 : at;
+  };
+  let next = place;
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i];
+    const isCell = (at: number) => draft.paragraphs[at - 1]?.cell !== undefined;
+    const above = () => (next.side === 'after' ? next.at : next.at - 1);
+    if (group.kind === 'table' && isCell(above())) next = { at: blank(next), side: 'after' };
+    if (group.kind !== 'table' || !isCell(above() + 1)) {
+      next = write(group, next, own[i]);
+      continue;
+    }
+    // Another table follows. What is to be between them has to be there first.
+    const follows = groups[i + 1];
+    const first = above() + 1;
+    if (follows?.kind === 'texts') write(follows, next, own[++i]);
+    else blank(next);
+    const { at } = write(group, { at: first, side: 'before' }, own[groups.indexOf(group)]);
+    next = { at: at + (follows?.kind === 'texts' ? follows.blocks.length : 1), side: 'after' };
   }
+  const ids = own.flatMap((one) => one.ids);
+  const made = own.flatMap((one) => one.made);
+  const numbered = blocks.some((block) => block.kind === 'paragraph' && block.role === 'heading');
   return { added: { kind: 'add', ids, made, steps }, numbered };
 }
+type Made = Extract<Change, { kind: 'add' }>['made'][number];
+type Texts = Extract<Block, { kind: 'paragraph' }>;
+type Group = { kind: 'table'; rows: string[][] } | { kind: 'texts'; blocks: Texts[] };
 /** Paragraphs that follow each other go in one step, and a table in one of its own. */
-function grouped(blocks: Block[]) {
-  type Texts = Extract<Block, { kind: 'paragraph' }>;
-  const groups: ({ kind: 'table'; rows: string[][] } | { kind: 'texts'; blocks: Texts[] })[] = [];
+function grouped(blocks: Block[]): Group[] {
+  const groups: Group[] = [];
   for (const block of blocks) {
     const last = groups[groups.length - 1];
     if (block.kind === 'table') groups.push(block);
@@ -268,12 +366,18 @@ export function remove(desk: Desk, one: Fields): Change[] {
   const others = places
     .filter((at) => !paragraphs[at - 1].cell)
     .map((at) => draft.numberOf(ids[at - 1]));
-  for (const { from, to } of stretchesOf(others)) {
-    const was = draft.paragraphs.slice(from - 1, to).map(({ text }) => text);
-    change.steps.push(...draft.make({ do: 'remove', at: from, was }));
-  }
+  change.steps.push(...takeOut(draft, others));
   const isHeading = places.some((at) => levelsOf(paragraphs)[at - 1]);
   return isHeading ? [change, ...inOrder(desk)] : [change];
+}
+/** Takes paragraphs out that are in no table, from the last one on. */
+export function takeOut(draft: Draft, places: number[]): Step[] {
+  return stretchesOf(places).flatMap(({ from, to }) => {
+    const blank = keepApart(draft, from, to);
+    const start = from + blank.length;
+    const was = draft.paragraphs.slice(start - 1, to + blank.length).map(({ text }) => text);
+    return [...blank, ...draft.make({ do: 'remove', at: start, was })];
+  });
 }
 const stretchTo = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -293,12 +397,32 @@ export function move(desk: Desk, one: Fields): Change[] {
     refuse(`${draft.shown(at)} is one of those that move. Name another place`);
   if (side === 'after' ? at === first - 1 : at === last + 1) same();
   const [ids, texts] = [draft.ids, draft.paragraphs.map(({ text }) => text)];
-  const steps = draft.make({
-    ...{ do: 'move', at: first, was: texts.slice(first - 1, last) },
-    ...{ to: at, side, beside: texts[at - 1] },
-  });
+  const own = places.map((one) => ids[one - 1]);
+  const beside = ids[at - 1];
+  const now = (id: string) => draft.numberOf(id);
+  const steps = keepApart(draft, first, last);
+  // At its new place a table may come beside another one as well.
+  const isCell = (id?: string) => (id ? draft.paragraphs[now(id) - 1].cell : undefined);
+  const next = draft.ids[now(beside) - (side === 'after' ? 0 : 2)];
+  const [above, below] = side === 'after' ? [beside, next] : [next, beside];
+  const blank = (id: string, on: Side) => {
+    const [place, was] = [now(id), draft.paragraphs[now(id) - 1].text];
+    steps.push(...draft.make({ do: 'add', at: place, side: on, was, paragraphs: [BLANK] }));
+    return draft.ids[on === 'after' ? place : place - 1];
+  };
+  let target = { id: beside, side };
+  if (isCell(own[0]) && isCell(above)) target = { id: blank(above, 'after'), side: 'after' };
+  if (isCell(own[own.length - 1]) && isCell(below))
+    target = { id: blank(below, 'before'), side: 'before' };
+  steps.push(
+    ...draft.make({
+      ...{ do: 'move', at: now(own[0]), was: texts.slice(first - 1, last) },
+      ...{ to: now(target.id), side: target.side },
+      beside: draft.paragraphs[now(target.id) - 1].text,
+    }),
+  );
   const change: Change = {
-    ...{ kind: 'move', ids: places.map((own) => ids[own - 1]), steps, side, beside: ids[at - 1] },
+    ...{ kind: 'move', ids: own, steps, side, beside },
     texts: texts.slice(first - 1, last),
     ...(section && { section: section.title }),
   };

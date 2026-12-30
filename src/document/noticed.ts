@@ -318,7 +318,7 @@ export function typedLists(paragraphs: Paragraph[]): number[][] {
 }
 
 /** A heading isn’t longer, and doesn’t end like a sentence. */
-const isShort = (text: string) =>
+export const isShort = (text: string) =>
   text.trim().length <= (hanShare(text) > 0.3 ? 30 : 60) && !/[.。!！?？;；,，:：]\s*$/.test(text);
 /** Text that is meant as a heading: bold or larger, or numbered like those that are. */
 export function typedHeadings(paragraphs: Paragraph[]): number[] {
@@ -494,9 +494,11 @@ function looks(paragraphs: Paragraph[]): Noticed[] {
   return [...kinds.values()];
 }
 function empty(paragraphs: Paragraph[]): Noticed[] {
-  const at = paragraphs.flatMap((one, i) =>
-    isEmpty(one) && !one.cell && i < paragraphs.length - 1 ? [i + 1] : [],
-  );
+  const at = paragraphs.flatMap((one, i) => {
+    // Between two tables there has to be one.
+    const isNeeded = paragraphs[i - 1]?.cell && paragraphs[i + 1]?.cell;
+    return isEmpty(one) && !one.cell && !isNeeded && i < paragraphs.length - 1 ? [i + 1] : [];
+  });
   return at.length > 1 ? [{ kind: 'empty', at, words: [] }] : [];
 }
 

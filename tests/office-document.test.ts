@@ -267,7 +267,8 @@ const everything: Step[] = [
   { do: 'dress', at: 13, was: long, look: { size: 12, color: '#C00000', before: 6, line: 1.5 } },
   { do: 'move', at: 11, was: ['First', 'Second'], to: 7, side: 'before', beside: 'Goals' },
   {
-    ...{ do: 'addTable', at: 13, side: 'after', was: long },
+    // Not beside the other one: two that touch are one.
+    ...{ do: 'addTable', at: 9, side: 'after', was: 'Goals' },
     rows: [
       ['a', 'b'],
       ['1', '2'],
@@ -277,7 +278,7 @@ const everything: Step[] = [
   { do: 'removeRows', table: 2, at: 2, count: 1 },
   { do: 'addColumn', table: 1, at: 1, side: 'before', cells: ['z', '0'] },
   { do: 'removeColumn', table: 1, at: 3 },
-  { do: 'comment', at: 13, was: long, part: { from: 4, to: 12 }, text: 'Who?' },
+  { do: 'comment', at: 17, was: long, part: { from: 4, to: 12 }, text: 'Who?' },
   { do: 'remove', at: 9, was: ['Goals'] },
 ];
 describe.each([

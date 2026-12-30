@@ -1,6 +1,7 @@
 import { t } from '../../i18n';
 import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
+import type { Noticed } from '../../document/noticed';
 import type { MaterialContext } from '../../presentation/types';
 import { languageOf, past, type PastTurn, type Progress } from '../shared/conversation';
 import type { DocAbilities, Only } from './desk';
@@ -101,8 +102,11 @@ export interface Question {
   needsAll?: boolean;
   /** Every paragraph of it is to be gone through. */
   goesThrough?: boolean;
-  /** It is about form, so that slips are of interest. */
+  /** It is about form, so that slips are of interest: all, or these kinds of them. */
   aboutForm?: boolean;
+  noticing?: Noticed['kind'][];
+  /** It goes on with what was changed last, which is here. */
+  follows?: Stretch;
   /** The tracked changes that are there, where it is about them. */
   tracked?: string;
   room?: number;
@@ -130,8 +134,13 @@ function selection({ info }: DocRead, only?: Only): string {
   return `nothing. The cursor is in ¶${from.at}${under}`;
 }
 /** What kind of answer the request needs, where models get it wrong without being told. */
-function hintFor({ question, needsAll, goesThrough }: Question, { next, parts }: Listing): string {
+function hintFor(
+  { question, needsAll, goesThrough, follows }: Question,
+  { next, parts }: Listing,
+): string {
   const hints = [
+    follows &&
+      `This goes on with what is under LAST CHANGED, ${placeOf(follows)}. Nothing else is meant.`,
     question &&
       'This is a question. Answer it in say, and leave changes empty. What is wrong in the text doesn’t have to be put right first.',
     parts > 1 &&
@@ -180,7 +189,7 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
       ),
     );
   const { info } = read;
-  const named = only ? [] : namedIn(words, read);
+  const named = only ? [] : namedIn(words, read, turns[turns.length - 1]?.words);
   const { places = [], proposed } = turns[turns.length - 1] ?? {};
   // What the request is about is shown in full, wherever it is in a long document.
   const around = within ?? info.selected;
@@ -199,7 +208,7 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
     ...(part && { part }),
   });
   // A model that sees slips corrects them, whatever it is asked for.
-  const seen = only || !question.aboutForm ? '' : tellNoticed(read);
+  const seen = only || !question.aboutForm ? '' : tellNoticed(read, question.noticing);
   const besides = Object.entries(info.besides ?? {}).flatMap(([what, count]) =>
     count ? [count === true ? what : `${count} ${what}`] : [],
   );

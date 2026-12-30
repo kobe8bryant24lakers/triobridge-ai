@@ -241,9 +241,14 @@ export function changeText(change: DocChange): string {
           ? quoted(words)
           : n === 1 && place?.words
             ? quoted(place.words)
-            : place?.isHeading
-              ? t(`${n} 个标题`, some(n, 'heading'))
-              : t(`${n} 段`, some(n, 'paragraph'));
+            : place?.table
+              ? t(`${n} 格`, some(n, 'cell'))
+              : place?.isHeading
+                ? t(`${n} 个标题`, some(n, 'heading'))
+                : t(`${n} 段`, some(n, 'paragraph'));
+      const cells = place?.table
+        ? `${t(`表 ${place.table}`, `Table ${place.table}`)}${colon()}`
+        : undefined;
       if (list) {
         const made = {
           bullets: t('项目符号列表', 'a bulleted list'),
@@ -265,8 +270,8 @@ export function changeText(change: DocChange): string {
         );
       // “…” bold; for whole paragraphs the heading says where they are.
       const own = looks(look ?? {});
-      const isNamed = words === undefined && !every && n === 1 && inside(change);
-      return isNamed ? isNamed + own : `${under(change)}${what}${colon()}${own}`;
+      const isNamed = words === undefined && !every && n === 1 && !cells && inside(change);
+      return isNamed ? isNamed + own : `${cells ?? under(change)}${what}${colon()}${own}`;
     }
     case 'rows': {
       const { added, removed } = change;
@@ -433,7 +438,9 @@ export function reason(why: Why, figures: string[] = []): string {
     language: () => t('新内容用了另一种语言', 'the new text was in another language'),
     much: () => t('改得太多，不只是纠正错误', 'it wrote anew what only had to be corrected'),
     terms: () => t('还有没换掉的词', 'the old term would still be there'),
-    place: () => t('没有放在开头', 'it wasn’t at the top'),
+    place: () => t('没有放在要求的位置', 'it wasn’t where it was to be'),
+    elsewhere: () => t('改到了没说要改的地方', 'it changed what wasn’t meant'),
+    misfit: () => t('文字和段落对不上', 'its texts were for other paragraphs'),
     meta: () => t('正文里混进了说明', 'a remark had got into the text'),
     lumped: () => t('几条意见挤在一条批注里', 'several remarks were in one comment'),
     left: () => t('还有没翻译的段落', 'some paragraphs weren’t translated'),

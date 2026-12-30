@@ -429,6 +429,78 @@ describe('paragraphs that come, go and move', () => {
     expect(textsOf(half)[3]).toBe('上午:免费试饮.');
   });
 
+  it('puts what is to be at the top behind the title, with a heading of its own', async () => {
+    const title = { text: 'Operating plan', style: 'title' };
+    const summary = `Executive summary\n\n${long}`;
+    const heads = (doc: MemoryDocument) =>
+      doc.info().paragraphs.map(({ key, text }) => [key, text.slice(0, 17)]);
+    for (const place of [{ before: 1 }, { at: 'start' }]) {
+      const doc = documentWith([title, '# Goals', 'Two shops.']);
+      await change(doc, [{ op: 'insert', ...place, text: summary }]);
+      expect(heads(doc)).toEqual([
+        ['title', 'Operating plan'],
+        ['heading 1', 'Executive summary'],
+        ['normal', long.slice(0, 17)],
+        ['heading 1', 'Goals'],
+        ['normal', 'Two shops.'],
+      ]);
+    }
+    // A letter has lines of its own at the beginning.
+    const letter = documentWith(['']);
+    const lines = 'Anna Berg\n\nDear tenants,\n\nThe heating is new.';
+    await change(letter, [{ op: 'insert', at: 'start', text: lines }]);
+    expect(heads(letter).slice(0, 3)).toEqual([
+      ...[
+        ['normal', 'Anna Berg'],
+        ['normal', 'Dear tenants,'],
+      ],
+      ['normal', 'The heating is ne'],
+    ]);
+  });
+
+  it('keeps tables apart: two that touch are one', async () => {
+    const table = [
+      ['a', 'b'],
+      ['1', '2'],
+    ];
+    const markdown = '| x | y |\n| --- | --- |\n| 3 | 4 |';
+    const shape = (doc: MemoryDocument) =>
+      doc.info().paragraphs.map(({ text, cell }) => (cell ? `${cell.table}:${text}` : text));
+    const after = documentWith(['Before.', table, 'After.']);
+    await change(after, [{ op: 'insert', after: 1, text: markdown }]);
+    expect(shape(after)).toEqual([
+      ...['Before.', '1:x', '1:y', '1:3', '1:4', '', '2:a', '2:b', '2:1', '2:2', 'After.'],
+    ]);
+    const behind = documentWith(['Before.', table, 'After.']);
+    await change(behind, [{ op: 'insert', after: 5, text: markdown }]);
+    expect(shape(behind)).toEqual([
+      ...['Before.', '1:a', '1:b', '1:1', '1:2', '', '2:x', '2:y', '2:3', '2:4', 'After.'],
+    ]);
+    // What stands between two of them leaves an empty line when it goes.
+    const between = documentWith([table, '# Costs', 'Gone.', table, 'After.']);
+    await change(between, [{ op: 'delete', p: '5-6' }]);
+    expect(shape(between).slice(4, 6)).toEqual(['', '2:a']);
+    expect(between.info().paragraphs[4].key).toBe('normal');
+    const moved = documentWith([table, 'Goes.', table, 'After.']);
+    await change(moved, [{ op: 'move', p: 5, after: 10 }]);
+    expect(shape(moved).slice(4, 6)).toEqual(['', '2:a']);
+    expect(shape(moved).slice(-2)).toEqual(['After.', 'Goes.']);
+  });
+
+  it('writes nothing twice that is there right before or behind', async () => {
+    const doc = documentWith([
+      '甲方应在收到发票后及时付款。',
+      'Pay within 14 days of the invoice.',
+    ]);
+    await change(doc, [
+      { op: 'edit', p: 1, find: '及时', with: '收到发票后 15 天内' },
+      { op: 'edit', p: 2, find: '14 days', with: '21 days of the invoice' },
+    ]);
+    expect(textsOf(doc)).toEqual([
+      ...['甲方应在收到发票后 15 天内付款。', 'Pay within 21 days of the invoice.'],
+    ]);
+  });
+
   it('gives new text a style that is named', async () => {
     const doc = documentWith(['Dear tenants,', long]);
     await change(doc, [
@@ -864,7 +936,7 @@ describe('tables and comments', () => {
       ),
     ).toEqual([
       '1 insert: this is no table: its lines have to follow each other, with | --- | under the first. For a column or a row of a table that is there use columns or rows.',
-      '2 insert: “row 1” names no paragraph. Give its number, such as 12 or "12-15".',
+      '2 insert: “row 1” names no paragraph. Give its number, such as 12.',
       '3 delete: “table 1” names no paragraph. Give its number, such as 12 or "12-15".',
     ]);
   });
@@ -898,5 +970,176 @@ describe('what may be changed', () => {
     expect(await refused(doc, { op: 'undo' })).toEqual(['1 undo: there is nothing to take back.']);
     const { changes } = await asked(doc, [{ op: 'undo', requests: 2 }], { can: { undo: true } });
     expect(changes).toEqual([{ id: 'c1', op: 0, kind: 'undo', requests: 2, ids: [], steps: [] }]);
+  });
+});
+
+describe('what a model means and says in another way', () => {
+  it('finds words that are in another paragraph than the one it names', async () => {
+    const doc = plan();
+    await change(doc, [{ op: 'format', p: 3, on: 'quite a few', bold: true }]);
+    expect(doc.partsAt(7).find(({ look }) => look?.bold)?.text).toBe('quite a few');
+    // In several others it could be any of them.
+    const [why] = await refused(plan(), { op: 'format', p: 7, on: 'shops', bold: true });
+    expect(why).toBeUndefined();
+    const twice = documentWith(['One shop.', 'Two shops.', 'Many shops.']);
+    expect(await refused(twice, { op: 'format', p: 1, on: 'shops', bold: true })).toEqual([
+      '1 format: “shops” is in none of these paragraphs. It is in ¶2, ¶3.',
+    ]);
+  });
+
+  it('finds a place by the words of a paragraph that is no heading', async () => {
+    const doc = documentWith(['Dear Anna,', long, 'Hausmann GmbH']);
+    await change(doc, [{ op: 'insert', before: 'Hausmann GmbH', text: 'Kind regards' }]);
+    await change(doc, [{ op: 'insert', after: 'dear anna', text: 'Good morning.' }]);
+    expect(textsOf(doc)).toEqual([
+      ...['Dear Anna,', 'Good morning.', long, 'Kind regards', 'Hausmann GmbH'],
+    ]);
+    const [why] = await refused(doc, { op: 'insert', after: 'Yours', text: 'x y' });
+    expect(why).toBe('1 insert: there is no heading and no paragraph “Yours”');
+  });
+
+  it('puts new text where an operation before it deletes a paragraph', async () => {
+    const doc = documentWith(['One.', 'Two.', 'Three.', 'Four.']);
+    await change(doc, [
+      { op: 'delete', p: '2-3' },
+      { op: 'insert', after: 3, text: 'Both in one.' },
+    ]);
+    expect(textsOf(doc)).toEqual(['One.', 'Both in one.', 'Four.']);
+    await change(doc, [
+      { op: 'delete', p: 1 },
+      { op: 'insert', before: 1, text: 'First.\n\nSecond.' },
+    ]);
+    expect(textsOf(doc)).toEqual(['First.', 'Second.', 'Both in one.', 'Four.']);
+    // What is to change is really gone.
+    const [why] = await refused(doc, { op: 'delete', p: 1 }, { op: 'rewrite', p: 1, text: 'x' });
+    expect(why).toBe('2 rewrite: ¶1 is gone: an operation before this one deletes it.');
+  });
+
+  it('adds no table twice, and nothing that is only a number', async () => {
+    const markdown = '| Item | Due |\n| --- | --- |\n| Rent | May |';
+    const doc = documentWith(['# Costs', long, '# Dates', long + ' More.']);
+    const { same } = await change(doc, [
+      { op: 'insert', after: 2, text: markdown },
+      { op: 'insert', after: 4, text: markdown },
+    ]);
+    expect([same, doc.info().tables.length]).toEqual([1, 1]);
+    const { same: once } = await change(doc, [{ op: 'insert', at: 'end', text: markdown }]);
+    expect(once).toBe(1);
+    for (const text of ['## 三、', '3.'])
+      expect(await refused(doc, { op: 'insert', after: 2, text })).toEqual([
+        '1 insert: “' +
+          text.replace('## ', '') +
+          '” is only a number. renumber puts typed numbers in order.',
+      ]);
+  });
+
+  it('finds a row by what is in it', async () => {
+    const doc = plan();
+    await change(doc, [
+      { op: 'rows', table: 1, after: 'Rent', rows: [['Power', 'Ben', '90']] },
+      { op: 'rows', table: 1, delete: 'staff' },
+      { op: 'cells', table: 1, set: [{ row: 'Rent', column: 'Owner', text: 'Eve' }] },
+    ]);
+    expect(doc.tableTexts(1)).toEqual([
+      ['Item', 'Owner', 'Cost'],
+      ['Rent', 'Eve', '1,200'],
+      ['Power', 'Ben', '90'],
+    ]);
+    const [why] = await refused(doc, { op: 'rows', table: 1, delete: 'Water' });
+    expect(why).toBe('1 rows: table 1 has rows 1 to 3, and none of them begins with “Water”');
+  });
+
+  it('keeps the size of headings that text gets another one with', async () => {
+    const doc = plan();
+    const looks = () => doc.info().paragraphs.map(({ look }) => [look.font, look.size]);
+    const [title, heading] = looks();
+    const { changes } = await change(doc, [
+      { op: 'format', p: '1-7', font: 'Arial', size: 10, line: 1.5 },
+    ]);
+    expect(looks().slice(0, 4)).toEqual([
+      ['Arial', title[1]],
+      ['Arial', heading[1]],
+      ['Arial', 10],
+      ['Arial', 10],
+    ]);
+    expect(changes).toHaveLength(1);
+    await change(doc, [{ op: 'format', p: [2, 6], size: 14 }]);
+    expect([looks()[1], looks()[5]]).toEqual([
+      ['Arial', 14],
+      ['Arial', 14],
+    ]);
+  });
+
+  it('makes no list of a paragraph that holds several things', async () => {
+    const skills = 'Languages: English, German. Tools: Excel, Shopify. Other: first aid.';
+    const doc = documentWith(['# Skills', skills, '# Hobbies', 'Chess']);
+    expect(await refused(doc, { op: 'list', p: 2, kind: 'bullets' })).toEqual([
+      '1 list: one paragraph makes one item. To make a list of what is in it give rewrite with a line for each: "- first\\n- second".',
+    ]);
+    await change(doc, [{ op: 'list', p: 4 }]);
+    expect(doc.info().paragraphs[3].item).toMatchObject({ ordered: false });
+    await change(doc, [
+      { op: 'rewrite', p: 2, text: '- Languages: English, German\n- Tools: Excel, Shopify' },
+    ]);
+    const own = doc.info().paragraphs.slice(1, 3);
+    expect(own.map(({ text, item }) => [text, item?.ordered])).toEqual([
+      ['Languages: English, German', false],
+      ['Tools: Excel, Shopify', false],
+    ]);
+  });
+});
+
+describe('a table that is written anew', () => {
+  const rows = [
+    ['Posten', 'Wer', 'Kosten'],
+    ['Miete', 'Ann', '1,200'],
+    ['Personal', 'Ben', '3,400'],
+  ];
+  it('takes a line for each of its rows, however its cells are kept apart', async () => {
+    const written = [
+      rows.map((row) => row.join('\t')).join('\n'),
+      rows.map((row) => row.join(' | ')).join('\n'),
+      `| ${rows[0].join(' | ')} |\n| --- | --- | --- |\n| ${rows[1].join(' | ')} |\n| ${rows[2].join(' | ')} |`,
+      rows.map((row, i) => `row ${i + 1}: ${row.join(' | ')}`).join('\n'),
+    ];
+    for (const text of written)
+      for (const p of ['8-16', 8]) {
+        const doc = plan();
+        const { changes } = await change(doc, [{ op: 'rewrite', p, text }]);
+        expect(doc.tableTexts(1), text).toEqual(rows);
+        expect(changes).toMatchObject([{ kind: 'words', what: 'cells', table: 1 }]);
+        expect(changes[0]).toHaveProperty('texts.length', 5);
+      }
+    // One row only, and a line for each cell.
+    const doc = plan();
+    await change(doc, [
+      { op: 'rewrite', p: 11, text: rows[1].join('\t') },
+      { op: 'rewrite', p: '14-16', text: rows[2].join('\n') },
+    ]);
+    expect(doc.tableTexts(1)).toEqual([['Item', 'Owner', 'Cost'], ...rows.slice(1)]);
+  });
+
+  it('comes along with the paragraphs around it', async () => {
+    const doc = plan();
+    const text = ['Budget', 'Mehr Text.', ...rows.map((row) => row.join(' | ')), 'Ende.'];
+    await change(doc, [{ op: 'rewrite', p: '6-17', text: text.join('\n') }]);
+    expect(doc.tableTexts(1)).toEqual(rows);
+    expect([textsOf(doc)[6], textsOf(doc)[16]]).toEqual(['Mehr Text.', 'Ende.']);
+  });
+
+  it('takes no text that is for another paragraph', async () => {
+    const doc = plan();
+    expect(await refused(doc, { op: 'rewrite', p: 13, text: 'IV. Existing issues' })).toEqual([
+      '1 rewrite: ¶13 is a cell of table 1 with “1,200” in it, in row 2 (¶11–¶13). Look up the number of the paragraph that is meant.',
+    ]);
+    expect(await refused(doc, { op: 'rewrite', p: 8, text: 'Item\tOwner' })).toEqual([
+      '1 rewrite: ¶8 is a cell of table 1, in row 1 (¶8–¶10). A line for a row has its 3 cells, with | between them.',
+    ]);
+    expect(await refused(doc, { op: 'rewrite', p: '7-10', text: 'One.\nTwo.' })).toEqual([
+      '1 rewrite: table 1 is ¶8–¶16. Give a line for each paragraph and one for each row, its cells with | between them.',
+    ]);
+    // A number may be left open.
+    await change(doc, [{ op: 'rewrite', p: 13, text: 'not known' }]);
+    expect(textsOf(doc)[12]).toBe('not known');
   });
 });

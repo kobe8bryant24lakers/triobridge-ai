@@ -544,10 +544,9 @@ export class MemoryDocument implements DocumentAccess {
         .map((run) => ({ ...run, ...added })),
     });
     if (!isTable(node)) return { ...own(node), ...added };
-    const rows = node.rows.map(({ cells }) => ({
-      ...{ cells: cells.map((paras) => paras.map(own)) },
-      ...added,
-    }));
+    const rows = node.rows
+      .filter(({ mark }) => mark?.kind !== 'deleted')
+      .map(({ cells }) => ({ cells: cells.map((paras) => paras.map(own)), ...added }));
     return { header: node.header, rows };
   }
   private mark(kind: Mark['kind'], track: boolean): { mark?: Mark } {
@@ -574,7 +573,9 @@ export class MemoryDocument implements DocumentAccess {
     const before = this.seen();
     const spots = selected && [selected.from, selected.to];
     const paras = spots?.map(({ at }) => before[at - 1]?.para);
+    const touching = this.touching();
     const replies = this.carryOut([step], track);
+    this.joinTables(touching);
     if (!spots || !paras || step.do === 'select') return replies;
     const now = this.seen();
     const [from, to] = spots.map(({ at, offset }, i): Spot => {
@@ -588,6 +589,23 @@ export class MemoryDocument implements DocumentAccess {
     });
     this.selected = { from, to };
     return replies;
+  }
+  /** Tables with another one right before them. */
+  private touching(): Table[] {
+    return this.body.filter((one, i): one is Table => {
+      const before = this.body[i - 1];
+      return isTable(one) && before !== undefined && isTable(before);
+    });
+  }
+  /** Tables that touch become one, as in Word, but for those that did so before. */
+  private joinTables(before: Table[]) {
+    for (const table of this.touching()
+      .filter((one) => !before.includes(one))
+      .reverse()) {
+      const at = this.body.indexOf(table);
+      (this.body[at - 1] as Table).rows.push(...table.rows);
+      this.body.splice(at, 1);
+    }
   }
   carryOut(steps: Step[], track = false): Reply[] {
     return steps.map((step) => {

@@ -8,6 +8,10 @@ export const documentWith = (
   paragraphs: Given[],
   options?: Parameters<typeof memoryDocument>[1],
 ): MemoryDocument => memoryDocument(paragraphs, options);
+/** What makes a paragraph long, 200 characters of it, with nothing wrong in it. */
+export const FILLER =
+  'It says what everybody has to know about this part of the work: who does it, by when it is done, ' +
+  'what it costs and whom to ask when something is unclear, and it is kept short so that nobody skips it. ';
 /** Its paragraphs as they read now. */
 export const textsOf = (doc: MemoryDocument): string[] =>
   doc.info().paragraphs.map(({ text }) => text);

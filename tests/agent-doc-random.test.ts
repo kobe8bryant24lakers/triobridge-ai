@@ -15,9 +15,11 @@ const stateOf = (doc: MemoryDocument) => {
 async function changed(doc: MemoryDocument, own: Random, track: boolean) {
   const read = await readDocument(doc);
   const operations = operationsOn(doc, own);
-  const { changes } = resolveChanges(operations, read, { track });
+  const { changes, after } = resolveChanges(operations, read, { track });
   const applied = await applyChanges(doc, changes, read, { track });
   expect(applied.refused, JSON.stringify(operations)).toEqual([]);
+  // Two that touch would be one now.
+  expect(doc.info().tables, JSON.stringify(operations)).toEqual(after.tables);
   return { rounds: applied.rounds, operations };
 }
 

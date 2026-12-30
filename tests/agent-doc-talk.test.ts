@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ModelError } from '../src/core/model-client';
 import { setUiLanguage } from '../src/i18n';
 import { does, kindsOf, notesOf, signal, talk, textOf } from './helpers/doc-talk';
-import { carry, documentWith, textsOf } from './helpers/document';
+import { carry, documentWith, FILLER, textsOf } from './helpers/document';
 
 beforeEach(() => setUiLanguage('en'));
 afterEach(() => setUiLanguage('zh-CN'));
@@ -10,7 +10,7 @@ afterEach(() => setUiLanguage('zh-CN'));
 const long = 'The Supplier delivers the goods within 14 days, and the Customer pays on receipt.';
 /** Paragraphs that make a document too long to be shown at once. */
 const many = (count: number, text: (i: number) => string = (i) => `Paragraph ${i + 1}.`) =>
-  Array.from({ length: count }, (_, i) => `${text(i)} ${'word '.repeat(40)}`.trim());
+  Array.from({ length: count }, (_, i) => `${text(i)} ${FILLER}`.trim());
 
 describe('what is selected', () => {
   it('stays what a request is about while it goes on, however long the words get', async () => {
@@ -209,11 +209,11 @@ describe('a long document', () => {
   it('is put right part by part, before the next one', async () => {
     const { say, asked } = talk(many(40), { room: 6000 });
     const turn = await say('Proofread the whole document', [
-      does('Done.', { op: 'edit', p: 1, find: 'Paragraph', with: 'The the paragraph' }),
-      does('', { op: 'edit', p: 1, find: 'The the', with: 'The' }),
+      does('Done.', { op: 'edit', p: 1, find: 'Paragraph', with: '(The paragraph' }),
+      does('', { op: 'edit', p: 1, find: '(The', with: 'The' }),
       does('Done.', { op: 'edit', p: 39, find: 'Paragraph', with: 'Section' }),
     ]);
-    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶1 has “The the”.');
+    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶1 has “(The paragraph');
     expect(asked[1]).toContain('PART 1 of');
     expect(asked[2]).toContain('PART 2 of');
     expect(turn.state.rounds).toHaveLength(3);

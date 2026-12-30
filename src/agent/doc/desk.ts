@@ -100,6 +100,8 @@ export interface Place {
   heading?: string;
   /** It is about headings only. */
   isHeading?: boolean;
+  /** It is about cells of this table only. */
+  table?: number;
   beside?: string;
 }
 export type DocChange = Change & {
@@ -131,6 +133,8 @@ export class Draft {
   private only?: { first: string; from: number; last: string; to: number };
   /** The last paragraph that was put after one, by the id of that one: the next goes after it. */
   readonly tails = new Map<string, string>();
+  /** What was before and behind the paragraphs that are gone. */
+  private readonly gone = new Map<string, { above?: string; below?: string }>();
 
   constructor(
     readonly read: DocRead,
@@ -196,6 +200,22 @@ export class Draft {
     const at = this.numberOf(`p${present}`);
     return at || refuse(`¶${shown} is gone: an operation before this one deletes it`);
   }
+  /**
+   * Where something goes that is to be beside a paragraph the model was shown: also where an
+   * operation before it took that one out.
+   */
+  beside(shown: number, side: Side): { at: number; side: Side } {
+    const own = this.numbers ? this.numbers.get(shown) : shown;
+    const id = `p${own ?? 0}`;
+    if (!own || !this.gone.has(id) || this.numberOf(id)) return { at: this.at(shown), side };
+    const next = (way: 'above' | 'below'): number => {
+      let one = this.gone.get(id)?.[way];
+      while (one && !this.numberOf(one)) one = this.gone.get(one)?.[way];
+      return one ? this.numberOf(one) : 0;
+    };
+    const above = next('above');
+    return above ? { at: above, side: 'after' } : { at: next('below') || 1, side: 'before' };
+  }
   /** What a reader calls the paragraph with this number: by the heading it is under. */
   titleOf(shown: number): string | undefined {
     const { paragraphs } = this.read.info;
@@ -257,8 +277,14 @@ export class Draft {
           if (id === this.only.last && to <= this.only.to) this.only.to += by;
         }
       }
+      const { ids } = this;
       this.doc.carryOut([step]);
       this.known = undefined;
+      if (step.do !== 'remove' && step.do !== 'removeTable') continue;
+      const left = new Set(this.ids);
+      ids.forEach((id, i) => {
+        if (!left.has(id)) this.gone.set(id, { above: ids[i - 1], below: ids[i + 1] });
+      });
     }
     return steps;
   }
@@ -292,6 +318,13 @@ const range = (from: number, to: number): number[] =>
   to - from > 100_000
     ? [from, to]
     : Array.from({ length: Math.max(0, to - from) + 1 }, (_, i) => from + i);
+/** What an operation puts something beside: one of the paragraphs it was shown, by the last one. */
+export function shownLast(value: unknown, { draft }: Desk): number {
+  const shown = shownIn(value, draft.read.info.paragraphs.length);
+  return shown.length
+    ? Math.max(...shown)
+    : refuse(`“${String(value)}” names no paragraph. Give its number, such as 12`);
+}
 /** The paragraphs that an operation names, where they are now; nothing when it names none. */
 export function paragraphsIn(value: unknown, { draft }: Desk): number[] | undefined {
   if (value === undefined || value === null || value === '') return undefined;
@@ -306,6 +339,39 @@ export function paragraphIn(value: unknown, desk: Desk, which: 'first' | 'last' 
   return which === 'first' ? all[0] : all[all.length - 1];
 }
 
+/** Letters and signs that make no difference when something is called by its words. */
+const plain = (words: string) =>
+  words
+    .toLowerCase()
+    .replace(/[\s#*]+/g, ' ')
+    .trim();
+/** The heading that has these words, or at least has them in it. */
+function headingNamed(text: string, { paragraphs }: Draft): number {
+  const own = plain(text);
+  const levels = levelsOf(paragraphs);
+  const headings = paragraphs.flatMap((one, i) =>
+    levels[i] ? [{ at: i + 1, words: plain(one.text) }] : [],
+  );
+  const found =
+    headings.find(({ words }) => words === own) ??
+    headings.find(({ words }) => own.length > 1 && words.includes(own));
+  return found?.at ?? 0;
+}
+/** The only paragraph that is called so, or that begins with these words or has them in it. */
+export function paragraphNamed(text: string, { draft }: Desk): number {
+  const own = plain(text);
+  const texts = draft.paragraphs.map((one) => plain(one.text));
+  const ways = [
+    (words: string) => words === own,
+    (words: string) => own.length > 3 && words.startsWith(own),
+    (words: string) => own.length > 7 && words.includes(own),
+  ];
+  for (const is of ways) {
+    const at = texts.flatMap((words, i) => (is(words) ? [i + 1] : []));
+    if (at.length === 1) return at[0];
+  }
+  return 0;
+}
 /** A heading with all under it, by its number or its words. */
 export function sectionIn(value: unknown, { draft }: Desk): Stretch & { title: string } {
   const { paragraphs } = draft;
@@ -317,23 +383,21 @@ export function sectionIn(value: unknown, { draft }: Desk): Stretch & { title: s
     at = draft.at(shown);
     if (!levels[at - 1]) refuse(`¶${shown} is no heading. Name the paragraphs with p`);
   } else {
-    const plain = (words: string) =>
-      words
-        .toLowerCase()
-        .replace(/[\s#*]+/g, ' ')
-        .trim();
-    const own = plain(text);
-    const headings = paragraphs.flatMap((one, i) =>
-      levels[i] ? [{ at: i + 1, words: plain(one.text) }] : [],
-    );
-    at =
-      (
-        headings.find(({ words }) => words === own) ??
-        headings.find(({ words }) => own.length > 1 && words.includes(own))
-      )?.at ?? 0;
+    at = headingNamed(text, draft);
     if (!at) refuse(`there is no heading “${text}”`);
   }
   return { ...sectionAt(paragraphs, at), title: paragraphs[at - 1].text.trim() };
+}
+
+/** A place that is called by its words: the heading of a section, or another paragraph. */
+export function stretchNamed(text: string, desk: Desk): Stretch {
+  const { paragraphs } = desk.draft;
+  const heading = headingNamed(text, desk.draft);
+  if (heading) return sectionAt(paragraphs, heading);
+  const at = paragraphNamed(text, desk);
+  return at
+    ? { from: at, to: at }
+    : refuse(`there is no heading and no paragraph “${text.trim()}”`);
 }
 
 /** A table by the number it was shown with, and the one it has now. */
