@@ -180,7 +180,9 @@ export function foreseen(
   if (wants.aboutComments && changes.length && !answers && open.length && firstTime('unanswered'))
     problems.push({
       why: 'unanswered',
-      text: `Say with reply what was done about ${open.slice(0, 20).join(', ')}, a line for each, or why nothing was: those who wrote them want to know. The other changes stay as they are.`,
+      text: before.info.plainComments
+        ? `Take out with delete those of ${open.slice(0, 20).join(', ')} that are dealt with, and say in say what is still open. The other changes stay as they are.`
+        : `Say with reply what was done about ${open.slice(0, 20).join(', ')}, a line for each, or why nothing was: those who wrote them want to know. The other changes stay as they are.`,
     });
   const lumped = changes.filter((one) => one.kind === 'comment' && isSeveral(one.text));
   if (lumped.length && firstTime('lumped'))

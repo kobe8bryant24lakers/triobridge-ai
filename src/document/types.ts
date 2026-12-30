@@ -100,6 +100,8 @@ export interface DocumentInfo {
   tracked: number;
   /** It can't be changed. */
   locked?: boolean;
+  /** Comments can be written and taken out, but neither answered nor closed. */
+  plainComments?: boolean;
   /** What there is besides the main text, which isn't read. */
   besides?: { headers?: boolean; notes?: number; pictures?: number; boxes?: number };
 }

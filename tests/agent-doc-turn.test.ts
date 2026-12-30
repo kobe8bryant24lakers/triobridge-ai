@@ -639,6 +639,22 @@ describe('a request about a document', () => {
     expect(doc.info().comments[0].replies).toMatchObject([{ text: 'It is 21 days now.' }]);
   });
 
+  it('takes comments out that it dealt with where they can’t be answered', async () => {
+    const doc = documentWith(['# Terms', long], { author: 'Ben', plainComments: true });
+    await carry(doc, [{ do: 'comment', at: 2, was: long, text: 'Make this 21 days.' }]);
+    const [{ id }] = doc.info().comments;
+    const { say, asked, sent } = talk(doc);
+    const edit = { op: 'edit', p: 2, find: '14', with: '21' };
+    await say('Deal with the comments', [
+      does('Done.', edit),
+      does('Done.', edit, { op: 'delete', comment: id }),
+    ]);
+    expect(textOf(sent[0][0])).not.toMatch(/"op":"(?:reply|resolve)"|with reply/);
+    expect(textOf(sent[0][0])).toContain('{"op":"delete","comment":"c1"}');
+    expect(asked[1]).toContain(`Take out with delete those of ${id} that are dealt with`);
+    expect(doc.info().comments).toEqual([]);
+  });
+
   it('thanks without asking the model', async () => {
     const { say, asked } = talk(['A']);
     const turn = await say('Thanks!');

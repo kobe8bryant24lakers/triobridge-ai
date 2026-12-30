@@ -55,7 +55,14 @@ function commentsIn(value: unknown, { draft }: Desk) {
     );
   });
 }
+const onlyPlain = ({ draft }: Desk) => {
+  if (draft.read.info.plainComments)
+    refuse(
+      'comments can’t be answered or closed here. Say it in a comment of its own, or take the comment out with delete',
+    );
+};
 export function reply(desk: Desk, one: Fields): Change {
+  onlyPlain(desk);
   const [own] = commentsIn(one.comment ?? one.id, desk);
   const given =
     textIn(one.text)?.trim() ||
@@ -72,6 +79,7 @@ export function reply(desk: Desk, one: Fields): Change {
   };
 }
 export function resolve(desk: Desk, one: Fields): Change {
+  onlyPlain(desk);
   const all = commentsIn(one.comment ?? one.id ?? 'all', desk).filter(({ resolved }) => !resolved);
   if (!all.length) same();
   const steps = all.flatMap(({ id }) => desk.draft.make({ do: 'resolve', id, on: true }));

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Given, MemoryDocument } from '../src/document/memory';
-import { asked, change, documentWith, textsOf } from './helpers/document';
+import { asked, carry, change, documentWith, textsOf } from './helpers/document';
 
 const long = 'This paragraph has quite a few words in it, as the text of a document does.';
 const plan = (): MemoryDocument =>
@@ -876,6 +876,21 @@ describe('tables and comments', () => {
     const { changes } = await change(doc, [{ op: 'settle', do: 'accept' }]);
     expect(changes[0]).toMatchObject({ kind: 'settle', how: 'accept' });
     expect(doc.info().tracked).toBe(0);
+  });
+
+  it('neither answers nor closes comments where Word can’t be asked to', async () => {
+    const doc = documentWith(['We open two shops.'], { plainComments: true });
+    await carry(doc, [{ do: 'comment', at: 1, was: 'We open two shops.', text: 'Three?' }]);
+    const [{ id }] = doc.info().comments;
+    const why =
+      'comments can’t be answered or closed here. Say it in a comment of its own, or take the comment out with delete.';
+    const operations = [
+      { op: 'reply', comment: id, text: 'No.' },
+      { op: 'resolve', comment: id },
+    ];
+    expect(await refused(doc, ...operations)).toEqual([`1 reply: ${why}`, `2 resolve: ${why}`]);
+    await change(doc, [{ op: 'delete', comment: id }]);
+    expect(doc.info().comments).toEqual([]);
   });
 
   it('takes comments out', async () => {

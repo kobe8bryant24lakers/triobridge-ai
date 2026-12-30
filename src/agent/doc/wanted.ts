@@ -398,7 +398,9 @@ export class Wanted {
         if (now && this.inPlaceOf(one.ids, now) >= sizeOf(text) / 2) return false;
         return keptIn(text, others) < 0.5;
       }
-      if (one.kind === 'uncomment') return true;
+      // Where they can't be answered, one that is dealt with is taken out.
+      if (one.kind === 'uncomment')
+        return !(this.options.read.info.plainComments && this.aboutComments);
       if (one.kind === 'rows' && one.removed.length) return true;
       if (one.kind === 'columns' && one.removed !== undefined) return true;
       return (

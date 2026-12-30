@@ -118,6 +118,8 @@ export type DocChange = Change & {
 export interface DocAbilities {
   /** There is something of this conversation to take back. */
   undo?: boolean;
+  /** Comments can only be written and taken out. */
+  plainComments?: boolean;
 }
 /** The words that may change, when only some are selected. */
 export interface Only {

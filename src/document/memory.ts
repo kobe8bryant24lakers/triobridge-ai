@@ -147,6 +147,7 @@ export interface MemoryOptions {
   author?: string;
   tracking?: boolean;
   locked?: boolean;
+  plainComments?: boolean;
   besides?: DocumentInfo['besides'];
 }
 
@@ -163,6 +164,7 @@ export class MemoryDocument implements DocumentAccess {
   private readonly language: 0 | 1;
   private readonly styles = new Map<string, Style>();
   private readonly besides?: DocumentInfo['besides'];
+  private readonly plainComments: boolean;
   private body: Node[] = [];
   private notes: {
     id: string;
@@ -189,6 +191,7 @@ export class MemoryDocument implements DocumentAccess {
     this.tracking = options.tracking ?? false;
     this.locked = options.locked ?? false;
     this.besides = options.besides;
+    this.plainComments = options.plainComments ?? false;
     for (const key of Object.keys(NAMES) as StyleKey[])
       this.styles.set(NAMES[key][this.language], {
         ...{ key, look: lookOfStyle(key) },
@@ -414,6 +417,7 @@ export class MemoryDocument implements DocumentAccess {
       tracking: this.tracking,
       tracked: this.changesIn(0, this.all().length).length,
       ...(this.locked && { locked: true }),
+      ...(this.plainComments && { plainComments: true }),
       ...(this.besides && { besides: this.besides }),
     };
   }

@@ -900,7 +900,10 @@ export class DocTurn {
     const { earlier = [], words } = this.options;
     const last = earlier[earlier.length - 1]?.state;
     const isOpen = last && !last.rounds.length && Boolean(last.proposal ?? last.discarded);
-    return { undo: this.takeable.length > 0 && mayGoBack(words) && !isOpen };
+    return {
+      undo: this.takeable.length > 0 && mayGoBack(words) && !isOpen,
+      ...(this.read?.info.plainComments && { plainComments: true }),
+    };
   }
   /** Earlier requests whose changes are still there, the latest first. */
   private get takeable(): DocTurn[] {
