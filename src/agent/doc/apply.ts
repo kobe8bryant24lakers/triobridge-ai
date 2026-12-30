@@ -39,6 +39,8 @@ export interface Round {
   kept: Map<string, TrackedChange[]>;
   comments: string[];
   resolved: string[];
+  /** Paragraphs that Word made something else of, and how they were to read. */
+  differs: { id: string; text: string }[];
 }
 export interface Refused {
   change: DocChange;
@@ -197,9 +199,22 @@ async function applySome(
         after: { info: now.info, ids },
         comments: replies.flatMap((reply) => reply.id ?? []),
         resolved: made.flatMap((one) => (one.kind === 'resolve' ? one.comments : [])),
+        differs: differsFrom(draft, now.info, ids, made),
       }
     : undefined;
   return { round, refused, left: refused ? changes.slice(next) : [], now, stopped };
+}
+
+/** The paragraphs of some changes that don't read as they were to. */
+function differsFrom(draft: Draft, now: DocumentInfo, ids: string[], changes: DocChange[]) {
+  const touched = new Set(
+    changes.flatMap((one) => (one.kind === 'words' || one.kind === 'add' ? one.ids : [])),
+  );
+  return draft.ids.flatMap((id, i) => {
+    const { text } = draft.paragraphs[i];
+    const own = now.paragraphs[ids.indexOf(id)];
+    return touched.has(id) && own?.text !== text ? [{ id, text }] : [];
+  });
 }
 
 /** Makes changes, and goes on after one that Word refuses. */

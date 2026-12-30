@@ -311,3 +311,27 @@ describe('a document in memory', () => {
     expect(await doc.run([], 'another', true)).toEqual({ replies: [], failed: OTHER_DOCUMENT });
   });
 });
+
+describe('the selection', () => {
+  it('stays on the words it is on, as in Word', async () => {
+    const doc = documentWith(['# Terms', 'We open two shops soon.', 'The end.']);
+    const text = 'We open two shops soon.';
+    doc.selected = { from: { at: 2, offset: 8 }, to: { at: 2, offset: 17 } };
+    await carry(doc, [
+      {
+        ...{ do: 'add', at: 1, side: 'before', was: 'Terms' },
+        paragraphs: [{ parts: [{ text: 'Top' }], style: { key: 'normal' } }],
+      },
+      {
+        ...{ do: 'words', at: 3, was: text },
+        edits: [
+          { from: 0, to: 2, text: 'All of us' },
+          { from: 8, to: 11, text: 'three' },
+        ],
+      },
+    ]);
+    expect(doc.selected).toEqual({ from: { at: 3, offset: 15 }, to: { at: 3, offset: 26 } });
+    await carry(doc, [{ do: 'remove', at: 3, was: ['All of us open three shops soon.'] }]);
+    expect(doc.selected).toEqual({ from: { at: 3, offset: 0 }, to: { at: 3, offset: 0 } });
+  });
+});

@@ -23,7 +23,7 @@ const PAST_ROOM = 16_000;
 const PAST_TURNS = 10;
 
 /** The earlier turns, latest within the room there is, oldest first. */
-export function past(turns: PastTurn[], file: 'deck' | 'workbook'): ChatMessage[] {
+export function past(turns: PastTurn[], file: 'deck' | 'workbook' | 'document'): ChatMessage[] {
   const messages: ChatMessage[] = [];
   let room = PAST_ROOM;
   for (const turn of turns.slice(-PAST_TURNS).reverse()) {

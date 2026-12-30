@@ -1,0 +1,389 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setUiLanguage } from '../src/i18n';
+import { kindsOf as kinds, notesOf as notes, signal, talk } from './helpers/doc-talk';
+import { carry, documentWith, textsOf } from './helpers/document';
+
+const long = 'The Supplier delivers the goods within 14 days, and the Customer pays on receipt.';
+
+beforeEach(() => setUiLanguage('en'));
+afterEach(() => setUiLanguage('zh-CN'));
+
+describe('a request about a document', () => {
+  it('is answered without a change', async () => {
+    const { doc, say, asked } = talk(['# Terms', long]);
+    const turn = await say('When are the goods delivered?', [
+      { think: 'You want one fact.', say: 'Within 14 days (¶2).', changes: [] },
+    ]);
+    expect(turn.state).toMatchObject({ phase: 'done', say: 'Within 14 days (¶2).', rounds: [] });
+    expect(textsOf(doc)).toEqual(['Terms', long]);
+    expect(asked[0]).toContain('REQUEST\nWhen are the goods delivered?\n(This is a question.');
+    expect(asked[0]).toContain('DOCUMENT “Document.docx”\n¶1 # Terms\n¶2 The Supplier');
+    expect(kinds(turn)).toEqual(['read', 'thought']);
+  });
+
+  it('is carried out at once in Auto-edit, as tracked changes, and taken back by Undo', async () => {
+    const { doc, say } = talk(['# Terms', long]);
+    const turn = await say('Make it 21 days', [
+      {
+        think: 'x',
+        say: 'It is 21 days now.',
+        changes: [{ op: 'edit', p: 2, find: '14 days', with: '21 days' }],
+      },
+    ]);
+    expect(textsOf(doc)[1]).toBe(long.replace('14', '21'));
+    expect(doc.markup(2)).toContain('[-14-][+21+]');
+    expect(doc.info().tracking).toBe(false);
+    expect(kinds(turn)).toEqual(['read', 'thought', 'made']);
+    expect(turn.canUndo).toBe(true);
+    await turn.undo();
+    expect([textsOf(doc)[1], doc.info().tracked]).toEqual([long, 0]);
+    expect(turn.state.undone).toEqual({ left: 0, stays: [] });
+  });
+
+  it('is written plainly when changes aren’t to be tracked, and can be accepted when they are', async () => {
+    const edit = {
+      think: 'x',
+      say: 'Done.',
+      changes: [{ op: 'edit', p: 2, find: '14', with: '21' }],
+    };
+    const plain = talk(['# Terms', long]);
+    await plain.say('Make it 21 days', [edit], { track: false });
+    expect(plain.doc.info().tracked).toBe(0);
+    const { doc, say } = talk(['# Terms', long]);
+    const turn = await say('Make it 21 days', [edit]);
+    expect(turn.canAccept).toBe(true);
+    await turn.accept();
+    expect([doc.info().tracked, turn.canAccept, turn.canUndo]).toEqual([0, false, true]);
+    expect(textsOf(doc)[1]).toContain('21 days');
+    await turn.undo();
+    expect(textsOf(doc)[1]).toBe(long);
+  });
+
+  it('waits for a click in Ask first, and does what is ticked', async () => {
+    const { doc, say } = talk(['# Terms', long, 'The end.']);
+    const turn = await say(
+      'Tidy the wording',
+      [
+        {
+          think: 'x',
+          say: 'Two small changes.',
+          changes: [
+            { op: 'edit', p: 2, find: 'on receipt', with: 'when they arrive' },
+            { op: 'edit', p: 3, find: 'The end', with: 'End' },
+          ],
+        },
+      ],
+      { automatic: false },
+    );
+    expect(turn.state.phase).toBe('waiting');
+    expect(turn.state.proposal?.changes.map(({ id }) => id)).toEqual(['c1', 'c2']);
+    expect(textsOf(doc)[2]).toBe('The end.');
+    turn.leave(['c1']);
+    await turn.apply(turn.chosen, signal());
+    expect(textsOf(doc).slice(1)).toEqual([long, 'End.']);
+    expect(turn.past().done).toEqual([
+      '¶3: now “End.” (was “The end.”)',
+      expect.stringContaining('left out by the person: ¶2'),
+    ]);
+  });
+
+  it('goes back to the model when it can’t be done, and does the better one of two', async () => {
+    const { doc, say, asked } = talk(['# Terms', long]);
+    const turn = await say('Say 21 days', [
+      {
+        think: 'x',
+        say: 'Done.',
+        changes: [{ op: 'edit', p: 2, find: '15 days', with: '21 days' }],
+      },
+      {
+        think: 'x',
+        say: 'It is 21 days now.',
+        changes: [{ op: 'edit', p: 2, find: '14 days', with: '21 days' }],
+      },
+    ]);
+    expect(asked[1]).toContain('1 edit: ¶2 doesn’t have “15 days”. It reads: “The Supplier');
+    expect(textsOf(doc)[1]).toContain('21 days');
+    expect(turn.state.say).toBe('It is 21 days now.');
+    expect(kinds(turn)).toEqual(['read', 'thought', 'returned', 'thought', 'made']);
+    // What stays impossible is told, and the rest is done.
+    const other = talk(['# Terms', long, 'The end.']);
+    const wrong = { op: 'edit', p: 2, find: 'nowhere', with: 'x' };
+    const right = { op: 'edit', p: 3, find: 'The end', with: 'End' };
+    const again = { think: 'x', say: 'Done.', changes: [wrong, right] };
+    const partly = await other.say('Tidy it up', [again, again]);
+    expect(textsOf(other.doc)[2]).toBe('End.');
+    expect(notes(partly)).toEqual(['1 change couldn’t be made and was left out.']);
+  });
+
+  it('asks before something goes that nobody wanted to go', async () => {
+    const { doc, say } = talk(['# Terms', long, long, 'The end.']);
+    const answer = { think: 'x', say: 'Shorter now.', changes: [{ op: 'delete', p: 3 }] };
+    const turn = await say('Make it nicer', [answer, answer]);
+    expect(turn.state).toMatchObject({ phase: 'waiting', asks: { kind: 'gone' } });
+    expect(textsOf(doc)).toHaveLength(4);
+    await turn.apply(['c1'], signal());
+    expect(textsOf(doc)).toHaveLength(3);
+  });
+
+  it('asks before figures are written that are from nowhere', async () => {
+    const { say, asked } = talk(['# Terms', long]);
+    const answer = {
+      ...{ think: 'x', say: 'Added.' },
+      changes: [{ op: 'insert', after: 2, text: 'Last year 93% came in time.' }],
+    };
+    const turn = await say('Add a sentence on how reliable we are', [answer, answer]);
+    expect(asked[1]).toContain('nowhere in the document, the files or the conversation: 93%');
+    expect(turn.state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'unknown', figures: ['93%'] },
+    });
+  });
+
+  it('doesn’t change what a question is about, and proposes what the model would', async () => {
+    const { doc, say } = talk(['# Terms', 'We recieve the goods.']);
+    const turn = await say('Are there any typos?', [
+      {
+        think: 'x',
+        say: 'Yes: “recieve” in ¶2.',
+        changes: [{ op: 'edit', p: 2, find: 'recieve', with: 'receive' }],
+      },
+    ]);
+    expect(turn.state).toMatchObject({
+      phase: 'waiting',
+      asks: { kind: 'question' },
+      say: 'Yes: “recieve” in ¶2.',
+    });
+    expect(textsOf(doc)[1]).toBe('We recieve the goods.');
+  });
+
+  it('is about the selected words only, unless it says otherwise', async () => {
+    const { doc, say, asked } = talk(['# Terms', long, long]);
+    doc.selected = { from: { at: 2, offset: 0 }, to: { at: 2, offset: long.length } };
+    const answer = {
+      ...{ think: 'x', say: 'Done.' },
+      changes: [2, 3].map((p) => ({ op: 'edit', p, find: 'goods', with: 'items' })),
+    };
+    const turn = await say('Say items instead of goods', [answer, answer]);
+    expect(asked[0]).toContain('SELECTED\n¶2. Only this may be changed');
+    expect(textsOf(doc).slice(1)).toEqual([long.replace('goods', 'items'), long]);
+    expect(notes(turn)).toEqual([
+      'Only the selected text. 1 change to anything else was left out.',
+    ]);
+    await say('Say items instead of goods in the whole document', [
+      { think: 'x', say: 'Done.', changes: [{ op: 'replace', find: 'goods', with: 'items' }] },
+    ]);
+    expect(textsOf(doc)[2]).toBe(long.replace('goods', 'items'));
+  });
+
+  it('can be about nothing else than the selected words, which is all the model sees', async () => {
+    const { doc, say, asked } = talk(['# Secret', long, 'Private.']);
+    doc.selected = { from: { at: 2, offset: 4 }, to: { at: 2, offset: 12 } };
+    await say(
+      'Another word for it',
+      [
+        {
+          think: 'x',
+          say: 'Done.',
+          changes: [{ op: 'edit', p: 2, find: 'Supplier', with: 'Seller' }],
+        },
+      ],
+      { onlySelected: true },
+    );
+    expect(asked[0]).toContain('\n¶2 Supplier');
+    expect(asked[0]).not.toMatch(/Secret|Private|Customer/);
+    expect(textsOf(doc)[1]).toContain('The Seller delivers');
+    doc.selected = { from: { at: 3, offset: 0 }, to: { at: 3, offset: 0 } };
+    await expect(say('Another word', [], { onlySelected: true })).rejects.toThrow(
+      'Nothing is selected.',
+    );
+  });
+
+  it('knows what was said and done before, and takes it back on a word', async () => {
+    const { doc, say, asked, turns } = talk(['# Terms', long]);
+    await say('Say 21 days', [
+      {
+        think: 'x',
+        say: 'It is 21 days now.',
+        changes: [{ op: 'edit', p: 2, find: '14 days', with: '21 days' }],
+      },
+    ]);
+    await say('And who pays?', [{ think: 'x', say: 'The Customer (¶2).', changes: [] }]);
+    expect(asked[1]).toContain('LAST CHANGED\n¶2 “The Supplier delivers the goods within 21 days');
+    await say('undo that');
+    expect(textsOf(doc)[1]).toBe(long);
+    expect(asked).toHaveLength(2);
+    expect(turns[0].state.undone).toBeDefined();
+  });
+
+  it('goes on by itself while there is something left', async () => {
+    const { doc, say, asked } = talk(['# Plan']);
+    const turn = await say('Write three chapters', [
+      {
+        think: 'x',
+        say: 'The first one.',
+        changes: [{ op: 'insert', at: 'end', text: '## One\nText.' }],
+        more: 'chapters two and three',
+      },
+      {
+        think: 'x',
+        say: 'And the others.',
+        changes: [{ op: 'insert', at: 'end', text: '## Two\nText.\n## Three\nText.' }],
+      },
+    ]);
+    expect(asked[1]).toContain('STILL TO DO\nchapters two and three');
+    expect(asked[1]).toContain('DONE SO FAR FOR THIS REQUEST\nadded at ¶2: “One”, “Text.”');
+    expect(textsOf(doc)).toEqual(['Plan', 'One', 'Text.', 'Two', 'Text.', 'Three', 'Text.']);
+    expect(turn.state.rounds).toHaveLength(2);
+    await turn.undo();
+    expect(textsOf(doc)).toEqual(['Plan']);
+  });
+
+  it('looks at the result and has the model put right what went wrong', async () => {
+    const { doc, say, asked } = talk(['# Terms', long]);
+    const turn = await say('Say it with more words', [
+      {
+        think: 'x',
+        say: 'Done.',
+        changes: [{ op: 'edit', p: 2, find: 'the goods', with: 'all the the goods' }],
+      },
+      { think: 'x', say: '', changes: [{ op: 'edit', p: 2, find: 'the the', with: 'the' }] },
+    ]);
+    expect(asked[1]).toContain('SEEN AFTER YOUR CHANGES\n¶2 has “the the”.');
+    expect(textsOf(doc)[1]).toContain('delivers all the goods');
+    expect([turn.state.say, turn.state.issues]).toEqual(['Done.', []]);
+  });
+
+  it('works through a long document part by part', async () => {
+    const texts = Array.from(
+      { length: 60 },
+      (_, i) => `Paragraph ${i + 1} has a mistke. ${'word '.repeat(40)}`,
+    );
+    const { doc, say, asked } = talk(texts, { room: 6000 });
+    const correct = (message: string) => {
+      const shown = [...message.matchAll(/^¶(\d+) Paragraph \d+ has a mistke/gm)].map(([, p]) =>
+        Number(p),
+      );
+      return {
+        ...{ think: 'x', say: 'I corrected “mistke”.', next: true },
+        changes: [...new Set(shown)].map((p) => ({
+          op: 'edit',
+          p,
+          find: 'mistke',
+          with: 'mistake',
+        })),
+      };
+    };
+    const turn = await say('Proofread this document', [correct, correct, correct]);
+    expect(asked.map((one) => /PART \d+ of about \d+/.exec(one)?.[0])).toEqual([
+      ...['PART 1 of about 3', 'PART 2 of about 3', 'PART 3 of about 3'],
+    ]);
+    expect(kinds(turn).filter((kind) => kind === 'part')).toHaveLength(3);
+    expect(textsOf(doc).filter((text) => text.includes('mistke'))).toEqual([]);
+    expect(turn.state.phase).toBe('done');
+  });
+
+  it('gathers the changes of all parts in Ask first', async () => {
+    const texts = Array.from(
+      { length: 40 },
+      (_, i) => `Paragraph ${i + 1} has a mistke. ${'word '.repeat(40)}`,
+    );
+    const { doc, say } = talk(texts, { room: 6000, automatic: false });
+    const answers = Array.from({ length: 2 }, () => (message: string) => ({
+      ...{ think: 'x', say: 'I would correct “mistke”.' },
+      changes: [
+        ...new Set(
+          [...message.matchAll(/^¶(\d+) Paragraph \d+ has a mistke/gm)].map(([, p]) => Number(p)),
+        ),
+      ].map((p) => ({ op: 'edit', p, find: 'mistke', with: 'mistake' })),
+    }));
+    const turn = await say('Proofread this document', answers);
+    expect(turn.state.proposal?.changes).toHaveLength(40);
+    expect(textsOf(doc)[0]).toContain('mistke');
+    await turn.apply(turn.chosen, signal());
+    expect(textsOf(doc).filter((text) => text.includes('mistke'))).toEqual([]);
+  });
+
+  it('looks up what it isn’t shown', async () => {
+    const texts = Array.from({ length: 80 }, (_, i) =>
+      i === 70 ? 'Termination: 30 days.' : `Text ${i} ${'word '.repeat(40)}`,
+    );
+    const { say, asked } = talk(texts, { room: 6000 });
+    const turn = await say('How can it be ended?', [
+      { think: 'x', say: '', changes: [], read: [{ find: 'termination' }, '¶75'] },
+      { think: 'x', say: 'With 30 days’ notice (¶71).', changes: [] },
+    ]);
+    expect(asked[1]).toContain('YOU ASKED TO SEE\n“termination”: ¶71\n¶71 Termination: 30 days.');
+    expect(asked[1]).toContain('¶75 Text 74');
+    expect(turn.state.say).toContain('30 days');
+  });
+
+  it('leaves alone what the person changed while the model was thinking', async () => {
+    const { doc, say } = talk(['# Terms', long, 'The end.']);
+    const turn = await say('Tidy it up', [
+      () => {
+        doc.carryOut([
+          { do: 'words', at: 3, was: 'The end.', edits: [{ from: 4, to: 7, text: 'finish' }] },
+          {
+            do: 'add',
+            at: 1,
+            side: 'before',
+            was: 'Terms',
+            paragraphs: [{ parts: [{ text: 'Top' }], style: { key: 'normal' } }],
+          },
+        ]);
+        return {
+          ...{ think: 'x', say: 'Done.' },
+          changes: [
+            { op: 'edit', p: 2, find: 'the goods', with: 'all goods' },
+            { op: 'rewrite', p: 3, text: 'End.' },
+          ],
+        };
+      },
+    ]);
+    expect(textsOf(doc)).toEqual([
+      'Top',
+      'Terms',
+      long.replace('the goods', 'all goods'),
+      'The finish.',
+    ]);
+    expect(notes(turn)).toEqual([
+      'Not done: Terms: “The end” → “End”. You changed it in the meantime.',
+    ]);
+  });
+
+  it('says so when the document is another one, or can’t be edited', async () => {
+    const locked = talk(documentWith(['A text.'], { locked: true }));
+    await expect(
+      locked.say('Shorter', [
+        { think: 'x', say: 'Done.', changes: [{ op: 'rewrite', p: 1, text: 'Text.' }] },
+      ]),
+    ).rejects.toThrow('can’t be edited');
+    const { doc, say } = talk(['A text.']);
+    const overview = doc.overview.bind(doc);
+    let reads = 0;
+    doc.overview = async () => ({ ...(await overview()), ...(reads++ && { id: 'other' }) });
+    await expect(
+      say('Shorter', [
+        { think: 'x', say: 'Done.', changes: [{ op: 'rewrite', p: 1, text: 'Text.' }] },
+      ]),
+    ).rejects.toThrow('Another document is in front');
+  });
+
+  it('keeps what others had tracked, and settles it only when asked to', async () => {
+    const doc = documentWith([long], { author: 'Ben' });
+    await carry(doc, [{ do: 'words', at: 1, was: long, edits: [{ from: 0, to: 3, text: 'Our' }] }]);
+    const { say } = talk(doc);
+    const settle = { think: 'x', say: 'Accepted.', changes: [{ op: 'settle', do: 'accept' }] };
+    const asks = await say('Make it nicer', [settle]);
+    expect(asks.state).toMatchObject({ phase: 'waiting', asks: { kind: 'settled', count: 2 } });
+    await say('Accept all tracked changes', [settle]);
+    expect([doc.info().tracked, textsOf(doc)[0].slice(0, 3)]).toEqual([0, 'Our']);
+  });
+
+  it('thanks without asking the model', async () => {
+    const { say, asked } = talk(['A']);
+    const turn = await say('Thanks!');
+    expect([turn.state.phase, asked]).toEqual(['done', []]);
+    expect(turn.state.say).not.toBe('');
+  });
+});

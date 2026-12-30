@@ -91,6 +91,11 @@ export type DocChange = Change & {
   id: string;
   /** Which operation of the answer it is, counted from 0. */
   op: number;
+  /**
+   * Where it is, once all changes are made: its first paragraph with its words, the heading above
+   * that, and the words of what it was moved to.
+   */
+  place?: { at: number; words: string; heading?: string; beside?: string };
 };
 
 export interface DocAbilities {
@@ -129,7 +134,7 @@ export class Draft {
   ) {
     this.doc = MemoryDocument.of({ ...read.info, tracking: false, locked: false }, ids, track);
     this.numbers = numbers;
-    this.count = numbers ? Math.max(0, ...numbers.keys()) : read.info.paragraphs.length;
+    this.count = read.info.paragraphs.length;
     if (only)
       this.only = {
         ...{ first: `p${only.from.at}`, from: only.from.offset },
@@ -168,9 +173,10 @@ export class Draft {
   }
   /** Where a paragraph is now that the model was shown with this number. */
   at(shown: number): number {
-    if (!Number.isInteger(shown) || shown < 1 || shown > this.count)
-      refuse(`there is no ¶${shown}. The document has ${placeOf({ from: 1, to: this.count })}`);
-    const present = this.numbers ? this.numbers.get(shown) : shown;
+    const { numbers, count } = this;
+    if (!Number.isInteger(shown) || shown < 1 || (!numbers && shown > count))
+      refuse(`there is no ¶${shown}. The document has ${placeOf({ from: 1, to: count })}`);
+    const present = numbers ? numbers.get(shown) : shown;
     if (!present) refuse(`¶${shown} has changed or gone in the meantime`);
     const at = this.numberOf(`p${present}`);
     return at || refuse(`¶${shown} is gone: an operation before this one deletes it`);

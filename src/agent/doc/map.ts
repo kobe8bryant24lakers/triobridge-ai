@@ -1,5 +1,6 @@
 import type { Noticed } from '../../document/noticed';
 import type { CommentInfo, Paragraph } from '../../document/types';
+import type { Only } from './desk';
 import { sectionAt, type DocRead, type Stretch } from './read';
 
 /** As much of a document as goes to the model at once. */
@@ -80,6 +81,19 @@ function unitsOf({ info }: DocRead): Unit[] {
   }
   return units;
 }
+/** A document of which only some words may be seen. Of a table the other cells are there, empty. */
+function cutTo({ info, ...read }: DocRead, { from, to }: Only): DocRead {
+  const paragraphs = info.paragraphs.map((one, i) => {
+    const at = i + 1;
+    if (at < from.at || at > to.at) return { ...one, text: '…' };
+    const [start, end] = [
+      at === from.at ? from.offset : 0,
+      at === to.at ? to.offset : one.text.length,
+    ];
+    return { ...one, text: one.text.slice(start, end), tracked: false };
+  });
+  return { ...read, info: { ...info, paragraphs, comments: [] } };
+}
 const sizeOf = (units: Unit[]) => units.reduce((sum, { text }) => sum + text.length + 1, 0);
 const textOf = (units: Unit[]) => units.map(({ text }) => text).join('\n');
 
@@ -94,7 +108,8 @@ export interface Listing {
 }
 /**
  * The document as text. One that is too long is shown as an outline with one part in full, from
- * the paragraph `from` on, and what is `asked` for besides.
+ * the paragraph `from` on, and what is `asked` for besides. With a `scope`, its parts are only of
+ * that. With `only`, nothing else is shown at all.
  */
 export function docListing(
   read: DocRead,
@@ -102,48 +117,63 @@ export function docListing(
     most = DOC_ROOM,
     from = 1,
     asked = [],
-  }: { most?: number; from?: number; asked?: Stretch[] } = {},
+    part: count = 1,
+    scope,
+    only,
+  }: {
+    most?: number;
+    from?: number;
+    asked?: Stretch[];
+    /** Which of the parts it is. */
+    part?: number;
+    scope?: Stretch;
+    only?: Only;
+  } = {},
 ): Listing {
   const { paragraphs } = read.info;
-  const units = unitsOf(read);
-  const all = { from: 1, to: paragraphs.length };
+  const all = only ? { from: only.from.at, to: only.to.at } : { from: 1, to: paragraphs.length };
+  const units = (only ? unitsOf(cutTo(read, only)) : unitsOf(read)).filter(
+    ({ from: own, to }) => to >= all.from && own <= all.to,
+  );
   if (sizeOf(units) <= most) return { text: textOf(units), shown: all, part: 1, parts: 1 };
-  const outline = outlineOf(units, paragraphs);
+  const outline = only ? '' : outlineOf(units, paragraphs);
+  const { from: first, to: end } = scope ?? all;
   const start = Math.max(
     0,
-    units.findIndex(({ to }) => to >= from),
+    units.findIndex(({ to }) => to >= Math.max(from, first)),
   );
+  const beyond = units.findIndex((one) => one.from > end);
+  const stop = beyond > start ? beyond : units.length;
   const wanted = units.filter((one) =>
     asked.some((own) => one.to >= own.from && one.from <= own.to),
   );
   let also = 0;
   const besides = wanted.filter(({ text }) => (also += text.length + 1) <= most / 4);
   const room = most - outline.length - sizeOf(besides);
-  let end = start;
+  let last = start;
   let size = 0;
   // One that is longer than all the room there is goes alone.
-  while (end < units.length && (end === start || size + units[end].text.length < room))
-    size += units[end++].text.length + 1;
-  if (end < units.length)
-    for (let i = end; i > start + 1; i--) {
+  while (last < stop && (last === start || size + units[last].text.length < room))
+    size += units[last++].text.length + 1;
+  if (last < stop)
+    for (let i = last; i > start + 1; i--) {
       const kept = sizeOf(units.slice(start, i));
       if (kept < room * FULL_ENOUGH) break;
       if (!units[i].level) continue;
-      end = i;
+      last = i;
       size = kept;
       break;
     }
-  const part = units.slice(start, end);
+  const part = units.slice(start, last);
   const shown = { from: part[0].from, to: part[part.length - 1].to };
-  const number = Math.round(sizeOf(units.slice(0, start)) / size) + 1;
-  const parts = number + Math.ceil(sizeOf(units.slice(end)) / size - 0.05);
+  const parts = count + Math.ceil(sizeOf(units.slice(last, stop)) / size - 0.05);
   const others = besides.filter((one) => one.to < shown.from || one.from > shown.to);
   const text = [
     ...(outline ? [`OUTLINE\n${outline}`] : []),
     ...(others.length ? [`ALSO SHOWN\n${textOf(others)}`] : []),
-    `PART ${number} of about ${parts}: ${placeOf(shown)} of ${placeOf(all)}, in full\n${textOf(part)}`,
+    `PART ${count} of about ${parts}: ${placeOf(shown)} of ${placeOf(all)}, in full\n${textOf(part)}`,
   ].join('\n\n');
-  return { text, shown, ...(end < units.length && { next: units[end].from }), part: number, parts };
+  return { text, shown, ...(last < stop && { next: units[last].from }), part: count, parts };
 }
 /** The headings with the paragraphs that are under them, as many levels as there is room for. */
 function outlineOf(units: Unit[], paragraphs: Paragraph[]): string {
@@ -272,7 +302,18 @@ export function namedIn(words: string, { info }: DocRead): NamedPlaces[] {
     if (title.length < (/[\u4e00-\u9fff]/.test(title) ? 2 : 4)) continue;
     const isLatin = /^\w/.test(title) && /\w$/.test(title);
     const own = new RegExp(isLatin ? `\\b${escaped(title)}\\b` : escaped(title), 'i').exec(words);
-    if (own) add(own.index, own[0], [sectionAt(paragraphs, at)]);
+    if (!own) continue;
+    // “Split it into goals and owners” doesn't mean the section “Goals”.
+    const isWord = isLatin && !/\s/.test(title) && own[0] !== title;
+    const kind = '(?:section|chapter|clause|article|part|heading)s?';
+    const around = new RegExp(`\\b${kind}\\W+$|^\\W+${kind}\\b`, 'i');
+    if (
+      isWord &&
+      !around.test(words.slice(0, own.index)) &&
+      !around.test(words.slice(own.index + own[0].length))
+    )
+      continue;
+    add(own.index, own[0], [sectionAt(paragraphs, at)]);
   }
   for (const { 0: all, index } of words.matchAll(
     /“[^”]+”|"[^"]+"|「[^」]+」|『[^』]+』|‘[^’]{2,}’/g,

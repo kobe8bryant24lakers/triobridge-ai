@@ -7,6 +7,7 @@ import {
   asksForPicture,
   asksNothing,
   asksOfBook,
+  asksOfText,
   asksOnly,
   asksToDropSlides,
   isQuestion,
@@ -746,5 +747,48 @@ describe('the assistant task lists', () => {
     expect(answer).toContain('24');
     expect(answer).toContain('8');
     expect(answer).not.toContain('华东');
+  });
+});
+
+describe('a request about a document', () => {
+  it('is only answered when nothing is to be done to the text', () => {
+    for (const text of [
+      'Compare the renewal and termination clauses and list questions for legal',
+      'Summarize this document',
+      'List all deadlines',
+      'What does clause 4 mean?',
+      'Explain clause 4 in simple words',
+      'Suggest three titles',
+      'Give me two alternatives for the first sentence',
+      'Check whether the dates add up, but don’t change anything',
+      '对比续约条款和终止条款，列出需要法务确认的问题',
+      '总结一下这份文档的要点',
+      '分析这份合同的风险',
+      '解释一下第四条',
+      '给我三个标题建议',
+      '有没有错别字？',
+      '先不要改，看看哪里不通顺',
+    ])
+      expect([text, asksOfText(text)]).toEqual([text, true]);
+  });
+
+  it('is a task where something is to be written, or put right', () => {
+    for (const text of [
+      'Compare both clauses in a table at the end',
+      'Summarize this document at the top',
+      'Write an executive summary at the top.',
+      'Is there a deadline? If not, add one.',
+      'Organize this operating plan into goals, owners and milestones.',
+      'Explain the abbreviations in brackets',
+      'Could you make the second paragraph shorter?',
+      'Add a comment where something is unclear',
+      '把对比结果写到文末',
+      '列出所有截止日期，放在附录',
+      '在开头加一段摘要',
+      '把所有“客户”改成“用户”，并统一标题格式',
+      '总结全文，写在标题下面',
+      '第二段能不能短一点？',
+    ])
+      expect([text, asksOfText(text)]).toEqual([text, false]);
   });
 });

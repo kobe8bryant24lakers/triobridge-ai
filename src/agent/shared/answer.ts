@@ -14,6 +14,8 @@ export interface GivenAnswer {
   more?: string;
   /** The request means more than what is selected. */
   beyond?: boolean;
+  /** Of a file that is shown in parts, the next one is wanted. */
+  next?: boolean;
   /** Operations that can't be read, and where they stop making sense. */
   broken: string[];
 }
@@ -185,6 +187,7 @@ function inParts(raw: string, marks: string[]): Record<string, unknown> & { brok
     read: part('read'),
     more: part('more'),
     beyond: part('beyond'),
+    next: part('next'),
     ...(changes.length > 0 && { changes }),
     broken,
   };
@@ -238,7 +241,7 @@ export function readGiven(
   } catch {
     ({ broken, ...value } = inParts(raw, marks));
   }
-  const { think, say, changes, read, beyond } = value;
+  const { think, say, changes, read, beyond, next } = value;
   // A question to the person, or an offer, is no work that is left.
   const more = typeof value.more === 'string' && /[?？]\s*$/.test(value.more) ? '' : value.more;
   if (typeof say !== 'string' && !Array.isArray(changes) && !Array.isArray(read)) return undefined;
@@ -252,6 +255,7 @@ export function readGiven(
       ? { more: more.trim() }
       : more === true && { more: 'the rest' }),
     ...(beyond === true && { beyond }),
+    ...(next === true && { next }),
     broken,
   };
 }

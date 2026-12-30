@@ -17,7 +17,7 @@ import * as notes from './ops-notes';
 import * as parts from './ops-parts';
 import * as tables from './ops-tables';
 import * as words from './ops-words';
-import type { DocRead } from './read';
+import { headingAbove, type DocRead } from './read';
 
 const OPERATIONS: Record<string, (desk: Desk, one: Fields) => Change | Change[]> = {
   ...{ edit: words.edit, rewrite: words.rewrite, replace: words.replace, tidy: words.tidy },
@@ -101,7 +101,32 @@ export function resolveChanges(
       for (const { steps } of changes) draft.make(...steps);
     }
   });
-  return { changes, refused, same, beyond, before: read, after: draft.after, ids: draft.ids };
+  const { after, ids } = draft;
+  const [was, now] = [read.info.paragraphs, after.paragraphs];
+  /** The first paragraph of a change that is there afterwards, or was before. */
+  const placed = (change: DocChange): DocChange => {
+    const own = change.ids.map((id) => ids.indexOf(id) + 1).find((at) => at > 0);
+    const at = own ?? Number(/^p(\d+)$/.exec(change.ids[0] ?? '')?.[1] ?? 0);
+    if (!at) return change;
+    const paragraphs = own ? now : was;
+    const above = headingAbove(paragraphs, at);
+    const textAt = (one: number) => paragraphs[one - 1]?.text.replace(/\s+/g, ' ').trim() ?? '';
+    const heading = above && above !== at ? textAt(above) : '';
+    const beside = change.kind === 'move' ? textAt(ids.indexOf(change.beside) + 1) : '';
+    return {
+      ...change,
+      place: { at, words: textAt(at), ...(heading && { heading }), ...(beside && { beside }) },
+    };
+  };
+  return {
+    changes: changes.map(placed),
+    refused,
+    same,
+    beyond,
+    before: read,
+    after,
+    ids,
+  };
 }
 export { fieldsOf } from './desk';
 export type { Change, DocAbilities, DocChange, Fields, Only, TextChange } from './desk';

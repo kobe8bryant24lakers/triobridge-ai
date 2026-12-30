@@ -178,3 +178,42 @@ describe('a document as the model sees it', () => {
     expect(tellNoticed(await read(['# Plan', 'All is well.']))).toBe('');
   });
 });
+
+describe('a part of a document', () => {
+  it('is all that is shown when nothing else may be seen', async () => {
+    const doc = documentWith([
+      '# Secret',
+      'Some private words.',
+      [
+        ['Item', 'Price'],
+        ['Rent', '900'],
+      ],
+      'The end is hidden.',
+    ]);
+    await carry(doc, [{ do: 'comment', at: 2, was: 'Some private words.', text: 'Hush' }]);
+    const read = await readDocument(doc);
+    const only = { from: { at: 2, offset: 5 }, to: { at: 4, offset: 5 } };
+    expect(docListing(read, { only })).toEqual({
+      text: '¶2 private words.\nTABLE 1, ¶3–¶6, 2 rows × 2 columns\n  row 1: Item | Price\n  row 2: … | …',
+      ...{ shown: { from: 2, to: 4 }, part: 1, parts: 1 },
+    });
+  });
+
+  it('can be so long that it takes several parts itself', async () => {
+    const texts = Array.from({ length: 60 }, (_, i) => `Text ${i + 1} ${'word '.repeat(20)}.`);
+    const read = await readDocument(documentWith(['# One', ...texts, '# Two', ...texts]));
+    const only = { from: { at: 10, offset: 5 }, to: { at: 59, offset: 7 } };
+    const first = docListing(read, { only, most: 2000 });
+    expect(first.text).toMatch(/^PART 1 of about 3: ¶10–¶\d+ of ¶10–¶59, in full\n¶10 9 word/);
+    const last = docListing(read, { only, most: 2000, from: 50, part: 3 });
+    expect(last.text).toMatch(/\n¶59 Text 58$/);
+    expect(last.next).toBeUndefined();
+    // A section that is named: from its heading to its end.
+    const scope = { from: 62, to: 122 };
+    const named = docListing(read, { scope, most: 6000 });
+    expect(named.text).toContain('PART 1 of about 2: ¶62–');
+    expect(named.text).toContain('OUTLINE\n¶1 # One (¶1–¶61)');
+    const rest = docListing(read, { scope: { from: 1, to: 61 }, from: 45, most: 6000, part: 2 });
+    expect([rest.shown.to, rest.next]).toEqual([61, undefined]);
+  });
+});

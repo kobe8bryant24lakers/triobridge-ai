@@ -1,0 +1,268 @@
+import { describe, expect, it } from 'vitest';
+import { resolveChanges } from '../src/agent/doc/changes';
+import { readDocument } from '../src/agent/doc/read';
+import { Wanted } from '../src/agent/doc/wanted';
+import type { Given } from '../src/document/memory';
+import { documentWith } from './helpers/document';
+
+const terms =
+  'The Supplier delivers the goods within 14 days, and the Customer pays 1,200 euros on receipt.';
+async function wants(words: string, given: Given[], operations: object[] = [], more = {}) {
+  const read = await readDocument(documentWith(given));
+  const resolved = resolveChanges(operations, read);
+  expect(resolved.refused).toEqual([]);
+  const wanted = new Wanted({
+    ...{
+      words,
+      read,
+      turns: [],
+      context: { materials: [], includeImages: false },
+      today: '2026-12-30',
+    },
+    ...more,
+  });
+  return { wanted, changes: resolved.changes, resolved };
+}
+
+describe('what a request for a document wants', () => {
+  it('takes proofreading for a task, and a question for one', async () => {
+    const question = async (words: string) => (await wants(words, ['A'])).wanted.question;
+    for (const words of [
+      'Proofread this document.',
+      '检查全文的错别字和前后不一致的术语',
+      'Check it for mistakes',
+    ])
+      expect([words, await question(words)]).toEqual([words, false]);
+    for (const words of [
+      'Are there any typos?',
+      '有没有错别字？',
+      'Summarize this document',
+      '这份合同有什么风险？',
+    ])
+      expect([words, await question(words)]).toEqual([words, true]);
+  });
+
+  it('misses figures that a rewrite loses, unless it is to be shorter or without them', async () => {
+    const lost = async (words: string, text: string) => {
+      const { wanted, changes } = await wants(words, [terms], [{ op: 'rewrite', p: 1, text }]);
+      return wanted.lostFigures(changes).flatMap(({ figures }) => figures);
+    };
+    const without =
+      'The Supplier delivers the goods within two weeks, and the Customer pays on receipt.';
+    expect(await lost('Make it clearer', without)).toEqual(['14', '1,200']);
+    expect(await lost('Shorten this', without)).toEqual([]);
+    expect(await lost('Take out the 1,200 euros', without)).toEqual(['14']);
+    expect(await lost('Make it clearer', terms.replace('delivers', 'ships'))).toEqual([]);
+  });
+
+  it('asks where figures of new text are from', async () => {
+    const from = async (words: string, text: string, more = {}) => {
+      const { wanted, changes } = await wants(
+        words,
+        ['# Plan', terms],
+        [{ op: 'insert', after: 1, text }],
+        more,
+      );
+      return wanted.fromNowhere(changes);
+    };
+    expect(await from('Add a summary', 'Goods come within 14 days for 1,200 euros.')).toEqual([]);
+    expect(await from('Add a summary', 'Costs fell by 37%, in 2 steps.')).toEqual(['37%']);
+    expect(await from('Add that costs fell by 37%', 'Costs fell by 37%.')).toEqual([]);
+    expect(await from('Date it', 'Berlin, December 30, 2026')).toEqual([]);
+    const material = { id: 'M1', name: 'a.txt', text: 'Costs fell by 37%.', tables: [] };
+    expect(
+      await from('Add it', 'Costs fell by 37%.', {
+        context: { materials: [material], includeImages: false },
+      }),
+    ).toEqual([]);
+  });
+
+  it('notices what goes though nobody asked for it, and what stays in other words', async () => {
+    const gone = async (words: string, operations: object[]) => {
+      const { wanted, changes } = await wants(
+        words,
+        ['# Goals', terms, 'Short one.', '# End'],
+        operations,
+      );
+      return wanted.unasked(changes).map(({ kind }) => kind);
+    };
+    expect(await gone('Make it nicer', [{ op: 'delete', p: 2 }])).toEqual(['remove']);
+    expect(await gone('Delete the second paragraph', [{ op: 'delete', p: 2 }])).toEqual([]);
+    expect(
+      await gone('Make it clearer', [{ op: 'rewrite', p: 2, text: 'Goods come soon.' }]),
+    ).toEqual(['words']);
+    expect(
+      await gone('Summarize it in one sentence', [
+        { op: 'rewrite', p: 2, text: 'Goods come soon.' },
+      ]),
+    ).toEqual([]);
+    // Its words are still there, in a table.
+    const table =
+      '| Who | What |\n| --- | --- |\n| Supplier | delivers the goods within 14 days |\n| Customer | pays 1,200 euros on receipt |';
+    expect(
+      await gone('Put it into a table', [
+        { op: 'insert', after: 1, text: table },
+        { op: 'delete', p: 2 },
+      ]),
+    ).toEqual([]);
+    expect(await gone('Tidy it', [{ op: 'tidy' }])).toEqual([]);
+  });
+
+  it('notices another language', async () => {
+    const strange = async (words: string, given: Given[], operations: object[]) => {
+      const { wanted, changes } = await wants(words, given, operations);
+      return wanted.inAnotherLanguage(changes);
+    };
+    const chinese = '供应商应在十四天内交付货物，客户在收货时付款，双方另有约定的除外。';
+    expect(
+      await strange(
+        '改正式一点',
+        [chinese],
+        [{ op: 'rewrite', p: 1, text: 'The supplier delivers within fourteen days.' }],
+      ),
+    ).toEqual(['Chinese']);
+    expect(
+      await strange(
+        '翻译成英文',
+        [chinese],
+        [{ op: 'rewrite', p: 1, text: 'The supplier delivers within fourteen days.' }],
+      ),
+    ).toEqual([]);
+    expect(
+      await strange(
+        '在开头加一段摘要',
+        [terms, terms],
+        [{ op: 'insert', at: 'start', text: chinese }],
+      ),
+    ).toEqual(['English']);
+    expect(
+      await strange(
+        'Add a summary',
+        [terms],
+        [{ op: 'insert', at: 'start', text: 'Goods come soon, and are paid.' }],
+      ),
+    ).toEqual([]);
+  });
+
+  it('notices when proofreading writes a text anew', async () => {
+    const much = async (words: string, text: string) => {
+      const { wanted, changes } = await wants(words, [terms], [{ op: 'rewrite', p: 1, text }]);
+      return wanted.tooMuch(changes).length;
+    };
+    const anew =
+      'Goods are shipped in 14 days by our partner; payment of 1,200 euros is then expected from buyers.';
+    expect(await much('Proofread this', anew)).toBe(1);
+    expect(await much('Improve the wording', anew)).toBe(0);
+    expect(await much('Proofread this', terms.replace('on receipt', 'upon receipt'))).toBe(0);
+  });
+
+  it('knows a term that is to go, and where it still is', async () => {
+    const left = async (words: string, given: Given[], operations: object[]) => {
+      const { wanted, resolved } = await wants(words, given, operations);
+      return wanted.termsLeft(resolved.after.paragraphs);
+    };
+    const texts = ['客户须知', '客户请使用客户端。', '没有别的。'];
+    expect(
+      await left('把所有“客户”改成“用户”', texts, [
+        { op: 'edit', p: 1, find: '客户', with: '用户' },
+      ]),
+    ).toEqual([{ from: '客户', to: '用户', at: [2] }]);
+    expect(
+      await left('把所有“客户”改成“用户”', texts, [
+        { op: 'replace', find: '客户', with: '用户', except: ['客户端'] },
+      ]),
+    ).toEqual([]);
+    expect(
+      await left(
+        'Replace “client” with “customer” everywhere',
+        ['The client.', 'Clients.'],
+        [{ op: 'edit', p: 1, find: 'client', with: 'customer' }],
+      ),
+    ).toEqual([{ from: 'client', to: 'customer', at: [2] }]);
+    expect(await left('Make it shorter', ['The client.'], [])).toEqual([]);
+  });
+
+  it('wants what is to be at the top there', async () => {
+    const given: Given[] = [{ text: 'Plan', style: 'title' }, '# Goals', terms, '# End', terms];
+    const wrong = async (words: string, operation: object) => {
+      const { wanted, changes, resolved } = await wants(words, given, [operation]);
+      return wanted.isMisplaced(changes, resolved.ids, resolved.after.paragraphs);
+    };
+    const text = '# Summary\n\nGoods come soon.';
+    expect(
+      await wrong('Write an executive summary at the top.', { op: 'insert', at: 'end', text }),
+    ).toBe(true);
+    expect(
+      await wrong('Write an executive summary at the top.', { op: 'insert', after: 1, text }),
+    ).toBe(false);
+    expect(await wrong('在开头加一段摘要', { op: 'insert', after: 3, text })).toBe(true);
+    expect(await wrong('Add a summary', { op: 'insert', at: 'end', text })).toBe(false);
+  });
+
+  it('finds words about the text in the text', async () => {
+    const meta = async (text: string) => {
+      const { wanted, changes } = await wants(
+        'Make it clearer',
+        [terms],
+        [{ op: 'rewrite', p: 1, text }],
+      );
+      return wanted.aboutItself(changes);
+    };
+    expect(await meta(`Here is the revised paragraph: ${terms}`)).toHaveLength(1);
+    expect(await meta(`${terms} (Note: I shortened this.)`)).toHaveLength(1);
+    expect(await meta(terms.replace('delivers', 'ships'))).toHaveLength(0);
+  });
+
+  const plan: Given[] = ['# Goals', 'A', 'B', '# Terms', 'C', 'D', '# Dates', 'E'];
+  it('knows when every paragraph is meant, and of which part', async () => {
+    const through = async (words: string) => {
+      const { goesThrough, scope } = (await wants(words, plan)).wanted;
+      return goesThrough ? (scope ?? 'all') : undefined;
+    };
+    for (const words of [
+      'Proofread this document',
+      'Proofread',
+      'Translate the whole text into German',
+      'Make the whole document more formal',
+      '把全文翻译成英文',
+      '翻译成英文',
+      '检查全文的错别字',
+    ])
+      expect([words, await through(words)]).toEqual([words, 'all']);
+    for (const words of [
+      'Make it shorter',
+      'Rewrite the second paragraph',
+      'Translate the second paragraph into German',
+      '把这段翻译成英文',
+      '在开头加一段摘要',
+      'What is the notice period?',
+    ])
+      expect([words, await through(words)]).toEqual([words, undefined]);
+    expect(await through('Proofread the section Terms')).toEqual({ from: 4, to: 6 });
+    expect(await through('Polish Terms and Dates')).toEqual({ from: 4, to: 8 });
+  });
+
+  it('knows when all has to be read before anything can be said or written', async () => {
+    const needs = async (words: string) => (await wants(words, plan)).wanted.needsAll;
+    for (const words of [
+      'Summarize this document',
+      'Write an executive summary at the top.',
+      'Organize this operating plan into goals, owners and milestones.',
+      'What are the risks in this contract?',
+      'Are there any typos?',
+      '在开头加一段摘要',
+      '列出所有截止日期',
+      '这份文档讲了什么？',
+    ])
+      expect([words, await needs(words)]).toEqual([words, true]);
+    for (const words of [
+      'Proofread this document',
+      'What is the notice period?',
+      'Summarize the section Terms',
+      'Summarize this section',
+      'Make the second paragraph shorter',
+      '把标题改短一点',
+    ])
+      expect([words, await needs(words)]).toEqual([words, false]);
+  });
+});

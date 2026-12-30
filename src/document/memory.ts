@@ -405,7 +405,7 @@ export class MemoryDocument implements DocumentAccess {
     else
       for (const step of steps) {
         try {
-          replies.push(...this.carryOut([step], track || this.tracking));
+          replies.push(...this.following(step, track || this.tracking));
           this.log.push(step);
         } catch (error) {
           failed = error instanceof Refused ? error.message : REFUSED;
@@ -509,6 +509,27 @@ export class MemoryDocument implements DocumentAccess {
   }
 
   /** Does steps at once, and throws what can’t be done. */
+  /** Carries a step out, and keeps the selection on the words it is on. */
+  private following(step: Step, track: boolean): Reply[] {
+    const { selected } = this;
+    const before = this.seen();
+    const spots = selected && [selected.from, selected.to];
+    const paras = spots?.map(({ at }) => before[at - 1]?.para);
+    const replies = this.carryOut([step], track);
+    if (!spots || !paras || step.do === 'select') return replies;
+    const now = this.seen();
+    const [from, to] = spots.map(({ at, offset }, i): Spot => {
+      const own = now.findIndex(({ para }) => para === paras[i]) + 1;
+      if (!own) return { at: Math.min(at, now.length), offset: 0 };
+      if (step.do !== 'words' || step.at !== at) return { at: own, offset };
+      const by = step.edits
+        .filter((edit) => edit.to <= offset && (i || edit.from < offset))
+        .reduce((sum, edit) => sum + edit.text.length - (edit.to - edit.from), 0);
+      return { at: own, offset: offset + by };
+    });
+    this.selected = { from, to };
+    return replies;
+  }
   carryOut(steps: Step[], track = false): Reply[] {
     return steps.map((step) => {
       const last = this.body[this.body.length - 1];

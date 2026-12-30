@@ -79,7 +79,7 @@ const WISH =
 const CHECK =
   /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:(?:检查|核对|审阅|审核|评估|评价|点评|分析|总结|概括|列出|指出)|(?:看看|看一?下|看一看|找找?|找出)[^。！!]*(?:有没有|有无|是否|是不是|对不对|哪|什么|怎么样|几|吗))|^\s*(?:please\s+)?(?:check|review|assess|evaluate|critique|analy[sz]e|proofread|summari[sz]e|point out|list|look (?:over|through))\b/i;
 const CHANGE =
-  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
+  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add(?! up\b)|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
 const NOT_YET =
   /(?:先)?(?:不要|不用|不必|别(?!字))(?:先)?[^，。]{0,3}[改动]|(?:don['’]t|do not|without) chang\w+/gi;
 // “我只想看哪个月亏了”, “I just want to know which month lost money”.
@@ -143,6 +143,27 @@ export function asksOfBook(text: string): boolean {
     !CHANGE.test(said.replace(NOT_YET, '')) &&
     !WISH.test(said)
   );
+}
+
+// “Compare both clauses and list questions for legal”, “解释一下第四条”: something to be told.
+const TELL =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|解释|说明|说说|讲讲|看看|评估|归纳|梳理|(?:给|想|提|列)(?:我|出)?(?:出|几|一些|[一两三四五\d]+)[^，。]{0,8}(?:建议|想法|选择|方案|标题|例子|问题))|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into|explain|suggest|propose|tell me|identify|find|give me (?:some |a few |two |three |four |five |\d+ )?(?:ideas|options|suggestions|alternatives|examples|titles|reasons|questions))\b/i;
+/** Where in a document it is to be, or as what: then it is no answer in words. */
+const IN_TEXT =
+  /(?:加|写|插|放|添|补)[^，。]{0,6}?[到在入进上]|[在到](?:开头|结尾|末尾|文末|文首|最后|附录|正文|文中|文档里|标题下)|(?:一|新)[节段章]|批注|\b(?:at|to|on|under|below|above|before|after) (?:the )?(?:very )?(?:top|end|beginning|start|bottom|title|heading)\b|\b(?:in|into|to) (?:the|this|my|an?) (?:document|text|doc|file|appendix|section|table|list)\b|\b(?:in|with) (?:brackets|parentheses|footnotes|comments?)\b|\bwrite\b|\badd\b(?! up\b)/i;
+/** Whether a request about a document is only to be answered, and changes nothing in it. */
+export function asksOfText(text: string): boolean {
+  const said = text
+    .replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…')
+    .replace(NOT_YET, '…')
+    .replace(/^[\s…，,、。；;]+/, '');
+  if (WISH.test(said)) return false;
+  // “Is there a deadline? If not, add one.”
+  const [first] = /^[^?？]*[?？]/.exec(said) ?? [];
+  const rest = first ? said.slice(first.length) : '';
+  if (/\S/.test(rest) && (CHANGE.test(rest) || IN_TEXT.test(rest))) return false;
+  if (first ? asksOnly(first) : asksOnly(said)) return isQuestion(said) || !IN_TEXT.test(said);
+  return TELL.test(said) && !IN_TEXT.test(said) && !CHANGE.test(said);
 }
 
 // An answer to “Change it like this?”, without its spaces, signs and courtesies.
