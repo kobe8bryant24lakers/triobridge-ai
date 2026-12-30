@@ -56,15 +56,14 @@ Cloud inference requires a connection to your provider. Local inference uses you
 
 ## Working with documents
 
-Each app has one request box, pinned below the conversation. Start from a suggestion or type what you need. In Excel and PowerPoint an assistant works on the whole workbook or deck. In Word, **Auto** picks the action from your words and your selection, and the action button next to **+** pins one.
+Each app has one request box, pinned below the conversation. Start from a suggestion or type what you need: an assistant works on the whole document, workbook or deck, and nothing has to be chosen or selected first.
 
-- **Nothing is read until you send.** **Send** reads the whole workbook in Excel, the whole deck in PowerPoint, and the selection in Word, or text you paste from **+**. Your message shows what it read. The result appears under it.
-- **In Word, the card’s button writes at once,** the card says what it wrote, and Office Undo reverses it.
-- **Refine a result** by typing in the box, or with the chips under the card, such as **Shorter** or **More formal**.
+- **Nothing is read until you send.** **Send** reads the whole document in Word, the whole workbook in Excel and the whole deck in PowerPoint. Your message shows what it read. The answer appears under it.
+- **Just keep going:** “shorter”, “as a table”, “only for March”, “undo that”.
 - **When something goes wrong,** the card says why and has the way out: **Update the key** opens a refused key in Model settings, and **Try again** sends the same request.
-- **Ask and follow up.** In Excel and PowerPoint, just ask about the workbook or the deck. In Word, with something selected, the answer comes from it; with nothing selected, the box answers directly, including how to use this add-in, and **Chat** never reads the document. Typing after an answer follows up, and sends earlier questions and answers with it.
+- **Ask as well:** a question about the file, or about how to use this add-in, is answered from what is there, and changes nothing.
 
-In Excel and PowerPoint the assistant remembers what was said and changed, and decides by itself how to do what you ask:
+The assistant remembers what was said and changed, and decides by itself how to do what you ask:
 
 - **Ask first** lists the changes for you to pick and apply, with a click or a plain “yes”. **Auto-edit** makes them at once and goes on by itself, step by step, until the request is done. The choice beside **+** stays until you change it.
 - **Undo** under an answer, or saying “undo that”, takes back everything that request did, and leaves alone what you have changed since.
@@ -73,7 +72,14 @@ In Excel and PowerPoint the assistant remembers what was said and changed, and d
 
 In each app:
 
-- **Word** Rewrite, summarize, or translate a selection, draft from an idea, or write a report. A rewrite shows tracked changes, and a check on this device lists any numbers it lost or added. **Replace selection** and **Insert at cursor** write editable Word headings, lists, tables, and emphasis. Reports take reference files (Word, Excel, PowerPoint, PDF, text) from **+** and cite the files each section used; with **Report** chosen, **Outline first** lets you agree the sections before it is written.
+- **Word** Say what the document needs, such as “proofread this”, “add a summary at the top”, “make the termination clause clearer”, “put the milestones into a table” or “what are the risks for the tenant?”, and keep going: “shorter”, “also in the appendix”. The assistant answers, corrects mistakes, rewrites, adds, moves and takes out text, sets headings, lists, tables and looks, and writes and answers comments.
+  - **Changes are tracked changes,** word by word: what isn’t touched keeps its formatting, links and footnotes. **Accept changes** under an answer takes over those of one request. **Track changes** in **+** turns this off.
+  - **Slips are found on your computer in every paragraph,** whatever the model overlooks: words that come twice, stray spaces, wrong punctuation, headings that are only bold, numbers out of order, one term in several spellings.
+  - After a change it looks at the result: figures that got lost, a term that is still there in its old form, headings out of order. It puts right what it can and names the rest.
+  - **Undo** leaves alone what you have changed since. Long documents are worked through in parts. With text selected, only that changes, unless you ask for more.
+  - Each request sends the text of the document and its comments to your model. Headers, footers, footnotes and pictures aren’t sent. **Selected text only** in **+** sends just that.
+  - One tool in **+** has a card of its own: **Report…** writes from reference files (Word, Excel, PowerPoint, PDF, text) and cites the files each section used. **Outline first** lets you agree the sections before it is written.
+  - It can’t set headers, footers, page numbers, footnotes or a table of contents, and says where Word has them. The pane on a Mac needs Microsoft 365 or Office 2024 for this; older versions keep single actions for a selection.
 - **Excel** Say what the workbook needs, such as “clean up this sheet”, “add a margin column and a chart”, “sum this up by department on a new sheet” or “why is there an error in B145?”, and keep going: “as a line chart”, “only for 2026”. Nothing has to be selected first. The assistant answers, writes values and formulas, adds columns and rows, brings over values from another sheet, cleans up, sorts, sums up one sheet or several, formats, colors cells by rules, and makes charts, tables, dropdowns and new sheets.
   - **Figures are worked out on your computer from all rows,** not in the model’s head: sums in an answer, what a cleanup changes, and what a formula will give. New columns and summaries are formulas that go on working. Cells that an answer names can be clicked.
   - Each change shows the old and new values of its first cells before you apply it. Afterwards the assistant looks at the result: new errors, formulas that lost their cells, texts where numbers should be. It puts right what it can and names the rest.

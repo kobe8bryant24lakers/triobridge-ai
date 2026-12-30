@@ -51,6 +51,27 @@ describe("the general path's guidance", () => {
       expect(en).toContain(text);
   });
 
+  it('knows that Word has one conversation about the whole document', () => {
+    const zh = generalInstruction('excel', 'zh-CN');
+    for (const text of [
+      'Word 里是关于整篇文档的一段对话',
+      '写成 Word 的修订',
+      '「只看选中的文字」',
+      '页眉、页脚、脚注和图片不发送',
+      '较旧的 Word 不支持这段对话',
+    ])
+      expect(zh).toContain(text);
+    const en = generalInstruction('excel', 'en');
+    for (const text of [
+      'Word has one conversation about the whole document',
+      'written as Word’s tracked changes',
+      'Selected text only',
+      'headers, footers, footnotes and pictures are not sent',
+      'Older versions of Word',
+    ])
+      expect(en).toContain(text);
+  });
+
   it('knows that Excel has one conversation about the whole workbook', () => {
     const zh = generalInstruction('word', 'zh-CN');
     for (const text of [

@@ -53,8 +53,8 @@ Up to 60,000 characters. Every paragraph has a number, `¶12`, which is also how
 ¶3 We want to open two shops.
 ¶4 • North by May
 TABLE 1, ¶5–¶10, 2 rows × 3 columns
-row 1: Milestone | Owner | Due
-row 2: Lease signed | Ann | 1 March
+  row 1 (¶5–¶7): Milestone | Owner | Due
+  row 2 (¶8–¶10): Lease signed | Ann | 1 March
 ¶11 The budget is in the appendix. [comment c1 by Ben on “appendix”: Which one?]
 ```
 
@@ -119,3 +119,24 @@ A connection to Word carries out a list of small steps in one go (`DocumentAcces
 ## Left out for now
 
 Headers, footers, page numbers, tables of contents, footnotes, pictures, sections, margins, columns, equations, automatic numbering over several levels, mail merge, text boxes. The model says so, and where Word has it.
+
+## Changes during implementation
+
+Three runs of 22 conversations with a small open model, and random documents with random requests, brought these to light.
+
+- **Slips are only shown where the request is about them,** and only the kinds it is about. A model that sees them corrects them, whatever it is asked for. Where a text is proofread, plain ones that the model overlooks are put right here.
+- **What goes back to the model once,** besides what is listed above: changes to paragraphs that the request isn't about, texts that are for other paragraphs than those they would take the place of, a section that is still not where it was to be moved, several remarks in one comment, comments that were dealt with and have no answer, paragraphs that a translation left out, longer words that a term is a part of.
+- **"Shorter", "as a list"** go on with what was changed last, where that is one place. The model is told so beside the request.
+- **Operations are taken as they are meant.** Places, rows and sections go by their words as well as by their numbers. A table that is written anew takes a line for each row. Text that is written anew in one place and deleted in another moves. Structured text takes the place of the paragraphs it was made of. A short line above new text becomes its heading.
+- **Undo is only offered to the model when the request can mean it,** and never reaches over a proposal that wasn't applied.
+- **Two tables never touch.** Word would make one of them, so an empty paragraph stays or is put between them, also while Undo brings them back.
+- **Comments on a Mac:** Word's scripting can write them and take them out, and neither answer nor close them. In the separate window on a Mac the model is told so, and comments that are dealt with are taken out.
+- **On Windows** the pane works through Word's objects as well, like the window. A request is one entry in Word's own Undo there.
+- **Reading is quick where it can be:** on Windows the whole text comes with one question wherever every sign has a place of its own.
+
+## How it is tested
+
+- What is asked, checked and written, on a document in memory: `tests/agent-doc-*.test.ts`, `tests/document-*.test.ts`.
+- 250 random documents with two random requests each, tracked and not: Undo gives back what was there, and never touches what the person wrote.
+- The pane against a stand-in for Office.js that keeps text in runs, both helpers of the window against one that keeps it as characters. What isn't documented about the real Word is tried both ways. The connector for Windows runs as a program there, in CI on Windows.
+- **Not yet: real Word.** `docs/TESTING.md` has the list. What it has to show first: whether deleted text is in what Word gives, how rows end, whether a style ends a list, and what formatted text brings along.
