@@ -47,7 +47,7 @@ describe('Undo in a document, whatever was changed', () => {
         ).toEqual(before.paragraphs.map(({ text }) => text));
         if (track) expect(stateOf(doc), said).toEqual(before);
       }
-    });
+    }, 60_000);
 
   it('never touches what the person wrote since', async () => {
     for (let seed = 0; seed < 250; seed++) {

@@ -545,9 +545,14 @@ export class WindowsConnector {
       this.say({ request: { host: 'word', ...request }, seconds });
     }) as Promise<T>;
   }
-  end() {
+  /** Windows keeps the file of a program that is still running. */
+  end(): Promise<void> {
     this.child.removeAllListeners('exit');
-    this.child.stdin.end();
+    return new Promise((done) => {
+      if (this.child.exitCode !== null) return done();
+      this.child.once('exit', () => done());
+      this.child.stdin.end();
+    });
   }
 }
 interface Read {

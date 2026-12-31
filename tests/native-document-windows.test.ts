@@ -43,8 +43,8 @@ describe.runIf(isWindows || compiled)('with the connector for Windows', () => {
     );
     connector = new WindowsConnector(program);
   }, 130_000);
-  afterAll(() => {
-    connector?.end();
+  afterAll(async () => {
+    await connector?.end();
     if (folder) rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   });
   beforeEach(() => setUiLanguage('en'));

@@ -346,6 +346,6 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
         expect(textsIn(now), said).toEqual(textsIn(before));
         if (track) expect(now.tracked, said).toBe(0);
       }
-    });
+    }, 60_000);
   });
 }

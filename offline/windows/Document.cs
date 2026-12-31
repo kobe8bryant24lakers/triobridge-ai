@@ -157,6 +157,13 @@ internal partial class Office
     // One request to Word, with what is known of the text by now.
     class WordPage
     {
+        // What Word says is dynamic, so these are looked for when they are called, and there .NET
+        // Framework only looks in this class itself.
+        static int I(object value) { return Office.I(value); }
+        static string S(object value) { return Office.S(value); }
+        static object[] A(object value) { return Office.A(value); }
+        static Dictionary<string, object> D(object value) { return Office.D(value); }
+        static void Check(bool ok, string message) { Office.Check(ok, message); }
         const int Mixed = 9999999;
         const int Main = 1;
         static readonly Dictionary<string, int> Styles = NamedStyles();
