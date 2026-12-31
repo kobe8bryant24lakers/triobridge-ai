@@ -357,7 +357,8 @@ public abstract class WebPage : UserControl
                 action == "presentationCopy" || action == "presentationTarget" || action == "write" ||
                 action == "edit" || action == "create" || action == "append" ||
                 action == "duplicate" || action == "remove" || action == "restore" ||
-                action == "writeTexts" || action == "eraseShapes");
+                action == "writeTexts" || action == "eraseShapes" ||
+                action == "workbook" || action == "workbookRun");
     }
     async void WebMessage(object sender, CoreWebView2WebMessageReceivedEventArgs e)
     {

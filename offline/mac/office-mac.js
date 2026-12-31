@@ -258,6 +258,7 @@ function word(a, q) {
   } else fail('未知 Word 操作。');
 }
 function excel(a, q) {
+  if (q.op === 'workbook' || q.op === 'workbookRun') return workbook(a, q);
   const book = a.activeWorkbook,
     sheet = a.activeSheet;
   const bookKey = documentKey(book);

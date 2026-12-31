@@ -8,6 +8,7 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
 import { chooseModel, openOverflow, openPage } from './helpers/shell';
+import { olderExcel } from './helpers/excel';
 
 function renderAssistant(
   bridge: HostBridge,
@@ -52,7 +53,7 @@ describe('the assistant shell', () => {
   });
 
   it('renders the Excel starters', () => {
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     for (const name of ['写公式…', '解释公式', '分析数据', '新建表格…', '对话…'])
       expect(screen.getByRole('button', { name })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '改写润色' })).not.toBeInTheDocument();
@@ -343,7 +344,8 @@ describe('the app', () => {
     expect(screen.queryByRole('button', { name: '生成预览' })).not.toBeInTheDocument();
     await openOverflow(user);
     await user.click(screen.getByRole('menuitemradio', { name: 'Excel' }));
-    expect(screen.getByRole('button', { name: '写公式…' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '整理这张表' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '修改方式：先问我' })).toBeInTheDocument();
     await openOverflow(user);
     await user.click(screen.getByRole('menuitemradio', { name: 'PowerPoint' }));
     expect(screen.getByRole('button', { name: '改进整份演示稿' })).toBeInTheDocument();

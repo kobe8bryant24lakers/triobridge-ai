@@ -3,29 +3,9 @@ import { asksForDeck, asksForPicture } from '../../core/intent';
 import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { MaterialContext } from '../../presentation/types';
+import { languageOf, past, type PastTurn, type Progress } from '../shared/conversation';
 import type { DeckAbilities } from './changes';
 import { DECK_ROOM, deckListing, type DeckRead } from './map';
-
-/** An earlier request of the conversation and what became of it. */
-export interface PastTurn {
-  words: string;
-  say: string;
-  /** What was done, a line each. */
-  done: string[];
-  /** What was proposed and hasn't been applied. */
-  proposed?: string;
-  /** The slides it changed or made, by ID. */
-  slides?: string[];
-  /** What the model said is left when it was stopped. */
-  left?: string;
-  /** The person stopped it, or it failed. */
-  stopped?: boolean;
-  undone?: boolean;
-}
-
-/** How much of the conversation goes along: the latest turns within this many characters. */
-const PAST_ROOM = 16_000;
-const PAST_TURNS = 10;
 
 /**
  * What the model is told. One text for every model and language: it answers in the person's own
@@ -114,39 +94,6 @@ ABOUT TRIOBRIDGE AI
 If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back.`;
 }
 
-/** The earlier turns, latest within the room there is, oldest first. */
-function past(turns: PastTurn[]): ChatMessage[] {
-  const messages: ChatMessage[] = [];
-  let room = PAST_ROOM;
-  for (const turn of turns.slice(-PAST_TURNS).reverse()) {
-    const { words, say, done, proposed, left, stopped, undone } = turn;
-    const answer = [
-      say,
-      done.length
-        ? `[${undone ? 'Changes made, then taken back' : 'Changes made'}: ${done.join('; ')}]`
-        : !proposed && '[No changes were made to the deck.]',
-      proposed && `[Proposed, not applied: ${proposed}]`,
-      left && `[Not done yet: ${left}]`,
-      stopped && '[It was stopped, or failed, before it was done.]',
-    ]
-      .filter(Boolean)
-      .join('\n');
-    room -= words.length + answer.length;
-    if (room < 0) break;
-    messages.unshift({ role: 'user', content: words }, { role: 'assistant', content: answer });
-  }
-  return messages;
-}
-
-/** What has happened since the request was sent, for the rounds after the first. */
-export interface Progress {
-  done: string[];
-  /** What the model said is left. */
-  next?: string;
-  /** What is seen to be wrong now. */
-  problems: string[];
-}
-
 export interface Question {
   words: string;
   read: DeckRead;
@@ -165,16 +112,6 @@ export interface Question {
   question?: boolean;
 }
 
-/** The language of a request, where its script tells. Models drift into that of their rules. */
-function languageOf(words: string): string {
-  if (/[\u3040-\u30ff]/.test(words)) return 'Japanese';
-  if (/[\uac00-\ud7af]/.test(words)) return 'Korean';
-  if (/[\u3400-\u9fff]/.test(words)) return 'Chinese';
-  // “Translate it into German” is English.
-  if (/\b(?:the|this|these|it|and|with|make|slides?|to|what|how|is|are|can|my|all)\b/i.test(words))
-    return 'English';
-  return 'the language of this request';
-}
 /** The conversation so far and the request with the deck as it is now. */
 export function deckMessages(question: Question): ChatMessage[] {
   const { words, read, context, can, automatic, turns, progress, only } = question;
@@ -244,7 +181,7 @@ export function deckMessages(question: Question): ChatMessage[] {
   const content = parts.join('\n\n');
   return [
     { role: 'system', content: deckRules(can) },
-    ...past(turns),
+    ...past(turns, 'deck'),
     {
       role: 'user',
       content: images.length
@@ -262,24 +199,3 @@ export function deckMessages(question: Question): ChatMessage[] {
     },
   ];
 }
-
-/** Sends an answer back that can't be carried out as it is. */
-export const correction = (raw: string, problems: string[]): ChatMessage[] => [
-  { role: 'assistant', content: raw },
-  {
-    role: 'user',
-    content: `Nothing of this has been applied yet, because:\n${problems.join('\n')}\nAnswer again with the whole corrected JSON, all changes included. If one of these is what the person wants, keep it. Change nothing else. The person sees neither this nor your last answer: write think and say as if for the first time.`,
-  },
-];
-/** Sends back an answer that isn't the JSON asked for. */
-export const misread = (raw: string): ChatMessage[] => [
-  { role: 'assistant', content: raw.slice(0, 4000) },
-  {
-    role: 'user',
-    content:
-      'That is not the JSON object asked for. Answer again with only {"think":"…","say":"…","changes":[…]}, and no text around it.',
-  },
-];
-/** After an answer that the model stopped at its own length limit. */
-export const TOO_LONG =
-  'Your answer was cut off at the length limit. Answer again with fewer changes at once, and say in "more" what is left.';

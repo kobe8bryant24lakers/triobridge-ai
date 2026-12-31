@@ -3,7 +3,7 @@ import type { ChatMessage } from '../src/core/types';
 import { ModelError } from '../src/core/model-client';
 import { createDeckEditor } from '../src/agent/deck/apply';
 import { DeckTurn, type TurnState } from '../src/agent/deck/turn';
-import type { PastTurn } from '../src/agent/deck/prompt';
+import type { PastTurn } from '../src/agent/shared/conversation';
 import { setUiLanguage } from '../src/i18n';
 import { FixedSlideError } from '../src/presentation/editing';
 import { deckOf, shape, title } from './helpers/deck';
@@ -1362,7 +1362,7 @@ describe('a question', () => {
     expect(await ask('这份稿子主要想说什么？')).toContain('Write think and say in Chinese');
     expect(await ask('このスライドは何ですか？')).toContain('Write think and say in Japanese');
     expect(await ask('이 발표는 무엇에 관한 것입니까?')).toContain('Write think and say in Korean');
-    expect(await ask('Worum geht es?')).toContain('Write think and say in the language of this');
+    expect(await ask('Worum geht es?')).toContain('Write think and say in the language of the');
     expect(await ask('What is slide 4 in German?')).toContain('Write think and say in English');
   });
 

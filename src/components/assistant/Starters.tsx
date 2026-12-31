@@ -78,8 +78,49 @@ function deckStarters(): Starter[] {
   ];
 }
 
-function startersFor(host: HostKind, language: UiLanguage): Starter[] {
+/** So are Excel's, where it can work on the whole workbook. */
+function bookStarters(): Starter[] {
+  return [
+    {
+      taskId: 'clean',
+      send: true,
+      label: t('整理这张表', 'Clean up this sheet'),
+      description: t('统一写法和格式，删除重复行', 'Labels, formats, repeated rows'),
+      words: t(
+        '整理这张表：统一写法、日期和数字格式，删除重复行和空行。',
+        'Clean up this sheet: fix labels, dates and number formats, and remove repeated and empty rows.',
+      ),
+    },
+    {
+      taskId: 'summary',
+      send: false,
+      label: t('汇总并画图…', 'Sum up and chart…'),
+      description: t('按部门、按月或按产品', 'By region, month or product'),
+      words: t('放到新工作表并画一张图：按', 'On a new sheet, with a chart: sum up by '),
+    },
+    {
+      taskId: 'plan',
+      send: false,
+      label: t('新建一张表…', 'Make a new sheet…'),
+      description: t('预算、台账、计划，带公式', 'A budget, a list or a plan, with formulas'),
+      words: t('新建一张带公式和合计的表：', 'Make a new sheet with formulas and totals: '),
+    },
+    {
+      taskId: 'findings',
+      send: true,
+      label: t('这些数据说明什么？', 'What does this data say?'),
+      description: t('找出重点和异常，先不修改', 'Main points and outliers, no changes'),
+      words: t(
+        '这些数据说明什么？列出最重要的几点和异常，先不要修改。',
+        'What does this data say? List the main points and anything unusual. Don’t change anything yet.',
+      ),
+    },
+  ];
+}
+
+function startersFor(host: HostKind, language: UiLanguage, chats: boolean): Starter[] {
   if (host === 'powerpoint') return deckStarters();
+  if (host === 'excel' && chats) return bookStarters();
   // 对话… comes last: a question without the document.
   return [...hostStarters(host, language), { taskId: 'chat', send: false }];
 }
@@ -127,11 +168,17 @@ const ICONS: Record<string, Icon> = {
   slide: SlideEdit,
   new: Slides,
   check: Search,
+  clean: Pencil,
+  summary: Trending,
+  plan: TableAdd,
+  findings: Search,
   chat: MessageCircle,
 };
 
 /** How to begin, over the starters. */
-function heading(host: HostKind): string {
+function heading(host: HostKind, chats: boolean): string {
+  if (host === 'excel' && chats)
+    return t('要对这个工作簿做什么？', 'What should happen in this workbook?');
   if (host === 'excel')
     return t('选中数据，然后提问或输入要求', 'Select data, then say what you want');
   if (host === 'powerpoint') return t('要怎么改这份演示稿？', 'What should change in this deck?');
@@ -145,11 +192,14 @@ function heading(host: HostKind): string {
  */
 export function Starters({
   host,
+  chats = host === 'powerpoint',
   language,
   onStart,
   disabled,
 }: {
   host: HostKind;
+  /** The box is a conversation about the whole file. */
+  chats?: boolean;
   language: UiLanguage;
   onStart: (start: Start) => void;
   disabled: boolean;
@@ -159,10 +209,10 @@ export function Starters({
   return (
     <section className="assistant-starters" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="assistant-starters-title">
-        {heading(host)}
+        {heading(host, chats)}
       </h2>
       <ul>
-        {startersFor(host, language).map(({ label, description, ...start }) => {
+        {startersFor(host, language, chats).map(({ label, description, ...start }) => {
           const task = tasks.find((item) => item.id === start.taskId);
           const TaskIcon = ICONS[start.taskId];
           return (

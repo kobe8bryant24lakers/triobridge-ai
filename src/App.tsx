@@ -11,11 +11,13 @@ import { ModelSettings } from './components/ModelSettings';
 import { AboutSection } from './components/settings/AboutSection';
 import type { SettingsFix } from './components/settings/ConnectionForm';
 import { Assistant } from './components/assistant/Assistant';
+import { DemoWorkbook } from './components/DemoWorkbook';
 import { WordTextPreview } from './components/WordTextPreview';
 import { HOST_NAMES } from './core/tasks';
 import { createProfileController, type LocalProfileState } from './core/profile-store';
 import type { HostBridge, HostKind } from './core/types';
 import { createDemoBridge } from './office/demo';
+import type { MemoryWorkbook } from './workbook/memory';
 import type { DemoScenario } from './office/complex-samples';
 
 interface Props {
@@ -120,16 +122,22 @@ export default function App({ officeBridge }: Props) {
     if (page === 'work') scrollRoot().scrollTop = 0;
     else navigate('work');
   }
-  // The browser demo's document, once something has been written to it.
-  const demo = demoDocument && (
-    <details className="demo-document">
-      <summary>{t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}</summary>
-      {host === 'word' ? (
-        <WordTextPreview text={demoDocument} data-theme="light" />
-      ) : (
-        <pre data-theme="light">{demoDocument}</pre>
-      )}
-    </details>
+  // The browser demo's document: Excel's is there to be looked at, others once they have changed.
+  const demoBook =
+    bridge.mode === 'demo' && bridge.workbook ? (bridge.workbook as MemoryWorkbook) : undefined;
+  const demo = demoBook ? (
+    <DemoWorkbook key={demoScenario} book={demoBook} />
+  ) : (
+    demoDocument && (
+      <details className="demo-document">
+        <summary>{t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}</summary>
+        {host === 'word' ? (
+          <WordTextPreview text={demoDocument} data-theme="light" />
+        ) : (
+          <pre data-theme="light">{demoDocument}</pre>
+        )}
+      </details>
+    )
   );
   // Settings says the same under About.
   const notice = updates && page !== 'settings' && updateNotice(updates, { busy });

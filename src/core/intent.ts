@@ -82,11 +82,67 @@ const CHANGE =
   /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
 const NOT_YET =
   /(?:先)?(?:不要|不用|不必|别(?!字))(?:先)?[^，。]{0,3}[改动]|(?:don['’]t|do not|without) chang\w+/gi;
+// “我只想看哪个月亏了”, “I just want to know which month lost money”.
+const WANTS_TO_KNOW =
+  /想(?:看看?|知道|了解|弄清楚?|搞清楚?|问)[^，。；,;]{0,12}(?:哪|什么|怎么|怎样|多少|几|谁|是否|是不是|有没有)|\b(?:want|like|need|love) to (?:know|see|find out|understand|learn) (?:which|what|how|who|whose|why|when|where|whether|if)\b/i;
 /** A question about what there is, which changes nothing: not a wish that is put as one. */
 export function asksOnly(text: string): boolean {
   const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
   if (WISH.test(said)) return false;
-  return isQuestion(text) || (CHECK.test(said) && !CHANGE.test(said.replace(NOT_YET, '')));
+  if (isQuestion(text)) return true;
+  return (
+    [CHECK, WANTS_TO_KNOW].some((words) => words.test(said)) &&
+    !CHANGE.test(said.replace(NOT_YET, ''))
+  );
+}
+
+// “Compare the three tabs”, “分析一下”: in a workbook that asks what there is to see, unless
+// something is to be made of it. “Summarize sales by region” is a table.
+const LOOK_INTO =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|看看|评估)|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into)\b/i;
+const MADE_OF_IT =
+  /新建|新的?(?:一?[张个])?(?:工作)?表|工作表|图|画|做[成张个一]|列成|放[到在]|汇总|\b(?:a|an|one|new|another)\s+(?:[\w-]+\s+){0,2}(?:chart|graph|plot|sheet|table|tab|column|row|summary)\b/i;
+/** What is to be done with the cells that somebody wants to see. */
+const SHOWN_IN_IT =
+  /标[成为上出记红黄绿蓝]|高亮|涂|染|排序|筛选|\b(?:highlight|mark|colou?r(?! )|shade|flag|sort|filter)\b/i;
+const IN_GROUPS =
+  /按[^，。,]{1,12}(?:总结|概括|统计|汇总)|\bsummari[sz]e\b[^.!?]*\b(?:by|per|for each)\b/i;
+/** Something to be done with cells, at the beginning: “and put that below it”, “把它标成红色”. */
+const DO_IT = new RegExp(
+  `^\\s*(?:(?:${[
+    'and|then|also|please|now|just|(?:can|could|would) you',
+    '然后|接着|再|并且?|顺便|同时|请|帮我|帮忙|麻烦你?|你|能不能|可以|能',
+  ].join('|')})[\\s,，]*)*(?:(?:${[
+    'put|write|enter|place|fill|add|insert|mark|highlight|colou?r|shade|flag|sort|filter|fix',
+    'correct|change|update|delete|remove|move|copy|make|create|build|turn|set|save|format|round',
+  ].join('|')})\\b|(?:[把将][^，。？?！!]{1,16})?(?:${[
+    '写|填|放|记|标|加|添|插|改|修|删|去掉|移|排|做|画|建|存|高亮',
+  ].join('|')})(?![得了的过]))`,
+  'i',
+);
+const ASKING = /[哪谁几]|什么|多少|怎么|怎样|如何|\b(?:what|which|who|whose|why|how|when|where)\b/i;
+/** Whether something is to be done besides the answer: “How many are open? Put that in H1.” */
+function asksToAct(said: string): boolean {
+  if (DO_IT.test(said) && !ASKING.test(said)) return true;
+  const parts = said.split(/[?？]\s*$/.test(said) ? /[?？]/ : /[?？,，;；。.!！\n]/);
+  return parts.slice(1).some((part) => DO_IT.test(part));
+}
+/** Whether a request about a workbook is only to be answered, and changes nothing. */
+export function asksOfBook(text: string): boolean {
+  const said = text.replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…');
+  if (IN_GROUPS.test(said) || asksToAct(said.replace(NOT_YET, '…'))) return false;
+  // “Why is it an error? Don’t change it yet.” is what its first sentence is.
+  const [first] = /^[^?？]*[?？]/.exec(text) ?? [];
+  if (first && first !== text) return asksOnly(first);
+  if (WANTS_TO_KNOW.test(said) && [MADE_OF_IT, SHOWN_IN_IT].some((words) => words.test(said)))
+    return false;
+  if (asksOnly(text)) return true;
+  return (
+    LOOK_INTO.test(said) &&
+    !MADE_OF_IT.test(said) &&
+    !CHANGE.test(said.replace(NOT_YET, '')) &&
+    !WISH.test(said)
+  );
 }
 
 // An answer to “Change it like this?”, without its spaces, signs and courtesies.

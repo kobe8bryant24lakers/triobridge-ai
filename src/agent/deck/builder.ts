@@ -15,7 +15,8 @@ import type { DeckSlide, Material, MaterialContext, MaterialTable } from '../../
 import { readObject } from './answer';
 import { lookAt, wordsOf, type DeckChange } from './changes';
 import type { DeckRead } from './map';
-import { partsOf, slideText, unknownFigures } from './review';
+import { partsOf, unknownFigures } from '../shared/figures';
+import { slideText } from './review';
 import { cut, fieldsOf, layoutNamed, settleSlide, textsOf } from './settle';
 
 type Ask = (

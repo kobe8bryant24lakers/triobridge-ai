@@ -28,8 +28,12 @@ test(
           '/reference:Microsoft.CSharp.dll',
           '/reference:System.Web.Extensions.dll',
           '/reference:System.Core.dll',
-          fileURLToPath(new URL('../offline/windows/Office.cs', import.meta.url)),
-          fileURLToPath(new URL('./native-office-windows.cs', import.meta.url)),
+          ...[
+            '../offline/windows/Office.cs',
+            '../offline/windows/Workbook.cs',
+            './native-office-windows.cs',
+            './native-workbook-windows.cs',
+          ].map((file) => fileURLToPath(new URL(file, import.meta.url))),
         ],
         { encoding: 'utf8', timeout: 30000 },
       );
@@ -55,6 +59,7 @@ test(
       );
       assert.match(output, /Windows Word writing: 32 scenarios passed/);
       assert.match(output, /Windows pane dispatch: 8 scenarios passed/);
+      assert.match(output, /Windows Excel workbook: \d+ checks passed/);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

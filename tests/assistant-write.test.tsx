@@ -8,6 +8,7 @@ import type { HostBridge, SelectionSnapshot, WritePlan } from '../src/core/types
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
+import { olderExcel } from './helpers/excel';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -131,7 +132,7 @@ describe('applying a result', () => {
   it('writes a formula into an empty cell without asking', async () => {
     const user = userEvent.setup();
     const onWrite = vi.fn();
-    renderAssistant(createDemoBridge('excel', onWrite));
+    renderAssistant(olderExcel(onWrite));
     say('用公式计算合计');
     const card = await findCard('公式');
     await user.click(within(card).getByRole('button', { name: '写入 销售汇总!B6' }));
@@ -197,7 +198,7 @@ describe('applying a result', () => {
   it('creates a new sheet without asking', async () => {
     const user = userEvent.setup();
     const onWrite = vi.fn();
-    renderAssistant(createDemoBridge('excel', onWrite));
+    renderAssistant(olderExcel(onWrite));
     say('新建一个项目跟踪表');
     const card = await findCard('新工作表');
     await user.click(within(card).getByRole('button', { name: '创建新工作表' }));
@@ -267,7 +268,7 @@ describe('earlier runs stay in the thread', () => {
 
   it('a copied answer is summarized as copied, and Copy works from the summary', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     say('哪个区域增长最快？');
     const card = await findCard('回答');
     await user.click(within(card).getByRole('button', { name: '复制' }));
@@ -350,7 +351,7 @@ describe('the write menu, edits and late writes', () => {
 
   it('an answer offers Copy first, and the download behind the arrow', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     say('哪个区域合计最高？');
     const card = await findCard('回答');
     expect(within(card).getByRole('button', { name: '复制' })).toBeInTheDocument();

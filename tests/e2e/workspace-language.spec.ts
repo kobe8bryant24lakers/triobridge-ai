@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { send, startWith } from './shell-helpers';
+import { askFormula, send, startWith } from './shell-helpers';
 
 // Word and Excel: a request in English, then back to Chinese. The thread and the result stay,
 // and the labels on the messages and the card follow the language.
@@ -11,7 +11,7 @@ for (const host of ['word', 'excel'] as const)
     const language = page.getByRole('button', { name: /Switch interface language/ });
     await language.click();
     if (host === 'word') await startWith(page, 'Rewrite');
-    else await send(page, 'Sum B2:B4');
+    else await askFormula(page, 'Sum B2:B4');
     const card = page.getByRole('region', {
       name: host === 'word' ? 'Draft' : 'Formula',
       exact: true,
@@ -51,6 +51,26 @@ for (const host of ['word', 'excel'] as const)
       await expect(first.getByRole('button', { name: /^选区 · .+ 字$/ })).toBeVisible();
     else await expect(first).toContainText('Sum B2:B4');
   });
+
+// Excel: the same with a change to the workbook.
+test('excel keeps its proposal when switching back to Chinese', async ({ page }) => {
+  await page.goto('/?demo-host=excel');
+  const language = page.getByRole('button', { name: /Switch interface language/ });
+  await language.click();
+  await send(page, 'Add a total');
+  const answer = page.getByRole('region', { name: 'Answer', exact: true });
+  await expect(answer).toContainText('I added a column with the total of each month');
+  await expect(answer.getByRole('button', { name: 'Apply 2 changes' })).toBeVisible();
+  await expect(answer.getByRole('checkbox').first()).toBeChecked();
+  await language.click();
+  const after = page.getByRole('region', { name: '回答', exact: true });
+  await expect(after).toContainText('I added a column with the total of each month');
+  await expect(after.getByRole('checkbox', { name: /新增一列“All regions”/ })).toBeChecked();
+  await expect(after.getByRole('button', { name: '应用 2 项改动' })).toBeVisible();
+  const first = page.getByRole('log', { name: '对话记录' }).getByRole('article').first();
+  await expect(first).toContainText('Add a total');
+  await expect(first).toContainText('2 个工作表 · 选中 A1:D5');
+});
 
 // PowerPoint: a change asked for in English, then back to Chinese. What the assistant said stays
 // as it is, and everything around it follows the language.

@@ -261,15 +261,18 @@ describe("PowerPoint's Apply refusals", () => {
 
 describe('what the desktop window’s helpers say', () => {
   it.each([
-    'offline/mac/office-mac.js',
-    'offline/windows/Office.cs',
-    'offline/app/office-session.mjs',
-  ])('has English for every message: %s', (path) => {
+    ['offline/mac/office-mac.js', 6],
+    ['offline/mac/workbook-mac.js', 6],
+    ['offline/windows/Office.cs', 6],
+    ['offline/windows/Workbook.cs', 6],
+    ['offline/app/office-session.mjs', 6],
+    ['offline/app/workbook-steps.mjs', 3],
+  ])('has English for every message: %s', (path, least) => {
     const said = [...source(path).matchAll(/'([^'\n]+)'|"([^"\n]+)"/g)]
       .map(([, single, double]) => single ?? double)
       // Whole sentences: one that begins with a space is put together with an app's name.
       .filter((text) => /[一-龥]/.test(text) && /^\S.*。$/.test(text));
-    expect(said.length).toBeGreaterThan(5);
+    expect(said.length).toBeGreaterThanOrEqual(least);
     expect(said.filter((text) => !(text in officeUiMessages))).toEqual([]);
   });
 });

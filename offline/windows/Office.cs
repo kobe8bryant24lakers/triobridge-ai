@@ -10,7 +10,7 @@ using System.Web.Script.Serialization;
 
 namespace TrioBridge
 {
-internal class Office
+internal partial class Office
 {
     static readonly JavaScriptSerializer Json =
         new JavaScriptSerializer { MaxJsonLength = int.MaxValue, RecursionLimit = 80 };
@@ -1153,8 +1153,9 @@ internal class Office
         string op = S(Get(q, "op")), kind = S(Get(q, "kind"));
         dynamic app = application;
         return host == "word" ? Word(app, q, op, kind)
-               : host == "excel" ? Excel(app, q, op, kind)
-               : PowerPoint(app, q, op, kind);
+               : host != "excel" ? PowerPoint(app, q, op, kind)
+               : op == "workbook" || op == "workbookRun" ? Workbook(app, q, op, window != null)
+               : Excel(app, q, op, kind);
     }
     [STAThread]
     static void Main()

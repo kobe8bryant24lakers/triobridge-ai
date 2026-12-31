@@ -14,8 +14,8 @@ const EMPTY_LIBRARY: MaterialLibrary = { materials: [], issues: [] };
 
 interface Props {
   compact?: boolean;
-  /** Who reads the files: a deck (the default) or a Word report, which words the title and notes. */
-  purpose?: 'deck' | 'report';
+  /** Who reads the files: a deck (the default), a Word report or Excel’s chat, for the wording. */
+  purpose?: 'deck' | 'report' | 'workbook';
   /** The button that sends the checked files: the request box's Send, or a More tools Generate. */
   sendButton?: 'send' | 'generate';
   context: MaterialContext;
@@ -41,7 +41,7 @@ export function MaterialsPicker({
   purpose = 'deck',
   sendButton = 'generate',
 }: Props) {
-  const report = purpose === 'report';
+  const report = purpose !== 'deck';
   const [ownLibrary, setOwnLibrary] = useState<MaterialLibrary>(EMPTY_LIBRARY);
   const { materials, issues } = library ?? ownLibrary;
   const setLibrary = onLibraryChange ?? setOwnLibrary;
@@ -248,15 +248,20 @@ export function MaterialsPicker({
           )}
           {materials.some((m) => m.image) && !context.includeImages && (
             <p className="field-help">
-              {report
+              {purpose === 'workbook'
                 ? t(
-                    '报告不插入图片；只有勾选上方选项时，模型才会读取图片内容。',
-                    'Reports don’t insert pictures. The model reads images only when the option above is checked.',
+                    '只有勾选上方选项时，模型才会读取图片内容。',
+                    'The model reads images only when the option above is checked.',
                   )
-                : t(
-                    '图片只按名称供模型选用，原图经本机压缩后嵌入 PPT；不会读取图片中的事实。',
-                    'Images are identified by filename for layout and compressed locally for the deck. Their content is not analyzed.',
-                  )}
+                : report
+                  ? t(
+                      '报告不插入图片；只有勾选上方选项时，模型才会读取图片内容。',
+                      'Reports don’t insert pictures. The model reads images only when the option above is checked.',
+                    )
+                  : t(
+                      '图片只按名称供模型选用，原图经本机压缩后嵌入 PPT；不会读取图片中的事实。',
+                      'Images are identified by filename for layout and compressed locally for the deck. Their content is not analyzed.',
+                    )}
             </p>
           )}
           {issues.length > 0 && (

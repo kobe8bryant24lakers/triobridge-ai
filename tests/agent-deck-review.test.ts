@@ -2,12 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   afterChanges,
   lostFigures,
-  partsOf,
   reviewDeck,
   tellIssue,
   unheardOf,
-  unknownFigures,
 } from '../src/agent/deck/review';
+import { partsOf, unknownFigures } from '../src/agent/shared/figures';
 import type { ShapeState } from '../src/presentation/types';
 import { deckOf, shape, title } from './helpers/deck';
 

@@ -148,12 +148,13 @@ for (const language of ['zh-CN', 'en'] as const)
         host === 'word'
           ? ['更简短', /^(草稿|Draft)$/]
           : host === 'excel'
-            ? ['=SUM 公式', /^(公式|Formula)$/]
+            ? ['加一列合计', /^(回答|Answer)$/]
             : ['标题短一点', /^(回答|Answer)$/];
       await send(page, request as string);
       await expect(page.getByRole('region', { name: result as RegExp })).toBeVisible();
       expect(await cut()).toBe('');
       if (host === 'powerpoint') await pickTool(page, '做一份 PPT|Make a deck');
+      else if (host === 'excel') await pickTool(page, '写公式|Formula');
       else await chooseAction(page, /^(自动|Auto)$/);
       expect(await cut()).toBe('');
       // An action with a longer example gets a second line for it.

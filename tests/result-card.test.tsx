@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Assistant } from '../src/components/assistant/Assistant';
 import type { HostBridge } from '../src/core/types';
 import { createDemoBridge } from '../src/office/demo';
+import { olderExcel } from './helpers/excel';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -70,7 +71,7 @@ describe('a result card', () => {
   });
 
   it('shows a formula in its cell, as Excel’s formula bar does', async () => {
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     say('用公式求和 B2:B4');
     const card = await findCard('公式');
     const bar = within(card).getByRole('region', { name: '结果内容' });
@@ -79,7 +80,7 @@ describe('a result card', () => {
   });
 
   it('shows no cell for a formula made without a target, as in the native window', async () => {
-    const bridge = createDemoBridge('excel', vi.fn());
+    const bridge = olderExcel();
     delete (bridge as { formulaTarget?: unknown }).formulaTarget;
     renderAssistant(bridge);
     say('用公式求和 B2:B4');

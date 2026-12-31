@@ -17,6 +17,7 @@ import { join, dirname } from 'node:path';
 import { constants, rmSync } from 'node:fs';
 import { reportRtf } from './report.mjs';
 import { wordMarkdownFormat } from './word-markdown.mjs';
+import { carryOut, checkedSteps, withoutNulls } from './workbook-steps.mjs';
 const hosts = {
   word: ['replace', 'insert', 'document'],
   excel: ['formula', 'table'],
@@ -169,6 +170,22 @@ export function createOfficeSession(
     }
     return known.id;
   }
+  // Workbooks have such ids as well. One that was saved under another name keeps its own: the old
+  // name isn't open any more, the new one wasn't before, and it has the same sheets.
+  const workbooks = [];
+  function workbookId({ guard, open, info }) {
+    const sheets = info.sheets.map(({ name }) => name).sort();
+    const renamed = (one) =>
+      !open.includes(one.guard) &&
+      !one.open.includes(guard) &&
+      isDeepStrictEqual(one.sheets, sheets);
+    let known = workbooks.find((one) => one.guard === guard) ?? workbooks.findLast(renamed);
+    if (!known) {
+      known = { id: randomUUID() };
+      if (workbooks.push(known) > 32) workbooks.shift();
+    }
+    return Object.assign(known, { guard, open, sheets }).id;
+  }
   function bindPresentation({ guard, snapshot, grouped, quick }) {
     return {
       token: remember({ guard, snapshot, grouped, quick, kind: 'presentation' }),
@@ -275,6 +292,15 @@ export function createOfficeSession(
         ['all', 'selected'].includes(data.scope)
       ) {
         return bindPresentation(await readSlides({ scope: data.scope }));
+      }
+      if (action === 'workbook' && host === 'excel') {
+        const read = await office('workbook');
+        return { id: workbookId(read), ...withoutNulls(read.info) };
+      }
+      if (action === 'workbookRun' && host === 'excel') {
+        const known = workbooks.find(({ id }) => id === data.id);
+        if (!known) throw Error('要改动的工作簿无效。');
+        return await carryOut(office, known.guard, checkedSteps(data.steps));
       }
       if (action === 'presentationOverview' && host === 'powerpoint') {
         const read = await readQuickly();

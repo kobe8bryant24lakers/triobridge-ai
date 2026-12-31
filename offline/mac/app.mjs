@@ -36,7 +36,14 @@ export async function buildMacApp({ app, arch, version, stageApp }) {
   for (const folder of ['MacOS', 'Resources'])
     await mkdir(join(contents, folder), { recursive: true });
   await stageApp(join(resources, 'app'));
-  await copyFile(join(here, 'office-mac.js'), join(resources, 'app/native/office-mac.js'));
+  // One script: it can't load another.
+  const helper = ['office-mac.js', 'workbook-mac.js'].map((file) =>
+    readFile(join(here, file), 'utf8'),
+  );
+  await writeFile(
+    join(resources, 'app/native/office-mac.js'),
+    (await Promise.all(helper)).join('\n'),
+  );
   await copyFile(join(here, '../icons/TrioBridge.icns'), join(resources, 'TrioBridge.icns'));
   // Its maker's signature stays on it: the keychain knows the program that reads the keys by it.
   await addNodeRuntime('darwin', arch, {

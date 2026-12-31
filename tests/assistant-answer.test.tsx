@@ -9,7 +9,7 @@ import { askTask } from '../src/core/tasks';
 import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { EMPTY_RANGE, NO_SELECTION } from '../src/office/bridge';
-import { createDemoBridge } from '../src/office/demo';
+import { olderBridge } from './helpers/excel';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -195,7 +195,7 @@ describe('对话, the action that never reads', () => {
     ['excel', '例如：这个插件怎么用？'],
   ] as const)('the 对话… starter pins 对话 with its example: %s', async (host, example) => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge(host, vi.fn()));
+    renderAssistant(olderBridge(host));
     const starter = screen.getByRole('button', { name: '对话…' });
     expect(starter).toHaveAccessibleDescription('不读取文档，直接回答');
     // The last starter in each app.

@@ -12,7 +12,7 @@ export async function buildWindowsWorkbench({ root, work, payload, arch, version
   const dest = join(payload, 'Workbench');
   const app = join(dest, 'resources/app');
   await stageApp(app);
-  compile('exe', join(app, 'native/Office.exe'), ['Office.cs'], {
+  compile('exe', join(app, 'native/Office.exe'), ['Office.cs', 'Workbook.cs'], {
     references: ['Microsoft.CSharp', 'System.Core', 'System.Web.Extensions'],
   });
   await addNodeRuntime('win32', arch, {

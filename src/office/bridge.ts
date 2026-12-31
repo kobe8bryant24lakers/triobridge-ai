@@ -797,6 +797,7 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
   const canReplace = nativeWord || (host === 'powerpoint' && guarded);
   return {
     ...(host === 'powerpoint' ? { presentation: createPresentationAccess() } : {}),
+    ...(nativeExcel ? { workbook: createWorkbookAccess() } : {}),
     ...(nativeTable ? { formulaTarget: excelFormulaTarget } : {}),
     host,
     mode: 'office',
@@ -900,3 +901,4 @@ export function officeError(error: unknown): string {
     : t('操作未完成，请重试。', 'The operation did not complete. Try again.');
 }
 import { createPresentationAccess } from './presentation';
+import { createWorkbookAccess } from './workbook';

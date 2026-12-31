@@ -8,6 +8,7 @@ import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
+import { olderExcel } from './helpers/excel';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -398,7 +399,7 @@ describe('refining the live result', () => {
 describe('editing a result', () => {
   it('edits a table cell in the visual editor, and switches to JSON', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('excel', vi.fn()));
+    renderAssistant(olderExcel());
     say('新建一个项目跟踪表');
     const card = await findCard('新工作表');
     // The sheet is some 400 buttons, one per cell. Finding one by its role names them all, which

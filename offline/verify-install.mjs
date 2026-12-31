@@ -75,7 +75,14 @@ if (mac) {
     join(bundle, 'TrioBridge AI.service'),
   ]);
   await verifyService(join(bundle, 'TrioBridge AI.service/Contents/MacOS/TrioBridgeService'));
-  await stat(join(resources, 'native/office-mac.js'));
+  // Both scripts are in it, and the system can read them.
+  const helper = join(resources, 'native/office-mac.js');
+  assert.match(await readFile(helper, 'utf8'), /^function workbook\(/m);
+  const answer = execFileSync('/usr/bin/osascript', ['-l', 'JavaScript', helper], {
+    input: '{"host":"none"}',
+    encoding: 'utf8',
+  });
+  assert.deepEqual(JSON.parse(answer), { ok: false, message: '未知的 Office 应用。' });
   await verifyPackage(join(bundle, 'Embedded-Taskpane'), 'darwin', process.arch);
   for (const operation of ['Enable', 'Disable', 'Restart']) {
     const script = await stat(join(bundle, operation + '-Embedded-Taskpane.command'));
@@ -132,6 +139,7 @@ if (mac) {
           '/reference:System.Drawing.dll',
           ...sdk.map((dll) => '/reference:' + join(smokeDir, dll)),
           resolve('offline/windows/Office.cs'),
+          resolve('offline/windows/Workbook.cs'),
           resolve('offline/windows/WebPage.cs'),
           resolve('offline/windows/TaskPane.cs'),
           resolve('tests/native-taskpane-windows.cs'),

@@ -144,10 +144,21 @@ export async function chooseAction(page: Page, label: string | RegExp): Promise<
   await page.getByRole('menuitemradio', { name: label, exact: true }).click();
 }
 
-/** PowerPoint: chooses a tool from the box's "+" menu, such as 做一份 PPT, for the next Send. */
+/** Chooses a tool from the box's "+" menu, such as 做一份 PPT, for the next Send. */
 export async function pickTool(page: Page, label: string): Promise<void> {
   await page.getByRole('button', { name: /^(添加内容|Add content)$/ }).click();
   await page.getByRole('menuitem', { name: new RegExp(`^(${label})…?$`) }).click();
+}
+
+/** Excel: asks for a formula for the selected cell, which has a card of its own. */
+export async function askFormula(page: Page, words: string): Promise<void> {
+  await pickTool(page, '写公式|Formula');
+  await send(page, words);
+}
+/** Excel: asks for a table on a new sheet, which is reviewed in a card before it is made. */
+export async function askTable(page: Page, words: string): Promise<void> {
+  await pickTool(page, '新建表格|Create a table');
+  await send(page, words);
 }
 
 /** The plan's main button, which counts its slides: 按规划生成 8 页. */
@@ -186,12 +197,15 @@ export async function buildDeck(page: Page, words: string) {
  * closed details never runs its fade, so the wait has an end.
  */
 export async function lowContrast(page: Page) {
-  await page.evaluate(() =>
-    Promise.race([
+  await page.evaluate(async () => {
+    // Another theme is only seen with the next frame, and the colors change from there.
+    for (let frames = 0; frames < 2; frames++)
+      await new Promise((done) => requestAnimationFrame(done));
+    await Promise.race([
       Promise.all(document.getAnimations().map(({ finished }) => finished.catch(() => undefined))),
-      new Promise((done) => setTimeout(done, 400)),
-    ]),
-  );
+      new Promise((done) => setTimeout(done, 1000)),
+    ]);
+  });
   return page.evaluate(() => {
     const parse = (value: string) => {
       const match = /rgba?\(([^)]+)\)/.exec(value);

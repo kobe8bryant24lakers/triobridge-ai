@@ -2,6 +2,7 @@
 // keeps its buttons in reach, and stays readable in both themes.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  askTable,
   chooseAction,
   lowContrast,
   openPlus,
@@ -300,8 +301,7 @@ test.describe('written', () => {
       await page.setViewportSize({ width: 320, height: 640 });
       await page.goto('/?demo-host=excel');
       await useOfficeWidths(page);
-      await chooseAction(page, /^(新建表格|Create a table)$/);
-      await send(page, say(language, '汇总表', 'A summary table'));
+      await askTable(page, say(language, '汇总表', 'A summary table'));
       const sheet = card(page, /^(新工作表|New sheet)$/);
       await sheet.getByRole('button', { name: /^(创建新工作表|Create sheet)$/ }).click();
       const line = sheet.locator('.written');

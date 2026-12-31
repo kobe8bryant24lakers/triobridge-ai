@@ -6,6 +6,7 @@ import {
   asksForLooks,
   asksForPicture,
   asksNothing,
+  asksOfBook,
   asksOnly,
   asksToDropSlides,
   isQuestion,
@@ -274,7 +275,60 @@ describe('asksOnly', () => {
     ['总结第 2 到 5 页，加一页放在最后', false],
     ['Review slide 3 and fix the typos', false],
     ['Summarize this deck on one slide', false],
+    // To want to know something is to ask it.
+    ['我想知道哪几页讲的是同一件事', true],
+    ['I just want to know which slide has the costs', true],
+    ['I want to know which slides are too full, and fix them', false],
   ])('%s → %s', (text, expected) => expect(asksOnly(text)).toBe(expected));
+});
+
+describe('asksOfBook', () => {
+  it.each([
+    ['Compare trends across the three tabs.', true],
+    ['对比三个月的销售', true],
+    ['比较一下各门店的成本', true],
+    ['分析一下这张表', true],
+    ['Analyze this data', true],
+    ['哪个区域卖得最好？', true],
+    ['总结一下这张表说明了什么', true],
+    // What is to be made or put somewhere is a change.
+    ['Compare the three tabs on a new sheet', false],
+    ['Compare plan and actual in a chart', false],
+    ['对比三个月的销售，画张图', false],
+    ['把三个月的对比做成表', false],
+    ['Summarize sales by region', false],
+    ['Summarize this by department and month', false],
+    ['按部门总结一下费用', false],
+    ['按部门汇总', false],
+    ['Calculate the margin for each row', false],
+    ['加一列毛利率', false],
+    ['不要条件格式，我只想看哪个月亏了', true],
+    ['我想看每个部门花了多少', true],
+    ['No colors, I just want to see which month lost money', true],
+    ['我想看每个部门花了多少，放到新工作表', false],
+    ['I want to see how much each region sold in a chart', false],
+    ['I want to see which orders are late, highlight them', false],
+    ['我想看哪些订单还没付款，标成红色', false],
+    // Something is to be done with the answer.
+    ['How many orders were placed in March? Put that below it', false],
+    ['Why is B145 an error? Fix it.', false],
+    ['Which orders are late, highlight them', false],
+    ['What is the total? Could you write it in H1?', false],
+    ['3 月有多少单？写在表格下面', false],
+    ['哪些订单还没付款？把它们标成红色', false],
+    ['哪些订单还没付款，标成红色', false],
+    ['这里为什么报错？修好它。', false],
+    // Or it is another question, or nothing is to change.
+    ['Why is B145 an error? Don’t change anything yet.', true],
+    ['What does C2 do? Is it right?', true],
+    ['哪个区域卖得最好，做得怎么样？', true],
+    ['哪里算错了？改了会怎么样？', true],
+    ['这一格为什么报错？先别改', true],
+    ['标红的是哪些？', true],
+    // A wish with a question at its end.
+    ['加一列毛利率，可以吗？', false],
+    ['Add a margin column, ok?', false],
+  ])('%s → %s', (text, expected) => expect(asksOfBook(text)).toBe(expected));
 });
 
 describe('agreement', () => {
