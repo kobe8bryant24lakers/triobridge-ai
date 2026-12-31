@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { getUiLanguage, t, useUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import { wordMarkdownFormat } from '../../../offline/app/word-markdown.mjs';
@@ -1894,12 +1895,10 @@ export function Assistant({
 
   /** Puts words into the box, with their blank selected to be typed over. */
   function fill(words: string) {
-    setText(words);
-    const [from, to] = blankIn(words);
-    requestAnimationFrame(() => {
-      input.current?.focus();
-      input.current?.setSelectionRange(from, to);
-    });
+    // The words have to be there before they can be selected.
+    flushSync(() => setText(words));
+    input.current?.focus();
+    input.current?.setSelectionRange(...blankIn(words));
   }
   function start({ taskId, send: now, language, words }: Start) {
     // PowerPoint's say what to do in words of their own.

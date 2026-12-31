@@ -13,11 +13,10 @@ export function keptOnDisk() {
     ...{ directory: join(folder, 'conversations'), now: () => (clock.now += 1) },
   });
   const client: KeptClient = keptBy(async (action, data) => {
-    asked.push(action);
     // What goes there and comes back is text.
-    return JSON.parse(
-      JSON.stringify((await store(action, JSON.parse(JSON.stringify(data)))) ?? null),
-    );
+    const answer = await store(action, JSON.parse(JSON.stringify(data)));
+    asked.push(action);
+    return JSON.parse(JSON.stringify(answer ?? null));
   });
   return { client, asked, clock, end: () => rmSync(folder, { recursive: true, force: true }) };
 }

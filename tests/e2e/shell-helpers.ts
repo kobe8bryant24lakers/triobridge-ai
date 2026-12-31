@@ -133,7 +133,7 @@ export async function useTestModel(
   );
 }
 
-const requestBox = (page: Page) => page.getByRole('textbox', { name: /^(输入要求|Your request)$/ });
+export const requestBox = (page: Page) => page.getByRole('textbox', { name: /^(输入要求|Your request)$/ });
 
 /** Types a request in Word or Excel's box and sends it with Enter. */
 export async function send(page: Page, text: string): Promise<void> {

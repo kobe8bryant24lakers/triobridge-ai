@@ -5,6 +5,7 @@ import { getUiLanguage, t } from '../i18n';
 import type { Kept } from '../shell/useKept';
 import { Button, IconButton } from '../ui/Button';
 import { Dialog } from '../ui/Dialog';
+import { focusIsLost } from '../ui/focus';
 import { Pencil, Trash2 } from '../ui/icons';
 import { MessageBar } from '../ui/MessageBar';
 import { englishCount } from './presentation-runtime';
@@ -37,7 +38,7 @@ function Conversation({
   kept: Kept;
   busy: boolean;
   onOpen: () => void;
-  onRemove: () => void;
+  onRemove: (button: HTMLElement) => void;
 }) {
   const { id, name, here, used, count, title } = entry;
   const about = [
@@ -57,7 +58,7 @@ function Conversation({
         label={t(`删除“${title}”`, `Delete “${title}”`)}
         icon={<Trash2 size={16} />}
         disabled={busy}
-        onClick={onRemove}
+        onClick={(event) => onRemove(event.currentTarget)}
       />
     </li>
   );
@@ -151,9 +152,11 @@ export function HistoryPage({
   const id = useId();
   const { on, conversations, requests } = kept.list;
   const [search, setSearch] = useState('');
-  const [removing, setRemoving] = useState<KeptEntry | 'all'>();
+  /** What is to be deleted, and the button that asked for it. */
+  const [removing, setRemoving] = useState<{ what: KeptEntry | 'all'; button: HTMLElement }>();
   const [problem, setProblem] = useState<() => string>();
   const cancel = useRef<HTMLButtonElement>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
   const failed = () => t('没有完成，请重试。', 'That didn’t work. Try again.');
   const attempt = (work: Promise<unknown>) =>
     work.then(
@@ -184,13 +187,19 @@ export function HistoryPage({
   }
   function remove() {
     if (!removing) return;
+    const { what } = removing;
     setRemoving(undefined);
-    void attempt(kept.remove(removing === 'all' ? { all: true } : { id: removing.id }));
+    void attempt(kept.remove(what === 'all' ? { all: true } : { id: what.id })).then(() =>
+      // The button has gone with its row.
+      requestAnimationFrame(() => {
+        if (focusIsLost()) heading.current?.focus({ preventScroll: true });
+      }),
+    );
   }
 
   return (
     <section className="history-page" aria-labelledby="page-title-history">
-      <h1 id="page-title-history" className="sr-only" tabIndex={-1}>
+      <h1 ref={heading} id="page-title-history" className="sr-only" tabIndex={-1}>
         {t('历史对话', 'Conversation history')}
       </h1>
       {problem && <MessageBar intent="error">{problem()}</MessageBar>}
@@ -217,7 +226,7 @@ export function HistoryPage({
                 key={entry.id}
                 {...{ entry, kept, busy }}
                 onOpen={() => void open(entry)}
-                onRemove={() => setRemoving(entry)}
+                onRemove={(button) => setRemoving({ what: entry, button })}
               />
             ))}
           </ul>
@@ -264,7 +273,11 @@ export function HistoryPage({
           )}
         </p>
         {conversations.length > 0 && (
-          <Button size="compact" disabled={busy} onClick={() => setRemoving('all')}>
+          <Button
+            size="compact"
+            disabled={busy}
+            onClick={({ currentTarget }) => setRemoving({ what: 'all', button: currentTarget })}
+          >
             {t('删除全部对话…', 'Delete all conversations…')}
           </Button>
         )}
@@ -272,12 +285,13 @@ export function HistoryPage({
       {removing && (
         <Dialog
           title={
-            removing === 'all'
+            removing.what === 'all'
               ? t('删除全部对话？', 'Delete all conversations?')
               : t('删除这个对话？', 'Delete this conversation?')
           }
           onCancel={() => setRemoving(undefined)}
           initialFocus={cancel}
+          returnFocus={removing.button}
           footer={
             <>
               <Button ref={cancel} onClick={() => setRemoving(undefined)}>
@@ -290,14 +304,14 @@ export function HistoryPage({
           }
         >
           <p>
-            {removing === 'all'
+            {removing.what === 'all'
               ? t(
                   'Word、Excel 和 PowerPoint 的对话都会从这台电脑上删除，无法恢复。文件和常用要求不受影响。',
                   'The conversations in Word, Excel and PowerPoint go from this computer and can’t be brought back. Your files and saved requests stay as they are.',
                 )
               : t(
-                  `“${removing.title}”会从这台电脑上删除，无法恢复。文件不受影响。`,
-                  `“${removing.title}” goes from this computer and can’t be brought back. The file stays as it is.`,
+                  `“${removing.what.title}”会从这台电脑上删除，无法恢复。文件不受影响。`,
+                  `“${removing.what.title}” goes from this computer and can’t be brought back. The file stays as it is.`,
                 )}
           </p>
         </Dialog>

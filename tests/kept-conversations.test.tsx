@@ -449,10 +449,8 @@ describe('a saved request', () => {
     await user.click(await screen.findByRole('button', { name: /^Chapter/ }));
     expect(box()).toHaveValue('Sum up chapter … in three points');
     // The blank is selected, to be typed over.
-    await waitFor(() => {
-      const { selectionStart, selectionEnd } = box() as HTMLTextAreaElement;
-      expect([selectionStart, selectionEnd]).toEqual([15, 16]);
-    });
+    const { selectionStart, selectionEnd } = box() as HTMLTextAreaElement;
+    expect([selectionStart, selectionEnd]).toEqual([15, 16]);
     expect(reply.mock.calls).toHaveLength(calls);
   });
 
@@ -475,7 +473,7 @@ describe('a saved request', () => {
     expect(screen.queryByRole('menuitem', { name: 'Tidy' })).toBeNull();
     await user.click(screen.getByRole('menuitem', { name: 'Kinder' }));
     expect(box()).toHaveValue('Kinder.');
-    await waitFor(() => expect(box()).toHaveFocus());
+    expect(box()).toHaveFocus();
     await user.click(screen.getByRole('button', { name: 'Add content' }));
     await user.click(screen.getByRole('menuitem', { name: 'Kinder' }));
     expect(box()).toHaveValue('Kinder.\nKinder.');
