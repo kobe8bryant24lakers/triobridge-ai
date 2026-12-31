@@ -69,13 +69,16 @@ export interface ApplyOptions {
 }
 
 const namesOf = ({ paragraphs }: DocumentInfo) => paragraphs.map((_, i) => `p${i + 1}`);
-/** What paragraphs are called in a later read. Those that nobody knows get names of their own. */
+/**
+ * What paragraphs are called in a later read. Those that nobody knows get names of their own. While
+ * something is taken back, others may turn up in the place of those that are missing.
+ */
 function named(
   { info, ids }: Snapshot,
   now: DocumentInfo,
-  others = 'x',
+  others: 'x' | 'back' = 'x',
 ): { ids: string[]; edited: Set<string>; same: boolean } {
-  const { numbers, edited } = aligned(info.paragraphs, now.paragraphs);
+  const { numbers, edited } = aligned(info.paragraphs, now.paragraphs, others === 'back');
   const own: string[] = [];
   for (const [before, at] of numbers) own[at - 1] = ids[before - 1];
   return {

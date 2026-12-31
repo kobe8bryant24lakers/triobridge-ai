@@ -26,7 +26,11 @@ function likeness(one: string, other: string): number {
   return (2 * same) / (a.length + b.length);
 }
 
-export function aligned(before: Paragraph[], now: Paragraph[]): Alignment {
+/**
+ * `isAlike`: another text in the place of one that was there is another paragraph. Otherwise it is
+ * taken for the same one, written anew.
+ */
+export function aligned(before: Paragraph[], now: Paragraph[], isAlike = false): Alignment {
   const [a, b] = [before.map(keyOf), now.map(keyOf)];
   const numbers = new Map<number, number>();
   const edited = new Set<number>();
@@ -45,7 +49,7 @@ export function aligned(before: Paragraph[], now: Paragraph[]): Alignment {
   /** What is between two paragraphs that stay: those with the words of one that was there. */
   const pair = () => {
     const isCell = (at: number, all: Paragraph[]) => Boolean(all[at - 1].cell);
-    if (gone.length === come.length)
+    if (gone.length === come.length && !isAlike)
       gone.forEach((at, i) => {
         if (isCell(at, before) !== isCell(come[i], now)) return;
         numbers.set(at, come[i]);

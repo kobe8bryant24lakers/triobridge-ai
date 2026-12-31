@@ -337,7 +337,11 @@ export class MacWord extends WordStandIn {
       elements(() => this.counted(start, end).map((one) => this.paragraph(one)), atOnce, many),
     );
     part('revisions', () =>
-      elements(() => this.changes(start, end).map((one) => this.revision(one)), atOnce, inside),
+      elements(
+        () => this.changes(start, end).map((one) => this.revision(one, start)),
+        atOnce,
+        inside,
+      ),
     );
     part('fields', () =>
       elements(() => within(this.fields()).map((one) => this.field(one)), atOnce, inside),
@@ -411,20 +415,21 @@ export class MacWord extends WordStandIn {
       },
     );
   }
-  private revision(change: Change): Scripted {
+  /** `asked`: from where on it is told of. */
+  private revision(change: Change, asked = 0): Scripted {
     const { kind, author, start, end, about } = change;
+    const type = () => {
+      if (about === 'format') return 'revision paragraph property';
+      // Behind the first row of a table that is deleted it is a deletion like the others.
+      const rows = about === 'table' ? this.chars.slice(start, asked) : [];
+      if (rows.some(({ ends }) => ends === 'row')) return 'revision delete';
+      if (about === 'table') return 'revision table property';
+      if (about) return 'revision property';
+      return kind === 'added' ? 'revision insert' : 'revision delete';
+    };
     return scripted(
       {
-        revisionType: {
-          get: () =>
-            about === 'format'
-              ? 'revision paragraph property'
-              : about
-                ? 'revision property'
-                : kind === 'added'
-                  ? 'revision insert'
-                  : 'revision delete',
-        },
+        revisionType: { get: type },
         author: { get: () => author },
       },
       { textObject: this.range(start, end, true), change },

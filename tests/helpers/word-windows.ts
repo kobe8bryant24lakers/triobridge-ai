@@ -436,7 +436,10 @@ export class WindowsWord extends WordStandIn {
     const { kind, author, start, end, about } = change;
     return {
       get: {
-        Type: () => (about === 'format' ? 10 : about ? 3 : kind === 'added' ? 1 : 2),
+        Type: () => {
+          if (about) return { format: 10, look: 3, table: 11 }[about];
+          return kind === 'added' ? 1 : 2;
+        },
         Author: () => author,
         Range: () => this.range(start, end, true),
       },

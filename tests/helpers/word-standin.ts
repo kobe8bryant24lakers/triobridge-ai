@@ -42,6 +42,8 @@ export interface Char {
 export interface Table {
   header: boolean;
   style: string;
+  /** Its deletion is told as a change of its looks as well, until that is settled. */
+  isSettled?: boolean;
 }
 export interface Style {
   key?: string;
@@ -351,8 +353,11 @@ export class WordStandIn {
     for (let i = last - 1; i >= start; i--) {
       if (stuck.includes(i) || (isTable && this.chars[i].ends)) continue;
       const char = this.chars[i];
-      if (this.tracking && !char.added) char.deleted ??= this.author;
-      else {
+      if (this.tracking && !char.added) {
+        const isJoined = !char.deleted && last - start === 1;
+        char.deleted ??= this.author;
+        if (isJoined) this.joinAs(char, i);
+      } else {
         this.chars.splice(i, 1);
         last--;
       }
@@ -361,6 +366,20 @@ export class WordStandIn {
     const [table, next] = [this.chars[start - 1]?.table, this.chars[start]?.table];
     if (table && next) for (const char of this.chars) if (char.table === next) char.table = table;
     return last;
+  }
+  /**
+   * Where only a mark is deleted, what follows goes on with the words before it, and looks like
+   * them. An empty paragraph just goes.
+   */
+  private joinAs({ ends, format }: Char, at: number) {
+    const isEmpty = at === 0 || Boolean(this.chars[at - 1].ends);
+    if (ends !== 'paragraph' || isEmpty || !this.known.joinsDeleted) return;
+    const next = this.chars.slice(at + 1).find((char) => char.ends && !char.deleted);
+    if (next?.ends !== 'paragraph' || next.added) return;
+    const was = next.wasFormat?.format ?? next.format!;
+    next.format = copied(format!);
+    if (JSON.stringify(was) === JSON.stringify(format)) delete next.wasFormat;
+    else next.wasFormat = { format: was, author: this.author };
   }
   write(start: number, end: number, words: string) {
     const from = this.chars[start];
@@ -483,7 +502,7 @@ export class WordStandIn {
       start: number;
       end: number;
       chars: Char[];
-      about?: 'look' | 'format';
+      about?: 'look' | 'format' | 'table';
     }[] = [];
     this.chars.forEach((char, i) => {
       for (const kind of ['added', 'deleted'] as const) {
@@ -507,18 +526,43 @@ export class WordStandIn {
       }
       if (char.wasFormat) {
         const { start: from, end: to } = this.paraAt(i);
-        const { author } = char.wasFormat;
-        found.push({ kind: 'looks', author, start: from, end: to, chars: [char], about: 'format' });
+        const own = { kind: 'looks', author: char.wasFormat.author, chars: [char] };
+        // Of the mark that ends other words by now it is told in pieces, which go together.
+        const [whole] = this.known.joinsDeleted ? this.counted(i, i + 1) : [];
+        const first = whole && whole.start < from ? this.paraAt(whole.start).end : from;
+        const pieces = first < from && !this.chars[first].table ? [first, from, to] : [from, to];
+        for (let n = 1; n < pieces.length; n++)
+          found.push({ ...own, start: pieces[n - 1], end: pieces[n], about: 'format' });
       }
     });
-    return found.filter((one) => one.start < end && one.end > start);
+    for (const { table, start: from, end: to } of this.known.joinsDeleted ? this.tables() : []) {
+      const own = this.chars.slice(from, to);
+      if (table.isSettled || !own.every(({ deleted }) => deleted)) continue;
+      const change = {
+        kind: 'looks',
+        author: own[0].deleted!,
+        chars: own,
+        about: 'table' as const,
+      };
+      found.push({ ...change, start: from, end: to });
+    }
+    return found
+      .sort((one, other) => one.start - other.start)
+      .filter((one) => one.start < end && one.end > start);
   }
   settleAll(accept: boolean) {
-    for (let all = this.changes(); all.length; all = this.changes())
-      this.settle(all.pop()!, accept);
+    // How the very last mark looked doesn't come back like that, but on its own.
+    const left = () =>
+      this.changes().filter(({ about, chars }) => {
+        const last = this.chars.length - 1;
+        const isEmpty = chars[0] === this.chars[last] && Boolean(this.chars[last - 1]?.ends);
+        return accept || about !== 'format' || !isEmpty || !this.known.joinsDeleted;
+      });
+    for (let all = left(); all.length; all = left()) this.settle(all.pop()!, accept);
   }
   settle(change: ReturnType<WordStandIn['changes']>[number], accept: boolean) {
     const { kind, chars, about } = change;
+    if (about === 'table') return void (chars[0].table!.isSettled = true);
     for (const char of chars) {
       if (about === 'look') {
         if (!accept) char.look = char.was!.look;
@@ -594,7 +638,9 @@ export class WordStandIn {
   }
   /** Paragraphs that get all of the format of another one. */
   formatLike(start: number, end: number, from: number) {
-    const other = this.paraAt(from).mark.format!;
+    // Words whose own mark is deleted have the format of the one that ends them by now.
+    const [own] = this.known.joinsDeleted ? this.counted(from, from + 1) : [this.paraAt(from)];
+    const other = own.mark.format!;
     for (const { mark } of this.paras(start, end)) {
       this.keepFormat(mark);
       mark.format = copied(other);
@@ -623,6 +669,7 @@ export class WordStandIn {
   }
   removeRow(start: number, end: number) {
     const own = this.chars.slice(start, end);
+    delete own[0].table!.isSettled;
     const isNew = own[own.length - 1].added;
     if (!this.tracking || isNew) return void this.chars.splice(start, end - start);
     for (const char of own) {
@@ -645,7 +692,13 @@ export class WordStandIn {
     return start ? this.paraAt(start - 1).mark.format?.item : undefined;
   }
   /** What its buttons do: right below a list of the same kind they go on with that. */
-  startList(place: Place, ordered: boolean, isFlat = false) {
+  startList(place: Place, ordered: boolean, isFlat = false): void {
+    // Words whose own mark is deleted are left out, or refused where there are no others.
+    const last = this.paraAt(place.end - 1);
+    if (this.known.joinsDeleted && last.mark.deleted) {
+      if (last.start <= place.start) return refuse('it isn’t understood');
+      return this.startList({ start: place.start, end: last.start }, ordered, isFlat);
+    }
     const above = this.itemAbove(place.start);
     if (above?.ordered === ordered) return this.giveItem(place, ordered, above.list);
     // Numbers may go on with a list further up: Word doesn't say when.

@@ -36,6 +36,16 @@ describe('which paragraph is which', () => {
     expect(numbers(['A', 'B', 'C'], ['A', 'x', 'y', 'C']).found).toHaveLength(2);
   });
 
+  it('takes only those for the same that are alike, where it is asked to', () => {
+    const [before, now] = [
+      ['A', 'Said by Ann.', 'We open two shops in May.', 'C'],
+      ['A', 'The end.', 'We open three shops in May.', 'C'],
+    ].map((given) => memoryDocument(given).info().paragraphs);
+    expect([...aligned(before, now).edited]).toEqual([2, 3]);
+    const { numbers: found, edited } = aligned(before, now, true);
+    expect([[...found.keys()].sort(), [...edited]]).toEqual([[1, 3, 4], [3]]);
+  });
+
   it('knows a cell by its row and column, whatever is written into it', () => {
     const table = (...rows: string[][]) => ['Before', rows, 'After'] as Given[];
     const { found, edited } = numbers(table(['Item', 'Cost'], ['Rent', '10'], ['Staff', '20']), [

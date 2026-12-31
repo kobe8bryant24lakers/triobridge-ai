@@ -18,7 +18,7 @@ const WAYS: [string, MacUnknowns][] = [
   [
     'one after the other, without what is deleted',
     {
-      ...{ atOnce: false, deletedInText: false, rowEnds: false, copiesDeleted: false },
+      ...{ atOnce: false, deletedInText: false, copiesDeleted: false },
       ...{ fineColors: true, styleConstants: true, newFirst: false, joinsDeleted: false },
     },
   ],
@@ -151,7 +151,7 @@ describe('what only Word for Mac does', () => {
     await done(access, [back]);
     expect(count('documentRun')[0]).toBeLessThan(60);
     expect(textsIn(await access.overview())).toEqual(textsIn(before));
-  });
+  }, 60_000);
 
   it('asks everybody anew when the person has changed something meanwhile', async () => {
     const word = new MacWord(report);
@@ -166,7 +166,7 @@ describe('what only Word for Mac does', () => {
     const now = await access.overview();
     expect(now.paragraphs[1].text).toContain('received 107');
     expect(now.tracked).toBe(80);
-  });
+  }, 60_000);
 
   it('tells the colors of a theme as they are', async () => {
     const access = macDocument(

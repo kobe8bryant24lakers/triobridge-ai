@@ -12,7 +12,13 @@ import {
   OTHER_DOCUMENT,
   PARAGRAPH_CHANGED,
 } from '../../src/document/messages';
-import type { DocumentAccess, DocumentInfo, NewParagraph, Step } from '../../src/document/types';
+import type {
+  DocumentAccess,
+  DocumentInfo,
+  NewParagraph,
+  Step,
+  StyleKey,
+} from '../../src/document/types';
 import { carry, documentWith } from './document';
 import { documentOf, operationsOn, random } from './random-document';
 import type { WordStandIn } from './word-standin';
@@ -49,6 +55,13 @@ export const told = ({ paragraphs }: DocumentInfo) =>
     },
   }));
 export const textsIn = ({ paragraphs }: DocumentInfo) => paragraphs.map(({ text }) => text);
+/** The same with their looks. Right before a table or behind it an empty paragraph may stay. */
+function shownIn(info: DocumentInfo) {
+  const all = told(info).map(({ tracked: _, ...one }, i) => ({
+    ...{ ...one, look: info.paragraphs[i].look },
+  }));
+  return all.filter(({ text, cell }, i) => text || cell || (all[i + 1] && !all[i + 1].cell));
+}
 export async function done(access: DocumentAccess, steps: Step[], track = false) {
   const { replies, failed } = await access.run(steps, 'word', track);
   expect(failed).toBeUndefined();
@@ -409,6 +422,36 @@ export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suit
       expect(word.tables().map(({ table }) => table.style)).toEqual(Array(3).fill('Table Grid'));
     });
 
+    it.each([true, false])(
+      'ends with a plain paragraph behind a table (tracked: %s)',
+      async (track) => {
+        const title: Given = { text: 'One', style: 'title' };
+        const rows = [['a', 'b']];
+        const table: Step = { do: 'addTable', at: 1, side: 'after', was: 'One', rows };
+        const goes: Step = { do: 'remove', at: 2, was: ['Two', ''] };
+        for (const [given, ...steps] of [
+          [[title], table],
+          [[title, 'Two', ''], goes, table],
+        ] as [Given[], ...Step[]][]) {
+          const { access } = open(given);
+          await done(access, steps, track);
+          const { length: count } = (await access.overview()).paragraphs;
+          const accept = { do: 'settle', how: 'accept' } as const;
+          await done(access, [
+            { ...accept, at: count + 1, count: 0 },
+            { ...accept, at: 1, count },
+            { ...accept, at: 1, count: 0 },
+          ]);
+          const { paragraphs } = await access.overview();
+          expect(paragraphs.map(({ text, key }) => [text, key])).toEqual([
+            ['One', 'title'],
+            ['a', 'normal'],
+            ['b', 'normal'],
+            ['', 'normal'],
+          ]);
+        }
+      },
+    );
     it('puts new columns where they are wanted, one after the other', async () => {
       const { access } = open([
         [
@@ -489,6 +532,228 @@ export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suit
       expect(back.paragraphs.map(({ key }) => key)).toEqual([
         ...['normal', 'quote', 'heading 1', 'normal', 'normal', 'normal', 'normal'],
       ]);
+    });
+    it.each([
+      ['two bullets', [false, false], [0, 0]],
+      ['a bullet', [false], [0]],
+      ['two numbers', [true, true], [0, 0]],
+      ['a number', [true], [0]],
+      ['bullets below a bullet', [false, false, false], [0, 1, 1]],
+    ])('writes %s at the end, where a table was deleted', async (_, kinds, depths) => {
+      const given: Given[] = ['One', '# Goals', 'Two', [['a']], 'Three', ''];
+      const { word, access } = open(given);
+      const doc = documentWith(given);
+      const paragraphs = kinds.map((ordered, i) => ({
+        ...{ parts: [{ text: `Item ${i + 1}` }], style: { key: 'normal' as const } },
+        item: { depth: depths[i], ordered },
+      }));
+      for (const step of [
+        { do: 'removeTable', table: 1 },
+        { do: 'remove', at: 2, was: ['Goals', 'Two', 'Three', ''] },
+        { do: 'add', at: 1, side: 'after', was: 'One', paragraphs },
+      ] as Step[]) {
+        await done(access, [step], true);
+        await carry(doc, [step], true);
+      }
+      const items = (info: DocumentInfo) =>
+        info.paragraphs.map(({ text, item }) => [text, item && [item.depth, item.ordered]]);
+      expect(items(await access.overview())).toEqual(items(doc.info()));
+      expect(items(await anew(word).overview())).toEqual(items(doc.info()));
+    });
+    it.each(ways)('looks as it was shown once all of it is accepted (%s)', async (_, unknowns) => {
+      const title: Given = { text: 'One', style: 'title' };
+      const goes = (at: number, ...was: string[]): Step => ({ do: 'remove', at, was });
+      const text = (words: string, key: StyleKey = 'normal') => ({
+        ...{ parts: [{ text: words }], style: { key } },
+      });
+      const item = (words: string, ordered: boolean, depth = 0) => ({
+        ...{ ...text(words), item: { depth, ordered } },
+      });
+      const cuts: [Given[], Step[]][] = [
+        [[title, '# Goals', 'Two', ''], [goes(2, 'Goals', 'Two', '')]],
+        [[title, '# Goals', 'Two'], [goes(2, 'Goals', 'Two')]],
+        [['Zero', title, '', ''], [goes(3, '', '')]],
+        [['1. Zero', '1. One', 'Two', ''], [goes(3, 'Two', '')]],
+        [['1. Zero', '1. One', '# Goals', 'Two'], [goes(3, 'Goals', 'Two')]],
+        [
+          [title, 'Two', [['a']], 'Three', ''],
+          [{ do: 'removeTable', table: 1 }, goes(2, 'Two', 'Three', '')],
+        ],
+      ];
+      const nexts: ((at: number) => Step[])[] = [
+        () => [],
+        (at) => [
+          {
+            ...{ do: 'add', at, side: 'after', was: 'One' },
+            paragraphs: [text('A.'), item('B', false), item('C', false)],
+          },
+        ],
+        (at) => [
+          {
+            ...{ do: 'add', at, side: 'after', was: 'One' },
+            paragraphs: [item('A', true), item('B', true, 1), text('C', 'quote')],
+          },
+          { do: 'words', at: at + 1, was: 'A', edits: [{ from: 0, to: 1, text: 'Ab' }] },
+          { do: 'dress', at: at + 3, was: 'C', style: { key: 'heading 2' } },
+        ],
+        (at) => [
+          { ...{ do: 'add', at, side: 'after', was: 'One' }, paragraphs: [text('A.')] },
+          { ...{ do: 'add', at, side: 'after', was: 'One' }, paragraphs: [text('B.', 'quote')] },
+          goes(at + 2, 'A.'),
+        ],
+        (at) => [
+          { ...{ do: 'addTable', at, side: 'after', was: 'One' }, rows: [['x', 'y']] },
+          { ...{ do: 'add', at: at + 2, side: 'after', was: 'y' }, paragraphs: [text('A.')] },
+        ],
+        (at) => [
+          { do: 'dress', at, was: 'One', style: { key: 'heading 1' }, look: { align: 'center' } },
+        ],
+        (at) =>
+          at === 1 ? [] : [{ do: 'move', at, was: ['One'], to: 1, side: 'before', beside: 'Zero' }],
+      ];
+      for (const [given, cut] of cuts)
+        for (const next of nexts) {
+          const at = given[0] === title ? 1 : 2;
+          const steps = [...cut, ...next(at)];
+          const said = JSON.stringify([given, ...steps]);
+          const doc = documentWith(given);
+          const { access } = open(given, unknowns);
+          const before = await access.overview();
+          for (const step of steps) {
+            await done(access, [step], true);
+            await carry(doc, [step], true);
+          }
+          const kinds = (info: DocumentInfo) => shownIn(info).map(({ look: __, ...one }) => one);
+          const shown = await access.overview();
+          expect(kinds(shown), said).toEqual(kinds(doc.info()));
+          const all = (how: 'accept' | 'reject', { paragraphs: { length } }: DocumentInfo) =>
+            [
+              { at: length + 1, count: 0 },
+              { at: 1, count: length },
+              { at: 1, count: 0 },
+            ].map((one): Step => ({ do: 'settle', how, ...one }));
+          await done(access, all('accept', shown));
+          const accepted = await access.overview();
+          expect(shownIn(accepted), said).toEqual(shownIn(shown));
+          expect(accepted.tracked).toBe(0);
+          // And as it was, if it isn't.
+          const again = open(given, unknowns).access;
+          for (const step of steps) await done(again, [step], true);
+          await done(again, all('reject', shown));
+          expect(shownIn(await again.overview()), said).toEqual(shownIn(before));
+        }
+    });
+    it.each(ways)('keeps words apart when the table behind them goes (%s)', async (_, unknowns) => {
+      const goes: Step[] = [
+        { do: 'remove', at: 2, was: ['Two'] },
+        { do: 'removeTable', table: 1 },
+      ];
+      const added: Step = { do: 'addTable', at: 2, side: 'after', was: 'Two', rows: [['a']] };
+      for (const [given, steps] of [
+        [['# One', 'Two', [['a']], 'Three', '# Four'], goes],
+        // A new one really goes.
+        [
+          ['# One', 'Two', 'Three', '# Four'],
+          [added, ...goes],
+        ],
+        // And so do the words with the mark that ends them by then.
+        [
+          ['# One', 'Two', 'Three', '# Four', 'Five'],
+          [added, ...goes, { do: 'remove', at: 1, was: ['One'] }],
+        ],
+        [
+          ['# One', 'Two', 'Three', '# Four'],
+          [
+            added,
+            ...goes,
+            { ...{ do: 'move', at: 1, was: ['One'], to: 3 }, side: 'before', beside: 'Four' },
+          ],
+        ],
+      ] as [Given[], Step[]][]) {
+        const doc = documentWith(given);
+        const { word, access } = open(given, unknowns);
+        const before = await access.overview();
+        for (const step of steps) {
+          await done(access, [step], true);
+          await carry(doc, [step], true);
+        }
+        const plain = (info: DocumentInfo) => told(info).map(({ tracked: __, ...one }) => one);
+        const shown = await access.overview();
+        expect(plain(shown)).toEqual(plain(doc.info()));
+        expect(plain(await anew(word).overview())).toEqual(plain(shown));
+        const all = (how: 'accept' | 'reject') =>
+          [
+            { at: 4, count: 0 },
+            { at: 1, count: 3 },
+            { at: 1, count: 0 },
+          ].map((one): Step => ({ do: 'settle', how, ...one }));
+        await done(access, all('accept'));
+        expect(shownIn(await access.overview())).toEqual(shownIn(shown));
+        const again = open(given, unknowns).access;
+        await done(again, steps, true);
+        await done(again, all('reject'));
+        expect(plain(await again.overview())).toEqual(plain(before));
+      }
+    });
+    it.each(ways)('takes out what was new at the end (%s)', async (_, unknowns) => {
+      const text = (words: string, key: StyleKey = 'normal') => ({
+        ...{ parts: [{ text: words }], style: { key } },
+      });
+      const goes = (at: number, ...was: string[]): Step => ({ do: 'remove', at, was });
+      const adds: Step = {
+        ...{ do: 'add', at: 1, side: 'after', was: 'One' },
+        paragraphs: [text('A.', 'quote'), text('B.', 'heading 1')],
+      };
+      const title: Given = { text: 'One', style: 'title' };
+      for (const [given, ...steps] of [
+        [[title], adds, goes(3, 'B.')],
+        [[title], adds, goes(2, 'A.', 'B.')],
+        [[title, 'Two', 'Three'], goes(2, 'Two', 'Three'), adds, goes(3, 'B.')],
+        [[title, 'Two', ''], goes(2, 'Two', ''), adds, goes(2, 'A.', 'B.')],
+        [[title, 'Two', ''], goes(2, 'Two', ''), adds, goes(3, 'B.'), goes(2, 'A.')],
+        [[title, 'Two', ''], adds, goes(3, 'B.')],
+      ] as [Given[], ...Step[]][]) {
+        const doc = documentWith(given);
+        const { word, access } = open(given, unknowns);
+        const before = await access.overview();
+        const plain = (info: DocumentInfo) => told(info).map(({ tracked: __, ...one }) => one);
+        for (const step of steps) {
+          await done(access, [step], true);
+          await carry(doc, [step], true);
+          expect(plain(await access.overview()), JSON.stringify(steps)).toEqual(plain(doc.info()));
+          expect(plain(await anew(word).overview())).toEqual(plain(doc.info()));
+        }
+        const { length: count } = doc.info().paragraphs;
+        const back = { do: 'settle', how: 'reject' } as const;
+        await done(access, [
+          { ...back, at: count + 1, count: 0 },
+          { ...back, at: 1, count },
+          { ...back, at: 1, count: 0 },
+        ]);
+        expect(plain(await access.overview()), JSON.stringify(steps)).toEqual(plain(before));
+      }
+    });
+    it('makes an item of the last words before a table that was deleted', async () => {
+      const given: Given[] = ['One', 'Two', 'Three', [['a']], 'Four'];
+      for (const ordered of [false, true]) {
+        const { word, access } = open(given);
+        await done(
+          access,
+          [
+            { do: 'removeTable', table: 1 },
+            { do: 'remove', at: 3, was: ['Three', 'Four'] },
+            { do: 'dress', at: 2, was: 'Two', item: { depth: 0, ordered } },
+          ],
+          true,
+        );
+        for (const own of [access, anew(word)]) {
+          const { paragraphs } = await own.overview();
+          expect(paragraphs.map(({ text, item }) => [text, item?.ordered])).toEqual([
+            ['One', undefined],
+            ['Two', ordered],
+          ]);
+        }
+      }
     });
     it('takes an empty paragraph out behind one that a tracked change has deleted', async () => {
       const { word, access } = open(['One', '', 'Two', '']);
@@ -580,6 +845,37 @@ export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suit
     });
   });
 
+  describe(`requests one after the other in ${name}`, () => {
+    it.each(ways)('come back without being written anew (%s)', async (_, unknowns) => {
+      const moves = [{ op: 'move', p: 15, before: 2 }];
+      const goes = [{ op: 'delete', section: 'Goals' }];
+      for (const requests of [
+        [moves, goes],
+        // With a deletion of one the other is had back as well, and is no place to write it into.
+        [moves, [{ op: 'rewrite', p: 16, text: 'We decide on 3 May, and begin then.' }], goes],
+      ]) {
+        const { word, access } = open([...plan(), ''], unknowns);
+        const before = await access.overview();
+        const looks = () =>
+          word.chars.map(({ c, look, format }) => JSON.stringify([c, look, format?.style]));
+        const first = looks();
+        const all = [];
+        for (const operations of requests) {
+          const read = await readDocument(access);
+          const { changes } = resolveChanges(operations, read, { track: true });
+          const { rounds, refused } = await applyChanges(access, changes, read, { track: true });
+          expect(refused).toEqual([]);
+          all.push(rounds);
+        }
+        for (const rounds of all.reverse())
+          expect((await takeBack(access, before.id, rounds)).left).toBe(0);
+        expect(textsIn(await access.overview())).toEqual(textsIn(before));
+        // Every character looks as it did, also those in the table.
+        expect(looks()).toEqual(first);
+      }
+    });
+  });
+
   describe(`requests by chance in ${name}`, () => {
     it.each(ways)(
       'are carried out and taken back (%s)',
@@ -604,7 +900,23 @@ export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suit
           expect(left, said).toBe(0);
           const now = await access.overview();
           expect(textsIn(now), said).toEqual(textsIn(before));
-          if (track) expect(now.tracked, said).toBe(0);
+          if (!track) continue;
+          expect(now.tracked, said).toBe(0);
+          // What is accepted is what was shown.
+          await applyChanges(access, changes, await readDocument(access), { track });
+          const { length: count } = done.paragraphs;
+          const accept = { do: 'settle', how: 'accept' } as const;
+          await access.run(
+            [
+              { ...accept, at: count + 1, count: 0 },
+              { ...accept, at: 1, count },
+              { ...accept, at: 1, count: 0 },
+            ],
+            done.id,
+            false,
+          );
+          const accepted = await access.overview();
+          expect(shownIn(accepted), said).toEqual(shownIn(done));
         }
       },
       60_000,
