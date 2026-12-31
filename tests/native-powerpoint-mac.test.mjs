@@ -1587,3 +1587,20 @@ test('Mac PowerPoint says how large a very large deck is, and what is selected i
   assert.equal(read.snapshot.slides, undefined);
   assert.deepEqual([...read.selected], ['7']);
 });
+
+test('each app says which file is in front, and nothing of what is in it', () => {
+  const openFile = runInNewContext(script + '\nopenFile', { ObjC: { import() {} } });
+  const file = { name: () => 'Plan', fullName: () => '/Users/ann/Plan' };
+  for (const [host, key] of [
+    ['word', 'activeDocument'],
+    ['excel', 'activeWorkbook'],
+    ['powerpoint', 'activePresentation'],
+  ])
+    assert.deepEqual([...openFile({ [key]: file }, host)], ['Plan', '/Users/ann/Plan'], host);
+  const closed = {
+    get activeDocument() {
+      throw new Error('There is no document.');
+    },
+  };
+  assert.equal(openFile(closed, 'word'), null);
+});

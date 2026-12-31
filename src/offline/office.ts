@@ -1,6 +1,6 @@
 import { uiMessage } from '../i18n-errors';
 import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
-import type { HostBridge, SelectionSnapshot, WriteKind } from '../core/types';
+import type { HostBridge, OpenFile, SelectionSnapshot, WriteKind } from '../core/types';
 import type { DocumentAccess, DocumentInfo, Reply as DocumentReply } from '../document/types';
 import type { BookInfo, Reply, WorkbookAccess } from '../workbook/types';
 import { parseFormula, parseOutline } from '../core/output';
@@ -117,6 +117,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
   return {
     host,
     mode: 'office',
+    file: async () => (await call<OpenFile | null>('file')) ?? undefined,
     capabilities: {
       read: true,
       replace: word,

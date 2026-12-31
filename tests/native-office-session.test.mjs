@@ -5,7 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
-import { createOfficeSession } from '../offline/app/office-session.mjs';
+import { createOfficeSession, fileOf } from '../offline/app/office-session.mjs';
 import { reportRtf } from '../offline/app/report.mjs';
 
 test('Mac PowerPoint uses all indexed slide range members and never substitutes the active slide for a multi-selection', () => {
@@ -1158,4 +1158,48 @@ test('slides go to the front when they are to', async () => {
   const { ok } = await session.invoke('append', { token, base64, count: 1, afterSlideId: null });
   assert.equal(ok, true);
   assert.equal(calls[1].afterSlideId, null);
+});
+
+test('a file has a name and a place, however its helper tells it from others', () => {
+  const lease = { name: 'Lease.docx', place: 'Macintosh HD:Users:ann:Lease.docx' };
+  assert.deepEqual(fileOf(['Lease.docx', lease.place]), lease);
+  assert.deepEqual(fileOf('/Users/ann/Shop.xlsx'), {
+    ...{ name: 'Shop.xlsx', place: '/Users/ann/Shop.xlsx' },
+  });
+  assert.equal(fileOf('Macintosh HD:Users:ann:Shop.xlsx').name, 'Shop.xlsx');
+  assert.equal(fileOf({ name: 'C:\\Decks\\Plan.pptx', window: 'Plan' }).name, 'Plan.pptx');
+  assert.equal(
+    fileOf('https://example.com/Shared%20Documents/Q3%20Plan.pptx').name,
+    'Q3 Plan.pptx',
+  );
+  assert.deepEqual(fileOf('Book1'), { name: 'Book1', place: 'Book1' });
+  assert.equal(fileOf(null), null);
+  assert.equal(fileOf(undefined), null);
+});
+
+test('it asks Office which file is open once, and then knows it from what was read', async () => {
+  const asked = [];
+  const session = createOfficeSession('excel', '/app', {
+    run: async (_root, { op }) => {
+      asked.push(op);
+      return op === 'file'
+        ? ['Front.xlsx', '/Users/ann/Front.xlsx']
+        : {
+            ...{ guard: '/Users/ann/Shop.xlsx', open: ['/Users/ann/Shop.xlsx'] },
+            info: { name: 'Shop.xlsx', sheets: [{ name: 'May' }] },
+          };
+    },
+  });
+  const file = async () => (await session.invoke('file')).value;
+  assert.deepEqual(await file(), { name: 'Front.xlsx', place: '/Users/ann/Front.xlsx' });
+  await session.invoke('workbook');
+  assert.deepEqual(await file(), { name: 'Shop.xlsx', place: '/Users/ann/Shop.xlsx' });
+  assert.deepEqual(asked, ['file', 'workbook']);
+  // Without an open document there is none, and that is no error.
+  const none = createOfficeSession('word', '/app', {
+    run: async () => {
+      throw new Error('请先在 Microsoft Word 中打开文档。');
+    },
+  });
+  assert.deepEqual(await none.invoke('file'), { ok: true, value: null });
 });

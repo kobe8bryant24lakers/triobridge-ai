@@ -27,6 +27,11 @@ function limited(text, message = '选区文字过长，请缩小选区再读取�
 function documentKey(doc) {
   return [String(doc.name()), String(optional(() => doc.fullName(), ''))];
 }
+/** Which file is in front, by its name and its place, and nothing of what is in it. */
+function openFile(a, host) {
+  const front = { word: 'activeDocument', excel: 'activeWorkbook', powerpoint: 'activePresentation' };
+  return optional(() => documentKey(a[front[host]]), null);
+}
 function wordDocumentKeys(a) {
   // Word can return null entries for documents.name() after Save As, even
   // though the corresponding indexed document exposes both name and fullName.
@@ -1346,7 +1351,8 @@ function run() {
     if (!Object.prototype.hasOwnProperty.call(names, q.host)) fail('未知的 Office 应用。');
     const app = Application(names[q.host]);
     if (!app.running() && q.op !== 'openDeck') fail('请先在 ' + names[q.host] + ' 中打开文档。');
-    const value = { word, excel, powerpoint }[q.host](app, q);
+    const value =
+      q.op === 'file' ? openFile(app, q.host) : { word, excel, powerpoint }[q.host](app, q);
     return JSON.stringify({ ok: true, value: value == null ? null : value });
   } catch (e) {
     const msg = String(e.message || '');
