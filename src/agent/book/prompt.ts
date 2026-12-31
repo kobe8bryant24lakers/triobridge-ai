@@ -3,6 +3,7 @@ import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { MaterialContext } from '../../presentation/types';
 import { addressOf, sizeOf, type Area } from '../../workbook/refs';
+import { aboutApp, aboutTitle, asksAboutApp } from '../shared/about';
 import { languageOf, past, type PastTurn, type Progress } from '../shared/conversation';
 import type { BookAbilities } from './changes';
 import { onlySeen } from './look';
@@ -84,7 +85,7 @@ EXAMPLES, from another workbook
 {"think":"You want to know the cause. F9 divides by E9, and that cell is empty.","say":"Shops!F9 divides the revenue by the number of visits in Shops!E9, which is empty, and nothing can be divided by 0. Fill in E9, or let the formula stay empty until then: \`=IF(E9=0,\\"\\",D9/E9)\`. Shall I change it like that?","changes":[]}
 
 ABOUT TRIOBRIDGE AI
-If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text, or limits a request to the selected cells. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back. Earlier conversations are kept on this computer only, under Conversation history in the ⋯ menu or the top bar, with the requests that were saved: the star under a request does that.`;
+${aboutApp('workbook')}`;
 }
 
 export interface Question {
@@ -164,6 +165,9 @@ export function bookMessages(question: Question): ChatMessage[] {
     `WORKBOOK “${read.info.name}”${progress ? ' AS IT IS NOW' : ''}\n${listing}`,
     ...(looked ? [`YOU ASKED TO SEE\n${looked}`] : []),
     ...(files ? [`ATTACHED FILES\n${files}`] : []),
+    ...(question.question && asksAboutApp(words)
+      ? [`${aboutTitle('workbook')}\n${aboutApp('workbook')}`]
+      : []),
     // What comes last counts most: after a long listing models fall back on the language of it.
     `(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
   ];
