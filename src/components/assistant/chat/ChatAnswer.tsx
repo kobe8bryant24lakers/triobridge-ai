@@ -1,10 +1,11 @@
 import { useId, useState, type ReactNode, type Ref } from 'react';
+import type { Thought } from '../../../agent/shared/shown';
 import { t } from '../../../i18n';
 import { Button } from '../../../ui/Button';
 import { AlertCircle, Check, Undo2 } from '../../../ui/icons';
 import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
 import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
-import { Thoughts, type Thought } from './Thoughts';
+import { Thoughts } from './Thoughts';
 
 /** One line of what a turn does or did. */
 export interface ChatLine {

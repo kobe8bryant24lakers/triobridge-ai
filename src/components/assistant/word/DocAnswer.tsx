@@ -1,15 +1,9 @@
 import { paragraphsNamed } from '../../../agent/doc/map';
 import type { Made, Marked, Preview } from '../../../agent/doc/preview';
 import type { Stretch } from '../../../agent/doc/read';
+import { docShown } from '../../../agent/doc/shown';
 import type { TurnState } from '../../../agent/doc/turn';
-import {
-  changeLines,
-  issueText,
-  stepText,
-  whatStays,
-  whyAsked,
-  type ChangeLine,
-} from '../../../agent/doc/wording';
+import type { ShownLine } from '../../../agent/shared/shown';
 import { t } from '../../../i18n';
 import { ChatAnswer, type ChatActions, type ChatLine, type ChatRunning } from '../chat/ChatAnswer';
 import { PlacedText } from '../chat/PlacedText';
@@ -98,7 +92,7 @@ function More({ count, what }: { count: number; what: 'row' | 'paragraph' }) {
 /** So many characters are read at a glance. */
 const SHORT = 260;
 /** What is to be seen of a change. Of one that is done, it is there on request. */
-function Changed({ preview, proposed }: { preview: Preview; proposed: boolean }) {
+export function Changed({ preview, proposed = false }: { preview: Preview; proposed?: boolean }) {
   const { marked = [], made = [], more } = preview;
   const length = marked.flat().reduce((sum, { text }) => sum + text.length, 0);
   const all = (
@@ -130,14 +124,13 @@ export interface DocAnswerProps extends ChatActions, ChatRunning {
 
 /** An answer about the document. */
 export function DocAnswer({ state, onGoTo, onGoToChange, ...rest }: DocAnswerProps) {
-  const { say, earlier, rounds, proposal, asks, issues, omitted, undone, discarded, steps } = state;
-  const lineOf = ({ ids, text, preview, told, goes }: ChangeLine, round?: number): ChatLine => {
-    const proposed = round === undefined;
+  const { say, earlier, done, proposal, ...shown } = docShown(state);
+  const lineOf = (line: ShownLine<Preview, true>, round?: number): ChatLine => {
+    const { ids, text, more, place } = line;
     return {
       ...{ ids, text },
-      ...(goes && !proposed && { onGo: () => onGoToChange(ids[0], round) }),
-      // Once it is done the line says it, and the document shows what is around it.
-      more: preview && (proposed || !told) && <Changed {...{ preview, proposed }} />,
+      ...(place && round !== undefined && { onGo: () => onGoToChange(ids[0], round) }),
+      more: more && <Changed preview={more} proposed={round === undefined} />,
     };
   };
   const words = (text: string, className: string, key?: number) => (
@@ -152,34 +145,13 @@ export function DocAnswer({ state, onGoTo, onGoToChange, ...rest }: DocAnswerPro
   return (
     <ChatAnswer
       {...rest}
-      thoughts={steps.map((step) => ({
-        text: stepText(step),
-        ...((step.kind === 'thought' || step.kind === 'noted') && { thought: step.text }),
-        ...(step.kind === 'thought' && { seconds: step.seconds }),
-      }))}
+      {...shown}
       earlier={
         earlier.length > 0 && earlier.map((text, i) => words(text, 'chat-answer__earlier', i))
       }
       say={say && words(say, 'chat-answer__say')}
-      done={rounds.map(({ changes }, round) => ({
-        lines: changeLines(changes).map((line) => lineOf(line, round)),
-      }))}
-      notes={[...omitted.map((note) => note()), ...issues.slice(0, 5).map(issueText)]}
-      proposal={
-        proposal && {
-          lines: changeLines(proposal.changes).map((line) => lineOf(line)),
-          left: proposal.left ?? [],
-          why: asks && whyAsked(asks),
-        }
-      }
-      discarded={discarded}
-      accepted={state.accepted && !undone ? t('已接受这些修订。', 'Accepted.') : undefined}
-      undone={
-        undone &&
-        (undone.left || undone.stays.length
-          ? `${t('已撤销。', 'Undone. ')}${whatStays(undone)}`
-          : t('已撤销，文档和之前一样。', 'Undone. The document is as it was.'))
-      }
+      done={done.map((lines, round) => ({ lines: lines.map((line) => lineOf(line, round)) }))}
+      proposal={proposal && { ...proposal, lines: proposal.lines.map((line) => lineOf(line)) }}
       go={t('在文档中显示', 'Show in Word')}
     />
   );
