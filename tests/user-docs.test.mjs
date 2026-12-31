@@ -683,3 +683,32 @@ test("the changelog's 0.21.0 notes cover the conversation, Auto-edit, Undo, what
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.22.0 notes cover the conversation, the figures, Undo, what is sent and the pane's versions in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.22.0 — 2026-12-30').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/one conversation for the whole workbook/, /一个对话处理整个工作簿/],
+    [
+      /questions are answered from all rows, and change nothing/,
+      /问题按全部行计算后回答，不改动工作簿/,
+    ],
+    [/worked out on your computer/, /在本机算出/],
+    [/several sheets at once/, /可以同时处理几张工作表/],
+    [/\*\*Ask first\*\*, which a new installation starts with/, /初次使用时是\*\*先问我\*\*/],
+    [
+      /\*\*Auto-edit\*\* makes them at once, and still asks/,
+      /\*\*自动编辑\*\*直接修改，但在这几种情况下仍会先问你/,
+    ],
+    [/Undo takes back a whole request/, /撤销可以还原整次要求/],
+    [/deleting one always asks/, /删除工作表总会先问/],
+    [/\+ → Reference files…/, /“\+” → 参考文件…/],
+    [/contents of the workbook with each request/, /每次发送工作簿的内容/],
+    [/Selected cells only\*\* sends just those/, /只看选中的单元格\*\*只发送这些单元格/],
+    [/needs Excel 2021 or Microsoft 365/, /需要 Excel 2021 或 Microsoft 365/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});

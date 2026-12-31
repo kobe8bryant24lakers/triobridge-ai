@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.22.0 — 2026-12-30
+
+- **Excel: one conversation for the whole workbook.** Nothing has to be selected or chosen first. Say what the workbook needs, such as “clean up this sheet”, “add a margin column and a chart”, “sum this up by department on a new sheet” or “why is there an error in B145?”. The assistant sees every sheet and what is selected, and decides by itself how to go about it: it answers, writes values and formulas, adds columns and rows, cleans up, sorts, filters, adds totals, formats, colors cells by rules, and makes summaries, charts, tables, dropdowns and new sheets. Go on from there with “as a line chart”, “only for March” or “undo that”.
+- **Excel: questions are answered from all rows, and change nothing.** Sums and averages are worked out on your computer, also where amounts or dates are texts. Cells that an answer names can be clicked.
+- **Excel: several sheets at once.** Compare sheets of the same kind, such as one for each year, put them into one list, or bring over values from another sheet, such as prices into orders. What the other sheet lacks is named under the answer.
+- **Excel: Ask first, Auto-edit and the thought process,** as in PowerPoint. **Ask first**, which a new installation starts with, lists the changes with their old and new values. **Auto-edit** makes them at once, and still asks before it deletes something you didn't ask to delete, writes over formulas or a column you didn't speak of, fills empty cells, turns one label into another, or enters figures that nothing accounts for.
+- **Excel: Undo takes back a whole request:** values, formulas, formats, rows, columns, the order of rows, charts, tables and new sheets. Cells you have changed since stay as you left them, and the answer says so. A deleted sheet can't be brought back, so deleting one always asks.
+- Excel: a formula is worked out on your computer before it is written. A new error, or an answer that says something else than its changes come to, goes back to the model first.
+- Excel: attach files with **+ → Reference files…**. **Formula…** and **Create a table…** are in the same menu.
+- **Excel sends more to your model than before:** the contents of the workbook with each request, and not only the selected cells. Small tables go in whole, large ones with their header, their first and last rows, and what all rows have in common. **+ → Selected cells only** sends just those.
+- The task pane on a Mac needs Excel 2021 or Microsoft 365 for this. Older versions keep the single actions for a selection.
+
+### 简体中文
+
+- **Excel：一个对话处理整个工作簿。** 不用先选中内容，也不用先选操作，直接说要做什么，例如“整理这张表”“加一列毛利率，并画一张柱形图”“按部门汇总，放到新工作表”“B145 为什么报错？”。助手会看所有工作表和选中的单元格，自己决定怎么做：回答问题，写数值和公式，加列加行，整理，排序，筛选，加合计，设置格式，按条件标颜色，做汇总、图表、表格、下拉选项和新工作表。可以接着说“改成折线图”“只看 3 月的”“改回去”。
+- **Excel：问题按全部行计算后回答，不改动工作簿。** 求和与平均在本机算出，写成文本的金额和日期也算在内。回答里提到的单元格可以点。
+- **Excel：可以同时处理几张工作表。** 例如把每年一张的工作表放在一起对比，合成一张清单，或者把价目表里的单价带到订单表。另一张表里没有的内容会列在回答下面。
+- **Excel：先问我、自动编辑和思考过程，** 与 PowerPoint 一样。初次使用时是**先问我**：列出改动，并附上修改前后的内容。**自动编辑**直接修改，但在这几种情况下仍会先问你：会删掉你没有要求删的内容，会改写公式或你没有提到的列，会填上空格，会把一种写法并成另一种，或者会写入找不到出处的数字。
+- **Excel：撤销可以还原整次要求：** 数值、公式、格式、行、列、行的顺序、图表、表格和新工作表。你在这之后改过的单元格保持原样，回答里会说明。删掉的工作表无法还原，所以删除工作表总会先问。
+- Excel：公式先在本机算过再写入。会出现新的错误，或者回答说的和算出来的不一样，就先退回让模型改正。
+- Excel：从**“+” → 参考文件…**可以添加文件，**写公式…**和**新建表格…**也在这里。
+- **Excel 发送给模型的内容比以前多：** 每次发送工作簿的内容，不再只是选中的单元格。小表格完整发送，大表格发送表头、首尾几行和各列的概况。**“+” → 只看选中的单元格**只发送这些单元格。
+- Mac 上的侧边栏需要 Excel 2021 或 Microsoft 365。较旧的版本保留针对选区的单项操作。
+
 ## 0.21.0 — 2026-12-28
 
 - **PowerPoint: one conversation for the whole deck.** There is nothing to choose first. Say what the deck needs, such as “slide 3 is too full”, “turn all titles into conclusions”, “add next steps after slide 5” or “where is the story weak?”. The assistant reads the deck and what is selected, and decides by itself how to go about it: it answers, changes texts, colors and places, makes slides again with cards, charts or steps in the deck's own look, adds, copies, moves or deletes slides, or makes a whole deck. Go on from there with “a bit bigger”, “as a line chart” or “undo that”.
