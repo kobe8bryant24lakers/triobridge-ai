@@ -33,6 +33,7 @@ describe('native PowerPoint insertion targets', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office: vi.fn(async (action) => {
         if (action === 'presentationTarget') {
           const index = prepared++;
@@ -74,6 +75,7 @@ describe('native PowerPoint insertion targets', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -97,6 +99,7 @@ describe('native PowerPoint insertion targets', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office: vi.fn(async (action, data) => ({
         ok: true,
         value:
@@ -124,6 +127,7 @@ describe('native PowerPoint insertion targets', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -154,6 +158,7 @@ describe('native PowerPoint insertion targets', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office: vi.fn(async (action) => ({
         ok: true,
         value:
@@ -233,6 +238,7 @@ describe('native PowerPoint insertion targets', () => {
         model: vi.fn(),
         cancel: vi.fn(),
         app: vi.fn(),
+        kept: vi.fn(),
         office: vi.fn(async (action) => ({
           ok: true,
           value:
@@ -333,6 +339,7 @@ describe('the assistant’s work on a whole deck in the window', () => {
       model: vi.fn(),
       cancel: vi.fn(),
       app: vi.fn(),
+      kept: vi.fn(),
       office,
     } as unknown as NativeWorkbench;
     return { office, access: createNativeBridge(native).presentation! };

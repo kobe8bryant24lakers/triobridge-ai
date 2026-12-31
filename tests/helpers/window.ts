@@ -44,6 +44,7 @@ const pageOf = (host: HostKind, session: ReturnType<typeof createOfficeSession>)
     cancel: () => undefined,
     office: async (action, data) => sent(await session.invoke(action, sent(data ?? {}))),
     app: () => Promise.resolve(undefined),
+    kept: () => Promise.resolve(undefined),
   });
 
 /** The same for Word: a document in memory in the place of the helper, which reads it in parts. */

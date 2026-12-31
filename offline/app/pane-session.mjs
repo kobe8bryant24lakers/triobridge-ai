@@ -6,7 +6,8 @@ import { createOfficeSession } from './office-session.mjs';
 // redirected stdio. Each has a dedicated process, cancellation registry and write-target ledger.
 // A pane is inside Office and does what `native` stands for itself; for a window, `native` is the
 // helper that reaches Office from outside, and `start` says how the window should open. `updates`
-// answers what the page asks about newer versions; it gets a way to start the window again.
+// answers what the page asks about newer versions; it gets a way to start the window again. `kept`
+// is where conversations are kept (scripts/conversation-store.mjs).
 export async function servePane({
   host,
   root,
@@ -17,6 +18,7 @@ export async function servePane({
   openDeck,
   start,
   updates,
+  kept,
 }) {
   if (!['word', 'excel', 'powerpoint'].includes(host)) throw Error('无效的 Office 应用。');
   const lines = createInterface({ input, crlfDelay: Infinity, terminal: false });
@@ -44,6 +46,7 @@ export async function servePane({
   async function dispatch(msg) {
     if (msg.method === 'office') return office.invoke(msg.action, msg.data);
     if (msg.method === 'app' && update) return update(msg.action, msg.data);
+    if (msg.method === 'kept' && kept) return kept(msg.action, msg.data);
     if (msg.method === 'start' && start) return start();
     if (msg.method !== 'model' || typeof msg.requestId !== 'string')
       throw Error('未知的侧边栏请求。');

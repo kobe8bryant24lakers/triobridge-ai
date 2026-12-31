@@ -3,6 +3,7 @@ import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { version } from './version.mjs';
+import { createConversationStore } from './shared/conversation-store.mjs';
 import { createSharedModelStore } from './shared/shared-model-store.mjs';
 import { installedUpdates } from './shared/update-installer.mjs';
 import { formerStorage, restoring } from './former-storage.mjs';
@@ -18,6 +19,7 @@ await servePane({
   input: process.stdin,
   output: process.stdout,
   model: (action, payload, signal) => modelAction(store, action, payload, signal),
+  kept: createConversationStore(),
   native: runOffice,
   openDeck:
     process.platform === 'darwin'

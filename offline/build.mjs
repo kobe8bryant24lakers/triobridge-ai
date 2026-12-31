@@ -53,6 +53,7 @@ async function stageApp(target) {
     'model-storage-diagnostic',
     'updates',
     'update-installer',
+    'conversation-store',
   ])
     await copy(`scripts/${file}.mjs`, `shared/${file}.mjs`);
   const binding = `keyring-${platform}-${arch}${platform === 'win32' ? '-msvc' : ''}`;

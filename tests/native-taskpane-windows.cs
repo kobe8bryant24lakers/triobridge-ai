@@ -61,6 +61,10 @@ internal static class TaskPaneTests
         foreach (string action in new[] { "state", "check", "daily", "install" })
             Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:4\",\"method\":\"app\",\"action\":\"" + action + "\",\"data\":{}}")), "Update request rejected: " + action);
         Check(!TaskPane.ValidRequest(Message("{\"id\":\"pane:4\",\"method\":\"app\",\"action\":\"apply\"}")), "Unknown update request accepted.");
+        foreach (string action in new[] { "list", "read", "write", "delete", "settings", "save", "forget" })
+            Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:5\",\"method\":\"kept\",\"action\":\"" + action + "\",\"data\":{}}")), "Request about kept conversations rejected: " + action);
+        Check(!TaskPane.ValidRequest(Message("{\"id\":\"pane:5\",\"method\":\"kept\",\"action\":\"open\"}")), "Unknown request about kept conversations accepted.");
+        Check(TaskPane.ValidRequest(Message("{\"id\":\"pane:6\",\"method\":\"office\",\"action\":\"file\",\"data\":{}}")), "Asking which file is open rejected.");
         Check(TaskPane.ValidRequest(Message("{\"method\":\"cancel\",\"requestId\":\"11111111-1111-4111-8111-111111111111\"}")), "Cancellation rejected.");
         Console.WriteLine("Windows task pane policies passed.");
     }

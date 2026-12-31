@@ -17,8 +17,10 @@ export async function createSharedModelRuntime(allowedOrigin, env = process.env,
       const authToken = await getOrCreateLocalCapability(directory);
       fallback = 'STORE_INIT';
       const store = createSharedModelStore({ directory, proxyTarget: env.MODEL_PROXY_TARGET });
-      const { updates } = options;
-      const middleware = createSharedModelMiddleware({ store, allowedOrigin, authToken, updates });
+      const { updates, kept } = options;
+      const middleware = createSharedModelMiddleware({
+        ...{ store, allowedOrigin, authToken, updates, kept },
+      });
       // Each authenticated state request reads the catalog again. A failed first
       // read must never replace the middleware for the lifetime of the process.
       await store.cleanup().catch(() => {
