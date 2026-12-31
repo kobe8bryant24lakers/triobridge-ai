@@ -110,6 +110,18 @@ describe('a change in a line', () => {
       'Terms: a new paragraph',
       expect.stringMatching(/: a new table with 2 rows$/),
     ]);
+    setUiLanguage('zh-CN');
+    const [dates, people] = [
+      '| Date | What |\n| --- | --- |\n| May | North |',
+      '| Who |\n| --- |\n| Cleo |',
+    ];
+    expect(
+      await lines([
+        { op: 'insert', after: 7, text: dates },
+        { op: 'insert', after: 3, text: `Rent is due.\n\nStaff comes later.\n\n${people}` },
+      ]),
+    ).toEqual(['Terms：新增 1 个 2 行的表格', 'Goals：新增 2 段、1 个 2 行的表格']);
+    setUiLanguage('en');
     const last = 17;
     expect(await lines([{ op: 'delete', p: last }])).toEqual(['Dates: “The end.” deleted']);
     expect(await lines([{ op: 'delete', section: 'Goals' }])).toEqual([

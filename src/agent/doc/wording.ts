@@ -198,7 +198,7 @@ export function changeText(change: DocChange): string {
         ...tables.map((one) =>
           'rows' in one
             ? t(
-                `一个 ${one.rows.length} 行的表格`,
+                `1 个 ${one.rows.length} 行的表格`,
                 `a new table with ${some(one.rows.length, 'row')}`,
               )
             : '',
