@@ -57,25 +57,42 @@ const WD_COMMENT = '\u0005';
 const WD_MIXED = 9999999;
 
 function wordAll(a, q) {
+  if (WD_SHARES[q.op]) return WD_SHARES[q.op](a, wdAgain(a, q.guard), q);
   if (!a.documents.length) fail(WD_NO_DOCUMENT);
   const key = documentKey(a.activeDocument);
-  if (q.op === 'document') {
-    const doc = wordDocument(a, key);
-    return { guard: key, open: wordDocumentKeys(a), ...wdRead(a, doc, q.from || 0) };
-  }
+  const isKnown = q.known && JSON.stringify(q.known.guard) === JSON.stringify(key);
+  const open = wordDocumentKeys(a);
+  const page = { a, doc: wordDocument(a, key, open), track: q.track };
+  // Showing the original, Word tells that as well. What is there by now is what changes are about.
+  const { view } = a.activeWindow;
+  if (String(optional(() => view.revisionsView(), '')) === 'revisions view original')
+    optional(() => (view.revisionsView = 'revisions view final'), null);
+  if (isKnown) page.known = q.known;
+  // What others were asked for comes as plain lists.
+  page.notes = (page.known || {}).notes;
+  if (page.notes) page.known.lists = wdWhole(page.known.lists, page.known.counts);
+  if (q.op === 'document') return { guard: key, open, ...wdOrShare(page, () => wdRead(page, key)) };
   // The rows of a table can only be added where the cursor is: the document has to be in front.
   if (JSON.stringify(q.guard) !== JSON.stringify(key))
     return { replies: [], failed: WD_OTHER_DOCUMENT };
-  const doc = wordDocument(a, key);
+  const { doc } = page;
   const writes = q.steps.some((step) => !WD_READS.includes(step.do));
   if (writes && wdIsLocked(doc)) return { replies: [], failed: WD_LOCKED };
+  const { many } = q.steps.length ? wdOrShare(page, () => wdNow(page)) : {};
+  if (many) return { guard: key, many };
   const until = Date.now() + WD_SECONDS * 1000;
-  const page = { a, doc, track: q.track };
   const tracking = Boolean(doc.trackRevisions());
   const replies = [];
   let failed = null;
   if (writes && tracking !== q.track) doc.trackRevisions = q.track;
   try {
+    // All tracked changes at once, instead of from one place to another.
+    if (q.steps.length === 3 && wdIsAll(page, q.steps) && !wdHasOthers(a, doc)) {
+      if (q.steps[0].how === 'accept') a.acceptAllRevisions(doc);
+      else a.rejectAllRevisions(doc);
+      wdForget(page, 0, page.known.length);
+      q.steps.splice(0, 3).forEach(() => replies.push({}));
+    }
     for (const step of q.steps) {
       if (replies.length && Date.now() > until) break;
       try {
@@ -89,7 +106,52 @@ function wordAll(a, q) {
   } finally {
     if (writes && tracking !== q.track) doc.trackRevisions = tracking;
   }
-  return { replies, failed };
+  return { replies, failed, known: optional(() => wdKnown(page, key), null) };
+}
+/** What the next helper needn't ask for again, as long as the text stays the same. */
+function wdKnown({ doc, known }, guard) {
+  const { raw, end } = wdSaid(doc.textObject);
+  return known && known.length === end ? { ...known, words: wdNameOf(raw), guard } : null;
+}
+/** Does something with the text, or says what of it others have to ask for before. */
+function wdOrShare(page, act) {
+  page.most = WD_FEW;
+  try {
+    return act();
+  } catch (error) {
+    if (error.many) return { many: error.many };
+    throw error;
+  } finally {
+    page.most = undefined;
+  }
+}
+/** The document that one helper has found, for another, wherever that is by now. */
+function wdAgain(a, guard) {
+  const doc = a.documents.byName(guard[1]);
+  const isSame = optional(() => JSON.stringify(documentKey(doc)) === JSON.stringify(guard), false);
+  return isSame ? doc : wordDocument(a, guard);
+}
+/** What several helpers do at once. */
+const WD_SHARES = {
+  documentParts: wdParts,
+  documentLooks: wdLooks,
+  documentBesides: wdBesides,
+};
+/** What some paragraphs have of the lists with these names, or some of the comments. */
+function wdParts(_, doc, { names, numbers }) {
+  if (!names) return { parts: numbers.map((i) => wdNote(doc, i)) };
+  const ranges = numbers.map((i) => doc.paragraphs[i].textObject);
+  return { parts: ranges.map((range) => names.map((name) => wdAllIn(range, name))) };
+}
+/** How some of the paragraphs look, as far as it gets. */
+function wdLooks(a, doc, { stretches, whole }) {
+  const until = Date.now() + WD_SECONDS * 1000;
+  const looks = [];
+  for (const own of stretches) {
+    if (looks.length && Date.now() > until) break;
+    looks.push(wdLooksOf(a, doc, own, whole));
+  }
+  return { looks };
 }
 const wdIsLocked = (doc) =>
   Boolean(optional(() => doc.readOnly(), false)) ||
@@ -101,7 +163,8 @@ const wdIsLocked = (doc) =>
 
 /**
  * The same of all elements: at once where Word can do that, or else of one after the other. Of what
- * is inside of them, such as the text of all paragraphs, it only gives a list of nothing.
+ * is inside of them it only gives a list of nothing. Of paragraphs, fields and tracked changes
+ * nothing is asked at once: the more there are, the longer it takes for each.
  */
 function wdEach(all, count, read) {
   if (!count) return [];
@@ -111,45 +174,209 @@ function wdEach(all, count, read) {
   for (let i = 0; i < count; i++) each.push(optional(() => read(all[i]), null));
   return each;
 }
-const WD_ADDED = ['revision insert', 'revision move to', 'revision cell insertion'];
-const WD_DELETED = ['revision delete', 'revision move from', 'revision cell deletion'];
-/** The tracked changes in a range, in order. */
-function wdChanges(range) {
-  const all = range.revisions;
-  const count = optional(() => all.length, 0);
-  return wdEach(all, count, (one) => one.revisionType()).map((type, i) => ({
-    kind: WD_ADDED.includes(String(type))
-      ? 'added'
-      : WD_DELETED.includes(String(type))
-        ? 'deleted'
-        : 'looks',
-    ...wdSaid(all[i].textObject),
-  }));
-}
 /** Where a range is and what it reads, in one question. */
 function wdSaid(range) {
   const { content, startOfContent, endOfContent, ...said } = range.properties();
   return { ...said, start: startOfContent, end: endOfContent, raw: String(content || '') };
 }
-const wdDeleted = (changes) => changes.filter(({ kind }) => kind === 'deleted');
+const WD_ADDED = ['revision insert', 'revision move to', 'revision cell insertion'];
+const WD_DELETED = ['revision delete', 'revision move from', 'revision cell deletion'];
+/** The end of a cell or a row reads as two signs, and is one. */
+const wdSigns = (raw) => raw.match(/\r\u0007|[\s\S]/g) || [];
+/**
+ * A tracked change by its number in a text: its places are where it begins and ends, and what is
+ * behind each mark that it deletes, unless something in it can't be told its place. `marks` says of
+ * each what it ends: a paragraph, or a cell or a row.
+ */
+function wdChange(range, i) {
+  const own = range.revisions[i];
+  const type = own.revisionType();
+  if (type == null) return null;
+  const isDeleted = WD_DELETED.includes(String(type));
+  const kind = isDeleted ? 'deleted' : WD_ADDED.includes(String(type)) ? 'added' : 'looks';
+  const said = optional(() => wdSaid(own.textObject), null);
+  if (!said || said.start == null) return { kind, places: [], isOpen: true };
+  const { start, end, raw } = said;
+  const signs = isDeleted ? wdSigns(raw) : [];
+  const isOpen = isDeleted && signs.length !== end - start;
+  const ends = signs.flatMap((sign, n) => (sign[0] === '\r' && !isOpen ? [start + n + 1] : []));
+  const marks = ends.map((place) => (signs[place - start - 1] === '\r' ? 'p' : 'c')).join('');
+  return { kind, places: [start, end, ...ends], marks, ...(isOpen && { isOpen }) };
+}
+/** A field: its code with the signs around it, and the sign behind what it shows. */
+function wdField(range, i) {
+  const own = range.fields[i];
+  const { start: code } = wdSaid(own.fieldCode);
+  const { start, end } = optional(() => wdSaid(own.resultRange), {});
+  const isThere = [code, start, end].every((one) => typeof one === 'number');
+  return { places: isThere ? [code - 1, start, end, end + 1] : [] };
+}
+const wdNote = (doc, i) => {
+  const own = doc.wordComments[i];
+  const { start, end } = optional(() => wdSaid(own.scope), {});
+  const isThere = typeof start === 'number';
+  return { text: String(own.commentText.content() || ''), places: isThere ? [start, end] : [] };
+};
+
+/**
+ * What Word only tells of one after the other. By its number in the document that takes the longer
+ * the more there are before it, and by its number in its paragraph it is there at once.
+ */
+const WD_LISTS = {
+  changes: { count: (doc) => doc.revisions.length, ask: wdChange },
+  fields: { count: (doc) => doc.fields.length, ask: wdField },
+};
+/** Those of a paragraph. How many there are Word only knows of the whole document. */
+function wdAllIn(range, name) {
+  const all = [];
+  const next = () => optional(() => WD_LISTS[name].ask(range, all.length), null);
+  for (let one = next(); one && all.length < WD_MANY; one = next()) all.push(one);
+  return all;
+}
+const WD_MANY = 10000;
+/** What several paragraphs have of them. What goes over some of them is in each. */
+function wdUnique(all) {
+  const seen = new Set();
+  return all.filter((one) => {
+    const name = JSON.stringify(one);
+    return !seen.has(name) && seen.add(name);
+  });
+}
+/** As many paragraphs one helper asks about. More are shared among several. */
+const WD_FEW = 12;
+const wdMoved = (one, by) => ({ ...one, places: one.places.map((place) => place + by) });
+/**
+ * Keeps what is known of these lists in step with the text. What is between two places was changed,
+ * and what is behind them has moved. `added` is what should be there now: where it isn't, only the
+ * `first` ones and the `last` ones are as they were, and what is `open` has to be asked for anew.
+ */
+function wdTouch(page, start, end, by, added) {
+  const { known, notes = [] } = page;
+  // So it is with the comments, or all of them are asked for again.
+  const isApart = ([from, to]) => from === undefined || to < start || from > end;
+  if (!notes.every(({ places }) => isApart(places))) page.notes = undefined;
+  else if (page.notes)
+    page.notes = notes.map((one) => (one.places[0] > end ? wdMoved(one, by) : one));
+  if (!known) return;
+  for (const [name, own] of Object.entries(known.lists)) {
+    const { all } = own;
+    const isBefore = ({ places }) => places.length > 0 && Math.max(...places) < start;
+    const isBehind = ({ places }) => places.length > 0 && Math.min(...places) > end;
+    const until = all.findIndex((one) => !isBefore(one));
+    const first = until < 0 ? all.length : until;
+    let last = 0;
+    while (last < all.length - first && isBehind(all[all.length - 1 - last])) last++;
+    const isFree = first + last === all.length;
+    const more = (added || {})[name] || [];
+    const behind = all.slice(all.length - last).map((one) => wdMoved(one, by));
+    known.lists[name] = {
+      all: [...all.slice(0, first), ...more, ...behind],
+      ...{ first: Math.min(own.first, first), last: Math.min(own.last, last) },
+      ...{ isWhole: own.isWhole && isFree && added !== undefined, count: own.count + more.length },
+    };
+  }
+  const { open } = known;
+  const past = open && (open.end >= end ? open.end + by : open.end > start ? end + by : open.end);
+  known.open = {
+    start: open ? Math.min(open.start, start) : start,
+    end: open ? Math.max(past, end + by) : end + by,
+  };
+  known.length += by;
+  known.words = undefined;
+}
+/** A name for some words. */
+function wdNameOf(words) {
+  let [one, other] = [0x811c9dc5, 0x1505];
+  for (let i = 0; i < words.length; i++) {
+    const code = words.charCodeAt(i);
+    one = Math.imul(one ^ code, 0x01000193);
+    other = (Math.imul(other, 33) + code) | 0;
+  }
+  return 'c' + [one, other].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
+}
+/** The first and the last paragraph that touch a part of the text, found by halves. */
+function wdAround(doc, { start, end }) {
+  const { length } = doc.paragraphs;
+  const reach = (place) => {
+    let [low, high] = [0, length - 1];
+    while (low < high) {
+      const at = Math.ceil((low + high) / 2);
+      if (doc.paragraphs[at].textObject.startOfContent() <= place) low = at;
+      else high = at - 1;
+    }
+    return low;
+  };
+  return [Math.max(0, reach(start) - 1), Math.min(length - 1, reach(end) + 1)];
+}
+/**
+ * The tracked changes and the fields. When a helper would have to ask about too many paragraphs for
+ * them, it says so, and others do.
+ */
+function wdLists(page, { raw, end: length }) {
+  const { doc, most, notes } = page;
+  // The person may have changed something as well: then nothing says where the others went.
+  const isKnown = ({ length: was, words }) => was === length && (!words || words === wdNameOf(raw));
+  const known = page.known && isKnown(page.known) ? page.known : undefined;
+  const [lists, counts, missing] = [{}, {}, []];
+  for (const [name, { count }] of Object.entries(WD_LISTS)) {
+    counts[name] = Number(optional(() => count(doc), 0)) || 0;
+    const own = known && known.lists[name];
+    if (!counts[name]) lists[name] = [];
+    else if (own && own.isWhole && own.count === counts[name]) lists[name] = own.all;
+    else missing.push(name);
+  }
+  const comments = most && !notes ? Number(optional(() => doc.wordComments.length, 0)) || 0 : 0;
+  const isAround = known && known.open;
+  const [from, to] = !missing.length
+    ? [0, -1]
+    : isAround
+      ? wdAround(doc, known.open)
+      : [0, doc.paragraphs.length - 1];
+  // Those that stay stand before and behind the others.
+  const left = missing.map((name) => {
+    const { all, first, last } = isAround ? known.lists[name] : { all: [], first: 0, last: 0 };
+    return { name, before: all.slice(0, first), behind: all.slice(all.length - last) };
+  });
+  if (most && to - from + 1 + comments > most) {
+    const words = wdNameOf(raw);
+    const many = { lists, left, counts, paragraphs: [from, to], length, words, comments };
+    throw Object.assign(Error('many'), { many });
+  }
+  const ranges = [];
+  for (let i = from; i <= to; i++) ranges.push(doc.paragraphs[i].textObject);
+  for (const { name, before, behind } of left) {
+    const own = ranges.flatMap((range) => wdAllIn(range, name));
+    lists[name] = wdUnique([...before, ...own, ...behind]);
+  }
+  page.known = { lists: wdWhole(lists, counts), length };
+  return lists;
+}
+const wdWhole = (lists, counts) =>
+  Object.fromEntries(
+    Object.entries(lists).map(([name, all]) => {
+      const { length } = all;
+      return [name, { all, first: length, last: length, isWhole: true, count: counts[name] }];
+    }),
+  );
+const wdChangesOf = (list) =>
+  list.map(({ kind, places: [start = null, end = null, ...ends], marks = '', isOpen }) => ({
+    ...{ kind, start, end },
+    ends: isOpen ? undefined : ends,
+    // Only these take a paragraph away: a cell stays until its row is really gone.
+    joints: ends.filter((_, i) => marks[i] === 'p'),
+    cells: ends.filter((_, i) => marks[i] === 'c'),
+  }));
+const wdDeleted = (changes) =>
+  changes.filter(({ kind, start }) => kind === 'deleted' && start !== null);
+/** What of fields nobody sees: their code, and the signs before, between and behind it. */
+const wdCodes = (fields) =>
+  fields.flatMap(({ places: [start, from, end, last] }) =>
+    start === undefined ? [] : [wdFromTo(start, from), wdFromTo(end, last)],
+  );
+const wdFromTo = (start, end) => ({ start, end });
 const wdIsIn = (place, all) => all.some(({ start, end }) => place >= start && place < end);
 const wdMeets = ({ start, end }, all) => all.some((one) => one.start < end && one.end > start);
-/** What of fields nobody sees: their code, and the signs before, between and behind it. */
-function wdCodes(range) {
-  const { fields } = range;
-  const count = optional(() => fields.length, 0);
-  const codes = wdEach(fields, count, (one) => one.fieldCode.startOfContent());
-  const starts = wdEach(fields, count, (one) => one.resultRange.startOfContent());
-  const ends = wdEach(fields, count, (one) => one.resultRange.endOfContent());
-  return codes.flatMap((code, i) =>
-    code === null || starts[i] === null || ends[i] === null
-      ? []
-      : [
-          { start: code - 1, end: starts[i] },
-          { start: ends[i], end: ends[i] + 1 },
-        ],
-  );
-}
+
 /**
  * The tables, each with its cells and where they are. One within a cell belongs to that cell.
  * `marks` are the places where cells and rows end, where the text has them.
@@ -158,27 +385,9 @@ function wdTables(doc, marks = []) {
   const tables = [];
   const { length } = doc.tables;
   for (let i = 0; i < length; i++) {
-    const own = doc.tables[i].textObject;
-    const { cells } = own;
-    const count = cells.length;
-    const rows = wdEach(cells, count, (one) => one.rowIndex());
-    const columns = wdEach(cells, count, (one) => one.columnIndex());
-    const [start, end] = [own.startOfContent(), own.endOfContent()];
+    const { start, end } = wdSaid(doc.tables[i].textObject);
     const inside = marks.filter((place) => place >= start && place < end);
-    // Behind the last cell of a row there is another mark, that of the row.
-    const isWhole = inside.length === count + new Set(rows).size;
-    let from = start;
-    let next = 0;
-    const all = rows.map((row, n) => {
-      if (!isWhole) {
-        const said = wdSaid(cells[n].textObject);
-        return { row, column: columns[n], start: said.start, end: said.end };
-      }
-      const cell = { row, column: columns[n], start: from, end: inside[next++] + 1 };
-      from = cell.end;
-      if (rows[n + 1] !== row) from = inside[next++] + 1;
-      return cell;
-    });
+    const all = wdRegular(doc.tables[i], start, inside) || wdCells(doc.tables[i], start, inside);
     tables.push({
       ...{ start, end },
       cells: all.filter((one) => !all.some((other) => other !== one && wdHolds(other, one))),
@@ -187,6 +396,41 @@ function wdTables(doc, marks = []) {
   return tables;
 }
 const wdHolds = (one, other) => one.start <= other.start && one.end >= other.end;
+/** The cells of a table whose rows all have as many: no question is needed for them. */
+function wdRegular(table, start, marks) {
+  const {
+    uniform,
+    numberOfRows: rows,
+    numberOfColumns: columns,
+  } = optional(() => table.properties(), {});
+  // Behind the last cell of a row there is another mark, that of the row.
+  if (!uniform || marks.length !== rows * (columns + 1)) return undefined;
+  return marks.flatMap((place, n) => {
+    const column = (n % (columns + 1)) + 1;
+    if (column > columns) return [];
+    const row = Math.floor(n / (columns + 1)) + 1;
+    return [{ row, column, start: n ? marks[n - 1] + 1 : start, end: place + 1 }];
+  });
+}
+function wdCells(table, start, marks) {
+  const { cells } = table.textObject;
+  const count = cells.length;
+  const rows = wdEach(cells, count, (one) => one.rowIndex());
+  const columns = wdEach(cells, count, (one) => one.columnIndex());
+  const isWhole = marks.length === count + new Set(rows).size;
+  let from = start;
+  let next = 0;
+  return rows.map((row, n) => {
+    if (!isWhole) {
+      const said = wdSaid(cells[n].textObject);
+      return { row, column: columns[n], start: said.start, end: said.end };
+    }
+    const cell = { row, column: columns[n], start: from, end: marks[next++] + 1 };
+    from = cell.end;
+    if (rows[n + 1] !== row) from = marks[next++] + 1;
+    return cell;
+  });
+}
 /** The places up to `end` that are in none of some ranges. */
 function wdOutside(end, ranges) {
   const inside = new Uint8Array(end);
@@ -199,55 +443,68 @@ function wdOutside(end, ranges) {
  * The paragraphs with their places and what they read, from the text of the whole document: one
  * after the other they take long. Nothing, where the signs of the text can't be told their places.
  */
-function wdSplit(a, doc, count, gone, codes) {
-  const { raw, end } = wdSaid(doc.textObject);
-  // The end of a cell or a row reads as two signs, and is one.
-  const signs = raw.match(/\r\u0007|[\s\S]/g) || [];
+function wdSplit(a, doc, { raw, end }, count, gone, codes) {
+  const signs = wdSigns(raw);
+  // Of a table that is deleted, but still there, the ends of the cells may be in the text.
+  const bare = gone.flatMap(({ start, end, cells }) =>
+    [start, ...cells].map((from, i) => wdFromTo(from, i < cells.length ? cells[i] - 1 : end)),
+  );
   // What is deleted and the code of a field may not be in the text, and still have their places.
-  for (const get of [() => [], () => gone, codes, () => [...gone, ...codes()]]) {
-    const hidden = get();
+  for (const hidden of [[], gone, bare, codes, [...gone, ...codes], [...bare, ...codes]]) {
     const places = wdOutside(end, hidden);
     if (places.length !== signs.length) continue;
     const list = wdByMarks(a, doc, count, gone, { places, signs });
     // As many may be hidden for another reason, so Word is asked about two of them.
     const around = [hidden[0], hidden[hidden.length - 1]].filter(Boolean);
     const fits = around.every(({ start }) => {
-      const own = list && list.find((one) => one.end > start);
-      return own && doc.paragraphs[own.index].textObject.endOfContent() === own.end;
+      const own = list && list.find((one) => one.end > start && one.isCounted);
+      return own && doc.paragraphs[own.number].textObject.endOfContent() === own.end;
     });
     if (list && fits) return { list, marks: places.filter((_, i) => signs[i] === '\r\u0007') };
   }
   return undefined;
 }
-/** Cuts a text at the marks that end its paragraphs, when that gives as many as there are. */
+/**
+ * Cuts a text at the marks that end its paragraphs, when that gives as many as there are. One whose
+ * mark is deleted Word counts as a part of the next one: here it stays on its own, and its `number`
+ * is the one of that.
+ */
 function wdByMarks(a, doc, count, gone, { places, signs }) {
   const endsBy = (isEnd) => places.filter((_, i) => isEnd(signs[i])).map((place) => place + 1);
   let ends = endsBy((sign) => sign === '\r' || sign === '\r\u0007');
-  if (ends.length < count) {
-    // The mark of a paragraph that is deleted may not be in the text.
-    const lost = gone.flatMap(({ start, end }) => {
-      const { paragraphs } = a.createRange(doc, { start, end });
-      return Array.from({ length: paragraphs.length }, (_, i) =>
-        paragraphs[i].textObject.endOfContent(),
-      ).filter((place) => place > start && place <= end);
-    });
-    ends = [...new Set([...ends, ...lost])].sort((one, other) => one - other);
-  }
+  let joints = new Set();
+  // What is deleted may not be in the text.
+  const lost = gone.flatMap(({ start, end, ends: own }) => {
+    if (own) return own;
+    const { paragraphs } = a.createRange(doc, { start, end });
+    return Array.from({ length: paragraphs.length }, (_, i) =>
+      paragraphs[i].textObject.endOfContent(),
+    ).filter((place) => place > start && place <= end);
+  });
+  const all = [...new Set([...ends, ...lost])].sort((one, other) => one - other);
+  const deleted = new Set(gone.flatMap((one) => one.joints));
+  if (all.length === count) ends = all;
+  else if (all.filter((place) => !deleted.has(place)).length === count)
+    [ends, joints] = [all, deleted];
   // A break between sections ends a paragraph as well, and one between pages doesn't.
-  if (ends.length !== count) ends = endsBy((sign) => /[\r\u000c]/.test(sign));
-  if (ends.length !== count) return undefined;
-  let next = 0;
+  const isRight = () => ends.filter((end) => !joints.has(end)).length === count;
+  if (!isRight()) ends = endsBy((sign) => /[\r\u000c]/.test(sign));
+  if (!isRight()) return undefined;
+  let [next, number] = [0, 0];
   return ends.map((end, index) => {
     const from = next;
     while (next < places.length && places[next] < end) next++;
+    const isCounted = !joints.has(end);
     return {
-      index,
-      start: index ? ends[index - 1] : 0,
-      end,
-      raw: signs.slice(from, next).join(''),
+      ...{ index, number: isCounted ? number++ : number, isCounted },
+      isPart: !isCounted || joints.has(ends[index - 1]),
+      ...{ start: index ? ends[index - 1] : 0, end, raw: signs.slice(from, next).join('') },
     };
   });
 }
+/** The text of a paragraph, or of the part of one that stands for it here. */
+const wdParagraph = ({ a, doc }, { number, isPart, start, end }) =>
+  isPart ? a.createRange(doc, { start, end }) : doc.paragraphs[number].textObject;
 
 /** Works out what a paragraph reads and where each of its characters is. */
 function wdPlace(own, gone, codes) {
@@ -267,7 +524,7 @@ function wdPlace(own, gone, codes) {
   const all = [];
   for (let place = start; place < last; place++) all.push(place);
   const without = (some, others) => some.filter((place) => !wdIsIn(place, others));
-  const hidden = said.length === all.length ? [] : codes();
+  const hidden = said.length === all.length ? [] : codes.filter((one) => wdMeets(own, [one]));
   // Word may leave out what is deleted, or have it in the text.
   const places = [all, without(all, gone), without(all, hidden)]
     .concat([without(without(all, hidden), gone)])
@@ -290,19 +547,23 @@ function wdPlace(own, gone, codes) {
   return own;
 }
 /** The main text as it is by now: its paragraphs, in tables as well, and what of it is seen. */
-function wdText(a, doc) {
+function wdText(page) {
+  const { a, doc } = page;
   const all = doc.paragraphs;
   const count = all.length;
-  const changes = wdChanges(doc);
+  const said = wdSaid(doc.textObject);
+  const lists = wdLists(page, said);
+  const changes = wdChangesOf(lists.changes);
   const gone = wdDeleted(changes);
-  let known;
-  const codes = () => (known = known || wdCodes(doc));
-  const split = wdSplit(a, doc, count, gone, codes);
+  const codes = wdCodes(lists.fields);
+  const split = wdSplit(a, doc, said, count, gone, codes);
   const own = split ? split.list : [];
   for (let index = own.length; index < count; index++)
-    own.push({ index, ...wdSaid(all[index].textObject) });
+    own.push({ index, number: index, ...wdSaid(all[index].textObject) });
   const tables = wdTables(doc, split ? split.marks : []);
-  const list = own.map((one) => wdPlace(one, gone, codes));
+  // Only those that something is hidden in are looked through for it.
+  const within = (one, some) => some.filter((other) => wdMeets(one, [other]));
+  const list = own.map((one) => wdPlace(one, within(one, gone), within(one, codes)));
   for (const table of tables) {
     const inside = list.filter(({ start }) => start >= table.start && start < table.end);
     for (const one of inside) {
@@ -319,24 +580,29 @@ function wdText(a, doc) {
       if (isGone || ends.every((end) => wdIsIn(end - 1, gone))) table.gone.add(row);
     }
   }
-  const last = list[count - 1];
   for (const one of list) {
     if (one.endsRow) one.hidden = true;
     else if (one.cell)
       one.hidden = one.cell.table.gone.has(one.cell.row) || (one.isGone && !one.text);
     else one.hidden = one.isGone && !one.text;
   }
-  // The very last mark can't be deleted. Without words of its own it ends the paragraph before it
-  // when the mark of that one is.
-  if (last && !last.text && !last.cell) {
-    const at = list.map((one) => one !== last && !one.hidden).lastIndexOf(true);
-    const before = list[at];
-    // Behind a table there is always a paragraph: its words are gone, and that is all that can be.
-    const isBehindTable = list.slice(at, -1).some((one) => one.endsRow || one.cell);
-    const isCut = wdMeets({ start: last.start, end: last.end - 1 }, gone);
-    last.hidden = Boolean(before && (isBehindTable ? isCut : before.isGone));
+  // The very last mark can't be deleted, and that before a table hardly. Without words of its own it
+  // ends the paragraph before it when the mark of that one is.
+  for (const one of list) {
+    const next = list[one.index + 1];
+    if (one.text || one.cell || one.endsRow || (next && !next.cell)) continue;
+    const others = list.slice(0, one.index);
+    const at = others.map(({ hidden }) => !hidden).lastIndexOf(true);
+    const before = others[at];
+    // With its words it is gone. Behind a table there is always one, whatever was deleted there.
+    const isCut = wdMeets({ start: one.start, end: one.end - 1 }, gone);
+    const isAlone = !before || others.slice(at).some((other) => other.endsRow || other.cell);
+    const { isGone, endsRow } = others[others.length - 1] || {};
+    const isEnd = isAlone ? isGone && !endsRow : before.isGone;
+    // If nothing else is left, there is still one paragraph.
+    if ((isCut || isEnd) && (before || next)) one.hidden = true;
   }
-  const text = { list, tables, changes, seen: list.filter(({ hidden }) => !hidden) };
+  const text = { said, list, tables, changes, seen: list.filter(({ hidden }) => !hidden) };
   wdCount(text);
   return text;
 }
@@ -353,44 +619,111 @@ function wdCount(text) {
   });
 }
 
-/** What Word tells of all paragraphs at once. */
-const WD_PLAIN = {
-  ...{ outline: 'outlineLevel', align: 'alignment', before: 'spaceBefore', after: 'spaceAfter' },
-  ...{ line: 'lineSpacing', left: 'paragraphLeftIndent', first: 'firstLineIndent' },
-};
+// How it looks.
+
 const wdRounded = (value) => Math.round(value * 100) / 100;
-/** #RRGGBB. Office counts to 255 or to 65535. */
-function wdHex(color, isFine) {
+const wdIsNumber = (value) => typeof value === 'number' && Math.abs(value) < WD_MIXED;
+/** Office counts colors to 255 or to 65535. */
+function wdBytes(color) {
   if (!Array.isArray(color) || color.length < 3) return undefined;
-  return (
-    '#' +
-    color
-      .slice(0, 3)
-      .map((one) => Math.min(255, Math.max(0, Math.round(isFine ? one / 257 : one))))
-      .map((one) => one.toString(16).padStart(2, '0'))
-      .join('')
-      .toUpperCase()
+  const isFine = color.some((one) => one > 255);
+  return color
+    .slice(0, 3)
+    .map((one) => Math.min(255, Math.max(0, Math.round(isFine ? one / 257 : one))));
+}
+const wdHex = (bytes) =>
+  '#' +
+  bytes
+    .map((one) => one.toString(16).padStart(2, '0'))
+    .join('')
+    .toUpperCase();
+/** What letters call the colors of a theme, by the place that they have in it. */
+const WD_THEME = [
+  ...['first dark', 'first light', 'second dark', 'second light', 'first accent', 'second accent'],
+  ...['third accent', 'fourth accent', 'fifth accent', 'sixth accent', 'hyperlink'],
+  'followed hyperlink',
+];
+const wdThemeColors = {};
+/** A color of the theme is only told by its name, and by how much it is lighter or darker. */
+function wdThemed(doc, name, [tint, shade]) {
+  const own = name
+    .replace(/ theme color$/, '')
+    .replace(/ text$/, ' dark')
+    .replace(/ background$/, ' light');
+  const at = WD_THEME.indexOf(own);
+  if (at < 0) return undefined;
+  wdThemeColors[at] =
+    wdThemeColors[at] ||
+    optional(() => wdBytes(doc.documentTheme.themeColorScheme.themeColors[at].rgb()), undefined);
+  if (!wdThemeColors[at]) return undefined;
+  // Lighter and darker are meant of the color as hue, saturation and lightness.
+  const parts = wdThemeColors[at].map((one) => one / 255);
+  const [most, least] = [Math.max(...parts), Math.min(...parts)];
+  const light = (most + least) / 2;
+  const now = ((light * shade) / 255) * (tint / 255) + (1 - tint / 255);
+  const wide = (one) => 1 - Math.abs(2 * one - 1);
+  const by = wide(light) ? wide(now) / wide(light) : 0;
+  // It cuts what is left, but not what is only left by the way computers count.
+  return parts.map((one) =>
+    Math.min(255, Math.max(0, Math.floor((now + (one - light) * by) * 255 + 1e-6))),
   );
 }
+/**
+ * What is said of paragraphs that follow each other, in one go when it is the same of all. Where it
+ * isn't, Word answers with nothing, or with a number that is far too large.
+ */
+function wdAbout(a, doc, own, whole) {
+  const [first, last] = [own[0], own[own.length - 1]];
+  const [number, start, , , isPart] = first;
+  const range =
+    own.length > 1
+      ? a.createRange(doc, { start, end: last[2] })
+      : wdParagraph({ a, doc }, { number, isPart, start, end: first[2] });
+  const list = whole.hasNoLists ? {} : optional(() => range.listFormat.properties(), {});
+  const said = {
+    ...wdStands(range),
+    ...wdLettersOf(doc, range, whole.letters),
+    ...{ list: list.listType, sign: list.listString, depth: list.listLevelNumber },
+  };
+  // Each number of a list is another one.
+  const isPlain = [undefined, 'list no numbering', 'list bullet'].includes(list.listType);
+  const { style, align, outline, bold, italic, underline, highlight, size, color, font } = said;
+  const same = [style, align, outline, bold, italic, underline, highlight, size, color];
+  const numbers = [said.before, said.after, said.line, said.left, said.first];
+  said.isSame =
+    isPlain && Boolean(font) && same.every((one) => one != null) && numbers.every(wdIsNumber);
+  return said;
+}
+/** How letters look. */
+function wdLettersOf(doc, range, whole) {
+  const { bold, italic, underline, highlightColorIndex } =
+    whole || optional(() => range.properties(), {});
+  const font = optional(() => range.fontObject.properties(), {});
+  const { colorThemeIndex: theme = '' } = font;
+  const bytes = font.colorIndex == null ? undefined : wdBytes(font.color);
+  const isThemed = / theme color$/.test(theme) && theme !== 'no theme color';
+  return {
+    ...{ bold, italic, underline, highlight: highlightColorIndex, strike: font.strikeThrough },
+    ...{ size: font.fontSize, font: font.name, asian: font.eastAsianName },
+    color: bytes && isThemed ? wdThemed(doc, theme, bytes) : bytes,
+  };
+}
 /** What isn't the same for all of its words is left out. */
-function wdLook(said, text, isFine) {
+function wdLook(said, isHan) {
   const look = {};
   for (const key of ['bold', 'italic', 'strike'])
     if (typeof said[key] === 'boolean') look[key] = said[key];
   if (said.underline) look.underline = String(said.underline) !== 'underline none';
-  const color = wdHex(said.color, isFine);
-  if (color) look.color = color;
+  if (said.color) look.color = wdHex(said.color);
   if (said.highlight) look.highlight = WD_LIGHTS[String(said.highlight)] || 'none';
   if (said.size > 0 && said.size < WD_MIXED) look.size = wdRounded(said.size);
-  const isHan = (text.match(/[\u3400-\u9fff]/g) || []).length * 3 > text.length;
   // A name such as +Body Asian () stands for a font of the document's theme.
   const font = [isHan && said.asian, said.font].find((one) => one && !String(one).startsWith('+'));
   if (font) look.font = String(font);
   const align = Object.keys(WD_ALIGNS).find((one) => WD_ALIGNS[one] === String(said.align));
   if (align) look.align = align;
   for (const key of ['before', 'after', 'left', 'first'])
-    if (typeof said[key] === 'number' && Math.abs(said[key]) < WD_MIXED)
-      look[key] = wdRounded(said[key]);
+    if (wdIsNumber(said[key])) look[key] = wdRounded(said[key]);
   // Twelve points are a single line.
   if (said.line > 0 && said.line < WD_MIXED) look.line = wdRounded(said.line / 12);
   return look;
@@ -420,142 +753,122 @@ function wdItem({ list, sign, depth, style }) {
   const [, , level = 1] = WD_LISTED.exec(style || '') || [];
   return { depth: Math.max(Number(depth || 1), Number(level)) - 1, ordered, sign: shown || '•' };
 }
-/** So many paragraphs are asked about in one go. */
-const WD_STRETCH = 64;
-/**
- * The style, the letters and the lists of paragraphs that follow each other: of all in one go when
- * they are the same, or else of one half after the other. Word says when they differ, but for
- * letters that are struck out.
- */
-function wdLetters(a, doc, own) {
-  const [first, last] = [own[0], own[own.length - 1]];
-  const range =
-    own.length > 1
-      ? a.createRange(doc, { start: first.start, end: last.end })
-      : doc.paragraphs[first.index].textObject;
-  const {
-    bold,
-    italic,
-    underline,
-    highlightColorIndex: highlight,
-  } = optional(() => range.properties(), {});
-  const font = optional(() => range.fontObject.properties(), {});
-  const list = optional(() => range.listFormat.properties(), {});
-  // That of the text would be the one of a table around it, or of its letters.
-  const style = optional(() => range.paragraphFormat.style.nameLocal(), null);
-  const isNumbered = !['list no numbering', 'list bullet'].includes(String(list.listType));
-  const differ =
-    [style, bold, italic, underline, highlight, font.fontSize, font.colorIndex].some(
-      (one) => one == null,
-    ) ||
-    !font.name ||
-    isNumbered;
-  if (differ && own.length > 1) {
-    const half = Math.ceil(own.length / 2);
-    return [...wdLetters(a, doc, own.slice(0, half)), ...wdLetters(a, doc, own.slice(half))];
-  }
-  const said = {
-    ...{ style, bold, italic, underline, highlight, strike: font.strikeThrough },
-    ...{ color: font.colorIndex == null ? null : font.color, size: font.fontSize, font: font.name },
-    ...{ asian: font.eastAsianName, list: list.listType },
-    ...{ sign: list.listString, depth: list.listLevelNumber },
-  };
-  return own.map(() => said);
-}
-/** The document from a paragraph on, as far as it gets, and where the next one begins. */
-function wdRead(a, doc, from) {
-  const until = Date.now() + WD_SECONDS * 1000;
-  const text = wdText(a, doc);
-  const { seen, list, changes } = text;
-  const all = doc.paragraphs;
-  const plain = Object.entries(WD_PLAIN).map(([key, name]) => [
-    key,
-    wdEach(all, list.length, (one) => one[name]()),
-  ]);
-  const plainly = (own) => Object.fromEntries(plain.map(([key, said]) => [key, said[own.index]]));
-  const some = [];
-  let next = from;
-  while (next < seen.length && (next === from || Date.now() < until)) {
-    // Those that follow each other and look alike so far are asked about together.
-    const alike = JSON.stringify(plainly(seen[next]));
-    const own = [];
-    while (next < seen.length && own.length < WD_STRETCH) {
-      const [one, last] = [seen[next], own[own.length - 1]];
-      if (last && (one.index !== last.index + 1 || JSON.stringify(plainly(one)) !== alike)) break;
-      own.push(one);
-      next++;
-    }
-    some.push(
-      ...wdLetters(a, doc, own).map((said, i) => ({
-        own: own[i],
-        said: { ...plainly(own[i]), ...said },
-      })),
-    );
-  }
-  const isFine = some.some(
-    ({ said }) => Array.isArray(said.color) && said.color.some((n) => n > 255),
-  );
-  const paragraphs = some.map(({ own, said }) => {
-    const { key, style } = wdStyleOf(said.style);
-    const [, outline] = /^outline level([1-9])$/.exec(String(said.outline)) || [];
-    const [, level = outline] = /^heading (\d)$/.exec(key || '') || [];
-    return {
-      text: own.text,
-      style,
-      key: key || null,
-      level: level && (!key || key.startsWith('heading')) ? Number(level) : null,
-      item: wdItem(said) || null,
-      cell: own.cell
-        ? {
-            table: own.cell.table.number,
-            row: own.cell.table.rows.indexOf(own.cell.row) + 1,
-            column: own.cell.column,
-          }
-        : null,
-      look: wdLook(said, own.text, isFine),
-      tracked: wdMeets(own, changes) || null,
-    };
-  });
-  const info = { paragraphs };
-  if (!from) Object.assign(info, wdBesides(a, doc, text));
-  return { info, next: next < seen.length ? next : null };
-}
-function wdBesides(a, doc, text) {
-  const { shown, changes } = text;
-  const count = (read) => Number(optional(read, 0)) || 0;
-  const margin = (get) =>
-    optional(
-      () =>
-        /[^\s\u0000-\u001f]/.test(
-          String(get(doc.sections[0], { index: 'header footer primary' }).textObject.content()),
-        ),
-      false,
-    );
-  const besides = {
-    headers: margin((...own) => a.getHeader(...own)) || margin((...own) => a.getFooter(...own)),
-    notes: count(() => doc.footnotes.length) + count(() => doc.endnotes.length),
-    pictures: count(() => doc.inlineShapes.length),
-    boxes: count(() => doc.shapes.length),
-  };
-  const others = Object.entries(besides).filter(([, value]) => value);
+/** The style of paragraphs, and how they stand. */
+function wdStands(range) {
+  const place = optional(() => range.paragraphFormat.properties(), {});
   return {
-    name: String(doc.name()),
-    tables: shown.map((table, i) => ({
-      rows: table.rows.length,
-      columns: table.columns,
-      header:
-        optional(() => doc.tables[text.tables.indexOf(shown[i])].rows[0].headingFormat(), false) ===
-          true || null,
-    })),
-    comments: wdComments(doc, text).map(({ indexes: _, ...one }) => one),
+    // That of the text would be the one of a table around it, or of its letters.
+    style: optional(() => range.paragraphFormat.style.nameLocal(), null),
+    ...{ align: place.alignment, before: place.spaceBefore, after: place.spaceAfter },
+    ...{ line: place.lineSpacing, left: place.paragraphFormatLeftIndent },
+    ...{ first: place.firstLineIndent, outline: place.outlineLevel },
+  };
+}
+/** The style, the list and the look of paragraphs that may be alike: of all, or of each. */
+function wdLooksOf(a, doc, own, whole) {
+  const said = wdAbout(a, doc, own, whole);
+  if (!said.isSame && own.length > 1) {
+    // They are few: halves of them would hardly be alike.
+    return own.flatMap((one) => wdLooksOf(a, doc, [one], whole));
+  }
+  const { key, style } = wdStyleOf(said.style);
+  const [, outline] = /^outline level([1-9])$/.exec(String(said.outline)) || [];
+  const [, level = outline] = /^heading (\d)$/.exec(key || '') || [];
+  return own.map(([, , , isHan]) => ({
+    ...{ style, key: key || null },
+    level: level && (!key || key.startsWith('heading')) ? Number(level) : null,
+    ...{ item: wdItem(said) || null, look: wdLook(said, isHan) },
+  }));
+}
+const wdIsHan = (text) => (text.match(/[\u3400-\u9fff]/g) || []).length * 3 > text.length;
+/** So many paragraphs are asked about in one go, where there are enough for many helpers. */
+const WD_STRETCH = 8;
+/** Paragraphs that follow each other and could look alike, as far as their words tell. */
+function wdStretches(seen) {
+  const most = Math.max(1, Math.min(WD_STRETCH, Math.floor(seen.length / 24)));
+  const stretches = [];
+  let before;
+  for (const { number, start, end, text, cell, isPart = false } of seen) {
+    const isHan = wdIsHan(text);
+    // A heading is short, and doesn't end as a sentence does.
+    const isSentence = text.length > 80 || /[.!?:;,。！？：；，]["”’)）]?$/.test(text);
+    const kind = [cell ? cell.table.number : isSentence, isHan, isPart && start].join();
+    const last = stretches[stretches.length - 1];
+    if (last && kind === before && last.length < most && last[last.length - 1][2] === start)
+      last.push([number, start, end, isHan, isPart]);
+    else stretches.push([[number, start, end, isHan, isPart]]);
+    before = kind;
+  }
+  return stretches;
+}
+/** What the whole text has in common needs no question for each paragraph. */
+function wdCommon(doc, { said }) {
+  const { bold, italic, underline, highlightColorIndex } = said;
+  const letters = { bold, italic, underline, highlightColorIndex };
+  const isSame = Object.values(letters).every((one) => one != null);
+  const list = String(optional(() => doc.textObject.listFormat.listType(), ''));
+  return { letters: isSame ? letters : null, hasNoLists: list === 'list no numbering' };
+}
+/** The document. How its paragraphs look is left to other helpers when there are many. */
+function wdRead(page, guard) {
+  const { a, doc } = page;
+  const text = wdNow(page);
+  const paragraphs = text.seen.map((own) => ({
+    text: own.text,
+    cell: own.cell
+      ? {
+          table: own.cell.table.number,
+          row: own.cell.table.rows.indexOf(own.cell.row) + 1,
+          column: own.cell.column,
+        }
+      : null,
+    tracked: wdMeets(own, text.changes) || null,
+  }));
+  const { shown, tables } = text;
+  const info = {
+    paragraphs,
+    tables: shown.map(({ rows, columns }) => ({ rows: rows.length, columns })),
+    comments: wdComments(page).map(({ indexes: _, ...one }) => one),
     selected: wdSelected(a, text),
-    tracking: Boolean(doc.trackRevisions()),
-    tracked: changes.length,
-    locked: wdIsLocked(doc) || null,
-    besides: others.length ? Object.fromEntries(others) : null,
+    // Two changes of looks at one place are told as one.
+    tracked: page.known.lists.changes.count,
     // Word can't be told to answer a comment or to close it.
     plainComments: true,
   };
+  return {
+    info,
+    known: { ...page.known, words: wdNameOf(text.said.raw), guard },
+    // How its paragraphs look, and what else there is, others ask for.
+    ...{ stretches: wdStretches(text.seen), whole: wdCommon(doc, text) },
+    numbers: shown.map((one) => tables.indexOf(one)),
+  };
+}
+/** What there is besides its text. `numbers` are those of the tables. */
+function wdBesides(a, doc, { numbers }) {
+  const count = (read) => Number(optional(read, 0)) || 0;
+  const others = Object.entries({
+    headers: wdHasMargins(a, doc),
+    notes: count(() => doc.footnotes.length) + count(() => doc.endnotes.length),
+    pictures: count(() => doc.inlineShapes.length),
+    boxes: count(() => doc.shapes.length),
+  }).filter(([, value]) => value);
+  const isHeader = (i) => optional(() => doc.tables[i].rows[0].headingFormat(), false) === true;
+  return {
+    name: String(doc.name()),
+    headers: numbers.map(isHeader),
+    tracking: Boolean(doc.trackRevisions()),
+    locked: wdIsLocked(doc) || null,
+    besides: others.length ? Object.fromEntries(others) : null,
+  };
+}
+/** Whether there is anything in the header or the footer. */
+function wdHasMargins(a, doc) {
+  const has = (get) =>
+    optional(() => {
+      const { textObject } = get(doc.sections[0], { index: 'header footer primary' });
+      return /[^\s\u0000-\u001f]/.test(String(textObject.content()));
+    }, false);
+  return has((...own) => a.getHeader(...own)) || has((...own) => a.getFooter(...own));
 }
 /** A place in the text as a paragraph that is seen, and how many of its characters are before it. */
 function wdSpot({ seen }, place) {
@@ -576,33 +889,28 @@ function wdSelected(a, text) {
   return { from: wdSpot(text, start), to: wdSpot(text, end) };
 }
 
-/** A name for a comment, which has none: by who wrote it when, and what. */
-function wdNameOf(words) {
-  let [one, other] = [0x811c9dc5, 0x1505];
-  for (let i = 0; i < words.length; i++) {
-    const code = words.charCodeAt(i);
-    one = Math.imul(one ^ code, 0x01000193);
-    other = (Math.imul(other, 33) + code) | 0;
-  }
-  return 'c' + [one, other].map((n) => (n >>> 0).toString(16).padStart(8, '0')).join('');
-}
-/** The comments in the main text. Those on the same words that follow one are its answers. */
-function wdComments(doc, { seen }) {
+/**
+ * The comments in the main text, by names of their own: by who wrote them when, and what. Those on
+ * the same words that follow one are its answers.
+ */
+function wdComments(page) {
+  const { doc } = page;
+  const { seen } = wdNow(page);
   const all = doc.wordComments;
   const count = optional(() => all.length, 0);
   const authors = wdEach(all, count, (one) => one.author());
-  const texts = wdEach(all, count, (one) => one.commentText.content());
   const dates = wdEach(all, count, (one) => one.dateValue());
-  const starts = wdEach(all, count, (one) => one.scope.startOfContent());
-  const ends = wdEach(all, count, (one) => one.scope.endOfContent());
+  if (!page.notes || page.notes.length !== count)
+    page.notes = Array.from({ length: count }, (_, i) => wdNote(doc, i));
   const comments = [];
   const names = new Map();
   for (let i = 0; i < count; i++) {
-    const [start, end] = [starts[i], ends[i]];
+    const { text: said, places } = page.notes[i];
+    const [start, end] = places;
     const at = seen.findIndex((own) => start >= own.start && start < own.end);
-    if (start === null || at < 0) continue;
+    if (start === undefined || at < 0) continue;
     const author = String(authors[i] || '');
-    const text = String(texts[i] || '')
+    const text = said
       .replace(/\u0005/g, '')
       .replace(/\r/g, '\n')
       .trim();
@@ -629,10 +937,16 @@ function wdComments(doc, { seen }) {
 
 // Where something is.
 
-const wdNow = (page) => (page.text = page.text || wdText(page.a, page.doc));
-function wdForget(page) {
+const wdNow = (page) => (page.text = page.text || wdText(page));
+/** Something was changed between two places, as they were before. `added` is what came about. */
+function wdForget(page, start, end, added) {
   page.text = undefined;
+  if (!page.known) return;
+  const by = page.doc.textObject.endOfContent() - page.known.length;
+  wdTouch(page, start, end, by, added && added(by));
 }
+/** Without tracking, what is written leaves no trace. */
+const WD_NOTHING = { changes: [], fields: [] };
 const wdRange = (page, { start, end }) => page.a.createRange(page.doc, { start, end });
 /** A paragraph as the page has it: without the signs that stand for something else. */
 const wdPlain = (text) =>
@@ -642,12 +956,11 @@ const wdPlain = (text) =>
     .replace(/[\r\n]+$/, '');
 /** Asks how a paragraph is by now. */
 function wdRenew(page, own) {
-  const range = page.doc.paragraphs[own.index].textObject;
-  const [start, end] = [range.startOfContent(), range.endOfContent()];
-  const by = end - own.end;
-  Object.assign(own, { start, end, raw: String(range.content() || ''), isStale: false });
-  wdPlace(own, wdDeleted(wdChanges(range)), () => wdCodes(range));
-  return by;
+  const range = wdParagraph(page, own);
+  const { start, end, raw } = wdSaid(range);
+  Object.assign(own, { start, end, raw, isStale: false });
+  const gone = wdDeleted(wdChangesOf(wdAllIn(range, 'changes')));
+  wdPlace(own, gone, wdCodes(wdAllIn(range, 'fields')));
 }
 /** The paragraph with this number, if it still reads as it was to. */
 function wdAt(page, number, was) {
@@ -655,12 +968,11 @@ function wdAt(page, number, was) {
     const own = wdNow(page).seen[number - 1];
     if (own && own.isStale) wdRenew(page, own);
     // The person may be writing somewhere before it: then everything has moved.
-    const range = own && page.doc.paragraphs[own.index].textObject;
-    const isThere =
-      own && range.startOfContent() === own.start && String(range.content() || '') === own.raw;
+    const now = own && wdSaid(wdParagraph(page, own));
+    const isThere = own && now.start === own.start && now.raw === own.raw;
     if (isThere && (was === undefined || own.text === wdPlain(was))) return own;
     if (tries || !own || isThere) fail(WD_CHANGED);
-    wdForget(page);
+    Object.assign(page, { text: undefined, known: undefined });
   }
 }
 /** Where some characters of a paragraph are, or the place between two. */
@@ -695,29 +1007,26 @@ function wdCarry(page, step) {
       return wdDress(page, step);
     case 'addTable':
       return wdAddTable(page, step);
-    case 'removeTable':
-      page.a.delete(wdTable(page, step.table).own);
-      return wdForget(page);
+    case 'removeTable': {
+      const { start } = wdTable(page, step.table);
+      wdInTable(page, step.table, ({ own }) => page.a.delete(own));
+      return wdLoosen(page, start);
+    }
     case 'addRows':
-      return wdAddRows(page, step);
+      return wdInTable(page, step.table, (table) => wdAddRows(page, table, step));
     case 'removeRows':
-      return wdRemoveRows(page, step);
+      return wdInTable(page, step.table, (table) => wdRemoveRows(page, table, step));
     case 'addColumn':
-      return wdAddColumn(page, step);
+      return wdInTable(page, step.table, (table) => wdAddColumn(page, table, step));
     case 'removeColumn':
-      page.a.delete(wdTable(page, step.table).own.columns[step.at - 1]);
-      return wdForget(page);
+      return wdInTable(page, step.table, ({ own }) => page.a.delete(own.columns[step.at - 1]));
     case 'comment':
       return wdComment(page, step);
     case 'uncomment':
       return wdUncomment(page, step);
     case 'tracked':
       return {
-        tracked: wdTold(wdStretch(page, step)).map(({ kind, text, author }) => ({
-          kind,
-          text,
-          author,
-        })),
+        tracked: wdTold(page, wdBetween(wdStretch(page, step))).map(({ index: _, ...own }) => own),
       };
     case 'settle':
       return wdSettle(page, step);
@@ -736,14 +1045,45 @@ function wdWords(page, { at, was, edits }) {
   // From the last to the first: what comes before stays where it is.
   for (let i = edits.length - 1; i >= 0; i--)
     wdRange(page, spans[i]).content = wdWritten(edits[i].text);
-  const { end } = own;
-  const range = page.doc.paragraphs[own.index].textObject;
   own.isStale = true;
-  wdShift(page, own.index, end, range.endOfContent() - end);
+  const by = page.doc.textObject.endOfContent() - page.known.length;
+  const added = wdWritings(
+    page,
+    spans,
+    edits.map(({ text }) => text.length),
+    by,
+  );
+  // Whether they are where they should be is looked up once, where there were no others.
+  const isFirst = page.track && added && page.isSure === undefined;
+  if (isFirst && !wdMeets(own, page.text.changes)) {
+    const changes = wdAllIn(wdParagraph(page, { ...own, end: own.end + by }), 'changes');
+    page.isSure = JSON.stringify(changes) === JSON.stringify(added.changes);
+  }
+  wdShift(page, own, by, page.track && !page.isSure ? undefined : added);
+  own.end += by;
+}
+/** The tracked changes that edits leave: what is new stands before what is deleted. */
+function wdWritings({ track }, spans, texts, by) {
+  if (!track) return WD_NOTHING;
+  let moved = 0;
+  const changes = spans.flatMap(({ start, end }, i) => {
+    const from = start + moved;
+    moved += texts[i];
+    const to = from + texts[i];
+    return [
+      ...(texts[i] ? [{ kind: 'added', places: [from, to], marks: '' }] : []),
+      ...(end > start ? [{ kind: 'deleted', places: [to, to + end - start], marks: '' }] : []),
+    ];
+  });
+  // Next to each other they are one, and what was new before is really gone.
+  const isApart = spans.every(({ start }, i) => !i || spans[i - 1].end < start);
+  return isApart && moved === by ? { ...WD_NOTHING, changes } : undefined;
 }
 /** What comes after a paragraph has moved, and what it is in has another end. */
-function wdShift({ text }, index, last, by) {
+function wdShift(page, { index, start, end: last }, by, added) {
+  wdTouch(page, start, last, by, added);
   if (!by) return;
+  const { text } = page;
   for (const one of text.tables.flatMap((table) => [table, ...table.cells])) {
     if (one.start >= last) one.start += by;
     if (one.end >= last) one.end += by;
@@ -773,7 +1113,7 @@ function wdPlaceFor(page, own, side) {
       : own;
   // Behind a mark that is deleted something new would go on with the words before it.
   const isOpen = isAfter && !table && own.isGone;
-  if (!next || isOpen) return { start: own.end - 1, isEnd: true };
+  if (!next || isOpen) return { start: own.end - 1, isEnd: true, open: isOpen && own };
   if (!next.cell) return { start: next.start, isBefore: true };
   const before = list[next.index - 1];
   if (before && before.hidden && !before.cell && !before.endsRow)
@@ -784,26 +1124,40 @@ function wdPlaceFor(page, own, side) {
     () => page.a.splitTable(page.doc.tables[tables.indexOf(next.cell.table)], { row: 1 }),
     0,
   );
-  wdForget(page);
+  wdForget(page, next.start, next.start);
   const empty = wdNow(page).list[next.index];
   if (empty.start === next.start && !empty.cell && !empty.text)
     return { start: empty.start, isEmpty: true };
   if (!before || before.cell || before.endsRow) fail(WD_REFUSED);
   return { start: before.end - 1 };
 }
+/**
+ * A paragraph whose mark is deleted has another one by now, right behind its words, and has to look
+ * as it did: its old one is behind all that was written.
+ */
+function wdEndLike(page, { start, open }, by) {
+  if (!open) return;
+  const old = start + by;
+  wdLikeOther(page, { start: open.start, end: start + 1 }, { start: old, end: old + 1 });
+}
 /** Writes paragraphs there, and says where each of them is. */
-function wdWrite(page, { start, isBefore, isEmpty }, texts) {
+function wdWrite(page, place, texts) {
+  const { start, isBefore, isEmpty } = place;
   const words = texts.map(wdWritten).join('\r');
   wdRange(page, { start, end: start }).content = isEmpty
     ? words
     : isBefore
       ? words + '\r'
       : '\r' + words;
-  let place = isBefore || isEmpty ? start : start + 1;
-  wdForget(page);
+  wdForget(page, start, start, (by) => {
+    wdEndLike(page, place, by);
+    const added = [{ kind: 'added', places: [start, start + by], marks: '' }];
+    return { ...WD_NOTHING, changes: page.track ? added : [] };
+  });
+  let from = isBefore || isEmpty ? start : start + 1;
   return texts.map((text) => {
-    const own = { start: place, end: place + text.length + 1 };
-    place = own.end;
+    const own = { start: from, end: from + text.length + 1 };
+    from = own.end;
     return own;
   });
 }
@@ -837,24 +1191,26 @@ function wdAdd(page, { at, side, was, paragraphs }) {
       ...{ new: 'hyperlinkObject', at: page.doc },
       withProperties: { hyperlinkAddress: link, textObject: wdRange(page, own) },
     });
+  // How something new looks is no change of its own.
+  if (links.length) wdForget(page, spans[0].start, spans[spans.length - 1].end);
 }
 /** What doesn't come from the paragraph beside which something new was written. */
 const WD_BARE = { bold: false, italic: false, underline: false, strike: false, highlight: 'none' };
 function wdDressNew(page, own, paragraphs, spans) {
-  const [{ style, item, look = {}, parts }] = paragraphs;
+  const [{ style, item, look = {} }] = paragraphs;
   const range = wdRange(page, own);
   wdSetStyle(page, own, style);
   const isPlain = ['normal', 'list bullet', 'list number'].includes(style.key);
   const kind = /^list (bullet|number)$/.exec(style.key || '');
   const wanted = item || (kind ? { depth: 0, ordered: kind[1] === 'number' } : undefined);
   if (wanted) {
-    wdSetItem(page, own, { ...wanted, depth: 0 });
+    const depths = paragraphs.map((one) => (one.item || wanted).depth);
+    const by = wdSetItem(page, own, { ...wanted, depth: Math.min(...depths) });
     // Those that follow each other on a level in one go.
     for (let i = 0; i < spans.length;) {
-      const { depth } = paragraphs[i].item || wanted;
+      const depth = depths[i] - by;
       let last = i;
-      while (last + 1 < spans.length && (paragraphs[last + 1].item || wanted).depth === depth)
-        last++;
+      while (last + 1 < spans.length && depths[last + 1] === depths[i]) last++;
       // The first of all may stay where it is, and is no reason for the others to do so.
       if (!wdSetDepth(page, { start: spans[i].start, end: spans[last].end }, depth) && last > i)
         wdSetDepth(page, { start: spans[i + 1].start, end: spans[last].end }, depth);
@@ -862,12 +1218,13 @@ function wdDressNew(page, own, paragraphs, spans) {
     }
   } else wdNoItem(page, range);
   const text = paragraphs.flatMap((one) => one.parts.map((part) => part.text)).join('');
-  wdSetLetters(
-    range,
-    { ...(isPlain && WD_BARE), ...look },
-    text || parts.map((p) => p.text).join(''),
+  // Most of it is as it should be by now: that isn't set again.
+  const now = wdLook({ ...wdStands(range), ...wdLettersOf(page.doc, range) }, wdIsHan(text));
+  const other = Object.entries({ ...(isPlain && WD_BARE), ...look }).filter(
+    ([key, value]) => now[key] !== value,
   );
-  wdSetPlace(range.paragraphFormat, look);
+  wdSetLetters(range, Object.fromEntries(other), text);
+  wdSetPlace(range.paragraphFormat, Object.fromEntries(other));
 }
 
 // How it looks.
@@ -891,8 +1248,7 @@ function wdSetColor(font, hex) {
   const own = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
   font.color = own;
   const now = optional(() => font.color(), null);
-  if (Array.isArray(now) && wdHex(now, false) !== hex.toUpperCase())
-    font.color = own.map((n) => n * 257);
+  if (Array.isArray(now) && String(now) !== String(own)) font.color = own.map((n) => n * 257);
 }
 function wdSetLetters(range, look, text = '') {
   const font = range.fontObject;
@@ -906,8 +1262,9 @@ function wdSetLetters(range, look, text = '') {
   if (look.size !== undefined) font.fontSize = look.size;
   if (look.font !== undefined) {
     font.name = look.font;
-    // Chinese has a font of its own.
-    if (/[\u3400-\u9fff]/.test(text + look.font)) font.eastAsianName = look.font;
+    // Chinese has a font of its own, and not every font has its signs.
+    if (/[\u3400-\u9fff]/.test(text + look.font))
+      optional(() => (font.eastAsianName = look.font), null);
   }
 }
 function wdSetPlace(format, { align, before, after, line, left, first }) {
@@ -921,12 +1278,10 @@ function wdSetPlace(format, { align, before, after, line, left, first }) {
   if (left !== undefined) format.paragraphFormatLeftIndent = left;
   if (first !== undefined) format.firstLineIndent = first;
 }
-const wdListOf = (range) =>
-  wdItem({
-    list: optional(() => range.listFormat.listType(), null),
-    sign: optional(() => range.listFormat.listString(), ''),
-    depth: optional(() => range.listFormat.listLevelNumber(), 1),
-  });
+function wdListOf(range) {
+  const list = optional(() => range.listFormat.properties(), {});
+  return wdItem({ list: list.listType, sign: list.listString, depth: list.listLevelNumber });
+}
 function wdNoItem(page, range) {
   if (wdListOf(range)) page.a.removeNumbers(range.listFormat);
 }
@@ -952,36 +1307,55 @@ function wdSetDepth(page, own, depth) {
   for (let i = level; i > depth; i--) page.a.listOutdent(listFormat);
   return true;
 }
-/** Puts paragraphs into a list: that of the one before them, unless they are the first of theirs. */
+/** What Word makes of plain text in a list. */
+const WD_INDENTED = /^(?:List Paragraph|列表段落|列出段落)$/;
+/**
+ * Puts paragraphs into a list: that of the one before them, unless they are the first of theirs.
+ * Then they can't be on a lower level: they stand where it would be. Says how many levels that is.
+ */
 function wdSetItem(page, own, { depth, ordered, first }) {
   const { a } = page;
   const range = wdRange(page, own);
   const { listFormat } = range;
-  const join = (listTemplate) =>
-    a.applyListFormatTemplate(listFormat, {
-      // Given to a whole list, it begins at one again.
-      ...{ listTemplate, continuePreviousList: !first, applyTo: 'list apply to selection' },
-    });
   const now = wdListOf(range);
   const isSame = now && now.ordered === ordered;
   if (now && !isSame) a.removeNumbers(listFormat);
+  const before = own.start ? wdRange(page, { start: own.start - 1, end: own.start }) : undefined;
+  const above = !isSame && !first && before ? wdListOf(before) : undefined;
+  const by = isSame || (above && above.ordered === ordered) ? 0 : depth;
   if (!isSame) {
-    const before = own.start ? wdRange(page, { start: own.start - 1, end: own.start }) : undefined;
-    const above = before && wdListOf(before);
-    if (above && above.ordered === ordered) join(before.listFormat.listTemplate);
-    else if (ordered) a.applyNumberDefault(listFormat, WD_LEVELS);
+    // What is indented already would go one level further in.
+    const style = optional(() => range.paragraphFormat.style.nameLocal(), '');
+    if (WD_INDENTED.test(style)) range.style = WD_STYLES.normal;
+    if (by) range.paragraphFormat.paragraphFormatLeftIndent = 36 * by;
+    // Right below a list of the same kind its buttons go on with that.
+    if (ordered) a.applyNumberDefault(listFormat, WD_LEVELS);
     else a.applyBulletDefault(listFormat, WD_LEVELS);
-  } else if (first && ordered && listFormat.listValue() !== 1) join(listFormat.listTemplate);
-  // That a new list begins one level down can't be, and is no reason to have none.
-  if (!wdSetDepth(page, own, depth) && isSame && !first) fail(WD_REFUSED);
+  }
+  if (ordered && (first || !isSame)) {
+    const goesOn = above && above.ordered;
+    const isFirst = listFormat.listValue() === 1 && listFormat.listLevelNumber() === 1;
+    if (goesOn && isFirst) range.paragraphFormat = before.paragraphFormat;
+    // It may go on with a list further up as well.
+    else if (!goesOn && !isFirst)
+      a.applyListFormatTemplate(listFormat, {
+        ...{ listTemplate: listFormat.listTemplate, continuePreviousList: false },
+        // Given to a whole list, it begins at one, whatever it was in.
+        applyTo: 'list apply to selection',
+      });
+  }
+  if (!wdSetDepth(page, own, depth - by) && !first) fail(WD_REFUSED);
+  return by;
 }
 function wdDress(page, { at, was, style, item, look, part }) {
   const own = wdAt(page, at, was);
+  const { start, end } = own;
+  // Tracked, a change of looks is one more tracked change, and the places stay.
+  if (page.track) wdTouch(page, start, end, 0);
   if (part) {
     wdSetLetters(wdRange(page, wdSpan(own, part.from, part.to)), look || {}, own.text);
     return;
   }
-  const { start, end } = own;
   const range = wdRange(page, { start, end });
   if (style) wdSetStyle(page, own, style);
   if (item === null) wdNoItem(page, range);
@@ -990,21 +1364,33 @@ function wdDress(page, { at, was, style, item, look, part }) {
     wdSetLetters(range, look, own.text);
     wdSetPlace(range.paragraphFormat, look);
   }
-  // Tracked, a change of looks is one more tracked change, and the places stay.
 }
 
 // What goes and what moves.
 
 /** Makes the last paragraph, whose end can't be deleted, look like another one. */
 function wdLikeOther(page, last, other) {
-  const [to, from] = [last, other].map((own) => page.doc.paragraphs[own.index]);
-  const about = (one) => {
-    const { depth, ordered } = wdListOf(one.textObject) || {};
-    const own = Object.values(WD_PLAIN).map((name) => optional(() => one[name](), null));
-    return JSON.stringify([...own, optional(() => one.style.nameLocal(), null), depth, ordered]);
+  const [to, from] = [last, other].map((own) => wdRange(page, own));
+  const about = (range) => {
+    const { depth, ordered } = wdListOf(range) || {};
+    const { style, align, before, after, line, left, first } = wdStands(range);
+    return JSON.stringify([style, align, before, after, line, left, first, depth, ordered]);
   };
+  const wanted = about(from);
   // Tracked, a change of nothing is one more change to look at.
-  if (about(to) !== about(from)) to.textObject.paragraphFormat = from.textObject.paragraphFormat;
+  if (about(to) === wanted) return;
+  to.paragraphFormat = from.paragraphFormat;
+  if (about(to) === wanted) return;
+  // Where a table was deleted, it doesn't take it: then one after the other.
+  const stands = wdStands(from);
+  const { key, style: name } = wdStyleOf(stands.style);
+  if (stands.style) wdSetStyle(page, last, key && WD_STYLES[key] ? { key } : { name });
+  const item = wdListOf(from);
+  if (item) wdSetItem(page, last, item);
+  else wdNoItem(page, to);
+  const now = wdLook(wdStands(to));
+  const own = Object.entries(wdLook(stands)).filter(([one, value]) => now[one] !== value);
+  wdSetPlace(to.paragraphFormat, Object.fromEntries(own));
 }
 /** Deletes paragraphs. Those before what is deleted already are taken out with it in between. */
 function wdRemove(page, own) {
@@ -1015,28 +1401,72 @@ function wdRemove(page, own) {
 /** Deletes whole paragraphs, from one place to another. */
 function wdCut(page, start, end) {
   // Behind it there may only be what a tracked change has deleted.
-  const after = wdNow(page).list.filter((one) => one.start >= end);
-  const isEnd = page.track ? after.every(({ hidden }) => hidden) : !after.length;
-  if (isEnd && !after.some((one) => one.cell || one.endsRow)) wdCutEnd(page, start);
-  else page.a.delete(wdRange(page, { start, end }));
-  wdForget(page);
-}
-/** Deletes what a text ends with, from a paragraph on. Its very last mark stays. */
-function wdCutEnd(page, start) {
   const { list } = wdNow(page);
-  const last = list[list.length - 1];
+  const after = list.filter((one) => one.start >= end);
+  const isEnd = page.track ? after.every(({ hidden }) => hidden) : !after.length;
+  if (isEnd && !after.some((one) => one.cell || one.endsRow))
+    return wdCutEnd(page, start, list[list.length - 1]);
+  const next = after.find((one) => !page.track || !one.hidden || one.cell);
+  const isBeforeTable = next && next.cell && next.start === next.cell.table.start;
+  const last = isBeforeTable && list[next.index - 1];
+  if (last && !last.cell && !last.endsRow) return wdCutEnd(page, start, last);
+  const ends = list.filter((one) => one.end > start && one.end <= end);
+  const marks = ends.map((one) => (one.cell || one.endsRow ? 'c' : 'p')).join('');
+  // Of a table on its own only the words would go.
+  const table = wdNow(page).tables.findIndex((one) => one.start === start && one.end === end);
+  page.a.delete(table < 0 ? wdRange(page, { start, end }) : page.doc.tables[table]);
+  wdForget(page, start, end, (by) => {
+    if (!page.track) return WD_NOTHING;
+    const places = [start, end, ...ends.map((one) => one.end)];
+    return by ? undefined : { ...WD_NOTHING, changes: [{ kind: 'deleted', places, marks }] };
+  });
+  return table < 0 ? undefined : wdLoosen(page, start);
+}
+/** Without the table behind it, a paragraph whose words are deleted can lose its mark as well. */
+function wdLoosen(page, place) {
+  const { list, changes } = wdNow(page);
+  const own = list.find((one) => one.end === place);
+  const next = own && list[own.index + 1];
+  if (!own || own.text || own.cell || own.endsRow || own.isGone || !next || next.cell) return;
+  const mark = { start: own.end - 1, end: own.end };
+  if (!wdMeets({ start: own.start, end: mark.start }, wdDeleted(changes))) return;
+  page.a.delete(wdRange(page, mark));
+  wdForget(page, own.start, own.end);
+}
+/**
+ * Deletes paragraphs up to one whose mark can't go with its words: the very last of the text, and
+ * the one before a table.
+ */
+function wdCutEnd(page, start, last) {
+  const { list, changes } = wdNow(page);
   const first = list.findIndex((one) => one.start >= start);
   // What a tracked change has deleted may be in between.
-  const before = list
-    .slice(page.track ? 0 : Math.max(0, first - 1), first)
-    .reverse()
-    .find((one) => !one.hidden || one.endsRow);
-  if (before && !before.cell && !before.endsRow) {
+  const others = list.slice(0, first).reverse();
+  const before = others.find((one) => !one.hidden || one.endsRow);
+  const mark = before && { start: before.end - 1, end: before.end };
+  // One that is new itself would really go, and nobody could bring it back.
+  const isNew =
+    page.track &&
+    mark &&
+    changes.some((one) => one.kind === 'added' && one.start !== null && wdMeets(mark, [one]));
+  if (before && !before.cell && !before.endsRow && !isNew) {
     // That mark takes the place of the one before, and has to look like it.
     wdLikeOther(page, last, before);
-    page.a.delete(wdRange(page, { start: before.end - 1, end: last.end - 1 }));
-  } else if (last.end - 1 > start) page.a.delete(wdRange(page, { start, end: last.end - 1 }));
-  wdForget(page);
+    // From one mark to another one Word would leave that. Without tracking it leaves one of them
+    // whatever is between: then the first mark goes on its own, at last.
+    const isEmpty = last.start === last.end - 1 && last.start > before.end;
+    const tail = isEmpty ? last.start - 1 : last.end - 1;
+    const parts = page.track
+      ? [wdFromTo(tail, last.end - 1), wdFromTo(mark.start, tail)]
+      : [wdFromTo(start, last.end - 1), mark];
+    for (const one of parts) if (one.end > one.start) page.a.delete(wdRange(page, one));
+  } else {
+    if (last.end - 1 > start) page.a.delete(wdRange(page, { start, end: last.end - 1 }));
+    // Without words it can, unless that has to be tracked.
+    const isEmpty = !page.track && list[last.index + 1];
+    if (isEmpty) page.a.delete(wdRange(page, { start, end: start + 1 }));
+  }
+  wdForget(page, before ? before.start : start, last.end);
 }
 function wdMove(page, { at, was, to, side, beside }) {
   const own = wdSeveral(page, at, was);
@@ -1066,8 +1496,11 @@ function wdMove(page, { at, was, to, side, beside }) {
   let spot = place.start;
   // An empty paragraph to put them before, for as long as it takes.
   const extra = !place.isBefore;
-  if (extra && !place.isEmpty) wdRange(page, { start: spot, end: spot }).content = '\r';
-  if (extra && !place.isEmpty) spot++;
+  if (extra && !place.isEmpty) {
+    wdRange(page, { start: spot, end: spot }).content = '\r';
+    wdEndLike(page, place, 1);
+    spot++;
+  }
   for (const source of sources) {
     const from = { start: now(source.start), end: now(source.start) + source.end - source.start };
     const start = length();
@@ -1076,13 +1509,14 @@ function wdMove(page, { at, was, to, side, beside }) {
     if (length() - start === from.end - from.start) wdLeaveOut(page, source, spot);
     spot += length() - start;
   }
+  wdForget(page, place.start, place.start);
   if (extra && place.isEnd) wdEndWith(page, spot);
-  else if (extra) page.a.delete(wdRange(page, { start: spot, end: spot + 1 }));
-  const ends = sources.map(({ start, end }) => ({ start: now(start), size: end - start }));
-  for (const { start, size } of ends.reverse()) {
-    wdForget(page);
-    wdCut(page, start, start + size);
+  else if (extra) {
+    page.a.delete(wdRange(page, { start: spot, end: spot + 1 }));
+    wdForget(page, spot, spot + 1);
   }
+  const ends = sources.map(({ start, end }) => ({ start: now(start), size: end - start }));
+  for (const { start, size } of ends.reverse()) wdCut(page, start, start + size);
 }
 /** Takes out of a copy what a tracked change had deleted: words, and rows of tables. */
 function wdLeaveOut(page, source, spot) {
@@ -1123,15 +1557,14 @@ function wdLeftOut({ start, text }) {
 }
 /** Ends the paragraph before an empty one with the mark of that. Behind a table it stays. */
 function wdEndWith(page, start) {
-  wdForget(page);
   const { list } = wdNow(page);
   const empty = list.find((one) => one.start === start);
   const before = empty && list[empty.index - 1];
   if (before && !before.cell && !before.endsRow) {
     wdLikeOther(page, empty, before);
     page.a.delete(wdRange(page, { start: before.end - 1, end: before.end }));
+    wdForget(page, before.start, empty.end);
   }
-  wdForget(page);
 }
 
 // Tables.
@@ -1142,6 +1575,12 @@ function wdTable(page, number) {
   const table = text.shown[number - 1];
   if (!table) fail(WD_CHANGED);
   return { ...table, own: page.doc.tables[text.tables.indexOf(table)] };
+}
+/** Does something to a table, and what is in it has to be asked for anew. */
+function wdInTable(page, number, act) {
+  const table = wdTable(page, number);
+  act(table);
+  wdForget(page, table.start, table.end);
 }
 const wdFill = (page, own, row, column, text) => {
   if (text) page.a.getCellFromTable(own, { row, column }).textObject.content = wdWritten(text);
@@ -1155,18 +1594,18 @@ function wdAtCell(page, table, { row, column }, act) {
   const [start, end] = [selection.selectionStart(), selection.selectionEnd()];
   const isText = String(optional(() => selection.storyType(), '')) === 'main text story';
   const length = doc.textObject.endOfContent();
-  selection.selectionStart = cell.start;
-  selection.selectionEnd = cell.start;
+  wdCursorAt(selection, cell.start, cell.start);
   act(selection);
   const by = doc.textObject.endOfContent() - length;
-  wdForget(page);
   if (!isText) return;
   const now = (place) => (place > cell.start ? place + by : place);
-  optional(() => {
-    selection.selectionEnd = now(end);
-    selection.selectionStart = now(start);
-    selection.selectionEnd = now(end);
-  }, null);
+  optional(() => wdCursorAt(selection, now(start), now(end)), null);
+}
+/** With the start first, what is selected in a table would only become more. */
+function wdCursorAt(selection, start, end) {
+  selection.selectionEnd = end;
+  selection.selectionStart = start;
+  selection.selectionEnd = end;
 }
 function wdAddTable(page, { at, side, was, rows }) {
   const own = wdAt(page, at, was);
@@ -1179,6 +1618,7 @@ function wdAddTable(page, { at, side, was, rows }) {
   let { start } = place;
   if (!place.isEmpty && (!place.isBefore || isBehindTable)) {
     wdRange(page, { start, end: start }).content = '\r';
+    wdEndLike(page, place, 1);
     start++;
   }
   page.a.make({
@@ -1189,7 +1629,7 @@ function wdAddTable(page, { at, side, was, rows }) {
       numberOfColumns: rows[0].length,
     },
   });
-  wdForget(page);
+  wdForget(page, place.start, place.start);
   const { tables } = wdNow(page);
   const index = tables.findIndex((one) => one.start >= start - 1 && one.start <= start + 1);
   if (index < 0) fail(WD_REFUSED);
@@ -1209,34 +1649,34 @@ function wdAddTable(page, { at, side, was, rows }) {
   }, null);
   optional(() => (table.rows[0].headingFormat = true), null);
   optional(() => (table.rows[0].textObject.fontObject.bold = true), null);
-  wdForget(page);
+  wdForget(page, tables[index].start, tables[index].end);
 }
-function wdAddRows(page, { table: number, at, side, rows }) {
-  const table = wdTable(page, number);
-  const row = table.rows[at - 1];
+function wdAddRows(page, table, { at, side, rows }) {
+  // They look like the row where the cursor is: rather like the next one than like the heading.
+  const next = side === 'after' ? table.rows[at] : table.rows[at - 1];
+  const row = next || table.rows[at - 1];
   if (!row) fail(WD_CHANGED);
   const { column } = table.cells.find((cell) => cell.row === row);
   wdAtCell(page, table, { row, column }, (selection) =>
     page.a.insertRows(selection, {
-      position: side === 'after' ? 'below' : 'above',
+      position: next ? 'above' : 'below',
       numberOfRows: rows.length,
     }),
   );
-  const first = side === 'after' ? row + 1 : row;
-  for (let i = rows.length - 1; i >= 0; i--)
+  const first = next ? row : row + 1;
+  for (let i = rows.length - 1; i >= 0; i--) {
     for (let own = rows[i].length; own > 0; own--)
       wdFill(page, table.own, first + i, own, rows[i][own - 1]);
-  wdForget(page);
+    if (table.rows.length > 1 || side !== 'after') continue;
+    optional(() => (table.own.rows[first + i - 1].textObject.fontObject.bold = false), null);
+  }
 }
-function wdRemoveRows(page, { table: number, at, count }) {
-  const table = wdTable(page, number);
+function wdRemoveRows(page, table, { at, count }) {
   const rows = table.rows.slice(at - 1, at - 1 + count);
   if (rows.length < count) fail(WD_CHANGED);
   for (const row of rows.reverse()) page.a.delete(table.own.rows[row - 1]);
-  wdForget(page);
 }
-function wdAddColumn(page, { table: number, at, side, cells }) {
-  const table = wdTable(page, number);
+function wdAddColumn(page, table, { at, side, cells }) {
   // Word understands the one for the right side, and the other for the left.
   wdAtCell(page, table, { row: table.rows[0], column: at }, (selection) =>
     side === 'after'
@@ -1247,7 +1687,6 @@ function wdAddColumn(page, { table: number, at, side, cells }) {
   // A row that is deleted, but still there, has a cell as well.
   for (let i = table.rows.length - 1; i >= 0; i--)
     wdFill(page, table.own, table.rows[i], column, cells[i] || '');
-  wdForget(page);
 }
 
 // Comments and tracked changes.
@@ -1257,26 +1696,34 @@ function wdComment(page, { at, was, part, text }) {
   const span = part
     ? wdSpan(own, part.from, part.to)
     : { start: own.start, end: Math.max(own.end - 1, own.start) };
-  const names = new Set(wdComments(page.doc, wdNow(page)).map(({ id }) => id));
+  const names = new Set(wdComments(page).map(({ id }) => id));
   page.a.make({
     ...{ new: 'wordComment', at: wdRange(page, span) },
     withProperties: { commentText: text },
   });
-  wdForget(page);
-  const added = wdComments(page.doc, wdNow(page)).find(({ id }) => !names.has(id));
+  const { notes, known } = page;
+  const { length } = known;
+  wdForget(page, span.start, span.end);
+  // They are in the order of their places: where the new one is, needn't be asked of all.
+  const next = notes.filter(({ places }) => places[0] <= span.start).length;
+  const note = optional(() => wdNote(page.doc, next), {});
+  const isThere = known.length === length && note.text === text && note.places[0] === span.start;
+  if (isThere) page.notes = [...notes.slice(0, next), note, ...notes.slice(next)];
+  const added = wdComments(page).find(({ id }) => !names.has(id));
   return added ? { id: added.id } : {};
 }
 function wdUncomment(page, { id }) {
-  const own = wdComments(page.doc, wdNow(page)).find((one) => one.id === id);
+  const own = wdComments(page).find((one) => one.id === id);
   if (!own) fail(WD_REFUSED);
   // Its answers go with it, the last one first.
   for (const i of [...own.indexes].reverse()) page.a.delete(page.doc.wordComments[i]);
-  wdForget(page);
+  const { start, end } = wdNow(page).seen[own.at - 1];
+  wdForget(page, start, end);
 }
 /** From where to where some paragraphs are, or, with a count of 0, what is right before one. */
 function wdStretch(page, { at, count }) {
   const { seen } = wdNow(page);
-  for (const one of seen) if (one.isStale) wdForget(page);
+  if (seen.some((one) => one.isStale)) page.text = undefined;
   const text = wdNow(page);
   if (count) {
     const [first, last] = [text.seen[at - 1], text.seen[at + count - 2]];
@@ -1295,47 +1742,89 @@ function wdRowEnd({ list }, own) {
   const next = list[own.index + 1];
   return next && next.endsRow ? next.end : own.end;
 }
-/** The tracked changes between two places, with what they are about. */
-function wdTold({ page, start, end }) {
-  if (end <= start) return [];
-  const range = wdRange(page, { start, end });
-  const all = range.revisions;
-  const changes = wdChanges(range);
-  const count = changes.length;
-  const texts = wdEach(all, count, (one) => one.textObject.content());
-  const authors = wdEach(all, count, (one) => one.author());
-  return changes.flatMap(({ kind, ...place }, i) => {
-    if (!wdMeets(place, [{ start, end }]) && place.start !== null) return [];
-    const words = String(texts[i] || '')
-      .replace(/\r\u0007?/g, '\n')
-      .replace(/\n+$/, '');
-    return [
-      {
-        ...{ kind, index: i, revision: () => all[i] },
-        text: kind === 'looks' ? '' : wdPlain(words),
-        author: String(authors[i] || ''),
-      },
-    ];
+/** The numbers of the tracked changes between two places. */
+const wdBetween = ({ page, start, end }) =>
+  wdNow(page).changes.flatMap((own, i) =>
+    own.start !== null && end > start && wdMeets(own, [{ start, end }]) ? [i] : [],
+  );
+/** A tracked change by its paragraph: by its number in the document it takes far longer. */
+function wdRevision(page, index) {
+  const { changes, list } = wdNow(page);
+  const { start, end } = changes[index];
+  const own = list.find((one) => one.end > start) || list[list.length - 1];
+  const before = changes.slice(0, index).filter((one) => wdMeets(one, [own])).length;
+  const { revisions } = wdParagraph(page, own);
+  const said = optional(() => wdSaid(revisions[before].textObject), {});
+  return said.start === start && said.end === end ? revisions[before] : page.doc.revisions[index];
+}
+/** What tracked changes are about, and who made them. */
+function wdTold(page, numbers) {
+  const { changes } = wdNow(page);
+  return numbers.map((index) => {
+    const { kind } = changes[index];
+    const own = wdRevision(page, index);
+    const said = kind === 'looks' ? '' : String(optional(() => own.textObject.content(), '') || '');
+    const text = wdPlain(said.replace(/\r\u0007?/g, '\n').replace(/\n+$/, ''));
+    return { index, kind, text, author: String(optional(() => own.author(), '') || '') };
   });
 }
 function wdSettle(page, step) {
-  const { how, keep = [] } = step;
-  const kept = [...(keep || [])];
-  const all = wdTold(wdStretch(page, step)).filter(({ kind, text }) => {
-    const at = kept.findIndex((one) => one.kind === kind && one.text === text);
-    if (at >= 0) kept.splice(at, 1);
-    return at < 0;
-  });
-  // The last one first: those before it keep their numbers.
-  for (const { revision } of all.reverse()) {
-    if (how === 'accept') page.a.accept(revision());
-    else page.a.reject(revision());
+  const { a, doc } = page;
+  const { how, keep } = step;
+  const act = (own) => (how === 'accept' ? a.accept(own) : a.reject(own));
+  const count = () => doc.revisions.length;
+  // Something that was moved goes at both places at once: then the others have other numbers.
+  for (let isDone = false; !isDone;) {
+    let all = wdBetween(wdStretch(page, step));
+    const { changes } = wdNow(page);
+    const { length } = changes;
+    if (!all.length) return;
+    const start = Math.min(...all.map((i) => changes[i].start));
+    const end = Math.max(...all.map((i) => changes[i].end));
+    if (all.length === length && !(keep && keep.length) && !wdHasOthers(a, doc)) {
+      if (how === 'accept') a.acceptAllRevisions(doc);
+      else a.rejectAllRevisions(doc);
+      wdForget(page, start, end);
+      return;
+    }
+    const kept = [...(keep || [])];
+    if (kept.length)
+      all = wdTold(page, all)
+        .filter(({ kind, text }) => {
+          const at = kept.findIndex((one) => one.kind === kind && one.text === text);
+          if (at >= 0) kept.splice(at, 1);
+          return at < 0;
+        })
+        .map(({ index }) => index);
+    // The last one first: those before it keep their numbers.
+    const before = count();
+    let left = before;
+    isDone = all.reverse().every((index) => {
+      act(wdRevision(page, index));
+      return count() === --left;
+    });
+    wdForget(page, start, end);
+    if (!isDone && count() >= before) fail(WD_REFUSED);
   }
-  wdForget(page);
 }
+/** Whether steps settle all there is, which one of them does on its own. */
+function wdIsAll(page, steps) {
+  const [first] = steps;
+  if (first.do !== 'settle' || steps.some((one) => one.how !== first.how || one.keep)) return false;
+  const { length } = wdNow(page).seen;
+  const all = [
+    [length + 1, 0],
+    [1, length],
+    [1, 0],
+  ];
+  return JSON.stringify(steps.map(({ at, count }) => [at, count])) === JSON.stringify(all);
+}
+/** Whether there may be tracked changes besides those in the main text. */
+const wdHasOthers = (a, doc) =>
+  wdHasMargins(a, doc) ||
+  ['footnotes', 'endnotes', 'shapes'].some((name) => optional(() => doc[name].length, 0) > 0);
 function wdSelect(page, { at, to }) {
   const [first, last] = [wdAt(page, at), wdAt(page, to)];
   const { selection } = page.a;
-  selection.selectionStart = first.start;
-  selection.selectionEnd = Math.max(first.start, last.end - 1);
+  wdCursorAt(selection, first.start, Math.max(first.start, last.end - 1));
 }

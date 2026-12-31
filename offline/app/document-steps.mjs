@@ -120,16 +120,111 @@ export function checkedSteps(steps) {
   });
 }
 
-/** Reads the open document, as many helpers as it takes. */
-export async function readAll(office) {
-  const read = await office('document', {});
+/**
+ * A list within one of the other kind, such as bullets below a number, is a list of its own in Word
+ * and only stands further in. Its items are below that one all the same.
+ */
+function withNested(paragraphs) {
+  let [depth, left] = [0, 0];
+  paragraphs.forEach((one, i) => {
+    const before = paragraphs[i - 1];
+    const own = one.look?.left ?? 0;
+    if (!one.item || !before?.item || one.item.depth) return void (depth = 0);
+    const isOther = before.item.ordered !== one.item.ordered;
+    if (isOther && own >= (before.look?.left ?? 0) + 18)
+      [depth, left] = [before.item.depth + 1, own];
+    else if (isOther || own !== left) depth = 0;
+    if (depth) one.item = { ...one.item, depth };
+  });
+}
+const NOT_DONE = 'Word 没有完成这项操作。';
+/**
+ * Word for Mac takes a sixtieth of a second for a question, however small it is, and answers many
+ * who ask at once as quickly as one. What has to be asked one by one is shared among helpers.
+ */
+const HELPERS = 8;
+/** Less isn't worth a helper of its own, and more takes one too long. */
+const [LEAST, MOST] = [4, 60];
+async function shared(items, ask, weightOf = () => 1) {
+  const total = items.reduce((sum, one) => sum + weightOf(one), 0);
+  const size = Math.min(MOST, Math.max(LEAST, Math.ceil(total / HELPERS)));
+  const parts = [];
+  let left = 0;
+  for (const one of items) {
+    if (left <= 0) {
+      parts.push([]);
+      left = size;
+    }
+    parts[parts.length - 1].push(one);
+    left -= weightOf(one);
+  }
+  const told = parts.map(() => []);
+  let next = 0;
+  const help = async () => {
+    for (let at = next++; at < parts.length; at = next++)
+      while (told[at].length < parts[at].length) {
+        const some = await ask(parts[at].slice(told[at].length));
+        if (!some.length) throw Error(NOT_DONE);
+        told[at].push(...some);
+      }
+  };
+  await Promise.all(Array.from({ length: HELPERS }, help));
+  return told.flat();
+}
+/** What one helper found to be too much for it: the tracked changes, the fields and the comments. */
+async function gathered(office, guard, { lists, left, paragraphs, comments, ...many }) {
+  const { counts, length, words } = many;
+  const names = left.map(({ name }) => name);
+  const ask = async (numbers, about) =>
+    (await office('documentParts', { guard, ...about, numbers })).parts;
+  const [from, to] = names.length ? paragraphs : [0, -1];
+  const numbers = Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  const parts = await shared(numbers, (some) => ask(some, { names }));
+  const notes = await shared([...Array(comments).keys()], (some) => ask(some, {}));
+  // What goes over several paragraphs is in each of them.
+  const unique = (all) => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
+  const found = left.map(({ name, before, behind }, i) => [
+    name,
+    unique([...before, ...parts.flatMap((part) => part[i]), ...behind]),
+  ]);
+  const all = { ...lists, ...Object.fromEntries(found) };
+  return { guard, lists: all, counts, length, words, notes };
+}
+
+/**
+ * Reads the open document, with as many helpers as it takes. `known` is what was found out about
+ * the document that was read last: what is still as it was needn't be asked again.
+ */
+export async function readAll(office, known) {
+  let read = await office('document', known ? { known } : {});
+  // Somebody may be writing in it meanwhile: then some of it is missing again.
+  for (let tries = 0; read.many; tries++) {
+    if (tries === 3) throw Error(NOT_DONE);
+    read = await office('document', { known: await gathered(office, read.guard, read.many) });
+  }
+  const { info, stretches, whole, numbers, guard } = read;
+  if (stretches) {
+    const [looks, { headers, ...besides }] = await Promise.all([
+      shared(
+        stretches,
+        async (some) => (await office('documentLooks', { guard, stretches: some, whole })).looks,
+        ({ length }) => length,
+      ),
+      office('documentBesides', { guard, numbers }),
+    ]);
+    looks.flat().forEach((look, i) => Object.assign(info.paragraphs[i], look));
+    headers.forEach((header, i) => header && Object.assign(info.tables[i], { header }));
+    Object.assign(info, besides);
+  }
+  // On Windows a helper reads as much as it comes to, and the next one goes on.
   for (let { next } = read; next;) {
     const more = await office('document', { from: next });
-    if (!isDeepStrictEqual(more.guard, read.guard)) throw Error(OTHER_DOCUMENT);
+    if (!isDeepStrictEqual(more.guard, guard)) throw Error(OTHER_DOCUMENT);
     if (!more.info.paragraphs.length) break;
     read.info.paragraphs.push(...more.info.paragraphs);
     ({ next } = more);
   }
+  withNested(info.paragraphs);
   return read;
 }
 
@@ -137,22 +232,31 @@ export async function readAll(office) {
  * Carries checked steps out in the document with this guard. When one can't be carried out, those
  * before it are done, and `failed` says why it stopped.
  */
-export async function runSteps(office, guard, steps, track) {
+export async function runSteps(office, guard, steps, track, known) {
   const replies = [];
   let failed;
+  let tries = 0;
   do {
     let got;
     try {
-      got = await office('documentRun', { guard, steps: steps.slice(replies.length), track });
+      const left = steps.slice(replies.length);
+      got = await office('documentRun', { guard, steps: left, track, ...(known && { known }) });
+      if (got.many) {
+        if (++tries > 3) throw Error(NOT_DONE);
+        known = await gathered(office, guard, got.many);
+        continue;
+      }
     } catch (error) {
       // What earlier ones did is there.
       if (!replies.length) throw error;
       failed = error.message;
+      known = undefined;
       break;
     }
     replies.push(...got.replies);
     failed = got.failed ?? undefined;
-    if (!got.replies.length && steps.length) failed ??= 'Word 没有完成这项操作。';
+    known = got.known ?? undefined;
+    if (!got.replies.length && steps.length) failed ??= NOT_DONE;
   } while (replies.length < steps.length && failed === undefined);
-  return { replies, ...(failed !== undefined && { failed }) };
+  return { replies, ...(failed !== undefined && { failed }), ...(known && { known }) };
 }

@@ -129,8 +129,10 @@ export function styled(
     );
     if (own) return like(own, { parts, style: { key: 'normal' } });
     const { font, size, color } = body ? paragraphs[body - 1].look : {};
+    // As Word's own buttons make it. The styles for lists have no levels, and count on from one list
+    // to the next.
     return {
-      ...{ parts, item: item!, style: { key: item!.ordered ? 'list number' : 'list bullet' } },
+      ...{ parts, item: item!, style: { key: 'normal' } },
       look: { ...(font && { font }), ...(size && { size }), ...(color && { color }) },
     };
   }

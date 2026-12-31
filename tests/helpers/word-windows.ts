@@ -149,7 +149,15 @@ export class WindowsWord extends WordStandIn {
         Options: () => plain('SmartCutPaste'),
         ProtectedViewWindows: () => this.many(() => []),
         Version: () => this.version,
-        ActiveWindow: () => ({ call: { ScrollIntoView: () => undefined } }),
+        ActiveWindow: () => ({
+          get: {
+            View: () => ({
+              get: { RevisionsView: () => (this.showsOriginal ? 1 : 0) },
+              set: { RevisionsView: (value: never) => void (this.showsOriginal = value === 1) },
+            }),
+          },
+          call: { ScrollIntoView: () => undefined },
+        }),
         UndoRecord: () => ({
           call: {
             StartCustomRecord: (name: never) => void (settings.record = name),
@@ -225,7 +233,7 @@ export class WindowsWord extends WordStandIn {
   private paragraphs(start: number, end: number): Thing {
     return this.many(() => {
       // A place between two characters is in the paragraph that goes on there.
-      const all = start === end ? [this.paraAt(start)] : this.paras(start, end);
+      const all = this.counted(start, Math.max(start + 1, end));
       return all
         .filter(({ mark }) => this.known.rowEnds || mark.ends !== 'row')
         .map((one) => this.paragraph(one));
@@ -250,7 +258,8 @@ export class WindowsWord extends WordStandIn {
       ),
     );
   }
-  private range(start: number, end: number): Thing {
+  /** `isChange`: what a tracked change is about, which is in its own text, also when it is deleted. */
+  private range(start: number, end: number, isChange = false): Thing {
     if (!(start >= 0 && end >= start && end <= this.chars.length))
       refuse(`there is nothing from ${start} to ${end}`);
     const style = (value: Thing | string | number) => {
@@ -268,9 +277,18 @@ export class WindowsWord extends WordStandIn {
         Start: () => start,
         End: () => end,
         StoryType: () => 1,
-        Text: () => this.text(start, end) || null,
+        Text: () => this.text(start, end, isChange || this.known.deletedInText) || null,
         Font: () => this.font(start, end),
-        ParagraphFormat: () => ({ ...this.placing(start, end), own: { start, end } }),
+        ParagraphFormat: () => {
+          const { get, set } = this.placing(start, end);
+          const styles = new Set(this.paras(start, end).map(({ mark }) => mark.format?.style));
+          const NameLocal = () => (styles.size === 1 ? [...styles][0] : null);
+          return {
+            get: { ...get, Style: () => ({ get: { NameLocal } }) },
+            set,
+            own: { start, end },
+          };
+        },
         ListFormat: () => this.listing(start, end),
         HighlightColorIndex: light,
         FormattedText: () => ({ own: { start, end } }),
@@ -420,7 +438,7 @@ export class WindowsWord extends WordStandIn {
       get: {
         Type: () => (about === 'format' ? 10 : about ? 3 : kind === 'added' ? 1 : 2),
         Author: () => author,
-        Range: () => this.range(start, end),
+        Range: () => this.range(start, end, true),
       },
       call: {
         Accept: () => this.settle(change, true),

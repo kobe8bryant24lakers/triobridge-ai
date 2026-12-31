@@ -87,6 +87,8 @@ internal partial class Office
     class WordChange : Place
     {
         public string Kind;
+        // What is behind each mark that it deletes: of paragraphs, and of cells and rows.
+        public List<int> Joints = new List<int>(), Cells = new List<int>();
         public WordChange(string kind, int start, int end) : base(start, end)
         {
             Kind = kind;
@@ -119,6 +121,8 @@ internal partial class Office
         public int Index;
         public string Raw, Text = "";
         public bool Known = true, Gone, Hidden, EndsRow, Stale;
+        // Word counts one whose mark is deleted as a part of the next one. Here it stays on its own.
+        public bool IsPart;
         public WordCell Cell;
         // Where its characters are, unless they follow each other from its start.
         public List<int> Places;
@@ -144,6 +148,8 @@ internal partial class Office
     {
         public int Start;
         public bool IsBefore, IsEmpty, IsEnd;
+        // The paragraph before it, when the mark of that is deleted.
+        public WordParagraph Open;
     }
     class WordNote
     {
@@ -201,6 +207,12 @@ internal partial class Office
             this.doc = doc;
             this.track = track;
             this.seconds = seconds;
+            // Showing the original, Word tells that as well. What is there by now is what changes are about.
+            Try(() =>
+            {
+                dynamic view = app.ActiveWindow.View;
+                if (I(view.RevisionsView) == 1) view.RevisionsView = 0;
+            });
         }
         static T Try<T>(Func<T> read, T otherwise)
         {
@@ -294,13 +306,25 @@ internal partial class Office
                 Try(() =>
                 {
                     dynamic own = one.Range;
-                    found.Add(new WordChange(KindOf(I(one.Type)), I(own.Start), I(own.End)));
+                    var change = new WordChange(KindOf(I(one.Type)), I(own.Start), I(own.End));
+                    found.Add(change);
+                    if (change.Kind != "deleted") return;
+                    string signs = (S(own.Text) ?? "").Replace("\r\a", "\a");
+                    if (signs.Length != change.End - change.Start) return;
+                    for (int i = 0; i < signs.Length; i++)
+                        if (signs[i] == '\r') change.Joints.Add(change.Start + i + 1);
+                        else if (signs[i] == '\a') change.Cells.Add(change.Start + i + 1);
                 });
             return found;
         }
         static List<Place> DeletedOf(IEnumerable<WordChange> changes)
         {
             return changes.Where(one => one.Kind == "deleted").Cast<Place>().ToList();
+        }
+        // The text of a paragraph, or of the part of one that stands for it here.
+        dynamic RangeOf(WordParagraph own)
+        {
+            return own.IsPart ? Range(own.Start, own.End) : Range(own.Start, own.Start).Paragraphs[1].Range;
         }
         static bool IsIn(int place, List<Place> all)
         {
@@ -404,39 +428,67 @@ internal partial class Office
             own.Text = seen.ToString();
         }
 
-        // All paragraphs with one question, where every sign of the text has a place of its own.
-        List<WordParagraph> AtOnce(Func<List<Place>> codes)
+        // All paragraphs with one question, where every sign of the text can be told its place. How
+        // Word shows tracked changes decides whether what is deleted is in it.
+        List<WordParagraph> AtOnce(List<WordChange> gone, Func<List<Place>> codes)
         {
             dynamic content = doc.Content;
             int end = I(content.End);
-            string raw = S(content.Text);
             // The end of a cell reads as two signs.
-            string signs = raw.Replace("\r\a", "\a");
+            string signs = (S(content.Text) ?? "").Replace("\r\a", "\a");
             if (signs.Length == 0 || I(content.Start) != 0) return null;
-            List<int> places = null;
-            if (signs.Length != end)
+            var deleted = gone.Cast<Place>().ToList();
+            // Of a table that is deleted, but still there, the ends of the cells may be in the text.
+            var bare = gone.SelectMany(one => new[] { one.Start }.Concat(one.Cells).Select(
+                (from, i) => new Place(from, i < one.Cells.Count ? one.Cells[i] - 1 : one.End))).ToList();
+            var ways = new Func<IEnumerable<Place>>[] {
+                () => new Place[0], codes, () => deleted, () => bare,
+                () => deleted.Concat(codes()), () => bare.Concat(codes())
+            };
+            foreach (var way in ways)
             {
                 var hidden = new bool[end + 1];
-                foreach (var code in codes())
-                    for (int place = Math.Max(0, code.Start); place < Math.Min(end, code.End); place++) hidden[place] = true;
-                places = Enumerable.Range(0, end).Where(place => !hidden[place]).ToList();
-                if (places.Count != signs.Length) return null;
+                foreach (var one in way())
+                    for (int place = Math.Max(0, one.Start); place < Math.Min(end, one.End); place++) hidden[place] = true;
+                var places = Enumerable.Range(0, end).Where(place => !hidden[place]).ToList();
+                var list = places.Count == signs.Length ? ByMarks(signs, places, gone, end) : null;
+                if (list != null) return list;
             }
-            var list = new List<WordParagraph>();
-            int start = 0, from = 0;
+            return null;
+        }
+        // Cuts a text at the marks that end its paragraphs, those that are deleted included.
+        List<WordParagraph> ByMarks(string signs, List<int> places, List<WordChange> gone, int end)
+        {
+            var ends = new SortedSet<int>();
             for (int i = 0; i < signs.Length; i++)
             {
                 char sign = signs[i];
-                if (sign != '\r' && sign != '\a' && sign != '\f') continue;
-                int place = places == null ? i : places[i];
+                int place = places[i];
                 // A break of a page is in a paragraph, and that of a section ends one.
-                if (sign == '\f' && I(Range(place, place).Paragraphs[1].Range.End) != place + 1) continue;
-                string own = signs.Substring(from, i - from) + (sign == '\a' ? "\r\a" : sign.ToString());
-                list.Add(new WordParagraph(list.Count, start, place + 1, own));
-                start = place + 1;
-                from = i + 1;
+                if (sign == '\r' || sign == '\a' ||
+                    (sign == '\f' && I(Range(place, place).Paragraphs[1].Range.End) == place + 1))
+                    ends.Add(place + 1);
             }
-            return from == signs.Length && start == end ? list : null;
+            if (!ends.Contains(end)) return null;
+            var joints = new SortedSet<int>(gone.SelectMany(one => one.Joints));
+            ends.UnionWith(joints);
+            ends.UnionWith(gone.SelectMany(one => one.Cells));
+            bool isJoined = joints.Count > 0 &&
+                            I(Range(joints.Min - 1, joints.Min - 1).Paragraphs[1].Range.End) != joints.Min;
+            var list = new List<WordParagraph>();
+            int start = 0, from = 0;
+            foreach (int place in ends)
+            {
+                int to = from;
+                while (to < places.Count && places[to] < place) to++;
+                string own = signs.Substring(from, to - from).Replace("\a", "\r\a");
+                list.Add(new WordParagraph(list.Count, start, place, own) {
+                    IsPart = isJoined && (joints.Contains(place) || joints.Contains(start))
+                });
+                start = place;
+                from = to;
+            }
+            return list;
         }
         List<WordParagraph> OneByOne()
         {
@@ -483,9 +535,10 @@ internal partial class Office
             if (text != null) return text;
             var own = new WordText { Changes = ChangesIn(doc.Content) };
             var gone = DeletedOf(own.Changes);
+            var deleted = own.Changes.Where(one => one.Kind == "deleted").ToList();
             List<Place> known = null;
             Func<List<Place>> codes = () => known ?? (known = CodesIn(doc.Content));
-            own.List = Try(() => AtOnce(codes), null) ?? OneByOne();
+            own.List = Try(() => AtOnce(deleted, codes), null) ?? OneByOne();
             HashSet<int> pictures = PicturesIn(doc.Content);
             foreach (var one in own.List) Settle(one, gone, codes, pictures);
             int index = 0;
@@ -513,23 +566,29 @@ internal partial class Office
             foreach (var one in own.List)
                 one.Hidden = one.EndsRow || (one.Cell != null && one.Cell.Table.Gone.Contains(one.Cell.Row)) ||
                              (one.Gone && one.Text.Length == 0);
-            HideLast(own, gone);
+            HideEnds(own, gone);
             own.Seen = own.List.Where(one => !one.Hidden).ToList();
             Count(own);
             return text = own;
         }
-        // The very last mark can't be deleted. Without words of its own it ends the paragraph before it
-        // when the mark of that one is.
-        static void HideLast(WordText own, List<Place> gone)
+        // The very last mark can't be deleted, and that before a table hardly. Without words of its own
+        // it ends the paragraph before it when the mark of that one is.
+        static void HideEnds(WordText own, List<Place> gone)
         {
-            var last = own.List.LastOrDefault();
-            if (last == null || last.Text.Length > 0 || last.Cell != null) return;
-            var before = own.List.LastOrDefault(one => one != last && !one.Hidden);
-            // Behind a table there is always a paragraph: its words are gone, and that is all that can be.
-            bool isBehindTable = before != null && own.List.Skip(before.Index).Take(last.Index - before.Index)
-                                                       .Any(one => one.EndsRow || one.Cell != null);
-            bool isCut = gone.Any(new Place(last.Start, last.End - 1).Meets) && last.End - 1 > last.Start;
-            last.Hidden = before != null && (isBehindTable ? isCut : before.Gone);
+            foreach (var one in own.List)
+            {
+                var next = one.Index + 1 < own.List.Count ? own.List[one.Index + 1] : null;
+                if (one.Text.Length > 0 || one.Cell != null || one.EndsRow || (next != null && next.Cell == null)) continue;
+                var others = own.List.Take(one.Index).ToList();
+                var before = others.LastOrDefault(other => !other.Hidden);
+                var nearest = others.LastOrDefault();
+                // With its words it is gone. Behind a table there is always one, whatever was deleted there.
+                bool isCut = one.End - 1 > one.Start && gone.Any(new Place(one.Start, one.End - 1).Meets);
+                bool isAlone = before == null || others.Skip(before.Index).Any(other => other.EndsRow || other.Cell != null);
+                bool isEnd = isAlone ? nearest != null && nearest.Gone && !nearest.EndsRow : before.Gone;
+                // If nothing else is left, there is still one paragraph.
+                if ((isCut || isEnd) && (before != null || next != null)) one.Hidden = true;
+            }
         }
         // Tables and rows as they are seen: one that is deleted isn't counted.
         static void Count(WordText own)
@@ -682,7 +741,8 @@ internal partial class Office
             var told = new Dictionary<string, object>();
             // Without its end, which may look different.
             dynamic range = Range(own.Start, Math.Max(own.Start, own.End - 1)), paragraph = range.Paragraphs[1];
-            string style = Try(() => S(paragraph.Style.NameLocal), "") ?? "";
+            string style = Try(() => S(own.IsPart ? Range(own.Start, own.End).ParagraphFormat.Style.NameLocal
+                                                  : paragraph.Style.NameLocal), "") ?? "";
             string key = KeyOf(style);
             told["text"] = own.Text;
             told["style"] = style;
@@ -774,7 +834,7 @@ internal partial class Office
         // Asks how a paragraph is by now.
         void Renew(WordParagraph own)
         {
-            dynamic range = Range(own.Start, own.Start).Paragraphs[1].Range;
+            dynamic range = RangeOf(own);
             own.Start = I(range.Start);
             own.End = I(range.End);
             own.Raw = S(range.Text) ?? "";
@@ -794,7 +854,7 @@ internal partial class Office
                 // The person may be writing somewhere before it: then everything has moved.
                 bool isThere = own != null && Try(() =>
                 {
-                    dynamic range = Range(own.Start, own.Start).Paragraphs[1].Range;
+                    dynamic range = RangeOf(own);
                     return I(range.Start) == own.Start && (S(range.Text) ?? "") == own.Raw;
                 }, false);
                 if (isThere && (was == null || own.Text == Plain(was))) return own;
@@ -834,8 +894,10 @@ internal partial class Office
                 case "dress": return Dress(step);
                 case "addTable": return AddTable(step);
                 case "removeTable":
+                    int start = Seen(step).Start;
                     TableOf(step).Delete();
                     Forget();
+                    Loosen(start);
                     return null;
                 case "addRows": return AddRows(step);
                 case "removeRows": return RemoveRows(step);
@@ -871,12 +933,13 @@ internal partial class Office
             var own = At(I(step["at"]), S(step["was"]));
             var edits = A(step["edits"]).Select(D).ToList();
             var spans = edits.Select(edit => Span(own, I(edit["from"]), I(edit["to"]))).ToList();
+            int length = Length();
             // From the last to the first: what comes before stays where it is.
             for (int i = edits.Count - 1; i >= 0; i--)
                 Write(spans[i].Start, spans[i].End, Written(S(edits[i]["text"])));
-            int end = own.End;
             own.Stale = true;
-            Shift(own.Index, end, I(Range(own.Start, own.Start).Paragraphs[1].Range.End) - end);
+            Shift(own.Index, own.End, Length() - length);
+            own.End += Length() - length;
             return null;
         }
         void Write(int start, int end, string words)
@@ -915,7 +978,7 @@ internal partial class Office
                                : table != null ? list.FirstOrDefault(inside) : own;
             // Behind a mark that is deleted something new would go on with the words before it.
             bool isOpen = isAfter && table == null && own.Gone;
-            if (next == null || isOpen) return new WordSpot { Start = own.End - 1, IsEnd = true };
+            if (next == null || isOpen) return new WordSpot { Start = own.End - 1, IsEnd = true, Open = isOpen ? own : null };
             if (next.Cell == null) return new WordSpot { Start = next.Start, IsBefore = true };
             var before = next.Index > 0 ? list[next.Index - 1] : null;
             if (before != null && before.Hidden && before.Cell == null && !before.EndsRow)
@@ -937,7 +1000,9 @@ internal partial class Office
             var paragraphs = A(step["paragraphs"]).Select(D).ToList();
             var texts = paragraphs.Select(TextOf).ToList();
             string words = string.Join("\r", texts.Select(Written));
+            int length = Length();
             Write(spot.Start, spot.Start, spot.IsEmpty ? words : spot.IsBefore ? words + "\r" : "\r" + words);
+            EndLike(spot, Length() - length);
             Forget();
             int place = spot.IsBefore || spot.IsEmpty ? spot.Start : spot.Start + 1;
             var spans = new List<Place>();
@@ -1089,6 +1154,8 @@ internal partial class Office
             Check(I(Range(own.Start, own.End).ListFormat.ListLevelNumber) == depth + 1, WordRefused);
         }
         // Puts paragraphs into a list: that of the one before them, unless they are the first of theirs.
+        // What Word makes of plain text in a list.
+        static readonly Regex Indented = new Regex("^(?:List Paragraph|列表段落|列出段落)$");
         void SetItem(Place own, Dictionary<string, object> item)
         {
             bool ordered = (bool)item["ordered"], isFirst = Get(item, "first") as bool? == true;
@@ -1098,16 +1165,24 @@ internal partial class Office
             var now = ItemOf(range);
             bool isSame = now != null && (bool)now["ordered"] == ordered;
             if (now != null && !isSame) list.RemoveNumbers();
+            dynamic before = own.Start > 0 ? Range(own.Start - 1, own.Start) : null;
+            var above = isSame || isFirst || before == null ? null : ItemOf(before);
             if (!isSame)
             {
-                dynamic before = own.Start > 0 ? Range(own.Start - 1, own.Start) : null;
-                var above = before == null ? null : ItemOf(before);
-                if (above != null && (bool)above["ordered"] == ordered)
-                    list.ApplyListTemplate(before.ListFormat.ListTemplate, !isFirst, toThese);
-                else if (ordered) list.ApplyNumberDefault(withLevels);
+                // What is indented already would go one level further in.
+                if (Indented.IsMatch(Try(() => S(range.Paragraphs[1].Style.NameLocal), "") ?? "")) range.Style = Styles["normal"];
+                // Right below a list of the same kind its buttons go on with that.
+                if (ordered) list.ApplyNumberDefault(withLevels);
                 else list.ApplyBulletDefault(withLevels);
             }
-            else if (isFirst && ordered && I(list.ListValue) != 1) list.ApplyListTemplate(list.ListTemplate, false, toThese);
+            if (ordered && (isFirst || !isSame))
+            {
+                bool goesOn = above != null && (bool)above["ordered"];
+                bool isOne = I(list.ListValue) == 1 && I(list.ListLevelNumber) == 1;
+                if (goesOn && isOne) Try(() => { range.ParagraphFormat = before.ParagraphFormat; });
+                // It may go on with a list further up as well.
+                else if (!goesOn && !isOne) list.ApplyListTemplate(list.ListTemplate, false, toThese);
+            }
             SetDepth(own, I(item["depth"]));
         }
         object Dress(Dictionary<string, object> step)
@@ -1166,32 +1241,81 @@ internal partial class Office
             Cut(own[0].Start, own[own.Count - 1].End);
             return null;
         }
+        // A paragraph whose mark is deleted has another one by now, right behind its words, and has to
+        // look as it did: its old one is behind all that was written.
+        void EndLike(WordSpot spot, int by)
+        {
+            if (spot.Open == null) return;
+            int old = spot.Start + by;
+            LikeOther(new WordParagraph(0, spot.Open.Start, spot.Start + 1, ""),
+                      new WordParagraph(0, old, old + 1, "") { Text = spot.Open.Text });
+        }
         // Deletes whole paragraphs, from one place to another.
         void Cut(int start, int end)
         {
             // Behind it there may only be what a tracked change has deleted.
-            var after = Now().List.Where(one => one.Start >= end).ToList();
+            var list = Now().List;
+            var after = list.Where(one => one.Start >= end).ToList();
             bool isEnd = track ? after.All(one => one.Hidden) : after.Count == 0;
-            if (isEnd && !after.Any(one => one.Cell != null || one.EndsRow)) CutEnd(start);
+            var next = after.FirstOrDefault(one => !track || !one.Hidden || one.Cell != null);
+            bool isBeforeTable = next != null && next.Cell != null && next.Start == next.Cell.Table.Start && next.Index > 0;
+            var last = isEnd && !after.Any(one => one.Cell != null || one.EndsRow) ? list[list.Count - 1]
+                       : isBeforeTable ? list[next.Index - 1] : null;
+            // Of a table on its own only the words would go.
+            var table = Now().Tables.FirstOrDefault(one => one.Start == start && one.End == end);
+            if (last != null && last.Cell == null && !last.EndsRow) CutEnd(start, last);
+            else if (table != null) doc.Tables[table.Index].Delete();
             else Range(start, end).Delete();
             Forget();
+            if (table != null) Loosen(start);
         }
-        // Deletes what a text ends with, from a paragraph on. Its very last mark stays.
-        void CutEnd(int start)
+        // Without the table behind it, a paragraph whose words are deleted can lose its mark as well.
+        void Loosen(int place)
         {
             var list = Now().List;
-            var last = list[list.Count - 1];
+            var own = list.FirstOrDefault(one => one.End == place);
+            var next = own == null || own.Index + 1 >= list.Count ? null : list[own.Index + 1];
+            if (next == null || next.Cell != null || own.Text.Length > 0 || own.Cell != null || own.EndsRow || own.Gone) return;
+            if (own.End - 1 <= own.Start ||
+                !DeletedOf(Now().Changes).Any(new Place(own.Start, own.End - 1).Meets)) return;
+            Range(own.End - 1, own.End).Delete();
+            Forget();
+        }
+        // Deletes paragraphs up to one whose mark can't go with its words: the very last of the text, and
+        // the one before a table.
+        void CutEnd(int start, WordParagraph last)
+        {
+            var list = Now().List;
             int first = list.FindIndex(one => one.Start >= start);
             // What a tracked change has deleted may be in between.
-            var before = list.Take(first).Skip(track ? 0 : Math.Max(0, first - 1))
-                             .LastOrDefault(one => !one.Hidden || one.EndsRow);
-            if (before != null && before.Cell == null && !before.EndsRow)
+            var before = list.Take(first).LastOrDefault(one => !one.Hidden || one.EndsRow);
+            // A mark that is new itself would really go, and nobody could bring it back.
+            bool isNew = track && before != null && Now().Changes.Any(
+                one => one.Kind == "added" && one.Meets(new Place(before.End - 1, before.End)));
+            if (before != null && before.Cell == null && !before.EndsRow && !isNew)
             {
                 // That mark takes the place of the one before, and has to look like it.
                 LikeOther(last, before);
-                Range(before.End - 1, last.End - 1).Delete();
+                // From one mark to another one Word would leave that. Without tracking it leaves one of them
+                // whatever is between: then the first mark goes on its own, at last.
+                int end = last.End - 1, tail = last.Start == end && last.Start > before.End ? end - 1 : end;
+                if (track)
+                {
+                    if (tail < end) Range(tail, end).Delete();
+                    Range(before.End - 1, tail).Delete();
+                }
+                else
+                {
+                    if (end > start) Range(start, end).Delete();
+                    Range(before.End - 1, before.End).Delete();
+                }
             }
-            else if (last.End - 1 > start) Range(start, last.End - 1).Delete();
+            else
+            {
+                if (last.End - 1 > start) Range(start, last.End - 1).Delete();
+                // Without words it can, unless that has to be tracked.
+                if (!track && last.Index + 1 < list.Count) Range(start, start + 1).Delete();
+            }
             Forget();
         }
         class Source : Place
@@ -1231,6 +1355,7 @@ internal partial class Office
             if (isExtra && !place.IsEmpty)
             {
                 Range(spot, spot).Text = "\r";
+                EndLike(place, 1);
                 spot++;
             }
             foreach (var source in sources)
@@ -1339,6 +1464,7 @@ internal partial class Office
             if (!spot.IsEmpty && (!spot.IsBefore || isBehindTable))
             {
                 Range(start, start).Text = "\r";
+                EndLike(spot, 1);
                 start++;
             }
             string style = Now().Tables.Select(one => Try(() => S(doc.Tables[one.Index].Style.NameLocal), "")).FirstOrDefault();
@@ -1369,7 +1495,12 @@ internal partial class Office
                 if (first > I(table.Rows.Count)) table.Rows.Add();
                 else table.Rows.Add(table.Rows[first]);
             for (int i = rows.Count - 1; i >= 0; i--)
+            {
                 for (int column = rows[i].Count; column > 0; column--) Fill(table, first + i, column, rows[i][column - 1]);
+                // They look like the row beside them, which may be the heading.
+                if (own.Rows.Count == 1 && S(step["side"]) == "after")
+                    Try(() => { table.Rows[first + i].Range.Font.Bold = 0; });
+            }
             Forget();
             return null;
         }

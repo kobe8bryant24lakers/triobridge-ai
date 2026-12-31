@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import type { Given, MemoryDocument } from '../../src/document/memory';
 import type { DocumentAccess, DocumentInfo, Look, Reply, Step } from '../../src/document/types';
+// @ts-expect-error It is plain JavaScript.
+import * as documentSteps from '../../offline/app/document-steps.mjs';
 import {
   refuse,
   WordStandIn,
@@ -43,11 +45,24 @@ const ALIGNS: Record<string, string> = {
   right: 'align paragraph right',
   justify: 'align paragraph justify',
 };
+/** The colors of the theme, and what Word says of letters in two that are made of them. */
+const THEME = {
+  ...{ dark1: '#000000', light1: '#FFFFFF', dark2: '#0E2841', light2: '#E8E8E8' },
+  ...{ accent1: '#156082', accent2: '#E97132' },
+};
+const THEMED: Record<string, { name: string; color: string }> = {
+  '#0F4761': { name: 'first accent theme color', color: '#FFBF00' },
+  '#404040': { name: 'first text theme color', color: '#BFFF00' },
+};
+const holds = ({ start, end }: Place, ...places: number[]) =>
+  places.every((one) => one >= start && one < end);
 const byValue = (all: Record<string, string>, value: unknown) => {
   const found = Object.keys(all).find((one) => all[one] === value);
   if (!found) throw new Error(`Word doesn’t know ${String(value)}.`);
   return found;
 };
+/** How often it was asked something: each time takes a sixtieth of a second. */
+export const asked = { times: 0 };
 /** Something of Word: what it has is asked for by a call, and set by assignment. */
 function scripted(
   own: Record<string, { get?: () => unknown; set?: (value: never) => void }>,
@@ -61,7 +76,12 @@ function scripted(
         return part?.get ? part.get.call(parts) : part?.value;
       }
       const { get } = own[key] ?? {};
-      return get ?? refuse(`there is no ${key}`);
+      if (!get) return refuse(`there is no ${key}`);
+      const ask = () => {
+        asked.times++;
+        return get();
+      };
+      return Object.assign(ask, get);
     },
     has: (_, key) => key in parts || key in own,
     set(_, key, value) {
@@ -94,20 +114,30 @@ const altogether = (own: Record<string, () => unknown>) => ({
     get: () => Object.fromEntries(Object.entries(own).map(([key, value]) => [key, value()])),
   },
 });
+/** `isMany`: asked of all at once it takes minutes. `isInside`: how many there are isn't known. */
 function elements(
   all: () => Scripted[],
   atOnce: boolean,
-  byName?: (name: string) => Scripted,
+  { byName, isMany, isInside }: Elements = {},
 ): unknown {
   return new Proxy([], {
     get(_, key) {
       if (typeof key === 'symbol') return undefined;
-      if (key === 'length') return all().length;
+      if (key === 'length') {
+        asked.times++;
+        return isInside ? 0 : all().length;
+      }
       if (key === 'byName') return byName ?? refuse('they have no names');
       if (/^\d+$/.test(key)) return all()[Number(key)] ?? refuse(`there is no element ${key}`);
+      if (isMany) throw new Error(`This asks for the ${key} of all at once.`);
       return (ofAll(all, atOnce) as Scripted)[key];
     },
   });
+}
+interface Elements {
+  byName?: (name: string) => Scripted;
+  isMany?: boolean;
+  isInside?: boolean;
 }
 
 type Change = ReturnType<WordStandIn['changes']>[number];
@@ -164,16 +194,24 @@ export class MacWord extends WordStandIn {
       strikeThrough: plain('strike', false),
       fontSize: plain('size', null),
       name: plain('font', ''),
-      eastAsianName: { ...plain('font', ''), get: () => '+Body Asian ()' },
+      eastAsianName: {
+        get: () => '+Body Asian ()',
+        // Only a font that has such signs.
+        set: (value: never) =>
+          /^(?:Aptos|Arial|Calibri|Times)/.test(value)
+            ? refuse('it doesn’t understand the message')
+            : this.setLetters(start, end, 'font', value),
+      },
       underline: {
         get: () => this.underlined(start, end),
         set: (value: never) => this.setLetters(start, end, 'underline', value !== 'underline none'),
       },
       color: {
-        get: () => this.rgb(color() ?? '#7F9698'),
+        get: () => this.rgb(THEMED[color() ?? '']?.color ?? color() ?? '#7F9698'),
         set: (value: never) => this.setLetters(start, end, 'color', this.hex(value)),
       },
       colorIndex: { get: () => (color() === undefined ? null : 'auto') },
+      colorThemeIndex: { get: () => THEMED[color() ?? '']?.name ?? 'no theme color' },
     };
     const gets = Object.entries(own).map(([key, { get }]) => [key, get] as const);
     return scripted({ ...own, ...altogether(Object.fromEntries(gets)) });
@@ -187,19 +225,32 @@ export class MacWord extends WordStandIn {
       get: () => Number(this.common(start, end, key) ?? 9999999) * by,
       set: (value: never) => this.setPlace(start, end, key, Math.round((value / by) * 100) / 100),
     });
+    const own = {
+      spaceBefore: number('before'),
+      spaceAfter: number('after'),
+      lineSpacing: number('line', 12),
+      firstLineIndent: number('first'),
+      [left]: number('left'),
+      lineSpacingRule: { get: () => 'line space multiple', set: () => undefined },
+      alignment: {
+        get: () => ALIGNS[String(this.common(start, end, 'align'))] ?? null,
+        set: (value: never) => this.setPlace(start, end, 'align', byValue(ALIGNS, value)),
+      },
+      outlineLevel: {
+        get: () => {
+          const all = this.paras(start, end).map(({ mark }) => mark.format?.style ?? '');
+          const levels = new Set(all.map((style) => this.styles.get(style)?.level));
+          const [level] = levels;
+          if (levels.size > 1) return null;
+          return level ? `outline level${level}` : 'outline level body text';
+        },
+      },
+    };
+    const gets = Object.entries(own).map(([key, { get }]) => [key, get] as const);
     return scripted(
       {
+        ...{ ...own, ...altogether(Object.fromEntries(gets)) },
         style: { get: this.styled(start, end) },
-        spaceBefore: number('before'),
-        spaceAfter: number('after'),
-        lineSpacing: number('line', 12),
-        firstLineIndent: number('first'),
-        [left]: number('left'),
-        lineSpacingRule: { get: () => 'line space multiple', set: () => undefined },
-        alignment: {
-          get: () => ALIGNS[String(this.common(start, end, 'align'))] ?? null,
-          set: (value: never) => this.setPlace(start, end, 'align', byValue(ALIGNS, value)),
-        },
       },
       { place: { start, end } },
     );
@@ -266,7 +317,9 @@ export class MacWord extends WordStandIn {
     };
     return Object.assign(() => null, { nameLocal });
   }
-  range(start: number, end: number): Scripted {
+  /** `isChange`: what a tracked change is about, which is in its own text, also when it is deleted. */
+  range(start: number, end: number, isChange = false): Scripted {
+    const text = () => this.text(start, end, isChange || this.known.deletedInText);
     if (!(start >= 0 && end >= start && end <= this.chars.length))
       refuse(`there is nothing from ${start} to ${end}`);
     const { atOnce } = this.unknowns;
@@ -279,14 +332,15 @@ export class MacWord extends WordStandIn {
     part('fontObject', () => this.font(start, end));
     part('paragraphFormat', () => this.placing(start, end, 'paragraphFormatLeftIndent'));
     part('listFormat', () => this.listing(start, end));
+    const [many, inside] = [{ isMany: true }, { isMany: true, isInside: true }];
     part('paragraphs', () =>
-      elements(() => this.paras(start, end).map((one) => this.paragraph(one)), atOnce),
+      elements(() => this.counted(start, end).map((one) => this.paragraph(one)), atOnce, many),
     );
     part('revisions', () =>
-      elements(() => this.changes(start, end).map((one) => this.revision(one)), atOnce),
+      elements(() => this.changes(start, end).map((one) => this.revision(one)), atOnce, inside),
     );
     part('fields', () =>
-      elements(() => within(this.fields()).map((one) => this.field(one)), atOnce),
+      elements(() => within(this.fields()).map((one) => this.field(one)), atOnce, inside),
     );
     part('cells', () =>
       elements(
@@ -303,16 +357,13 @@ export class MacWord extends WordStandIn {
     const range = scripted(
       {
         ...altogether({
-          ...{ content: () => this.text(start, end), startOfContent: () => start },
+          ...{ content: text, startOfContent: () => start },
           ...{ endOfContent: () => end, highlightColorIndex },
           bold: () => this.common(start, end, 'bold') ?? null,
           italic: () => this.common(start, end, 'italic') ?? null,
           underline: () => this.underlined(start, end),
         }),
-        content: {
-          get: () => this.text(start, end),
-          set: (value: never) => this.write(start, end, value),
-        },
+        content: { get: text, set: (value: never) => this.write(start, end, value) },
         startOfContent: { get: () => start },
         endOfContent: { get: () => end },
         storyType: { get: () => 'main text story' },
@@ -376,7 +427,7 @@ export class MacWord extends WordStandIn {
         },
         author: { get: () => author },
       },
-      { textObject: this.range(start, end), change },
+      { textObject: this.range(start, end, true), change },
     );
   }
   private field({
@@ -420,8 +471,16 @@ export class MacWord extends WordStandIn {
     const { atOnce } = this.unknowns;
     const word = this;
     return scripted(
-      // Like that of a text it says nothing itself.
-      { style: { get: Object.assign(() => null, { nameLocal: () => own().table.style }) } },
+      {
+        // Like that of a text it says nothing itself.
+        style: { get: Object.assign(() => null, { nameLocal: () => own().table.style }) },
+        ...altogether({
+          uniform: () =>
+            new Set(word.rowsOf(own()).map((row) => word.cells(row).length)).size === 1,
+          numberOfRows: () => word.rowsOf(own()).length,
+          numberOfColumns: () => Math.max(...word.cells(own()).map(({ column }) => column)),
+        }),
+      },
       {
         get textObject() {
           return word.range(own().start, own().end);
@@ -464,10 +523,12 @@ export class MacWord extends WordStandIn {
       { author: { get: () => note.author }, dateValue: { get: () => note.date } },
       {
         commentText: scripted({ content: { get: () => note.text } }),
-        scope: scripted({
-          startOfContent: { get: () => at(note.first) },
-          endOfContent: { get: () => at(note.last) + 1 },
-        }),
+        scope: scripted(
+          altogether({
+            startOfContent: () => at(note.first),
+            endOfContent: () => at(note.last) + 1,
+          }),
+        ),
         note,
       },
     );
@@ -511,20 +572,29 @@ export class MacWord extends WordStandIn {
           return elements(
             () =>
               word
-                .paras()
+                .counted()
                 .filter(({ mark }) => word.unknowns.rowEnds || mark.ends !== 'row')
                 .map((one) => word.paragraph(one)),
-            atOnce,
+            ...([atOnce, { isMany: true }] as const),
           );
         },
         get tables() {
           return elements(() => word.tables().map((_, i) => word.table(i)), atOnce);
         },
         get revisions() {
-          return word.range(0, word.chars.length).revisions;
+          const all = () => word.changes().map((one) => word.revision(one));
+          return elements(all, atOnce, { isMany: true });
         },
         get fields() {
-          return word.range(0, word.chars.length).fields;
+          const all = () => word.fields().map((one) => word.field(one));
+          return elements(all, atOnce, { isMany: true });
+        },
+        documentTheme: {
+          themeColorScheme: {
+            themeColors: Object.values(THEME).map((color) =>
+              scripted({ rgb: { get: () => word.rgb(color) } }),
+            ),
+          },
         },
         get wordComments() {
           return elements(() => word.notes.map((one) => word.note(one)), atOnce);
@@ -547,16 +617,30 @@ export class MacWord extends WordStandIn {
         return documents()[word.front];
       },
       get documents() {
-        return elements(documents, word.unknowns.atOnce, (name) => {
-          const own = documents().find((one) => (one.fullName as () => string)() === name);
-          return own ?? refuse(`there is no document ${name}`);
-        });
+        const byName = (name: string) =>
+          documents().find((one) => (one.fullName as () => string)() === name) ??
+          refuse(`there is no document ${name}`);
+        return elements(documents, word.unknowns.atOnce, { byName });
+      },
+      activeWindow: {
+        view: scripted({
+          revisionsView: {
+            get: () => (word.showsOriginal ? 'revisions view original' : 'revisions view final'),
+            set: (value: never) => (word.showsOriginal = value === 'revisions view original'),
+          },
+        }),
       },
       selection: scripted({
         selectionStart: {
           get: () => word.selected.start,
-          set: (value: never) =>
-            (word.selected = { start: value, end: Math.max(value, word.selected.end) }),
+          set: (value: never) => {
+            const { start, end } = word.selected;
+            // Within a table what is selected already stays so when the start goes behind its end.
+            const isKept = value > end && word.tables().some((one) => holds(one, start, value));
+            word.selected = isKept
+              ? { start, end: value }
+              : { start: value, end: Math.max(value, end) };
+          },
         },
         selectionEnd: {
           get: () => word.selected.end,
@@ -570,6 +654,8 @@ export class MacWord extends WordStandIn {
       delete: (what: Scripted) => word.remove(what),
       accept: (one: { change: Change }) => word.settle(one.change, true),
       reject: (one: { change: Change }) => word.settle(one.change, false),
+      acceptAllRevisions: () => word.settleAll(true),
+      rejectAllRevisions: () => word.settleAll(false),
       getHeader: () => ({ textObject: scripted({ content: { get: () => `${word.header}\r` } }) }),
       getFooter: () => ({ textObject: scripted({ content: { get: () => '\r' } }) }),
       removeNumbers: (list: Scripted) => word.endList(place(list)),
@@ -642,12 +728,13 @@ export class MacWord extends WordStandIn {
       },
     });
   }
-  /** The table, the row, counted from 0, and the column that the cursor is in. */
+  /** The table, the row, counted from 0, and the column that the cursor is in, or the last one. */
   private cursor() {
-    const { start } = this.selected;
+    const { start, end: until } = this.selected;
     const index = this.tables().findIndex((one) => start >= one.start && start < one.end);
     if (index < 0) return refuse('the cursor is in no table');
-    const cell = this.cells(this.tables()[index]).find(({ end }) => start < end)!;
+    const cells = this.cells(this.tables()[index]);
+    const cell = cells.find(({ end }) => Math.max(start, until - 1) < end)!;
     return { index, row: cell.row - 1, column: cell.column };
   }
   /** What AppleScript is told: a style by its name. */
@@ -689,43 +776,38 @@ export function macHelper(word: MacWord, clock = { now: () => Date.now() }) {
       JSON.stringify(run(word.app, JSON.parse(JSON.stringify(q)) as object) ?? null),
     ) as unknown;
 }
-interface Read {
-  guard: unknown;
-  open: unknown[];
-  info: DocumentInfo;
-  next: number | null;
-}
 const withoutNulls = <T>(value: T): T =>
   JSON.parse(JSON.stringify(value, (_, one: unknown) => (one === null ? undefined : one))) as T;
 /** The document of this Word, by way of the helper. */
-export function macDocument(word: MacWord): DocumentAccess & { read: () => DocumentInfo } {
+export function macDocument(
+  word: MacWord,
+  spent: (op: string, questions: number) => void = () => undefined,
+): DocumentAccess {
   const helper = macHelper(word);
   const guard = [word.name, word.full];
-  const read = () => {
-    const first = helper({ op: 'document' }) as Read;
-    for (let { next } = first; next;) {
-      const more = helper({ op: 'document', from: next }) as Read;
-      first.info.paragraphs.push(...more.info.paragraphs);
-      ({ next } = more);
-    }
-    return withoutNulls({ ...first.info, id: 'mac' });
+  // As the session of the separate window does.
+  const { readAll, runSteps } = documentSteps as unknown as {
+    readAll: (office: Office, told: unknown) => Promise<{ info: DocumentInfo; known: unknown }>;
+    runSteps: (...all: unknown[]) => Promise<{ replies: Reply[]; failed?: string; known: unknown }>;
   };
+  const office: Office = (op, data) => {
+    const { times } = asked;
+    const own = helper({ op, ...data });
+    spent(op, asked.times - times);
+    return Promise.resolve(own);
+  };
+  let told: unknown;
   return {
-    read,
-    overview: () => Promise.resolve(read()),
-    run: (steps: Step[], _: string, track: boolean) => {
-      const replies: Reply[] = [];
-      let failed: string | undefined;
-      do {
-        const own = helper({
-          ...{ op: 'documentRun', guard, track },
-          steps: steps.slice(replies.length),
-        }) as { replies: Reply[]; failed: string | null };
-        replies.push(...own.replies);
-        failed = own.failed ?? undefined;
-        if (!own.replies.length) break;
-      } while (replies.length < steps.length && !failed);
-      return Promise.resolve({ replies, ...(failed && { failed }) });
+    overview: async () => {
+      const { info, known } = await readAll(office, told);
+      told = known;
+      return withoutNulls({ ...info, id: 'mac' });
+    },
+    run: async (steps: Step[], _: string, track: boolean) => {
+      const { known, ...done } = await runSteps(office, guard, steps, track, told);
+      told = known;
+      return done;
     },
   };
 }
+type Office = (op: string, data: object) => Promise<unknown>;

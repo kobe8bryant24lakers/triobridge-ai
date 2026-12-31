@@ -152,9 +152,11 @@ interface Suite<Unknowns> {
     given: Given[] | MemoryDocument,
     unknowns?: Unknowns,
   ) => { word: WordStandIn; access: DocumentAccess };
+  /** Somebody who hasn't been in it, and believes nothing about it. */
+  anew: (word: WordStandIn) => DocumentAccess;
   other: { name: string; full: string };
 }
-export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unknowns>) {
+export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suite<Unknowns>) {
   describe(`a document in ${name}`, () => {
     it.each(ways)('is read (%s)', async (_, unknowns) => {
       const doc = documentWith(plan(), { author: 'Ben' });
@@ -316,6 +318,19 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
         ...['Plan', '1. Rent', 'a. Find', '2. Sign', 'a. Hire', '1. Open', 'The end.', '1. Then'],
       ]);
     });
+    it('puts paragraphs back into the list they were in, one by one', async () => {
+      const { access } = open(['Plan', 'The end.']);
+      const texts = ['Plan', 'Rent', 'Hire', 'Open'];
+      const style = { name: 'List Paragraph' };
+      const steps = texts.slice(1).map((text, i): Step => ({
+        ...{ do: 'add', at: i + 1, side: 'after', was: texts[i] },
+        paragraphs: [{ ...listed(text, i === 1 ? 1 : 0), style }],
+      }));
+      await done(access, steps);
+      expect(items(await access.overview())).toEqual([
+        ...['Plan', '1. Rent', 'a. Hire', '2. Open', 'The end.'],
+      ]);
+    });
     it('puts bullets below bullets, and knows them again', async () => {
       const { access } = open(['Plan', 'The end.']);
       const paragraphs = [0, 1, 1, 0, 1].map((depth, i) => listed(`Point ${i}`, depth, false));
@@ -326,6 +341,25 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
       expect(own.paragraphs.flatMap(({ item }) => item ?? [])).toMatchObject(
         [0, 1, 1, 0, 1, 1].map((depth) => ({ depth, ordered: false })),
       );
+    });
+    it('puts bullets below numbers, and counts on behind them', async () => {
+      const { word, access } = open(['Plan', 'The end.']);
+      const paragraphs = [
+        ...[listed('Rent', 0), listed('Find', 1, false), listed('Sign', 1, false)],
+        listed('Hire', 0),
+      ];
+      await done(access, [{ do: 'add', at: 1, side: 'after', was: 'Plan', paragraphs }]);
+      for (const one of [access, anew(word)]) {
+        const own = (await one.overview()).paragraphs.slice(1, 5);
+        expect(own.map(({ item }) => [item?.depth, item?.ordered])).toEqual([
+          ...[
+            [0, true],
+            [1, false],
+            [1, false],
+            [0, true],
+          ],
+        ]);
+      }
     });
     it('gives the first item no level, but the others', async () => {
       const { access } = open(['Plan', 'The end.']);
@@ -375,6 +409,136 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
       expect(word.tables().map(({ table }) => table.style)).toEqual(Array(3).fill('Table Grid'));
     });
 
+    it('puts new columns where they are wanted, one after the other', async () => {
+      const { access } = open([
+        [
+          ['a', 'b', 'c'],
+          ['1', '2', '3'],
+        ],
+        'The end.',
+      ]);
+      const columns = async () => {
+        const { paragraphs } = await access.overview();
+        return paragraphs.flatMap(({ text, cell }) => (cell?.row === 1 ? [text] : []));
+      };
+      const add = (at: number, side: 'before' | 'after', name: string): Step => ({
+        ...{ do: 'addColumn', table: 1, at, side, cells: [name, ''] },
+      });
+      await done(access, [add(3, 'after', 'd'), add(2, 'after', 'x'), add(1, 'before', 'y')]);
+      expect(await columns()).toEqual(['y', 'a', 'b', 'x', 'c', 'd']);
+      await done(access, [add(5, 'before', 'z')]);
+      expect(await columns()).toEqual(['y', 'a', 'b', 'x', 'z', 'c', 'd']);
+    });
+    it('gives new rows the look of the others, and not that of the heading', async () => {
+      const given: Given[] = [[['Item'], ['Rent']], 'Text.', [['Name']], 'The end.'];
+      const { access } = open(given);
+      const bold = (at: number, was: string): Step => ({
+        do: 'dress',
+        at,
+        was,
+        look: { bold: true },
+      });
+      await done(access, [bold(1, 'Item'), bold(4, 'Name')]);
+      await done(access, [
+        { do: 'addRows', table: 1, at: 1, side: 'after', rows: [['Power']] },
+        { do: 'addRows', table: 2, at: 1, side: 'after', rows: [['Ann']] },
+      ]);
+      const { paragraphs } = await access.overview();
+      expect(paragraphs.map(({ text, look }) => [text, look.bold])).toEqual([
+        ...[
+          ['Item', true],
+          ['Power', false],
+          ['Rent', false],
+          ['Text.', false],
+        ],
+        ...[
+          ['Name', true],
+          ['Ann', false],
+          ['The end.', false],
+        ],
+      ]);
+    });
+    it('brings back what was deleted behind something new', async () => {
+      const given: Given[] = ['One', '# Goals', 'Two', [['a']], 'Three', ''];
+      const { word, access } = open(given);
+      const doc = documentWith(given);
+      const parts = [{ text: 'New.' }];
+      const add: Step = {
+        ...{ do: 'add', at: 1, side: 'after', was: 'One' },
+        paragraphs: [{ parts, style: { key: 'quote' } }],
+      };
+      for (const step of [
+        add,
+        { do: 'remove', at: 3, was: ['Goals', 'Two'] },
+        { do: 'remove', at: 4, was: ['Three', ''] },
+      ] as Step[]) {
+        await done(access, [step], true);
+        await carry(doc, [step], true);
+        const now = await anew(word).overview();
+        expect(textsIn(now), JSON.stringify(step)).toEqual(textsIn(doc.info()));
+      }
+      expect(textsIn(doc.info())).toEqual(['One', 'New.', 'a']);
+      const { length } = (await access.overview()).paragraphs;
+      // Not all of it: the new one stays.
+      await done(access, [
+        { do: 'settle', at: length + 1, count: 0, how: 'reject' },
+        { do: 'settle', at: 3, count: 0, how: 'reject' },
+      ]);
+      const back = await access.overview();
+      expect(textsIn(back)).toEqual(['One', 'New.', 'Goals', 'Two', 'a', 'Three', '']);
+      expect(back.paragraphs.map(({ key }) => key)).toEqual([
+        ...['normal', 'quote', 'heading 1', 'normal', 'normal', 'normal', 'normal'],
+      ]);
+    });
+    it('takes an empty paragraph out behind one that a tracked change has deleted', async () => {
+      const { word, access } = open(['One', '', 'Two', '']);
+      await done(access, [{ do: 'remove', at: 3, was: ['Two'] }], true);
+      expect(textsIn(await access.overview())).toEqual(['One', '', '']);
+      await done(access, [{ do: 'remove', at: 3, was: [''] }]);
+      const now = await anew(word).overview();
+      expect([textsIn(now), now.tracked]).toEqual([['One', ''], 1]);
+    });
+    it.each([true, false])('takes out a paragraph before a table (tracked: %s)', async (track) => {
+      const cases: [Given[], number, string[]][] = [
+        [['One', '# Goals', [['a']], 'End.'], 2, ['Goals']],
+        [['One', '# Goals', 'Two', [['a']], 'End.'], 2, ['Goals', 'Two']],
+        [['Goals', [['a']], 'End.'], 1, ['Goals']],
+        [[[['a']], 'Goals', [['b']], 'End.'], 2, ['Goals']],
+        [['One', '', [['a']], 'End.'], 2, ['']],
+        [['One', '# Goals', 'Two', ''], 2, ['Goals', 'Two', '']],
+        [['One', '# Goals', 'Two'], 2, ['Goals', 'Two']],
+      ];
+      for (const [given, at, was] of cases) {
+        const { word, access } = open(given);
+        const doc = documentWith(given);
+        const before = await access.overview();
+        const step: Step = { do: 'remove', at, was };
+        await done(access, [step], track);
+        await carry(doc, [step], track);
+        const now = await access.overview();
+        const plain = (info: DocumentInfo) => told(info).map(({ tracked: _, ...one }) => one);
+        expect(plain(now), JSON.stringify(given)).toEqual(plain(doc.info()));
+        expect(plain(await anew(word).overview())).toEqual(plain(now));
+        if (!track) continue;
+        const { length: count } = now.paragraphs;
+        const back = { do: 'settle', how: 'reject' } as const;
+        await done(access, [
+          { ...back, at: count + 1, count: 0 },
+          { ...back, at: 1, count },
+          { ...back, at: 1, count: 0 },
+        ]);
+        expect(plain(await access.overview()), JSON.stringify(given)).toEqual(plain(before));
+      }
+    });
+
+    it('reads the text as it is by now, whatever Word shows of it', async () => {
+      const { word, access } = open(['We open two shops.', 'The end.']);
+      const edits = [{ from: 8, to: 11, text: 'three' }];
+      await done(access, [{ do: 'words', at: 1, was: 'We open two shops.', edits }], true);
+      word.showsOriginal = true;
+      expect(textsIn(await anew(word).overview())).toEqual(['We open three shops.', 'The end.']);
+    });
+
     it('gives a style of the document’s own by its name', async () => {
       const { access } = open([{ text: 'A "clause".', style: 'Clause' }, 'Text.']);
       await done(access, [{ do: 'dress', at: 2, was: 'Text.', style: { name: 'Clause' } }]);
@@ -396,6 +560,7 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
         await carry(doc, [step], track);
         const [now, wanted] = [await access.overview(), doc.info()];
         expect(textsIn(now), JSON.stringify(step)).toEqual(textsIn(wanted));
+        expect(await anew(word).overview(), JSON.stringify(step)).toEqual(now);
         const plain = (info: DocumentInfo) => told(info).map(({ tracked: ___, ...one }) => one);
         expect(plain(now), JSON.stringify(step)).toEqual(plain(wanted));
       }
@@ -424,7 +589,7 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
           const track = seed % 3 > 0;
           const given = documentOf(own);
           const doc = documentWith(given);
-          const { access } = open(given, unknowns);
+          const { word, access } = open(given, unknowns);
           const before = await access.overview();
           const read = await readDocument(access);
           const operations = operationsOn(doc, own);
@@ -432,7 +597,9 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
           const { changes, after } = resolveChanges(operations, read, { track });
           const { rounds, refused } = await applyChanges(access, changes, read, { track });
           expect(refused, said).toEqual([]);
-          expect(textsIn(await access.overview()), said).toEqual(textsIn(after));
+          const done = await access.overview();
+          expect(textsIn(done), said).toEqual(textsIn(after));
+          expect(await anew(word).overview(), said).toEqual(done);
           const { left } = await takeBack(access, read.info.id, rounds);
           expect(left, said).toBe(0);
           const now = await access.overview();

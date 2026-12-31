@@ -60,16 +60,19 @@ describe.runIf(isWindows || compiled)('with the connector for Windows', () => {
   wholeDocuments<WindowsUnknowns>({
     name: 'Word for Windows',
     ways: [
-      ['with what is deleted in its text', {}],
+      ['with what is deleted in its text', { joinsDeleted: false }],
+      ['with nothing in its text that is deleted', { deletedInText: false }],
       [
         'with pictures and merged cells, and nothing that is deleted',
         {
           ...{ deletedInText: false, rowEnds: false, copiesDeleted: false },
+          ...{ newFirst: false, joinsDeleted: false },
           ...{ pictures: true, merged: true },
         },
       ],
     ],
     open,
+    anew: (word) => windowsDocument(word as WindowsWord, connector),
     other: { name: 'Notes.docx', full: 'C:\\Work\\Notes.docx' },
   });
 

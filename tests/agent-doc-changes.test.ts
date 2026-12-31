@@ -331,6 +331,16 @@ describe('paragraphs that come, go and move', () => {
     expect(changes[0]).toMatchObject({ kind: 'add', ids: ['n1', 'n2', 'n3'] });
   });
 
+  it('makes the first list of plain text, as Word’s buttons do', async () => {
+    const doc = documentWith(['Plan', long]);
+    await change(doc, [{ op: 'insert', after: 2, text: '1. one\n2. two' }]);
+    // Its styles for lists have no levels, and count on from one list to the next.
+    expect(doc.info().paragraphs.slice(2)).toMatchObject([
+      { text: 'one', key: 'normal', item: { depth: 0, ordered: true, sign: '1.' } },
+      { text: 'two', key: 'normal', item: { depth: 0, ordered: true, sign: '2.' } },
+    ]);
+  });
+
   it('knows the start and the end, and what is before a paragraph', async () => {
     const doc = documentWith(['A', 'B']);
     await change(doc, [

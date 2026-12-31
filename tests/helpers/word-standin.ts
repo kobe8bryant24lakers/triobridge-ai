@@ -7,12 +7,16 @@ import { documentWith } from './document';
 
 /** What isn't documented about the real Word. */
 export interface Unknowns {
-  /** What a tracked change deletes is in the text it gives. */
+  /** What a tracked change deletes is in the text it gives. The ends of cells and rows always are. */
   deletedInText?: boolean;
   /** The end of a row is one of the paragraphs. */
   rowEnds?: boolean;
   /** Formatted text comes with what is deleted in it. */
   copiesDeleted?: boolean;
+  /** Tracked, new words stand before those whose place they take, as in Word 16.115 for Mac. */
+  newFirst?: boolean;
+  /** A paragraph whose mark is deleted is a part of the next one, as in Word 16.115 for Mac. */
+  joinsDeleted?: boolean;
 }
 
 export interface Format {
@@ -138,7 +142,11 @@ export class WordStandIn {
   readonly known: Required<Unknowns>;
 
   constructor(given: Given[] | MemoryDocument, unknowns: Unknowns = {}) {
-    this.known = { deletedInText: true, rowEnds: true, copiesDeleted: true, ...unknowns };
+    this.known = {
+      ...{ deletedInText: true, rowEnds: true, copiesDeleted: true, newFirst: true },
+      joinsDeleted: true,
+      ...unknowns,
+    };
     const doc = Array.isArray(given) ? documentWith(given) : given;
     const inside = doc as unknown as Inside;
     this.styles = new Map(copied([...inside.styles]));
@@ -238,10 +246,15 @@ export class WordStandIn {
 
   // The text, and what it is made of.
 
-  text(start: number, end: number): string {
+  /** It shows the text as it was before all tracked changes. */
+  showsOriginal = false;
+  text(start: number, end: number, deletedInText = this.known.deletedInText): string {
+    const isCell = ({ ends }: Char) => ends === 'cell' || ends === 'row';
+    if (this.showsOriginal) deletedInText = true;
     return this.chars
       .slice(start, end)
-      .filter((char) => !char.code && (this.known.deletedInText || !char.deleted))
+      .filter((char) => !this.showsOriginal || !char.added)
+      .filter((char) => !char.code && (deletedInText || !char.deleted || isCell(char)))
       .map(({ c, ends }) => (ends === 'cell' || ends === 'row' ? '\r\u0007' : c))
       .join('');
   }
@@ -254,6 +267,18 @@ export class WordStandIn {
       start = i + 1;
     });
     return found;
+  }
+  /** The paragraphs as Word counts them. */
+  counted(from = 0, to = this.chars.length): Para[] {
+    if (!this.known.joinsDeleted) return this.paras(from, to);
+    let start: number | undefined;
+    return this.paras().flatMap((one) => {
+      start ??= one.start;
+      if (one.mark.deleted && one.mark.ends === 'paragraph') return [];
+      const own = { ...one, start };
+      start = undefined;
+      return own.start < to && own.end > from ? [own] : [];
+    });
   }
   /** The paragraph a place is in. */
   paraAt(place: number): Para {
@@ -307,7 +332,24 @@ export class WordStandIn {
       if (whole.some((one) => one.start < start || one.end > last))
         refuse('a part of a table can’t go like this');
     }
+    // Of a table on its own only the words go.
+    const isTable = this.tables().some((one) => one.start === start && one.end === end);
+    // A paragraph with words, right before a table that stays, keeps its mark.
+    const stuck = this.paras(start, last)
+      .filter(({ start: from, end: to, mark }) => {
+        const next = this.chars[to]?.table;
+        return mark.ends === 'paragraph' && !mark.table && next && to <= last && from < to - 1;
+      })
+      .filter(({ end: to }) => {
+        const next = this.tables().find((one) => one.start === to);
+        return next && next.end > last;
+      })
+      .map(({ end: to }) => to - 1);
+    // From one mark to another one, that one stays.
+    const [from, to] = [this.chars[start], this.chars[last - 1]].map((char) => char?.ends);
+    if (last - start > 1 && from === 'paragraph' && to === 'paragraph') stuck.push(last - 1);
     for (let i = last - 1; i >= start; i--) {
+      if (stuck.includes(i) || (isTable && this.chars[i].ends)) continue;
       const char = this.chars[i];
       if (this.tracking && !char.added) char.deleted ??= this.author;
       else {
@@ -315,6 +357,9 @@ export class WordStandIn {
         last--;
       }
     }
+    // Two tables with nothing between them are one.
+    const [table, next] = [this.chars[start - 1]?.table, this.chars[start]?.table];
+    if (table && next) for (const char of this.chars) if (char.table === next) char.table = table;
     return last;
   }
   write(start: number, end: number, words: string) {
@@ -332,7 +377,8 @@ export class WordStandIn {
             : undefined;
     const { mark } = this.paraAt(start);
     const at = this.cut(start, end);
-    const look = copied(like?.look ?? {});
+    // An empty cell keeps the look for what is written in it.
+    const look = copied(like?.look ?? (from?.ends === 'cell' ? from.look : {}));
     const added = [...words].flatMap((sign) =>
       sign === '\r'
         ? [
@@ -347,7 +393,7 @@ export class WordStandIn {
             ...(mark.table && { table: mark.table }),
           })),
     );
-    this.chars.splice(at, 0, ...added);
+    this.chars.splice(this.known.newFirst ? start : at, 0, ...added);
   }
   keep(char: Char) {
     if (this.tracking && !char.added) char.was ??= { look: copied(char.look), author: this.author };
@@ -467,6 +513,10 @@ export class WordStandIn {
     });
     return found.filter((one) => one.start < end && one.end > start);
   }
+  settleAll(accept: boolean) {
+    for (let all = this.changes(); all.length; all = this.changes())
+      this.settle(all.pop()!, accept);
+  }
   settle(change: ReturnType<WordStandIn['changes']>[number], accept: boolean) {
     const { kind, chars, about } = change;
     for (const char of chars) {
@@ -561,11 +611,11 @@ export class WordStandIn {
     });
     return found;
   }
-  newCell(table: Table, words = '', style = this.normal): Char[] {
+  newCell(table: Table, words = '', style = this.normal, look: Look = {}): Char[] {
     const format: Format = { style, look: {} };
     return [
       ...[...words].map((c): Char => ({ c, look: {}, table, ...this.isTracked })),
-      { c: '\r', ends: 'cell', format, look: {}, table, ...this.isTracked },
+      { c: '\r', ends: 'cell', format, look, table, ...this.isTracked },
     ];
   }
   get normal() {
@@ -585,8 +635,10 @@ export class WordStandIn {
     for (const { mark } of this.paras(start, end)) {
       if (!mark.format) continue;
       this.keepFormat(mark);
+      // What is indented already, as this style is, goes one level further in.
+      const depth = mark.format.style === 'List Paragraph' && !mark.format.item ? 1 : 0;
       if (mark.format.style === this.normal) mark.format.style = 'List Paragraph';
-      mark.format.item = { depth: 0, ordered, list };
+      mark.format.item = { depth, ordered, list };
     }
   }
   private itemAbove(start: number) {
@@ -596,6 +648,10 @@ export class WordStandIn {
   startList(place: Place, ordered: boolean, isFlat = false) {
     const above = this.itemAbove(place.start);
     if (above?.ordered === ordered) return this.giveItem(place, ordered, above.list);
+    // Numbers may go on with a list further up: Word doesn't say when.
+    const before = this.paras(0, place.start).flatMap(({ mark }) => mark.format?.item ?? []);
+    const other = before.reverse().find((one) => one.ordered && !this.flat.has(one.list));
+    if (ordered && other && !isFlat) return this.giveItem(place, ordered, other.list);
     if (isFlat) this.flat.add(++this.lists);
     else this.lists++;
     this.giveItem(place, ordered, this.lists);
@@ -611,10 +667,12 @@ export class WordStandIn {
   }
   /** Paragraphs that look like the items of a list. They only go on with it right below it. */
   giveList(place: Place, list: number | undefined, { goesOn, toWhole }: Record<string, boolean>) {
-    const from = this.paras().find(({ mark }) => mark.format?.item?.list === list);
+    const all = this.paras().filter(({ mark }) => mark.format?.item?.list === list);
+    const [from] = all;
     if (!from || list === undefined) return refuse('there is no such list');
-    // Given to a whole list, it begins at one again.
-    const isSame = goesOn && !toWhole && this.itemAbove(place.start)?.list === list;
+    // Given to a whole list, or behind one that has only one item, it begins at one again.
+    const isBehind = this.itemAbove(place.start)?.list === list && all.length > 1;
+    const isSame = goesOn && !toWhole && isBehind;
     this.giveItem(place, from.mark.format!.item!.ordered, isSame ? list : ++this.lists);
   }
   /** The first item takes its whole list along when it is moved in or out: nobody wants that. */
@@ -665,10 +723,11 @@ export class WordStandIn {
   addRows(index: number, row: number, side: 'before' | 'after', count: number) {
     const own = this.tableAt(index);
     const beside = this.rowsOf(own)[row] ?? refuse('there is no such row');
-    const cells = this.cells(beside).length;
+    // They look like that row.
+    const looks = this.cells(beside).map(({ start }) => copied(this.chars[start].look));
     const { table } = own;
     const rows = Array.from({ length: count }, () => [
-      ...Array.from({ length: cells }, () => this.newCell(table)).flat(),
+      ...looks.flatMap((look) => this.newCell(table, '', this.normal, look)),
       { c: '\r', ends: 'row' as const, look: {}, table, ...this.isTracked },
     ]).flat();
     this.chars.splice(side === 'after' ? beside.end : beside.start, 0, ...rows);

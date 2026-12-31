@@ -751,7 +751,8 @@ async function takeBackOne(access: DocumentAccess, round: Round): Promise<number
   // It reads as it did when nothing was tracked: a mark that is left somewhere is one of ours.
   const isUntouched = !edited.size && !ids.some((own) => own.startsWith('x'));
   if (first && !round.before.info.tracked && !left && isUntouched) {
-    const own = (await readDocument(access)).info;
+    // Nothing was done since it was read.
+    const own = now.info;
     if (own.tracked) await access.run(settleAll('accept', own.paragraphs.length), id, false);
   }
   await comment(access, round, wanted);

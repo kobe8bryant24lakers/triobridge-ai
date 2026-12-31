@@ -190,6 +190,8 @@ export function createOfficeSession(
   }
   // And documents: the one that was saved anew has most of its paragraphs still.
   const documents = [];
+  // What a helper found out about the document that was read or changed last, for the next one.
+  let told;
   const has = (all, one) => all.some((other) => isDeepStrictEqual(other, one));
   function wordId({ guard, open, info }) {
     const texts = info.paragraphs.map(({ text }) => text).filter((text) => text.trim());
@@ -314,16 +316,20 @@ export function createOfficeSession(
         return bindPresentation(await readSlides({ scope: data.scope }));
       }
       if (action === 'document' && host === 'word') {
-        const read = await documentSteps.readAll(office);
+        const read = await documentSteps.readAll(office, told);
+        told = read.known;
         return { id: wordId(read), ...withoutNulls(read.info) };
       }
       if (action === 'documentRun' && host === 'word') {
         const known = documents.find(({ id }) => id === data.id);
         if (!known) throw Error('要改动的文档无效。');
         const steps = documentSteps.checkedSteps(data.steps);
-        return withoutNulls(
-          await documentSteps.runSteps(office, known.guard, steps, data.track === true),
+        const track = data.track === true;
+        const { known: found, ...done } = await documentSteps.runSteps(
+          ...[office, known.guard, steps, track, told],
         );
+        told = found;
+        return withoutNulls(done);
       }
       if (action === 'workbook' && host === 'excel') {
         const read = await office('workbook');

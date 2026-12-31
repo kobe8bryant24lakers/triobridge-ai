@@ -879,8 +879,12 @@ export class MemoryDocument implements DocumentAccess {
       const list = 'key' in style && /^list (bullet|number)$/.exec(style.key);
       if (list) this.join(para, { depth: 0, ordered: list[1] === 'number' }, this.beforeOf(para));
     }
-    if (item === null) para.item = undefined;
-    else if (item) this.join(para, item, this.beforeOf(para));
+    if (item === null) {
+      para.item = undefined;
+      // What a list had made of plain text goes with it.
+      if (/^(?:List Paragraph|列表段落|列出段落)$/.test(para.style))
+        para.style = this.nameOf({ key: 'normal' });
+    } else if (item) this.join(para, item, this.beforeOf(para));
     para.look = { ...para.look, ...whole };
     for (const run of para.runs) run.look = { ...run.look, ...letters };
     if (!para.runs.length) para.look = { ...para.look, ...letters };
