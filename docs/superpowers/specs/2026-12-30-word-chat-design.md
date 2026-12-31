@@ -139,4 +139,24 @@ Three runs of 22 conversations with a small open model, and random documents wit
 - What is asked, checked and written, on a document in memory: `tests/agent-doc-*.test.ts`, `tests/document-*.test.ts`.
 - 250 random documents with two random requests each, tracked and not: Undo gives back what was there, and never touches what the person wrote.
 - The pane against a stand-in for Office.js that keeps text in runs, both helpers of the window against one that keeps it as characters. What isn't documented about the real Word is tried both ways. The connector for Windows runs as a program there, in CI on Windows.
-- **Not yet: real Word.** `docs/TESTING.md` has the list. What it has to show first: whether deleted text is in what Word gives, how rows end, whether a style ends a list, and what formatted text brings along.
+- **Accepting as well as undoing:** what a document becomes when its tracked changes are accepted is what was shown before, and rejecting them gives back what was there. This is a test of its own, also with requests by chance.
+- In real Word for Mac, see below.
+
+## What real Word does otherwise
+
+On 2026-12-30 and 31 the separate window was tried with Word 16.115.3 for Mac, on new, unsaved documents and with answers written beforehand: every step held against the document in memory, tracked and not, a conversation of twelve requests both ways, 88 random documents with a random request each, fifteen cases about deleted text at the end of a document, and a report of 109 paragraphs. What was undone read and looked as before, except for what the last point names, and what was accepted as it had been shown. One difference was left alone: when all of a document is deleted, the empty paragraph that stays has the style of the title that stood there. What had to change, in both separate windows:
+
+- **A question takes a sixtieth of a second, whatever its size, and eight askers at once are answered as quickly as one.** What has to be asked paragraph by paragraph is shared among eight helpers. A few questions about all paragraphs together take longer with every paragraph, up to 16 seconds for 1,000, and aren't asked. The report is read in 3.5 seconds, and all of 48 corrections are taken back in one.
+- **A paragraph whose end is deleted is a part of the next one,** for lists, styles and counting. What stands there on the screen as a paragraph ends with a mark further down, and that mark says how it looks. A title above a deleted section kept its look only until the deletion was accepted. How words stand is read from the mark that ends them now, and written to it.
+- **Some marks don't go:** the last one of the document, and the one before a table. The end of the paragraph above goes instead.
+- **A range that is exactly a table only loses its words.** The table itself has to be deleted, and is told twice in the list of changes.
+- **Rejecting everything at once leaves a change at the very last mark.** It is rejected on its own.
+- **Lists have levels only when they are made as the buttons make them,** one level at a time. In the style List Paragraph the button starts one level further down. Right below a list it goes on with that one, and sometimes with one further up, unless it is told to begin anew.
+- **A style takes away a list that was made by hand,** so styles come first and lists after them.
+- **New rows look like the row beside them,** with the bold words of the heading, and a new table takes over the looks of the paragraph it is put into. Both are set back.
+- **The colors of a theme are told by their names,** with a shade. Dark blue headings had been read as yellow.
+- **Word says that a range has no fields and no tracked changes,** however many there are. They are counted by asking for one after the other.
+- **The style of words in a table** is told as that of the table, and links are made in the document, not in a range.
+- **Without tracked changes, Undo puts a deleted paragraph back with one look for all of its words.** Single words that were bold or colored in it aren't. With tracked changes, which are on unless they are turned off, nothing gets lost.
+
+Untried: the pane inside Word, Windows, and a large model.
