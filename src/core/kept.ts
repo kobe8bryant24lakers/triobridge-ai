@@ -72,6 +72,19 @@ export interface SavedRequest {
   name: string;
   words: string;
 }
+const BLANK = /…|\.{3}/;
+/** A saved request with a … in it waits in the box, to be filled in. */
+export const hasBlank = (words: string) => BLANK.test(words);
+/** Where the blank is, to be typed over; without one, the end. */
+export function blankIn(words: string): [number, number] {
+  const { index = words.length, 0: blank = '' } = BLANK.exec(words) ?? { 0: '' };
+  return [index, index + blank.length];
+}
+/** What a request is called until it is given a name. */
+export function nameFor(words: string): string {
+  const line = words.replace(/\s+/g, ' ').trim();
+  return line.length > 60 ? `${line.slice(0, 59).trim()}…` : line;
+}
 export interface KeptList {
   /** Conversations are kept. */
   on: boolean;
@@ -214,41 +227,43 @@ export function readConversation(value: unknown): KeptConversation | undefined {
   return { id: textOf(value.id), name: textOf(value.name), turns };
 }
 
+type Ask = (action: string, data: unknown) => Promise<unknown>;
+/** What the page does with it, by whatever way the questions go. */
+export const keptBy = (ask: Ask): KeptClient => ({
+  list: async (host, file) => (await ask('list', { host, ...(file && { file }) })) as KeptList,
+  read: async (id) => readConversation(await ask('read', { id })),
+  write: async ({ file, window, ...conversation }, turn) => {
+    const answer = await ask('write', {
+      ...conversation,
+      ...(file && { file }),
+      ...(window && { window }),
+      turn,
+    });
+    return isObject(answer) && answer.kept === true;
+  },
+  remove: async (which) => void (await ask('delete', which)),
+  settings: async (change) => void (await ask('settings', change)),
+  save: async (request) => void (await ask('save', { request })),
+  forget: async (id) => void (await ask('forget', { id })),
+});
+
 /** Asks the installed app; the demo in the browser and a hosted page keep nothing. */
 export function keptClient(): KeptClient | undefined {
   const native = nativeWorkbench();
+  if (native) return keptBy((action, data) => native.kept(action, data));
   const token = getLocalCapability();
-  if (!native && !token) return undefined;
-  const ask = native
-    ? (action: string, data: unknown) => native.kept(action, data)
-    : async (action: string, data: unknown): Promise<unknown> => {
-        const response = await fetch(`/local-kept/${action}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-TrioBridge-Local-Token': token! },
-          body: JSON.stringify(data),
-          credentials: 'omit',
-          redirect: 'error',
-          cache: 'no-store',
-          signal: AbortSignal.timeout(20_000),
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.json();
-      };
-  return {
-    list: async (host, file) => (await ask('list', { host, ...(file && { file }) })) as KeptList,
-    read: async (id) => readConversation(await ask('read', { id })),
-    write: async ({ file, window, ...conversation }, turn) => {
-      const answer = await ask('write', {
-        ...conversation,
-        ...(file && { file }),
-        ...(window && { window }),
-        turn,
-      });
-      return isObject(answer) && answer.kept === true;
-    },
-    remove: async (which) => void (await ask('delete', which)),
-    settings: async (change) => void (await ask('settings', change)),
-    save: async (request) => void (await ask('save', { request })),
-    forget: async (id) => void (await ask('forget', { id })),
-  };
+  if (!token) return undefined;
+  return keptBy(async (action, data) => {
+    const response = await fetch(`/local-kept/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-TrioBridge-Local-Token': token },
+      body: JSON.stringify(data),
+      credentials: 'omit',
+      redirect: 'error',
+      cache: 'no-store',
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+  });
 }

@@ -2,9 +2,17 @@ import { useId, useState } from 'react';
 import { t } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import { officeError } from '../../office/bridge';
-import { Button } from '../../ui/Button';
+import { Button, IconButton } from '../../ui/Button';
 import { cx } from '../../ui/cx';
-import { AlertCircle, ChevronDown, ChevronRight, Copy, MoreHorizontal } from '../../ui/icons';
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  MoreHorizontal,
+  Star,
+  StarFilled,
+} from '../../ui/icons';
 import { MenuButton, type MenuEntry } from '../../ui/MenuButton';
 import { WordTextPreview } from '../WordTextPreview';
 import { copyText } from './result-meta';
@@ -15,13 +23,15 @@ interface MessageActions {
   redo?: { entries: MenuEntry[]; disabled: boolean };
   /** A request that read nothing and never ran offers 重试: the same request, read again. */
   retry?: { onRetry: () => void; disabled: boolean };
+  /** A request can be saved to be used again, and taken out: what it is then depends on its words. */
+  star?: { isSaved: (words: string) => boolean; onToggle: (words: string) => void };
 }
 
 /**
  * One sent message: its words, or its task when it was sent without any, then a line on what
  * went with them. What was read opens under that line, exactly as the model received it.
  */
-function Message({ message, redo, retry }: { message: RunMessage } & MessageActions) {
+function Message({ message, redo, retry, star }: { message: RunMessage } & MessageActions) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { text, context, files, error } = message;
@@ -29,12 +39,14 @@ function Message({ message, redo, retry }: { message: RunMessage } & MessageActi
   // Under words of its own; a message without any shows it in their place.
   const tag = text && message.tag();
   const detail = message.detail?.();
+  const stars = Boolean(star && text && message.kind === 'request');
+  const saved = stars && star!.isSaved(text);
   return (
     <article className="assistant-message">
       <p className={cx('assistant-message-text', !text && 'assistant-message-tag')}>
         {text || message.tag()}
       </p>
-      {(tag || context || files || detail || redoable) && (
+      {(tag || context || files || detail || redoable || stars) && (
         <div className="assistant-message-meta">
           {tag && <span className="assistant-message-tag">{tag}</span>}
           {context && (
@@ -55,6 +67,20 @@ function Message({ message, redo, retry }: { message: RunMessage } & MessageActi
             </span>
           )}
           {detail && <span className="assistant-chip assistant-chip--static">{detail}</span>}
+          {stars && (
+            <IconButton
+              size="compact"
+              className="assistant-star"
+              label={
+                saved
+                  ? t('已存为常用要求，点按移除', 'Saved. Remove it')
+                  : t('存为常用要求', 'Save this request')
+              }
+              aria-pressed={saved}
+              icon={saved ? <StarFilled size={16} /> : <Star size={16} />}
+              onClick={() => star!.onToggle(text)}
+            />
+          )}
           {redoable && (
             <MenuButton
               label={null}

@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { BookTurn, type TurnOptions, type TurnState } from '../../../agent/book/turn';
+import type { PastTurn } from '../../../agent/shared/conversation';
 import { t } from '../../../i18n';
 import type { WorkbookAccess } from '../../../workbook/types';
 import { englishCount } from '../../presentation-runtime';
@@ -7,6 +8,8 @@ import { englishCount } from '../../presentation-runtime';
 /** The conversation about the open workbook: its turns, by the run each one is in the thread. */
 export function useBookChat(access: WorkbookAccess | undefined) {
   const turns = useRef(new Map<number, BookTurn>());
+  /** Requests of a conversation that is gone on with, as later ones are told of them. */
+  const past = useRef<PastTurn[]>([]);
   const [states, setStates] = useState<Record<number, TurnState>>({});
   /** The latest turn whose changes are still there: only that one can be taken back. */
   const last = [...turns.current.keys()].reverse().find((id) => {
@@ -27,7 +30,7 @@ export function useBookChat(access: WorkbookAccess | undefined) {
       const turn = new BookTurn({
         ...options,
         access,
-        turns: before.map((one) => one.past()),
+        turns: [...past.current, ...before.map((one) => one.past())],
         earlier: before,
         onChange: (state) => setStates((all) => ({ ...all, [id]: state })),
       });
@@ -57,7 +60,12 @@ export function useBookChat(access: WorkbookAccess | undefined) {
     /** 新对话: the workbook stays as it is, and nothing earlier is known any more. */
     reset() {
       turns.current.clear();
+      past.current = [];
       setStates({});
+    },
+    /** Goes on with a conversation from before. What that changed can't be taken back here. */
+    resume(before: PastTurn[]) {
+      past.current = before;
     },
   };
 }

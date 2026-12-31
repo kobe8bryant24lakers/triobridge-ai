@@ -8,6 +8,7 @@ import {
   BookOpen,
   FileText,
   Grid2X2,
+  History,
   Languages,
   MoreHorizontal,
   Presentation,
@@ -17,7 +18,7 @@ import { Mark } from '../ui/Mark';
 import { MenuButton, type MenuEntry } from '../ui/MenuButton';
 import { useEdgeFade } from './useEdgeFade';
 
-export type Page = 'work' | 'settings' | 'help';
+export type Page = 'work' | 'history' | 'settings' | 'help';
 
 const HOSTS: HostKind[] = ['word', 'excel', 'powerpoint'];
 const HOST_ICONS = { word: FileText, excel: Grid2X2, powerpoint: Presentation };
@@ -25,6 +26,12 @@ const HOST_ICONS = { word: FileText, excel: Grid2X2, powerpoint: Presentation };
 // Short visible labels in the top bar; each accessible name is the full page name,
 // which contains the short label.
 const PAGES = [
+  {
+    page: 'history',
+    Icon: History,
+    short: () => t('历史', 'History'),
+    name: () => t('历史对话', 'Conversation history'),
+  },
   {
     page: 'settings',
     Icon: Settings2,
@@ -43,6 +50,8 @@ export interface AppHeaderProps {
   page: Page;
   wide: boolean;
   busy: boolean;
+  /** Conversations are kept here, and have a page. */
+  history?: boolean;
   onNavigate: (page: Page) => void;
   nextLanguage: UiLanguage;
   savingLanguage: boolean;
@@ -62,6 +71,7 @@ export function AppHeader({
   page,
   wide,
   busy,
+  history = false,
   onNavigate,
   nextLanguage,
   savingLanguage,
@@ -85,7 +95,8 @@ export function AppHeader({
     '切换界面语言（Switch interface language）：',
     'Switch interface language: ',
   );
-  const title = PAGES.find((item) => item.page === page)?.name();
+  const pages = PAGES.filter((item) => history || item.page !== 'history');
+  const title = pages.find((item) => item.page === page)?.name();
 
   const overflow: MenuEntry[] = [
     ...(hosts
@@ -101,7 +112,7 @@ export function AppHeader({
           { kind: 'separator', id: 'apps-end' } as const,
         ]
       : []),
-    ...PAGES.map(({ page: target, Icon, name }): MenuEntry => ({
+    ...pages.map(({ page: target, Icon, name }): MenuEntry => ({
       kind: 'item',
       id: `page-${target}`,
       label: name(),
@@ -176,7 +187,7 @@ export function AppHeader({
       )}
       {wide ? (
         <nav className="app-header__pages" aria-label={t('页面', 'Pages')}>
-          {PAGES.map(({ page: target, Icon, short, name }) => (
+          {pages.map(({ page: target, Icon, short, name }) => (
             <Button
               key={target}
               variant="subtle"

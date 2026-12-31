@@ -10,6 +10,7 @@ import {
 } from '../../core/editing-conversation';
 import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../core/conversation';
 import { checkFigures } from '../../core/figures';
+import { blankIn, keepAnswer, nameFor, type KeptTurn } from '../../core/kept';
 import {
   TRANSLATION_LANGUAGES,
   agreement,
@@ -66,12 +67,15 @@ import { needsConfirmation } from '../../core/write-policy';
 import { EMPTY_RANGE, NO_SELECTION, officeError } from '../../office/bridge';
 import { getComplexSamples, type DemoScenario } from '../../office/complex-samples';
 import { demoBookAnswer } from '../../agent/book/demo';
+import { bookShown } from '../../agent/book/shown';
 import type { BookTurn, TurnOptions as BookOptions } from '../../agent/book/turn';
 import { phaseLabel as bookPhase } from '../../agent/book/wording';
 import { demoDocAnswer } from '../../agent/doc/demo';
+import { docShown } from '../../agent/doc/shown';
 import type { DocTurn } from '../../agent/doc/turn';
 import { phaseLabel as docPhase } from '../../agent/doc/wording';
 import { demoAnswer } from '../../agent/deck/demo';
+import { deckShown } from '../../agent/deck/shown';
 import type { DeckTurn, TurnOptions as DeckOptions } from '../../agent/deck/turn';
 import { demoComplete } from '../../office/demo';
 import { phaseLabel as deckPhase } from '../../agent/deck/wording';
@@ -80,6 +84,7 @@ import { objectsToChange } from '../../presentation/selected-objects';
 import { hasFigures, mayHaveFigures } from '../../presentation/text-data';
 import type { Material, MaterialContext, PresentationSnapshot } from '../../presentation/types';
 import { HeaderPortal, type HeaderSlots } from '../../shell/header-slots';
+import type { Kept } from '../../shell/useKept';
 import { ModelMenu } from '../../shell/ModelMenu';
 import { AutoGrowTextarea } from '../../ui/AutoGrowTextarea';
 import { Button, IconButton } from '../../ui/Button';
@@ -100,6 +105,7 @@ import {
   SlideEdit,
   Slides,
   Sparkles,
+  Star,
   TableAdd,
   Trending,
   X,
@@ -132,6 +138,8 @@ import { Composer, type ActionChoice } from './Composer';
 import { cardTask, pastedSource, pptActions } from './powerpoint/actions';
 import { DeckAnswer } from './powerpoint/DeckAnswer';
 import { editModes, useEditMode, useTrackChanges, type EditMode } from './chat/edit-mode';
+import { KeptAnswer } from './chat/KeptAnswer';
+import { useKeeping, type ToKeep } from './useKeeping';
 import { BookAnswer } from './excel/BookAnswer';
 import { useBookChat } from './excel/useBookChat';
 import { useDeckChat } from './powerpoint/useDeckChat';
@@ -190,6 +198,8 @@ export interface AssistantProps {
   /** Counts returns from Settings after a connection made for this page. */
   returned?: number;
   onBusyChange: (busy: boolean) => void;
+  /** The conversations and requests that are kept on this computer, where they can be. */
+  kept?: Kept;
   demoScenario?: DemoScenario;
   onDemoScenarioChange?: (scenario: DemoScenario) => void;
   /** The app header's slots; undefined renders the controls inline, null hides them. */
@@ -222,6 +232,37 @@ function tasksFor(host: HostKind, chats: boolean): TaskSpec[] {
   if (host === 'powerpoint') return pptActions();
   const tasks = assistantTasks(host);
   return chats ? tasks.filter(({ id }) => BESIDE_CHAT.includes(id)) : tasks;
+}
+/** So many saved requests are among the starters and in "+". The page has them all. */
+const MOST_SAVED = 6;
+/** So many requests of an earlier conversation are shown at first. */
+const MOST_EARLIER = 4;
+/** So much is kept of the text on a tool's card. */
+const MOST_KEPT = 40_000;
+/** A request of an earlier conversation, in the thread. */
+function runOf(kept: KeptTurn, id: number): FrozenRun {
+  const { words, read, files, card } = kept;
+  return {
+    ...{ id, kept, output: 'text', text: card?.text ?? '', result: card?.text ?? '' },
+    messages: [
+      {
+        ...{ id, kind: 'request', text: words, files },
+        tag: () => '',
+        detail: read ? () => read : undefined,
+      },
+    ],
+    title: () => card?.title ?? '',
+    outcome: card?.outcome ?? 'unused',
+  };
+}
+/** When an earlier conversation was held, and about which file if that isn't the open one. */
+function earlierLabel({ used, name }: { used?: number; name?: string }): string {
+  const when =
+    used &&
+    new Date(used).toLocaleString(getUiLanguage(), {
+      ...{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
+    });
+  return [t('上次对话', 'Earlier'), when, name].filter(Boolean).join(' · ');
 }
 /** An outline slide with more text than this may shrink when PowerPoint fits it. */
 const DENSE_SLIDE = 450;
@@ -294,6 +335,7 @@ export function Assistant({
   onSettings,
   returned = 0,
   onBusyChange,
+  kept,
   demoScenario = 'basic',
   onDemoScenarioChange,
   header,
@@ -341,6 +383,9 @@ export function Assistant({
   const filesPanel = useRef<HTMLDivElement>(null);
   // The thread: finished runs, then the live one, whose result is the card under it.
   const [frozen, setFrozen] = useState<FrozenRun[]>([]);
+  // Of a conversation from before: when it was held, about which other file, and whether all of
+  // its requests are shown.
+  const [before, setBefore] = useState<{ used?: number; name?: string; all: boolean }>();
   const [live, setLive] = useState<Run>();
   const [result, setResult] = useState('');
   const [resultModel, setResultModel] = useState<{ label: string } | 'demo'>();
@@ -478,6 +523,14 @@ export function Assistant({
   const task = live?.task;
 
   const conversation = frozen.length > 0 || Boolean(live);
+  // Of a conversation from before the last requests are shown.
+  const keptRuns = frozen.filter((run) => run.kept);
+  const hidden = before && !before.all ? Math.max(0, keptRuns.length - MOST_EARLIER) : 0;
+  const lastKept = keptRuns.some(
+    ({ kept: turn }) => turn?.answer?.done.length && !turn.answer.undone,
+  )
+    ? keptRuns[keptRuns.length - 1]
+    : undefined;
 
   // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
@@ -733,43 +786,82 @@ export function Assistant({
     snapshot.current = undefined;
   }
 
-  /** Moves the live run into the finished ones and lets go of its selection. */
-  function freezeLive(
+  /** The live run as it is once it is finished. */
+  function finished(
+    { id, messages, task, card }: Run,
     outcome: FrozenRun['outcome'] = written ? 'written' : copied ? 'copied' : 'unused',
-  ) {
-    if (!live) return;
-    if (live.card) {
-      const status = cardStatus;
-      setFrozen((list) => [
-        ...list,
-        {
-          id: live.id,
-          messages: live.messages,
-          title: cardTitle(status?.title ?? ''),
-          outcome: status?.written ? 'written' : 'unused',
-          assist: Boolean(chat.turn(live.id)),
-          text: status?.text ?? '',
-          output: live.task.output,
-          result: status?.text ?? '',
-        },
-      ]);
-      releaseSnapshot();
-      return;
+  ): FrozenRun {
+    const { output } = task;
+    if (card) {
+      const { title = '', text = '', written: done } = cardStatus ?? {};
+      return {
+        ...{ id, messages, output, text, result: text },
+        title: cardTitle(title),
+        outcome: done ? 'written' : 'unused',
+        assist: Boolean(chat.turn(id)),
+      };
     }
-    const task = live.task;
-    const finished: FrozenRun = {
-      id: live.id,
-      messages: live.messages,
+    return {
+      ...{ id, messages, output, outcome },
       title: () => resultTitle(task, host),
-      outcome,
-      text: hasResult ? resultText(live.task.output, reviewed) : '',
-      output: live.task.output,
+      text: hasResult ? resultText(output, reviewed) : '',
       result: hasResult ? result : '',
       answer: isAnswer(task),
     };
-    setFrozen((list) => [...list, finished]);
+  }
+  /** Moves the live run into the finished ones and lets go of its selection. */
+  function freezeLive(outcome?: FrozenRun['outcome']) {
+    if (!live) return;
+    const run = finished(live, outcome);
+    setFrozen((list) => [...list, run]);
     releaseSnapshot();
   }
+
+  /** What is kept of a request: what it said and showed, and what later ones are told of it. */
+  function recordOf({
+    id,
+    messages: [first],
+    title,
+    outcome,
+    text,
+  }: FrozenRun): ReturnType<ToKeep['turn']> {
+    const words = first.text || first.tag();
+    const { files } = first;
+    const [book, doc, deck] = [bookChat.states[id], docChat.states[id], deckChat.states[id]];
+    const shown = book ? bookShown(book) : doc ? docShown(doc) : deck && deckShown(deck);
+    if (shown)
+      return {
+        ...{ words, files, read: chat.label(id) || undefined },
+        ...{ answer: keepAnswer(shown), past: chat.turn(id)!.past() },
+      };
+    // A tool's card is kept as its text, once it has one.
+    if (!text) return undefined;
+    return { words, files, card: { title: title(), outcome, text: text.slice(0, MOST_KEPT) } };
+  }
+  useKeeping(
+    chats ? kept?.write : undefined,
+    [
+      ...frozen
+        .filter((run) => !run.kept)
+        .map((run) => ({
+          id: run.id,
+          state: chat.states[run.id] ?? run,
+          turn: () => recordOf(run),
+        })),
+      ...(live
+        ? [
+            {
+              id: live.id,
+              state:
+                chat.states[live.id] ??
+                (live.card ? cardStatus : [hasResult, copied, written?.kind, result].join()),
+              turn: () => recordOf(finished(live)),
+            },
+          ]
+        : []),
+    ],
+    paneBusy,
+  );
 
   function dismissPlan() {
     void activePlan.current?.dispose?.().catch(() => {});
@@ -1783,12 +1875,21 @@ export function Assistant({
     openMoreTools('copy');
   }
 
+  /** Puts words into the box, with their blank selected to be typed over. */
+  function fill(words: string) {
+    setText(words);
+    const [from, to] = blankIn(words);
+    requestAnimationFrame(() => {
+      input.current?.focus();
+      input.current?.setSelectionRange(from, to);
+    });
+  }
   function start({ taskId, send: now, language, words }: Start) {
     // PowerPoint's say what to do in words of their own.
     if (words !== undefined) {
       input.current?.focus();
       if (now) void send({ taskId: 'auto', words });
-      else setText(words);
+      else fill(words);
       return;
     }
     if (now) {
@@ -1801,11 +1902,12 @@ export function Assistant({
     input.current?.focus();
   }
 
-  function newConversation() {
-    if (operation.current) return;
+  /** Lets go of the conversation in the pane. */
+  function clearThread() {
     releaseSnapshot();
     setFrozen([]);
     setLive(undefined);
+    setBefore(undefined);
     clearResult();
     chat.reset();
     setActionId('default');
@@ -1813,12 +1915,41 @@ export function Assistant({
     setFiles(NO_FILES);
     setLibrary(NO_LIBRARY);
     closeFiles();
+  }
+  function newConversation() {
+    if (operation.current) return;
+    clearThread();
+    kept?.begin();
     // From More tools, back to the fresh conversation.
     if (moreOpen) {
       setMoreOpen(false);
       requestAnimationFrame(() => input.current?.focus());
     } else input.current?.focus();
   }
+
+  // A conversation from before comes back: by itself when the pane opens, or from the list.
+  const resuming = kept?.resumed;
+  useEffect(() => {
+    if (!resuming || !chats || operation.current) return;
+    const { conversation, used, here, asked } = resuming;
+    // What has been said since the pane opened isn't replaced.
+    if (!asked && (frozen.length || live)) return;
+    if (asked) {
+      clearThread();
+      setMoreOpen(false);
+    }
+    if (!conversation) return;
+    kept.goOn(conversation.id);
+    const { turns, name } = conversation;
+    setFrozen(turns.map((turn) => runOf(turn, ++ids.current)));
+    chat.resume(turns.flatMap(({ past }) => past ?? []));
+    setBefore({ used, name: here ? undefined : name, all: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [resuming?.key]);
+  // Its end is what matters: it is where the box is.
+  useEffect(() => {
+    if (before) window.scrollTo({ top: document.documentElement.scrollHeight });
+  }, [before?.used]);
 
   const models = [
     ...(bridge.mode === 'demo'
@@ -1836,6 +1967,28 @@ export function Assistant({
       short: profile.name,
     })),
   ];
+  // Requests that were saved to be used again, the latest first, and the star that does it.
+  const saved = chats && kept ? [...kept.list.requests].reverse() : [];
+  const savedAs = (words: string) => saved.find((one) => one.words.trim() === words.trim());
+  const star =
+    chats && kept
+      ? {
+          isSaved: (words: string) => Boolean(savedAs(words)),
+          onToggle: (words: string) => {
+            const own = savedAs(words);
+            void (
+              own
+                ? kept.forget(own.id)
+                : kept.save({ id: crypto.randomUUID(), name: nameFor(words), words })
+            ).catch(() =>
+              setNotice({
+                text: t('没有保存，请重试。', 'That wasn’t saved. Try again.'),
+                error: true,
+              }),
+            );
+          },
+        }
+      : undefined;
   const headerEnd = (
     <>
       {conversation && (
@@ -1937,6 +2090,17 @@ export function Assistant({
               },
             ]
           : []),
+        ...(saved.length ? [{ kind: 'separator' as const, id: 'saved' }] : []),
+        ...saved.slice(0, MOST_SAVED).map((request): MenuEntry => ({
+          kind: 'item',
+          id: request.id,
+          label: request.name,
+          icon: <Star size={16} />,
+          onSelect: () => {
+            const before = text.trimEnd();
+            fill(before ? `${before}\n${request.words}` : request.words);
+          },
+        })),
         { kind: 'separator', id: 'tools' },
         ...tasks.map((tool): MenuEntry => ({
           kind: 'item',
@@ -2560,18 +2724,51 @@ export function Assistant({
             aria-live="polite"
             aria-label={t('对话记录', 'Conversation')}
           >
-            {frozen.map((run) => (
+            {before && (
+              <p className="assistant-earlier">
+                {earlierLabel(before)}
+                {hidden > 0 && (
+                  <button
+                    type="button"
+                    className="text-button"
+                    onClick={() => setBefore({ ...before, all: true })}
+                  >
+                    {t(
+                      `显示更早的 ${hidden} 次要求`,
+                      `Show ${englishCount(hidden, 'earlier request')}`,
+                    )}
+                  </button>
+                )}
+              </p>
+            )}
+            {frozen.slice(hidden).map((run) => (
               <div key={run.id} className="assistant-run assistant-run--frozen">
-                <RunMessages messages={run.messages} />
+                <RunMessages messages={run.messages} star={star} />
                 {run.assist && answerTo(run.id)}
+                {run.kept?.answer && (
+                  <KeptAnswer
+                    host={host}
+                    answer={run.kept.answer}
+                    stopped={run.kept.past?.stopped}
+                  />
+                )}
                 {run.result &&
                   (run.answer ? <FrozenAnswer run={run} /> : <FrozenSummary run={run} />)}
+                {run === lastKept && (
+                  <p className="field-help assistant-earlier-end">
+                    {t(
+                      '以前的改动不能再在这里撤销。',
+                      'Changes from before can’t be undone here any more.',
+                    )}
+                  </p>
+                )}
               </div>
             ))}
             {live && (
               <div className="assistant-run">
                 <RunMessages
                   messages={live.messages}
+                  star={star}
                   redo={redoEntries.length ? { entries: redoEntries, disabled: active } : undefined}
                   // Stopped before the model, by what it couldn't read: nothing else re-sends it.
                   retry={
@@ -2783,6 +2980,7 @@ export function Assistant({
             host={host}
             chats={chats}
             language={uiLanguage}
+            saved={saved.slice(0, MOST_SAVED)}
             onStart={start}
             disabled={active}
           />

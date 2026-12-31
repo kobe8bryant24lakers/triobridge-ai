@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { createDeckEditor } from '../../../agent/deck/apply';
 import { DeckTurn, type TurnOptions, type TurnState } from '../../../agent/deck/turn';
+import type { PastTurn } from '../../../agent/shared/conversation';
 import { t } from '../../../i18n';
 import type { PresentationAccess } from '../../../presentation/types';
 import { englishCount } from '../../presentation-runtime';
@@ -9,6 +10,8 @@ import { englishCount } from '../../presentation-runtime';
 export function useDeckChat(access: PresentationAccess | undefined) {
   const editor = useMemo(() => access && createDeckEditor(access), [access]);
   const turns = useRef(new Map<number, DeckTurn>());
+  /** Requests of a conversation that is gone on with, as later ones are told of them. */
+  const past = useRef<PastTurn[]>([]);
   const [states, setStates] = useState<Record<number, TurnState>>({});
   /** The latest turn whose changes are still there: only that one can be taken back. */
   const last = [...turns.current.keys()].reverse().find((id) => {
@@ -26,7 +29,7 @@ export function useDeckChat(access: PresentationAccess | undefined) {
         ...options,
         access,
         editor,
-        turns: [...turns.current.values()].map((one) => one.past()),
+        turns: [...past.current, ...[...turns.current.values()].map((one) => one.past())],
         earlier: [...turns.current.values()],
         onChange: (state) => setStates((all) => ({ ...all, [id]: state })),
       });
@@ -68,7 +71,12 @@ export function useDeckChat(access: PresentationAccess | undefined) {
     /** 新对话: the deck stays as it is, and nothing earlier is known any more. */
     reset() {
       turns.current.clear();
+      past.current = [];
       setStates({});
+    },
+    /** Goes on with a conversation from before. What that changed can't be taken back here. */
+    resume(before: PastTurn[]) {
+      past.current = before;
     },
   };
 }

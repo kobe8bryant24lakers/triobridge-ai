@@ -1,11 +1,14 @@
 import { isUiLanguage, t, useUiLanguage } from './i18n';
 import { uiMessage } from './i18n-errors';
 import { GuidePage } from './components/GuidePage';
+import { HistoryPage } from './components/HistoryPage';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Button } from './ui/Button';
 import { MessageBar } from './ui/MessageBar';
 import { AppHeader, type Page } from './shell/AppHeader';
 import { useWideLayout } from './shell/useWideLayout';
 import { updateNotice } from './shell/UpdateNotice';
+import { useKept } from './shell/useKept';
 import { useUpdates } from './shell/useUpdates';
 import { ModelSettings } from './components/ModelSettings';
 import { AboutSection } from './components/settings/AboutSection';
@@ -61,6 +64,8 @@ export default function App({ officeBridge }: Props) {
     [host, officeBridge, demoScenario, older],
   );
   useEffect(() => () => bridge.dispose?.(), [bridge]);
+  // What was said and saved before, where this is an installed copy.
+  const kept = useKept(bridge);
   useEffect(() => {
     document.documentElement.lang = language;
     document.title = officeBridge
@@ -97,6 +102,8 @@ export default function App({ officeBridge }: Props) {
     focusHeading.current = focus;
     setFix(undefined);
     setPage(next);
+    // Another window may have added to it.
+    if (next === 'history') kept?.reload().catch(() => {});
   }
   function openSettings(toFix?: SettingsFix) {
     // Settings puts the focus in the key itself when that is what needs fixing.
@@ -149,6 +156,19 @@ export default function App({ officeBridge }: Props) {
     );
   // Settings says the same under About.
   const notice = updates && page !== 'settings' && updateNotice(updates, { busy });
+  const news = kept?.news && page === 'work' && (
+    <MessageBar intent="info" onDismiss={kept.dismissNews}>
+      {t(
+        '对话会保留在这台电脑上，下次打开这个文件可以接着说。',
+        'Conversations are kept on this computer now, so you can go on with this one the next time you open the file.',
+      )}
+      <div className="update-notice__actions">
+        <Button size="compact" disabled={busy} onClick={() => navigate('history')}>
+          {t('查看或关闭', 'See or turn off')}
+        </Button>
+      </div>
+    </MessageBar>
+  );
   // The work page: the assistant, for every app.
   const workProps = {
     bridge,
@@ -157,6 +177,7 @@ export default function App({ officeBridge }: Props) {
     onSettings: openSettings,
     returned,
     onBusyChange: setBusy,
+    kept,
     header: page === 'work' ? { wide, start: startSlot, end: endSlot } : null,
     demoScenario,
     onDemoScenarioChange: (next: DemoScenario) => {
@@ -173,6 +194,7 @@ export default function App({ officeBridge }: Props) {
         page={page}
         wide={wide}
         busy={busy}
+        history={Boolean(kept)}
         onNavigate={navigate}
         nextLanguage={nextLanguage}
         savingLanguage={savingLanguage}
@@ -181,7 +203,7 @@ export default function App({ officeBridge }: Props) {
         startRef={setStartSlot}
         endRef={setEndSlot}
       />
-      {(languageSaveFailed || profiles.warning || notice) && (
+      {(languageSaveFailed || profiles.warning || notice || news) && (
         <div className="app-messages">
           {languageSaveFailed && (
             <MessageBar intent="warning">
@@ -195,6 +217,7 @@ export default function App({ officeBridge }: Props) {
             <MessageBar intent="error">{uiMessage(profiles.warning)}</MessageBar>
           )}
           {notice}
+          {news}
         </div>
       )}
       <main id="main" className="main-content" data-page={page}>
@@ -211,6 +234,8 @@ export default function App({ officeBridge }: Props) {
           </>
         ) : page === 'help' ? (
           <GuidePage />
+        ) : page === 'history' && kept ? (
+          <HistoryPage kept={kept} busy={busy} onOpened={() => navigate('work')} />
         ) : null}
         <div className="work-page" hidden={page !== 'work'}>
           <Assistant key={`${host}-${demoScenario}`} {...workProps} after={demo} />

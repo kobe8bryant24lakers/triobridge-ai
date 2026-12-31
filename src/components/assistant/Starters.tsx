@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { t, type UiLanguage } from '../../i18n';
 import { assistantTasks } from '../../core/tasks';
+import { hasBlank, type SavedRequest } from '../../core/kept';
 import type { HostKind, TaskSpec } from '../../core/types';
 import {
   BulletList,
@@ -14,6 +15,7 @@ import {
   Search,
   SlideEdit,
   Slides,
+  Star,
   TableAdd,
   Translate,
   Trending,
@@ -255,6 +257,7 @@ export function Starters({
   host,
   chats = host === 'powerpoint',
   language,
+  saved = [],
   onStart,
   disabled,
 }: {
@@ -262,47 +265,81 @@ export function Starters({
   /** The box is a conversation about the whole file. */
   chats?: boolean;
   language: UiLanguage;
+  /** Requests the person saved, the latest first. */
+  saved?: SavedRequest[];
   onStart: (start: Start) => void;
   disabled: boolean;
 }) {
   const id = useId();
   const tasks = assistantTasks(host);
   return (
-    <section className="assistant-starters" aria-labelledby={`${id}-title`}>
-      <h2 id={`${id}-title`} className="assistant-starters-title">
-        {heading(host, chats)}
-      </h2>
-      <ul>
-        {startersFor(host, language, chats).map(({ label, description, ...start }) => {
-          const task = tasks.find((item) => item.id === start.taskId);
-          const TaskIcon = ICONS[start.taskId];
-          return (
-            <li key={start.taskId}>
-              <button
-                type="button"
-                className="assistant-starter"
-                aria-labelledby={`${id}-${start.taskId}-label`}
-                aria-describedby={`${id}-${start.taskId}-description`}
-                disabled={disabled}
-                onClick={() => onStart(start)}
-              >
-                <span className="assistant-starter-icon">
-                  <TaskIcon size={16} />
-                </span>
-                <span id={`${id}-${start.taskId}-label`} className="assistant-starter-label">
-                  {label ?? starterLabel(task!, !start.send)}
-                </span>
-                <span
-                  id={`${id}-${start.taskId}-description`}
-                  className="assistant-starter-description"
+    <>
+      <section className="assistant-starters" aria-labelledby={`${id}-title`}>
+        <h2 id={`${id}-title`} className="assistant-starters-title">
+          {heading(host, chats)}
+        </h2>
+        <ul>
+          {startersFor(host, language, chats).map(({ label, description, ...start }) => {
+            const task = tasks.find((item) => item.id === start.taskId);
+            const TaskIcon = ICONS[start.taskId];
+            return (
+              <li key={start.taskId}>
+                <button
+                  type="button"
+                  className="assistant-starter"
+                  aria-labelledby={`${id}-${start.taskId}-label`}
+                  aria-describedby={`${id}-${start.taskId}-description`}
+                  disabled={disabled}
+                  onClick={() => onStart(start)}
                 >
-                  {description ?? task!.description}
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+                  <span className="assistant-starter-icon">
+                    <TaskIcon size={16} />
+                  </span>
+                  <span id={`${id}-${start.taskId}-label`} className="assistant-starter-label">
+                    {label ?? starterLabel(task!, !start.send)}
+                  </span>
+                  <span
+                    id={`${id}-${start.taskId}-description`}
+                    className="assistant-starter-description"
+                  >
+                    {description ?? task!.description}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      {saved.length > 0 && (
+        <section className="assistant-starters" aria-labelledby={`${id}-saved`}>
+          <h2 id={`${id}-saved`} className="assistant-starters-title">
+            {t('常用要求', 'Saved requests')}
+          </h2>
+          <ul>
+            {saved.map((request) => (
+              <li key={request.id}>
+                <button
+                  type="button"
+                  className="assistant-starter"
+                  disabled={disabled}
+                  onClick={() =>
+                    onStart({
+                      taskId: 'saved',
+                      words: request.words,
+                      send: !hasBlank(request.words),
+                    })
+                  }
+                >
+                  <span className="assistant-starter-icon">
+                    <Star size={16} />
+                  </span>
+                  <span className="assistant-starter-label">{request.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }

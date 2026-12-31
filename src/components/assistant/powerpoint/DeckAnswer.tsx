@@ -92,6 +92,28 @@ export function Changed({ made, size, objects }: DeckMore) {
   );
 }
 
+/** The same of an earlier conversation, which has the titles of new slides and not their looks. */
+export function KeptChange({
+  slides,
+  objects,
+}: {
+  slides?: string[];
+  objects?: DeckMore['objects'];
+}) {
+  return (
+    <>
+      {slides && (
+        <ul className="chat-answer__titles">
+          {slides.map((title, i) => (
+            <li key={i}>{title}</li>
+          ))}
+        </ul>
+      )}
+      {objects && <Values objects={objects} />}
+    </>
+  );
+}
+
 export interface DeckAnswerProps extends ChatActions, ChatRunning {
   state: TurnState;
   onGoTo?: (slideId: string) => void;

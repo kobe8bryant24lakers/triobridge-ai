@@ -1,0 +1,71 @@
+/* The page with earlier conversations and saved requests. Tokens only. */
+.history-page {
+  max-width: 760px;
+  margin-inline: auto;
+}
+.history-search {
+  width: 100%;
+  margin-bottom: 12px;
+}
+.history-section {
+  padding-bottom: 6px;
+}
+.history-section > h2 {
+  margin-bottom: 6px;
+}
+.history-section > ul {
+  margin: 0 -16px;
+  padding: 0;
+  list-style: none;
+}
+.history-section > ul > li {
+  padding-inline: 4px 12px;
+  border-top: 1px solid var(--line);
+}
+.history-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.history-row__open {
+  display: grid;
+  flex: 1;
+  justify-content: stretch;
+  gap: 1px;
+  min-width: 0;
+  padding: 9px 12px;
+  text-align: start;
+  color: var(--ink);
+  background: transparent;
+  border-radius: var(--radius);
+}
+button.history-row__open:hover:not(:disabled) {
+  background: var(--surface);
+}
+.history-row__title,
+.history-row__about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history-row__title {
+  font-size: 14px;
+  font-weight: 400;
+}
+.history-row__about {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.history-request__form {
+  display: grid;
+  gap: 6px;
+  padding: 12px;
+}
+.history-request__form .field-help {
+  margin: 0;
+}
+.history-empty {
+  margin: 24px 4px;
+  color: var(--muted);
+}
