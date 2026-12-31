@@ -15,6 +15,7 @@ import {
   TOO_LONG,
   type PastTurn,
   type Progress,
+  tooLateToUndo,
 } from '../shared/conversation';
 import { check, secondsSince } from '../shared/time';
 import { ASKS, DONE } from '../shared/words';
@@ -339,6 +340,8 @@ export class DocTurn {
       );
       return this.set({ phase: 'done', say });
     }
+    const tooLate = !this.takeable.length && tooLateToUndo(words, this.options.turns, 'document');
+    if (tooLate) return this.set({ phase: 'done', say: tooLate });
     this.set({ phase: 'reading' });
     const read = await this.look();
     check(signal);

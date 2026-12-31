@@ -1964,7 +1964,7 @@ export function Assistant({
     kept.goOn(conversation.id);
     const { turns, name } = conversation;
     setFrozen(turns.map((turn) => runOf(turn, ++ids.current)));
-    chat.resume(turns.flatMap(({ past }) => past ?? []));
+    chat.resume(turns.flatMap(({ past }) => (past ? [{ ...past, before: true }] : [])));
     setBefore({ used, name: here ? undefined : name, all: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [resuming?.key]);

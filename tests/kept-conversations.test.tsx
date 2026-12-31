@@ -120,9 +120,17 @@ describe('a conversation that is kept', () => {
     expect(messages[2][1]).toContain('[Changes made: ');
 
     // Both are one conversation.
-    again();
+    const last = again();
     expect(await screen.findByText('Did “Shorter”.')).toBeInTheDocument();
     expect(answers()).toHaveLength(2);
+
+    // What it changed can't be taken back in words, either.
+    const texts = textsOf(last.doc);
+    fireEvent.change(box(), { target: { value: 'Undo that' } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    expect(await screen.findByText(/^Those changes are from an earlier session/)).toBeVisible();
+    expect(reply).toHaveBeenCalledTimes(2);
+    expect(textsOf(last.doc)).toEqual(texts);
   });
 
   it('is gone on with only for its own file, and for a week', async () => {
