@@ -64,6 +64,10 @@ const PLAIN: Required<Look> = {
   ...{ highlight: 'none', size: 11, font: 'Calibri', align: 'left' },
   ...{ before: 0, after: 8, line: 1.15, left: 0, first: 0 },
 };
+/** Its styles for lists. Each has a level of its own, and there are no others in it. */
+const LIST_STYLES = ['List Bullet', 'List Number'].flatMap((name) =>
+  ['', ' 2', ' 3', ' 4', ' 5'].map((level) => name + level),
+);
 export const copied = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 export const refuse = (why: string): never => {
   throw Object.assign(new Error(`Word: ${why}`), { errorNumber: -1708 });
@@ -126,6 +130,10 @@ export class WordStandIn {
   others: { name: string; full: string }[] = [];
   front = 0;
   lists = 0;
+  /** Lists whose items all stand on one level: those of its styles, and of its ways of 1997. */
+  readonly flat = new Set<number>();
+  /** The one list of each of its styles, which goes on wherever they are used. */
+  private readonly ofStyles = new Map<string, number>();
   readonly styles: Map<string, Style>;
   readonly known: Required<Unknowns>;
 
@@ -137,6 +145,8 @@ export class WordStandIn {
     for (const node of inside.body)
       if (!('rows' in node) && !this.styles.has(node.style))
         this.styles.set(node.style, { look: {} });
+    for (const name of ['List Paragraph', ...LIST_STYLES])
+      if (!this.styles.has(name)) this.styles.set(name, { look: {} });
     this.lists = inside.lists;
     this.tracking = doc.tracking;
     this.author = doc.author;
@@ -186,7 +196,7 @@ export class WordStandIn {
     }
   }
   charsOf(para: InsidePara, ends: 'paragraph' | 'cell'): Char[] {
-    const { runs, style, item, look, mark, was } = para;
+    const { runs, style, item = this.itemOf(para.style), look, mark, was } = para;
     const chars = runs.flatMap((run): Char[] => {
       const marks = {
         ...(run.mark && { [run.mark.kind]: run.mark.author }),
@@ -394,8 +404,8 @@ export class WordStandIn {
     for (const { start: from, end: to, mark } of this.paras(start, end)) {
       if (!mark.format) continue;
       this.keepFormat(mark);
-      const { item } = mark.format;
-      mark.format = { style: name!, look: {}, ...(item && { item }) };
+      // A list that was given to it by hand goes as well.
+      mark.format = { style: name!, look: {} };
       // What more than half of the words have besides their style goes with it.
       const own = this.chars.slice(from, to - 1);
       const shown = own.filter((char) => !char.deleted && !char.code);
@@ -406,18 +416,18 @@ export class WordStandIn {
           char.look = rest;
         }
       }
-      const list = /^list (bullet|number)$/.exec(this.styles.get(name!)!.key ?? '');
-      if (list) this.join(from, { depth: 0, ordered: list[1] === 'number' });
+      const item = this.itemOf(name!);
+      if (item) mark.format.item = item;
     }
   }
-  /** Puts the paragraph at a place into a list: that of the one before it, if it is of its kind. */
-  join(place: number, { depth, ordered }: { depth: number; ordered: boolean }, list?: number) {
-    const { mark } = this.paraAt(place);
-    const before = place ? this.paraAt(place - 1).mark.format?.item : undefined;
-    const own = list ?? (before?.ordered === ordered ? before.list : ++this.lists);
-    mark.format!.item = { depth, ordered, list: own };
+  /** What a style for lists makes of a paragraph. */
+  private itemOf(style: string) {
+    if (!LIST_STYLES.includes(style)) return undefined;
+    const list = this.ofStyles.get(style) ?? ++this.lists;
+    this.ofStyles.set(style, list);
+    this.flat.add(list);
+    return { depth: 0, ordered: style.startsWith('List Number'), list };
   }
-
   // Tracked changes.
 
   changes(start = 0, end = this.chars.length) {
@@ -490,8 +500,16 @@ export class WordStandIn {
   }
 
   signAt(place: number): string {
+    const { item } = this.paraAt(place).mark.format ?? {};
+    if (!item) return '';
+    if (!item.ordered) return ['\uf0b7', 'o', '\uf0a7'][item.depth % 3];
+    const n = this.valueAt(place);
+    const letter = String.fromCharCode(96 + ((n - 1) % 26) + 1);
+    return `${[n, letter, ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][n - 1] ?? n][item.depth % 3]}.`;
+  }
+  /** The how manieth item it is on its level. */
+  valueAt(place: number): number {
     const target = this.paraAt(place).mark;
-    if (!target.format?.item) return '';
     const counts = new Map<number, number[]>();
     for (const { mark } of this.paras()) {
       const { item } = mark.format ?? {};
@@ -500,13 +518,9 @@ export class WordStandIn {
       counts.set(item.list, own);
       own.length = Math.min(own.length, item.depth + 1);
       own[item.depth] = (own[item.depth] ?? 0) + 1;
-      if (mark !== target) continue;
-      if (!item.ordered) return ['\uf0b7', 'o', '\uf0a7'][item.depth % 3];
-      const n = own[item.depth];
-      const letter = String.fromCharCode(96 + ((n - 1) % 26) + 1);
-      return `${[n, letter, ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x'][n - 1] ?? n][item.depth % 3]}.`;
+      if (mark === target) return own[item.depth];
     }
-    return '';
+    return 0;
   }
   /** Formatted text of another place. */
   paste(start: number, end: number, from: { start: number; end: number }) {
@@ -547,8 +561,8 @@ export class WordStandIn {
     });
     return found;
   }
-  newCell(table: Table, words = ''): Char[] {
-    const format: Format = { style: this.normal, look: {} };
+  newCell(table: Table, words = '', style = this.normal): Char[] {
+    const format: Format = { style, look: {} };
     return [
       ...[...words].map((c): Char => ({ c, look: {}, table, ...this.isTracked })),
       { c: '\r', ends: 'cell', format, look: {}, table, ...this.isTracked },
@@ -567,38 +581,60 @@ export class WordStandIn {
     }
   }
 
-  startList({ start, end }: { start: number; end: number }, ordered: boolean) {
-    const list = ++this.lists;
-    for (const { mark } of this.paras(start, end))
-      if (mark.format) {
-        this.keepFormat(mark);
-        mark.format.item = { depth: 0, ordered, list };
-      }
+  private giveItem({ start, end }: Place, ordered: boolean, list: number) {
+    for (const { mark } of this.paras(start, end)) {
+      if (!mark.format) continue;
+      this.keepFormat(mark);
+      if (mark.format.style === this.normal) mark.format.style = 'List Paragraph';
+      mark.format.item = { depth: 0, ordered, list };
+    }
+  }
+  private itemAbove(start: number) {
+    return start ? this.paraAt(start - 1).mark.format?.item : undefined;
+  }
+  /** What its buttons do: right below a list of the same kind they go on with that. */
+  startList(place: Place, ordered: boolean, isFlat = false) {
+    const above = this.itemAbove(place.start);
+    if (above?.ordered === ordered) return this.giveItem(place, ordered, above.list);
+    if (isFlat) this.flat.add(++this.lists);
+    else this.lists++;
+    this.giveItem(place, ordered, this.lists);
   }
   /** Paragraphs that are no items of a list any more. */
   endList({ start, end }: Place) {
     for (const { mark } of this.paras(start, end))
       if (mark.format) {
         this.keepFormat(mark);
+        if (mark.format.style === 'List Paragraph') mark.format.style = this.normal;
         delete mark.format.item;
       }
   }
-  /** Paragraphs that go on with a list that is there. */
-  continueList({ start, end }: Place, list?: number) {
+  /** Paragraphs that look like the items of a list. They only go on with it right below it. */
+  giveList(place: Place, list: number | undefined, { goesOn, toWhole }: Record<string, boolean>) {
     const from = this.paras().find(({ mark }) => mark.format?.item?.list === list);
     if (!from || list === undefined) return refuse('there is no such list');
-    const { ordered } = from.mark.format!.item!;
+    // Given to a whole list, it begins at one again.
+    const isSame = goesOn && !toWhole && this.itemAbove(place.start)?.list === list;
+    this.giveItem(place, from.mark.format!.item!.ordered, isSame ? list : ++this.lists);
+  }
+  /** The first item takes its whole list along when it is moved in or out: nobody wants that. */
+  moveItems({ start, end }: Place, by: number) {
     for (const { mark } of this.paras(start, end)) {
+      const { item } = mark.format ?? {};
+      if (!item || this.flat.has(item.list)) continue;
+      const first = this.paras().find((one) => one.mark.format?.item?.list === item.list);
+      if (first?.mark === mark) refuse('its whole list would move');
       this.keepFormat(mark);
-      mark.format!.item = { depth: 0, ordered, list };
+      mark.format!.item = { ...item, depth: Math.min(8, Math.max(0, item.depth + by)) };
     }
   }
   setDepth({ start, end }: Place, depth: number) {
-    for (const { mark } of this.paras(start, end))
-      if (mark.format?.item) {
-        this.keepFormat(mark);
-        mark.format.item = { ...mark.format.item, depth };
-      }
+    for (const { mark } of this.paras(start, end)) {
+      const { item } = mark.format ?? {};
+      if (!item || this.flat.has(item.list)) continue;
+      this.keepFormat(mark);
+      mark.format!.item = { ...item, depth };
+    }
   }
 
   // Tables, by their place among all of them, counted from 0.
@@ -617,8 +653,10 @@ export class WordStandIn {
     if (start && !this.chars[start - 1].ends) refuse('a table begins a line here');
     // Two tables that touch are one.
     const { table = { header: false, style: 'Table Normal' } } = this.chars[start - 1] ?? {};
+    // Its cells have the style of the paragraph where it is made.
+    const { style } = this.paraAt(start).mark.format!;
     const row = () => [
-      ...Array.from({ length: columns }, () => this.newCell(table)).flat(),
+      ...Array.from({ length: columns }, () => this.newCell(table, '', style)).flat(),
       { c: '\r', ends: 'row' as const, look: {}, table, ...this.isTracked },
     ];
     this.chars.splice(start, 0, ...Array.from({ length: rows }, row).flat());

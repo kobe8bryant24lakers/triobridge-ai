@@ -1,6 +1,7 @@
 // The Mac helper for whole documents, against a Word that is scripted and counts characters. What
 // isn't documented about the real Word is tried both ways.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import type { Given } from '../src/document/memory';
 import type { DocumentInfo, Step } from '../src/document/types';
 import { REFUSED } from '../src/document/messages';
 import { setUiLanguage } from '../src/i18n';
@@ -64,7 +65,11 @@ describe('what only Word for Mac does', () => {
 
   it('is read and changed in parts when it takes long', async () => {
     const texts = Array.from({ length: 30 }, (_, i) => `Text ${i + 1}.`);
-    const word = new MacWord(texts, { atOnce: false });
+    // Those that look alike are read in one go.
+    const word = new MacWord(
+      texts.map((text, i): Given => (i % 2 ? text : { text, look: { align: 'right' } })),
+      { atOnce: false },
+    );
     let now = 0;
     // Two seconds for each time it looks at the clock.
     const helper = macHelper(word, { now: () => (now += 2000) });

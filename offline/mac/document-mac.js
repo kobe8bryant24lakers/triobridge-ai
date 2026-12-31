@@ -99,11 +99,14 @@ const wdIsLocked = (doc) =>
 
 // What there is.
 
-/** The same of all elements: at once where Word can do that, or else of one after the other. */
+/**
+ * The same of all elements: at once where Word can do that, or else of one after the other. Of what
+ * is inside of them, such as the text of all paragraphs, it only gives a list of nothing.
+ */
 function wdEach(all, count, read) {
   if (!count) return [];
   const some = optional(() => read(all), null);
-  if (Array.isArray(some) && some.length === count) return some;
+  if (Array.isArray(some) && some.length === count && some.every((one) => one != null)) return some;
   const each = [];
   for (let i = 0; i < count; i++) each.push(optional(() => read(all[i]), null));
   return each;
@@ -114,18 +117,19 @@ const WD_DELETED = ['revision delete', 'revision move from', 'revision cell dele
 function wdChanges(range) {
   const all = range.revisions;
   const count = optional(() => all.length, 0);
-  const kinds = wdEach(all, count, (one) => one.revisionType());
-  const starts = wdEach(all, count, (one) => one.textObject.startOfContent());
-  const ends = wdEach(all, count, (one) => one.textObject.endOfContent());
-  return kinds.map((type, i) => ({
+  return wdEach(all, count, (one) => one.revisionType()).map((type, i) => ({
     kind: WD_ADDED.includes(String(type))
       ? 'added'
       : WD_DELETED.includes(String(type))
         ? 'deleted'
         : 'looks',
-    start: starts[i],
-    end: ends[i],
+    ...wdSaid(all[i].textObject),
   }));
+}
+/** Where a range is and what it reads, in one question. */
+function wdSaid(range) {
+  const { content, startOfContent, endOfContent, ...said } = range.properties();
+  return { ...said, start: startOfContent, end: endOfContent, raw: String(content || '') };
 }
 const wdDeleted = (changes) => changes.filter(({ kind }) => kind === 'deleted');
 const wdIsIn = (place, all) => all.some(({ start, end }) => place >= start && place < end);
@@ -146,28 +150,104 @@ function wdCodes(range) {
         ],
   );
 }
-/** The tables, each with its cells and where they are. One within a cell belongs to that cell. */
-function wdTables(doc) {
+/**
+ * The tables, each with its cells and where they are. One within a cell belongs to that cell.
+ * `marks` are the places where cells and rows end, where the text has them.
+ */
+function wdTables(doc, marks = []) {
   const tables = [];
-  for (let i = 0; i < doc.tables.length; i++) {
+  const { length } = doc.tables;
+  for (let i = 0; i < length; i++) {
     const own = doc.tables[i].textObject;
     const { cells } = own;
     const count = cells.length;
     const rows = wdEach(cells, count, (one) => one.rowIndex());
     const columns = wdEach(cells, count, (one) => one.columnIndex());
-    const starts = wdEach(cells, count, (one) => one.textObject.startOfContent());
-    const ends = wdEach(cells, count, (one) => one.textObject.endOfContent());
-    const all = rows.map((row, n) => ({
-      ...{ row, column: columns[n], start: starts[n], end: ends[n] },
-    }));
+    const [start, end] = [own.startOfContent(), own.endOfContent()];
+    const inside = marks.filter((place) => place >= start && place < end);
+    // Behind the last cell of a row there is another mark, that of the row.
+    const isWhole = inside.length === count + new Set(rows).size;
+    let from = start;
+    let next = 0;
+    const all = rows.map((row, n) => {
+      if (!isWhole) {
+        const said = wdSaid(cells[n].textObject);
+        return { row, column: columns[n], start: said.start, end: said.end };
+      }
+      const cell = { row, column: columns[n], start: from, end: inside[next++] + 1 };
+      from = cell.end;
+      if (rows[n + 1] !== row) from = inside[next++] + 1;
+      return cell;
+    });
     tables.push({
-      ...{ start: own.startOfContent(), end: own.endOfContent() },
+      ...{ start, end },
       cells: all.filter((one) => !all.some((other) => other !== one && wdHolds(other, one))),
     });
   }
   return tables;
 }
 const wdHolds = (one, other) => one.start <= other.start && one.end >= other.end;
+/** The places up to `end` that are in none of some ranges. */
+function wdOutside(end, ranges) {
+  const inside = new Uint8Array(end);
+  for (const one of ranges) inside.fill(1, Math.max(0, one.start), Math.min(end, one.end));
+  const places = [];
+  for (let place = 0; place < end; place++) if (!inside[place]) places.push(place);
+  return places;
+}
+/**
+ * The paragraphs with their places and what they read, from the text of the whole document: one
+ * after the other they take long. Nothing, where the signs of the text can't be told their places.
+ */
+function wdSplit(a, doc, count, gone, codes) {
+  const { raw, end } = wdSaid(doc.textObject);
+  // The end of a cell or a row reads as two signs, and is one.
+  const signs = raw.match(/\r\u0007|[\s\S]/g) || [];
+  // What is deleted and the code of a field may not be in the text, and still have their places.
+  for (const get of [() => [], () => gone, codes, () => [...gone, ...codes()]]) {
+    const hidden = get();
+    const places = wdOutside(end, hidden);
+    if (places.length !== signs.length) continue;
+    const list = wdByMarks(a, doc, count, gone, { places, signs });
+    // As many may be hidden for another reason, so Word is asked about two of them.
+    const around = [hidden[0], hidden[hidden.length - 1]].filter(Boolean);
+    const fits = around.every(({ start }) => {
+      const own = list && list.find((one) => one.end > start);
+      return own && doc.paragraphs[own.index].textObject.endOfContent() === own.end;
+    });
+    if (list && fits) return { list, marks: places.filter((_, i) => signs[i] === '\r\u0007') };
+  }
+  return undefined;
+}
+/** Cuts a text at the marks that end its paragraphs, when that gives as many as there are. */
+function wdByMarks(a, doc, count, gone, { places, signs }) {
+  const endsBy = (isEnd) => places.filter((_, i) => isEnd(signs[i])).map((place) => place + 1);
+  let ends = endsBy((sign) => sign === '\r' || sign === '\r\u0007');
+  if (ends.length < count) {
+    // The mark of a paragraph that is deleted may not be in the text.
+    const lost = gone.flatMap(({ start, end }) => {
+      const { paragraphs } = a.createRange(doc, { start, end });
+      return Array.from({ length: paragraphs.length }, (_, i) =>
+        paragraphs[i].textObject.endOfContent(),
+      ).filter((place) => place > start && place <= end);
+    });
+    ends = [...new Set([...ends, ...lost])].sort((one, other) => one - other);
+  }
+  // A break between sections ends a paragraph as well, and one between pages doesn't.
+  if (ends.length !== count) ends = endsBy((sign) => /[\r\u000c]/.test(sign));
+  if (ends.length !== count) return undefined;
+  let next = 0;
+  return ends.map((end, index) => {
+    const from = next;
+    while (next < places.length && places[next] < end) next++;
+    return {
+      index,
+      start: index ? ends[index - 1] : 0,
+      end,
+      raw: signs.slice(from, next).join(''),
+    };
+  });
+}
 
 /** Works out what a paragraph reads and where each of its characters is. */
 function wdPlace(own, gone, codes) {
@@ -210,20 +290,19 @@ function wdPlace(own, gone, codes) {
   return own;
 }
 /** The main text as it is by now: its paragraphs, in tables as well, and what of it is seen. */
-function wdText(doc) {
+function wdText(a, doc) {
   const all = doc.paragraphs;
   const count = all.length;
-  const starts = wdEach(all, count, (one) => one.textObject.startOfContent());
-  const ends = wdEach(all, count, (one) => one.textObject.endOfContent());
-  const raws = wdEach(all, count, (one) => one.textObject.content());
-  const changes = wdChanges(doc.textObject);
+  const changes = wdChanges(doc);
   const gone = wdDeleted(changes);
   let known;
-  const codes = () => (known = known || wdCodes(doc.textObject));
-  const tables = wdTables(doc);
-  const list = starts.map((start, index) =>
-    wdPlace({ index, start, end: ends[index], raw: String(raws[index] || '') }, gone, codes),
-  );
+  const codes = () => (known = known || wdCodes(doc));
+  const split = wdSplit(a, doc, count, gone, codes);
+  const own = split ? split.list : [];
+  for (let index = own.length; index < count; index++)
+    own.push({ index, ...wdSaid(all[index].textObject) });
+  const tables = wdTables(doc, split ? split.marks : []);
+  const list = own.map((one) => wdPlace(one, gone, codes));
   for (const table of tables) {
     const inside = list.filter(({ start }) => start >= table.start && start < table.end);
     for (const one of inside) {
@@ -274,27 +353,10 @@ function wdCount(text) {
   });
 }
 
-const WD_LOOKS = {
-  style: (one) => one.style(),
-  outline: (one) => one.outlineLevel(),
-  list: (one) => one.textObject.listFormat.listType(),
-  sign: (one) => one.textObject.listFormat.listString(),
-  depth: (one) => one.textObject.listFormat.listLevelNumber(),
-  bold: (one) => one.textObject.fontObject.bold(),
-  italic: (one) => one.textObject.fontObject.italic(),
-  underline: (one) => one.textObject.fontObject.underline(),
-  strike: (one) => one.textObject.fontObject.strikeThrough(),
-  color: (one) => one.textObject.fontObject.color(),
-  highlight: (one) => one.textObject.highlightColorIndex(),
-  size: (one) => one.textObject.fontObject.fontSize(),
-  font: (one) => one.textObject.fontObject.name(),
-  asian: (one) => one.textObject.fontObject.eastAsianName(),
-  align: (one) => one.alignment(),
-  before: (one) => one.spaceBefore(),
-  after: (one) => one.spaceAfter(),
-  line: (one) => one.lineSpacing(),
-  left: (one) => one.paragraphLeftIndent(),
-  first: (one) => one.firstLineIndent(),
+/** What Word tells of all paragraphs at once. */
+const WD_PLAIN = {
+  ...{ outline: 'outlineLevel', align: 'alignment', before: 'spaceBefore', after: 'spaceAfter' },
+  ...{ line: 'lineSpacing', left: 'paragraphLeftIndent', first: 'firstLineIndent' },
 };
 const wdRounded = (value) => Math.round(value * 100) / 100;
 /** #RRGGBB. Office counts to 255 or to 65535. */
@@ -321,7 +383,8 @@ function wdLook(said, text, isFine) {
   if (said.highlight) look.highlight = WD_LIGHTS[String(said.highlight)] || 'none';
   if (said.size > 0 && said.size < WD_MIXED) look.size = wdRounded(said.size);
   const isHan = (text.match(/[\u3400-\u9fff]/g) || []).length * 3 > text.length;
-  const font = (isHan && said.asian) || said.font;
+  // A name such as +Body Asian () stands for a font of the document's theme.
+  const font = [isHan && said.asian, said.font].find((one) => one && !String(one).startsWith('+'));
   if (font) look.font = String(font);
   const align = Object.keys(WD_ALIGNS).find((one) => WD_ALIGNS[one] === String(said.align));
   if (align) look.align = align;
@@ -343,40 +406,91 @@ function wdStyleOf(value) {
   const own = key && Object.keys(WD_NAMES).find((one) => WD_NAMES[one] === key);
   return { key, style: name.startsWith('style ') ? own || name.slice(6) : name };
 }
-function wdItem({ list, sign, depth }) {
+/** Word's styles for lists: List Bullet 2 is for the items below those of List Bullet. */
+const WD_LISTED = /^(List (?:Bullet|Number)|列表项目符号|列表编号)(?: ?([2-5]))?$/;
+function wdItem({ list, sign, depth, style }) {
   const type = String(list || 'list no numbering');
   if (type === 'list no numbering' || type === 'list listnum only') return undefined;
   const shown = String(sign || '').replace(/[\ue000-\uf8ff]/g, '•');
-  const ordered = type !== 'list bullet' && type !== 'list picture bullet';
-  return { depth: Math.max(0, Number(depth || 1) - 1), ordered, sign: shown || '•' };
+  // An outline may be one of bullets. Those of the second level are the letter o.
+  const ordered =
+    type !== 'list bullet' &&
+    type !== 'list picture bullet' &&
+    !/^(?:o|[^\p{L}\p{N}]*)$/u.test(shown);
+  const [, , level = 1] = WD_LISTED.exec(style || '') || [];
+  return { depth: Math.max(Number(depth || 1), Number(level)) - 1, ordered, sign: shown || '•' };
+}
+/** So many paragraphs are asked about in one go. */
+const WD_STRETCH = 64;
+/**
+ * The style, the letters and the lists of paragraphs that follow each other: of all in one go when
+ * they are the same, or else of one half after the other. Word says when they differ, but for
+ * letters that are struck out.
+ */
+function wdLetters(a, doc, own) {
+  const [first, last] = [own[0], own[own.length - 1]];
+  const range =
+    own.length > 1
+      ? a.createRange(doc, { start: first.start, end: last.end })
+      : doc.paragraphs[first.index].textObject;
+  const {
+    bold,
+    italic,
+    underline,
+    highlightColorIndex: highlight,
+  } = optional(() => range.properties(), {});
+  const font = optional(() => range.fontObject.properties(), {});
+  const list = optional(() => range.listFormat.properties(), {});
+  // That of the text would be the one of a table around it, or of its letters.
+  const style = optional(() => range.paragraphFormat.style.nameLocal(), null);
+  const isNumbered = !['list no numbering', 'list bullet'].includes(String(list.listType));
+  const differ =
+    [style, bold, italic, underline, highlight, font.fontSize, font.colorIndex].some(
+      (one) => one == null,
+    ) ||
+    !font.name ||
+    isNumbered;
+  if (differ && own.length > 1) {
+    const half = Math.ceil(own.length / 2);
+    return [...wdLetters(a, doc, own.slice(0, half)), ...wdLetters(a, doc, own.slice(half))];
+  }
+  const said = {
+    ...{ style, bold, italic, underline, highlight, strike: font.strikeThrough },
+    ...{ color: font.colorIndex == null ? null : font.color, size: font.fontSize, font: font.name },
+    ...{ asian: font.eastAsianName, list: list.listType },
+    ...{ sign: list.listString, depth: list.listLevelNumber },
+  };
+  return own.map(() => said);
 }
 /** The document from a paragraph on, as far as it gets, and where the next one begins. */
 function wdRead(a, doc, from) {
   const until = Date.now() + WD_SECONDS * 1000;
-  const text = wdText(doc);
+  const text = wdText(a, doc);
   const { seen, list, changes } = text;
-  const keys = Object.keys(WD_LOOKS);
   const all = doc.paragraphs;
-  // At once, where Word can.
-  const whole = {};
-  for (const key of keys) {
-    const some = optional(() => WD_LOOKS[key](all), null);
-    if (Array.isArray(some) && some.length === list.length) whole[key] = some;
-  }
+  const plain = Object.entries(WD_PLAIN).map(([key, name]) => [
+    key,
+    wdEach(all, list.length, (one) => one[name]()),
+  ]);
+  const plainly = (own) => Object.fromEntries(plain.map(([key, said]) => [key, said[own.index]]));
   const some = [];
   let next = from;
   while (next < seen.length && (next === from || Date.now() < until)) {
-    const own = seen[next++];
-    const one = all[own.index];
-    some.push({
-      own,
-      said: Object.fromEntries(
-        keys.map((key) => [
-          key,
-          whole[key] ? whole[key][own.index] : optional(() => WD_LOOKS[key](one), null),
-        ]),
-      ),
-    });
+    // Those that follow each other and look alike so far are asked about together.
+    const alike = JSON.stringify(plainly(seen[next]));
+    const own = [];
+    while (next < seen.length && own.length < WD_STRETCH) {
+      const [one, last] = [seen[next], own[own.length - 1]];
+      if (last && (one.index !== last.index + 1 || JSON.stringify(plainly(one)) !== alike)) break;
+      own.push(one);
+      next++;
+    }
+    some.push(
+      ...wdLetters(a, doc, own).map((said, i) => ({
+        own: own[i],
+        said: { ...plainly(own[i]), ...said },
+      })),
+    );
   }
   const isFine = some.some(
     ({ said }) => Array.isArray(said.color) && said.color.some((n) => n > 255),
@@ -515,7 +629,7 @@ function wdComments(doc, { seen }) {
 
 // Where something is.
 
-const wdNow = (page) => (page.text = page.text || wdText(page.doc));
+const wdNow = (page) => (page.text = page.text || wdText(page.a, page.doc));
 function wdForget(page) {
   page.text = undefined;
 }
@@ -720,8 +834,8 @@ function wdAdd(page, { at, side, was, paragraphs }) {
   });
   for (const { own, link } of links.reverse())
     page.a.make({
-      ...{ new: 'hyperlinkObject', at: wdRange(page, own) },
-      withProperties: { hyperlinkAddress: link },
+      ...{ new: 'hyperlinkObject', at: page.doc },
+      withProperties: { hyperlinkAddress: link, textObject: wdRange(page, own) },
     });
 }
 /** What doesn't come from the paragraph beside which something new was written. */
@@ -734,10 +848,18 @@ function wdDressNew(page, own, paragraphs, spans) {
   const kind = /^list (bullet|number)$/.exec(style.key || '');
   const wanted = item || (kind ? { depth: 0, ordered: kind[1] === 'number' } : undefined);
   if (wanted) {
-    wdSetItem(page, own, wanted);
-    paragraphs.forEach((one, i) => {
-      if (one.item && one.item.depth) wdSetDepth(wdRange(page, spans[i]), one.item.depth);
-    });
+    wdSetItem(page, own, { ...wanted, depth: 0 });
+    // Those that follow each other on a level in one go.
+    for (let i = 0; i < spans.length;) {
+      const { depth } = paragraphs[i].item || wanted;
+      let last = i;
+      while (last + 1 < spans.length && (paragraphs[last + 1].item || wanted).depth === depth)
+        last++;
+      // The first of all may stay where it is, and is no reason for the others to do so.
+      if (!wdSetDepth(page, { start: spans[i].start, end: spans[last].end }, depth) && last > i)
+        wdSetDepth(page, { start: spans[i + 1].start, end: spans[last].end }, depth);
+      i = last + 1;
+    }
   } else wdNoItem(page, range);
   const text = paragraphs.flatMap((one) => one.parts.map((part) => part.text)).join('');
   wdSetLetters(
@@ -808,28 +930,50 @@ const wdListOf = (range) =>
 function wdNoItem(page, range) {
   if (wdListOf(range)) page.a.removeNumbers(range.listFormat);
 }
-const wdSetDepth = (range, depth) => {
-  range.listFormat.listLevelNumber = depth + 1;
-};
+/** As its buttons make them. Else a list has one level, as those of Word 97. */
+const WD_LEVELS = { defaultListBehavior: 'word10 list behavior' };
+/**
+ * Takes items in or out, one level after the other: Word knows no other way. False, if it can't:
+ * the first item would take its whole list along.
+ */
+function wdSetDepth(page, own, depth) {
+  const { listFormat, paragraphFormat } = wdRange(page, own);
+  const [, name] =
+    WD_LISTED.exec(optional(() => paragraphFormat.style.nameLocal(), '') || '') || [];
+  const hasLevels = optional(() => listFormat.listTemplate.outlineNumbered(), true);
+  if (name && !hasLevels) {
+    wdSetStyle(page, own, { name: depth ? `${name} ${Math.min(5, depth + 1)}` : name });
+    return true;
+  }
+  const level = listFormat.listLevelNumber() - 1;
+  if (level === depth) return true;
+  if (!hasLevels || (!level && listFormat.listValue() === 1)) return false;
+  for (let i = level; i < depth; i++) page.a.listIndent(listFormat);
+  for (let i = level; i > depth; i--) page.a.listOutdent(listFormat);
+  return true;
+}
 /** Puts paragraphs into a list: that of the one before them, unless they are the first of theirs. */
 function wdSetItem(page, own, { depth, ordered, first }) {
   const { a } = page;
   const range = wdRange(page, own);
+  const { listFormat } = range;
+  const join = (listTemplate) =>
+    a.applyListFormatTemplate(listFormat, {
+      // Given to a whole list, it begins at one again.
+      ...{ listTemplate, continuePreviousList: !first, applyTo: 'list apply to selection' },
+    });
   const now = wdListOf(range);
-  if (now && (first || now.ordered !== ordered)) a.removeNumbers(range.listFormat);
-  if (!now || first || now.ordered !== ordered) {
+  const isSame = now && now.ordered === ordered;
+  if (now && !isSame) a.removeNumbers(listFormat);
+  if (!isSame) {
     const before = own.start ? wdRange(page, { start: own.start - 1, end: own.start }) : undefined;
-    const above = before && !first ? wdListOf(before) : undefined;
-    if (above && above.ordered === ordered)
-      a.applyListFormatTemplate(range.listFormat, {
-        ...{ listTemplate: before.listFormat.listTemplate, continuePreviousList: true },
-        applyTo: 'list apply to whole list',
-      });
-    else if (ordered) a.applyNumberDefault(range.listFormat);
-    else a.applyBulletDefault(range.listFormat);
-  }
-  const { depth: level } = wdListOf(range) || { depth: 0 };
-  if (level !== depth) wdSetDepth(range, depth);
+    const above = before && wdListOf(before);
+    if (above && above.ordered === ordered) join(before.listFormat.listTemplate);
+    else if (ordered) a.applyNumberDefault(listFormat, WD_LEVELS);
+    else a.applyBulletDefault(listFormat, WD_LEVELS);
+  } else if (first && ordered && listFormat.listValue() !== 1) join(listFormat.listTemplate);
+  // That a new list begins one level down can't be, and is no reason to have none.
+  if (!wdSetDepth(page, own, depth) && isSame && !first) fail(WD_REFUSED);
 }
 function wdDress(page, { at, was, style, item, look, part }) {
   const own = wdAt(page, at, was);
@@ -854,10 +998,13 @@ function wdDress(page, { at, was, style, item, look, part }) {
 /** Makes the last paragraph, whose end can't be deleted, look like another one. */
 function wdLikeOther(page, last, other) {
   const [to, from] = [last, other].map((own) => page.doc.paragraphs[own.index]);
-  const isSame = ['style', 'list', 'align', 'before', 'after', 'line', 'left', 'first'].every(
-    (key) => optional(() => WD_LOOKS[key](to), 0) === optional(() => WD_LOOKS[key](from), 1),
-  );
-  if (!isSame) to.textObject.paragraphFormat = from.textObject.paragraphFormat;
+  const about = (one) => {
+    const { depth, ordered } = wdListOf(one.textObject) || {};
+    const own = Object.values(WD_PLAIN).map((name) => optional(() => one[name](), null));
+    return JSON.stringify([...own, optional(() => one.style.nameLocal(), null), depth, ordered]);
+  };
+  // Tracked, a change of nothing is one more change to look at.
+  if (about(to) !== about(from)) to.textObject.paragraphFormat = from.textObject.paragraphFormat;
 }
 /** Deletes paragraphs. Those before what is deleted already are taken out with it in between. */
 function wdRemove(page, own) {
@@ -1047,14 +1194,16 @@ function wdAddTable(page, { at, side, was, rows }) {
   const index = tables.findIndex((one) => one.start >= start - 1 && one.start <= start + 1);
   if (index < 0) fail(WD_REFUSED);
   const table = page.doc.tables[index];
+  // Its cells have the style of the paragraph where it was made.
+  optional(() => (table.textObject.style = WD_STYLES.normal), null);
   // From the last cell to the first: what comes before stays where it is.
   for (let row = rows.length; row > 0; row--)
     for (let column = rows[0].length; column > 0; column--)
       wdFill(page, table, row, column, rows[row - 1][column - 1]);
   const other = text.tables.length ? page.doc.tables[index ? 0 : 1] : undefined;
-  const style = other && optional(() => other.style(), '');
+  const style = other && optional(() => other.style.nameLocal(), '');
   optional(() => {
-    if (style && !String(style).startsWith('style '))
+    if (style && !/^(?:Table Normal|普通表格)$/.test(style))
       wdSay(`set style of table ${index + 1} of active document to ${wdQuoted(style)}`);
     else table.borderOptions.enableBorders = true;
   }, null);
@@ -1088,10 +1237,11 @@ function wdRemoveRows(page, { table: number, at, count }) {
 }
 function wdAddColumn(page, { table: number, at, side, cells }) {
   const table = wdTable(page, number);
+  // Word understands the one for the right side, and the other for the left.
   wdAtCell(page, table, { row: table.rows[0], column: at }, (selection) =>
-    page.a.insertColumns(selection, {
-      position: side === 'after' ? 'insert on the right' : 'insert on the left',
-    }),
+    side === 'after'
+      ? page.a.insertColumns(selection, { position: 'insert on the right' })
+      : page.a.insertCells(selection, { shiftCells: 'insert cells entire column' }),
   );
   const column = side === 'after' ? at + 1 : at;
   // A row that is deleted, but still there, has a cell as well.

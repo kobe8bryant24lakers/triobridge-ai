@@ -72,19 +72,28 @@ function scripted(
     },
   });
 }
-/** The same of many things: a call gives a list. */
-function ofAll(all: () => unknown[], atOnce: boolean): unknown {
+/**
+ * The same of many things: a call gives a list. Of what is inside of them, such as the text of all
+ * paragraphs, Word 16.115 only gives a list of nothing.
+ */
+function ofAll(all: () => unknown[], atOnce: boolean, isInside = false): unknown {
   return new Proxy(() => undefined, {
     apply() {
       if (!atOnce) refuse('it can’t be asked of all at once');
-      return all().map((one) => (one as () => unknown)());
+      return all().map((one) => (isInside ? null : (one as () => unknown)()));
     },
     get(_, key) {
       if (typeof key === 'symbol') return undefined;
-      return ofAll(() => all().map((one) => (one as Scripted)[key]), atOnce);
+      return ofAll(() => all().map((one) => (one as Scripted)[key]), atOnce, true);
     },
   });
 }
+/** All that is said of something in one answer. */
+const altogether = (own: Record<string, () => unknown>) => ({
+  properties: {
+    get: () => Object.fromEntries(Object.entries(own).map(([key, value]) => [key, value()])),
+  },
+});
 function elements(
   all: () => Scripted[],
   atOnce: boolean,
@@ -102,6 +111,16 @@ function elements(
 }
 
 type Change = ReturnType<WordStandIn['changes']>[number];
+interface Behavior {
+  defaultListBehavior?: string;
+}
+interface Template {
+  listTemplate: { list?: number };
+  continuePreviousList: boolean;
+  applyTo: string;
+}
+/** Without it a list has one level. */
+const LEVELS = 'word10 list behavior';
 const keyOf = (value: string) => Object.keys(CONSTANTS).find((one) => CONSTANTS[one] === value);
 const styleOf = (value: string) => {
   const key = keyOf(value);
@@ -111,6 +130,8 @@ const styleOf = (value: string) => {
 export class MacWord extends WordStandIn {
   /** What was asked of it, for tests that count. */
   readonly asked: string[] = [];
+  /** Lists that something has joined. */
+  private readonly outlines = new Set<number>();
   private readonly unknowns: Required<MacUnknowns>;
   constructor(given: Given[] | MemoryDocument, unknowns: MacUnknowns = {}) {
     super(given, unknowns);
@@ -130,33 +151,36 @@ export class MacWord extends WordStandIn {
     const own = this.unknowns.fineColors ? value.map((one) => Math.round(one / 257)) : value;
     return `#${own.map((one) => Math.min(255, one).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
   }
+  /** Letters that differ aren’t bold, aren’t italic and aren’t struck out, and have any color. */
   private font(start: number, end: number): Scripted {
-    const plain = (key: keyof Look, none: unknown = null) => ({
+    const plain = (key: keyof Look, none: unknown) => ({
       get: () => this.common(start, end, key) ?? none,
       set: (value: never) => this.setLetters(start, end, key, value),
     });
-    return scripted({
-      bold: plain('bold'),
-      italic: plain('italic'),
-      strikeThrough: plain('strike'),
-      fontSize: plain('size', 9999999),
+    const color = () => this.common(start, end, 'color') as string | undefined;
+    const own = {
+      bold: plain('bold', false),
+      italic: plain('italic', false),
+      strikeThrough: plain('strike', false),
+      fontSize: plain('size', null),
       name: plain('font', ''),
-      eastAsianName: plain('font', ''),
+      eastAsianName: { ...plain('font', ''), get: () => '+Body Asian ()' },
       underline: {
-        get: () => {
-          const own = this.common(start, end, 'underline');
-          return own === undefined ? null : own ? 'underline single' : 'underline none';
-        },
+        get: () => this.underlined(start, end),
         set: (value: never) => this.setLetters(start, end, 'underline', value !== 'underline none'),
       },
       color: {
-        get: () => {
-          const own = this.common(start, end, 'color') as string | undefined;
-          return own === undefined ? null : this.rgb(own);
-        },
+        get: () => this.rgb(color() ?? '#7F9698'),
         set: (value: never) => this.setLetters(start, end, 'color', this.hex(value)),
       },
-    });
+      colorIndex: { get: () => (color() === undefined ? null : 'auto') },
+    };
+    const gets = Object.entries(own).map(([key, { get }]) => [key, get] as const);
+    return scripted({ ...own, ...altogether(Object.fromEntries(gets)) });
+  }
+  private underlined(start: number, end: number) {
+    const own = this.common(start, end, 'underline');
+    return own === undefined ? null : own ? 'underline single' : 'underline none';
   }
   private placing(start: number, end: number, left: string): Scripted {
     const number = (key: keyof Look, by = 1) => ({
@@ -165,6 +189,7 @@ export class MacWord extends WordStandIn {
     });
     return scripted(
       {
+        style: { get: this.styled(start, end) },
         spaceBefore: number('before'),
         spaceAfter: number('after'),
         lineSpacing: number('line', 12),
@@ -180,28 +205,41 @@ export class MacWord extends WordStandIn {
     );
   }
   private listing(start: number, end: number): Scripted {
+    const word = this;
     const itemAt = () => this.paraAt(start).mark.format?.item;
+    // Once something has joined a list, all of it is an outline, also one of bullets.
+    const kindOf = (item: ReturnType<typeof itemAt>) =>
+      !item
+        ? 'list no numbering'
+        : this.outlines.has(item.list)
+          ? 'list outline numbering'
+          : item.ordered
+            ? 'list simple numbering'
+            : 'list bullet';
+    const listType = () => {
+      const kinds = new Set(
+        this.paras(start, end).map(
+          ({ mark }) => `${kindOf(mark.format?.item)} ${mark.format?.item?.depth}`,
+        ),
+      );
+      return kinds.size > 1 ? 'list mixed numbering' : kindOf(itemAt());
+    };
+    const listString = () => this.signAt(start);
+    const listLevelNumber = () => (itemAt()?.depth ?? 0) + 1;
     return scripted(
       {
-        listType: {
-          get: () => {
-            const item = itemAt();
-            return !item
-              ? 'list no numbering'
-              : item.ordered
-                ? 'list simple numbering'
-                : 'list bullet';
-          },
-        },
-        listString: { get: () => this.signAt(start) },
-        listLevelNumber: {
-          get: () => (itemAt()?.depth ?? 0) + 1,
-          set: (value: never) => this.setDepth({ start, end }, value - 1),
-        },
+        ...altogether({ listType, listString, listLevelNumber }),
+        listType: { get: listType },
+        listString: { get: listString },
+        // It can’t be set, whatever is written about it.
+        listLevelNumber: { get: listLevelNumber },
+        listValue: { get: () => this.valueAt(start) },
       },
       {
         get listTemplate() {
-          return { list: itemAt()?.list };
+          const list = itemAt()?.list;
+          const outlineNumbered = () => list !== undefined && !word.flat.has(list);
+          return { list, outlineNumbered };
         },
         place: { start, end },
       },
@@ -213,6 +251,20 @@ export class MacWord extends WordStandIn {
     const [name] = names;
     const { key } = this.styles.get(name!) ?? {};
     return this.unknowns.styleConstants && key && CONSTANTS[key] ? CONSTANTS[key] : name!;
+  }
+  /** A style itself says nothing, and has its name. */
+  private styled(start: number, end: number) {
+    return Object.assign(() => null, { nameLocal: () => this.styleName(start, end) });
+  }
+  /** That of a text is the one of its table, as long as its paragraphs have none of their own. */
+  private styledText(start: number, end: number) {
+    const nameLocal = () => {
+      const own = this.styleName(start, end);
+      const { table } = this.chars[start] ?? {};
+      const isPlain = own === this.normal || own === CONSTANTS.normal;
+      return isPlain && table && table.style !== 'Table Normal' ? table.style : own;
+    };
+    return Object.assign(() => null, { nameLocal });
   }
   range(start: number, end: number): Scripted {
     if (!(start >= 0 && end >= start && end <= this.chars.length))
@@ -244,8 +296,19 @@ export class MacWord extends WordStandIn {
     );
     part('formattedText', () => ({ start, end }));
     part('place', () => ({ start, end }));
+    const highlightColorIndex = () => {
+      const own = this.common(start, end, 'highlight') as string | undefined;
+      return own === undefined ? null : PENS[own];
+    };
     const range = scripted(
       {
+        ...altogether({
+          ...{ content: () => this.text(start, end), startOfContent: () => start },
+          ...{ endOfContent: () => end, highlightColorIndex },
+          bold: () => this.common(start, end, 'bold') ?? null,
+          italic: () => this.common(start, end, 'italic') ?? null,
+          underline: () => this.underlined(start, end),
+        }),
         content: {
           get: () => this.text(start, end),
           set: (value: never) => this.write(start, end, value),
@@ -254,14 +317,11 @@ export class MacWord extends WordStandIn {
         endOfContent: { get: () => end },
         storyType: { get: () => 'main text story' },
         style: {
-          get: () => this.styleName(start, end),
+          get: this.styledText(start, end),
           set: (value: never) => this.setStyle(start, end, styleOf(value)),
         },
         highlightColorIndex: {
-          get: () => {
-            const own = this.common(start, end, 'highlight') as string | undefined;
-            return own === undefined ? null : PENS[own];
-          },
+          get: highlightColorIndex,
           set: (value: never) => this.setLetters(start, end, 'highlight', byValue(PENS, value)),
         },
         formattedText: { set: (value: never) => this.paste(start, end, value) },
@@ -283,7 +343,7 @@ export class MacWord extends WordStandIn {
       scripted(
         {
           style: {
-            get: () => this.styleName(start, end),
+            get: this.styled(start, end),
             set: (value: never) => this.setStyle(start, end, styleOf(value)),
           },
           outlineLevel: {
@@ -360,7 +420,8 @@ export class MacWord extends WordStandIn {
     const { atOnce } = this.unknowns;
     const word = this;
     return scripted(
-      { style: { get: () => own().table.style } },
+      // Like that of a text it says nothing itself.
+      { style: { get: Object.assign(() => null, { nameLocal: () => own().table.style }) } },
       {
         get textObject() {
           return word.range(own().start, own().end);
@@ -459,6 +520,12 @@ export class MacWord extends WordStandIn {
         get tables() {
           return elements(() => word.tables().map((_, i) => word.table(i)), atOnce);
         },
+        get revisions() {
+          return word.range(0, word.chars.length).revisions;
+        },
+        get fields() {
+          return word.range(0, word.chars.length).fields;
+        },
         get wordComments() {
           return elements(() => word.notes.map((one) => word.note(one)), atOnce);
         },
@@ -506,18 +573,21 @@ export class MacWord extends WordStandIn {
       getHeader: () => ({ textObject: scripted({ content: { get: () => `${word.header}\r` } }) }),
       getFooter: () => ({ textObject: scripted({ content: { get: () => '\r' } }) }),
       removeNumbers: (list: Scripted) => word.endList(place(list)),
-      applyBulletDefault: (list: Scripted) => word.startList(place(list), false),
-      applyNumberDefault: (list: Scripted) => word.startList(place(list), true),
+      applyBulletDefault: (list: Scripted, how?: Behavior) =>
+        word.startList(place(list), false, how?.defaultListBehavior !== LEVELS),
+      applyNumberDefault: (list: Scripted, how?: Behavior) =>
+        word.startList(place(list), true, how?.defaultListBehavior !== LEVELS),
       applyListFormatTemplate: (
         list: Scripted,
-        {
-          listTemplate,
-          continuePreviousList,
-        }: { listTemplate: { list?: number }; continuePreviousList: boolean },
+        { listTemplate, continuePreviousList: goesOn, applyTo }: Template,
       ) => {
-        if (!continuePreviousList) refuse('it begins no list here');
-        word.continueList(place(list), listTemplate.list);
+        word.giveList(place(list), listTemplate.list, {
+          ...{ goesOn, toWhole: applyTo !== 'list apply to selection' },
+        });
+        word.outlines.add(word.paraAt(place(list).start).mark.format!.item!.list);
       },
+      listIndent: (list: Scripted) => word.moveItems(place(list), 1),
+      listOutdent: (list: Scripted) => word.moveItems(place(list), -1),
       getCellFromTable: (table: Scripted, { row, column }: { row: number; column: number }) => {
         const own = word.tables()[(table as { index: number }).index];
         const cell = word.cells(own).find((one) => one.row === row && one.column === column);
@@ -536,9 +606,16 @@ export class MacWord extends WordStandIn {
         const { index, row } = word.cursor();
         word.addRows(index, row, position === 'below' ? 'after' : 'before', numberOfRows);
       },
+      // Word 16.115 knows no other side than the right one there.
       insertColumns: (_: Scripted, { position }: { position: string }) => {
+        if (position !== 'insert on the right') refuse('it doesn’t understand the message');
         const { index, column } = word.cursor();
-        word.addColumn(index, column, position === 'insert on the right' ? 'after' : 'before');
+        word.addColumn(index, column, 'after');
+      },
+      insertCells: (_: Scripted, { shiftCells }: { shiftCells: string }) => {
+        if (shiftCells !== 'insert cells entire column') refuse(`it can’t do ${shiftCells}`);
+        const { index, column } = word.cursor();
+        word.addColumn(index, column, 'before');
       },
       make: ({
         new: kind,
@@ -550,7 +627,9 @@ export class MacWord extends WordStandIn {
         withProperties: Record<string, never>;
       }) => {
         if (kind === 'wordComment') word.addNote(place(at), own.commentText);
-        else if (kind === 'hyperlinkObject') word.addLink(place(at), own.hyperlinkAddress);
+        // A link is made in the document, and its place is one of its properties.
+        else if (kind === 'hyperlinkObject' && own.textObject && !('place' in at))
+          word.addLink(place(own.textObject), own.hyperlinkAddress);
         else if (kind === 'table')
           word.addTable(place(own.textObject).start, own.numberOfRows, own.numberOfColumns);
         else refuse(`it can’t make a ${kind}`);

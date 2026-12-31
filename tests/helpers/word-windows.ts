@@ -270,7 +270,7 @@ export class WindowsWord extends WordStandIn {
         StoryType: () => 1,
         Text: () => this.text(start, end) || null,
         Font: () => this.font(start, end),
-        ParagraphFormat: () => this.placing(start, end),
+        ParagraphFormat: () => ({ ...this.placing(start, end), own: { start, end } }),
         ListFormat: () => this.listing(start, end),
         HighlightColorIndex: light,
         FormattedText: () => ({ own: { start, end } }),
@@ -313,6 +313,7 @@ export class WindowsWord extends WordStandIn {
         HighlightColorIndex: (value: never) =>
           this.setLetters(start, end, 'highlight', value === 16 ? 'gray' : PENS[value]),
         FormattedText: ({ own }: { own: Place }) => this.paste(start, end, own),
+        ParagraphFormat: ({ own }: { own: Place }) => this.formatLike(start, end, own.start),
       },
       call: {
         // Without anything in it, it deletes what comes next.
@@ -396,17 +397,20 @@ export class WindowsWord extends WordStandIn {
         ListType: () => (item() ? (item()!.ordered ? 3 : 2) : 0),
         ListString: () => this.signAt(start),
         ListLevelNumber: () => (item()?.depth ?? 0) + 1,
-        ListTemplate: () => ({ own: item()?.list }),
+        ListValue: () => (item() ? this.valueAt(start) : 0),
+        ListTemplate: () => ({
+          own: item()?.list,
+          get: { OutlineNumbered: () => item() !== undefined && !this.flat.has(item()!.list) },
+        }),
       },
       set: { ListLevelNumber: (value: never) => this.setDepth(place, value - 1) },
       call: {
         RemoveNumbers: () => this.endList(place),
-        ApplyBulletDefault: () => this.startList(place, false),
-        ApplyNumberDefault: () => this.startList(place, true),
-        ApplyListTemplate: ({ own }: { own?: number }, goesOn: boolean) => {
-          if (!goesOn) refuse('it begins no list here');
-          this.continueList(place, own);
-        },
+        ApplyBulletDefault: (behavior?: number) => this.startList(place, false, behavior !== 2),
+        ApplyNumberDefault: (behavior?: number) => this.startList(place, true, behavior !== 2),
+        // To a whole list, to all from there on, or only to what is given.
+        ApplyListTemplate: ({ own }: { own?: number }, goesOn: boolean, to: number) =>
+          this.giveList(place, own, { goesOn, toWhole: to !== 2 }),
       },
     };
   }

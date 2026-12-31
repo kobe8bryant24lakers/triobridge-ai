@@ -570,6 +570,12 @@ internal partial class Office
             if (styles.TryGetValue(name, out key)) return key;
             return Regex.IsMatch(name, "^(?:TOC Heading|TOC 标题)$") ? "contents" : null;
         }
+        // Word's styles for lists: List Bullet 2 is for the items below those of List Bullet.
+        static readonly Regex Listed = new Regex("^(List (?:Bullet|Number)|列表项目符号|列表编号)(?: ?([2-5]))?$");
+        static Match ListStyleOf(dynamic range)
+        {
+            return Listed.Match(Try(() => S(range.Paragraphs[1].Style.NameLocal), "") ?? "");
+        }
         static Dictionary<string, object> ItemOf(dynamic range)
         {
             dynamic list = range.ListFormat;
@@ -578,9 +584,11 @@ internal partial class Office
             if (type == 0 || type == 1) return null;
             string sign = Regex.Replace(Try(() => S(list.ListString), "") ?? "", "[\ue000-\uf8ff]", "•");
             bool isBullet = type == 2 || type == 6 || sign == "o" || !sign.Any(char.IsLetterOrDigit);
+            int level = Math.Max(1, Try(() => I(list.ListLevelNumber), 1));
+            Match style = level > 1 ? Match.Empty : ListStyleOf(range);
+            if (style.Groups[2].Success) level = int.Parse(style.Groups[2].Value, CultureInfo.InvariantCulture);
             return new Dictionary<string, object> {
-                { "depth", Math.Max(0, Try(() => I(list.ListLevelNumber), 1) - 1) },
-                { "ordered", !isBullet }, { "sign", sign.Length > 0 ? sign : "•" }
+                { "depth", level - 1 }, { "ordered", !isBullet }, { "sign", sign.Length > 0 ? sign : "•" }
             };
         }
         static double Rounded(double value)
@@ -994,12 +1002,11 @@ internal partial class Office
                 item = new Dictionary<string, object> { { "depth", 0 }, { "ordered", key == "list number" } };
             if (item != null)
             {
-                SetItem(own, item);
+                var above = new Dictionary<string, object>(item);
+                above["depth"] = 0;
+                SetItem(own, above);
                 for (int i = 0; i < paragraphs.Count; i++)
-                {
-                    var each = Get(paragraphs[i], "item") as Dictionary<string, object>;
-                    if (each != null && I(each["depth"]) > 0) SetDepth(Range(spans[i].Start, spans[i].End), I(each["depth"]));
-                }
+                    SetDepth(spans[i], I((Get(paragraphs[i], "item") as Dictionary<string, object> ?? item)["depth"]));
             }
             else if (ItemOf(range) != null) range.ListFormat.RemoveNumbers();
             string words = string.Concat(paragraphs.Select(TextOf));
@@ -1067,30 +1074,41 @@ internal partial class Office
                 }
             }
         }
-        static void SetDepth(dynamic range, int depth)
+        void SetDepth(Place own, int depth)
         {
-            range.ListFormat.ListLevelNumber = depth + 1;
+            dynamic range = Range(own.Start, own.End), list = range.ListFormat;
+            Match style = ListStyleOf(range);
+            if (style.Success && !Try(() => (bool)list.ListTemplate.OutlineNumbered, true))
+            {
+                range.Style = style.Groups[1].Value + (depth > 0 ? " " + Math.Min(5, depth + 1) : "");
+                return;
+            }
+            if (I(list.ListLevelNumber) == depth + 1) return;
+            list.ListLevelNumber = depth + 1;
+            // A list may have no other level.
+            Check(I(Range(own.Start, own.End).ListFormat.ListLevelNumber) == depth + 1, WordRefused);
         }
         // Puts paragraphs into a list: that of the one before them, unless they are the first of theirs.
         void SetItem(Place own, Dictionary<string, object> item)
         {
             bool ordered = (bool)item["ordered"], isFirst = Get(item, "first") as bool? == true;
-            int depth = I(item["depth"]);
+            // As its buttons make them: else a list has one level. Given to a whole list, it begins at one again.
+            const int withLevels = 2, toThese = 2;
             dynamic range = Range(own.Start, own.End), list = range.ListFormat;
             var now = ItemOf(range);
-            bool isOther = now != null && (isFirst || (bool)now["ordered"] != ordered);
-            if (isOther) list.RemoveNumbers();
-            if (now == null || isOther)
+            bool isSame = now != null && (bool)now["ordered"] == ordered;
+            if (now != null && !isSame) list.RemoveNumbers();
+            if (!isSame)
             {
-                dynamic before = own.Start > 0 && !isFirst ? Range(own.Start - 1, own.Start) : null;
+                dynamic before = own.Start > 0 ? Range(own.Start - 1, own.Start) : null;
                 var above = before == null ? null : ItemOf(before);
                 if (above != null && (bool)above["ordered"] == ordered)
-                    list.ApplyListTemplate(before.ListFormat.ListTemplate, true, 0);
-                else if (ordered) list.ApplyNumberDefault();
-                else list.ApplyBulletDefault();
+                    list.ApplyListTemplate(before.ListFormat.ListTemplate, !isFirst, toThese);
+                else if (ordered) list.ApplyNumberDefault(withLevels);
+                else list.ApplyBulletDefault(withLevels);
             }
-            now = ItemOf(Range(own.Start, own.End));
-            if (I(now == null ? 0 : now["depth"]) != depth) SetDepth(Range(own.Start, own.End), depth);
+            else if (isFirst && ordered && I(list.ListValue) != 1) list.ApplyListTemplate(list.ListTemplate, false, toThese);
+            SetDepth(own, I(item["depth"]));
         }
         object Dress(Dictionary<string, object> step)
         {
@@ -1124,6 +1142,8 @@ internal partial class Office
         void LikeOther(WordParagraph last, WordParagraph other)
         {
             dynamic to = Range(last.Start, last.End), from = Range(other.Start, other.End);
+            // Its list goes with it, and counts on.
+            Try(() => { to.ParagraphFormat = from.ParagraphFormat; });
             Dictionary<string, object> whole = LookOf(from, other.Text);
             var look = whole.Where(one => !(one.Value is bool)).ToDictionary(one => one.Key, one => one.Value);
             string name = Try(() => S(from.Paragraphs[1].Style.NameLocal), "");
@@ -1135,8 +1155,10 @@ internal partial class Office
                 if (ItemOf(to) != null) to.ListFormat.RemoveNumbers();
                 return;
             }
-            to.ListFormat.ApplyListTemplate(from.ListFormat.ListTemplate, true, 0);
-            SetDepth(to, I(item["depth"]));
+            var now = ItemOf(to);
+            if (now == null || !Equals(now["ordered"], item["ordered"]))
+                to.ListFormat.ApplyListTemplate(from.ListFormat.ListTemplate, true, 2);
+            SetDepth(new Place(last.Start, last.End), I(item["depth"]));
         }
         object Remove(List<WordParagraph> own)
         {
@@ -1320,8 +1342,12 @@ internal partial class Office
                 start++;
             }
             string style = Now().Tables.Select(one => Try(() => S(doc.Tables[one.Index].Style.NameLocal), "")).FirstOrDefault();
+            // That one has no lines.
+            if (style == "Table Normal" || style == "普通表格") style = null;
             dynamic table = doc.Tables.Add(Range(start, start), rows.Count, rows[0].Count);
             Forget();
+            // Its cells have the style of the paragraph where it was made.
+            Try(() => { table.Range.Style = Styles["normal"]; });
             // From the last cell to the first: what comes before stays where it is.
             for (int row = rows.Count; row > 0; row--)
                 for (int column = rows[0].Count; column > 0; column--) Fill(table, row, column, rows[row - 1][column - 1]);

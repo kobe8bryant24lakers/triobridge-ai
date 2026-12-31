@@ -12,7 +12,7 @@ import {
   OTHER_DOCUMENT,
   PARAGRAPH_CHANGED,
 } from '../../src/document/messages';
-import type { DocumentAccess, DocumentInfo, Step } from '../../src/document/types';
+import type { DocumentAccess, DocumentInfo, NewParagraph, Step } from '../../src/document/types';
 import { carry, documentWith } from './document';
 import { documentOf, operationsOn, random } from './random-document';
 import type { WordStandIn } from './word-standin';
@@ -39,10 +39,14 @@ export const plan = (): Given[] => [
   'The end.',
 ];
 /** What can be held against each other: a style has another name where Word gives a constant. */
-const told = ({ paragraphs }: DocumentInfo) =>
+/** An item of a list has a style of its own in Word, and no two programs draw the same bullets. */
+export const told = ({ paragraphs }: DocumentInfo) =>
   paragraphs.map(({ text, key, level, cell, item, tracked }) => ({
-    ...{ text, key, level, cell, tracked },
-    item: item && { depth: item.depth, ordered: item.ordered },
+    ...{ text, key: item ? undefined : key, level, cell, tracked },
+    item: item && {
+      ...{ depth: item.depth, ordered: item.ordered },
+      sign: item.ordered ? item.sign : undefined,
+    },
   }));
 export const textsIn = ({ paragraphs }: DocumentInfo) => paragraphs.map(({ text }) => text);
 export async function done(access: DocumentAccess, steps: Step[], track = false) {
@@ -52,7 +56,7 @@ export async function done(access: DocumentAccess, steps: Step[], track = false)
 }
 
 /** Steps that do every kind of thing there is, one after the other, by where a text is by then. */
-const everything: ((at: (text: string) => number) => Step)[] = [
+export const everything: ((at: (text: string) => number) => Step)[] = [
   () => ({
     ...{ do: 'add', at: 1, side: 'after', was: 'Operating plan' },
     paragraphs: [
@@ -282,6 +286,93 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
         { do: 'words', at: 1, was: 'One.', edits: [{ from: 0, to: 3, text: 'Two' }] },
       ]);
       expect([word.markup(), word.tracking]).toEqual([['Two.'], true]);
+    });
+
+    const listed = (text: string, depth: number, ordered = true): NewParagraph => ({
+      ...{ parts: [{ text }], style: { key: 'normal' }, item: { depth, ordered } },
+    });
+    const items = ({ paragraphs }: DocumentInfo) =>
+      paragraphs.map(({ text, item }) => (item?.ordered ? `${item.sign} ${text}` : text));
+    it('counts a list on, and begins another one at one', async () => {
+      const steps: Step[] = [
+        {
+          ...{ do: 'add', at: 1, side: 'after', was: 'Plan' },
+          paragraphs: [listed('Rent', 0), listed('Find', 1), listed('Sign', 2), listed('Hire', 0)],
+        },
+        { do: 'add', at: 5, side: 'after', was: 'Hire', paragraphs: [listed('Open', 0)] },
+        { do: 'add', at: 7, side: 'after', was: 'The end.', paragraphs: [listed('Then', 0)] },
+        { do: 'dress', at: 5, was: 'Hire', item: { depth: 1, ordered: true } },
+        { do: 'dress', at: 4, was: 'Sign', item: { depth: 0, ordered: true } },
+        { do: 'dress', at: 6, was: 'Open', item: { depth: 0, ordered: true, first: true } },
+      ];
+      const { access } = open(['Plan', 'The end.']);
+      const doc = documentWith(['Plan', 'The end.']);
+      for (const step of steps) {
+        await done(access, [step]);
+        await carry(doc, [step], false);
+        expect(items(await access.overview()), JSON.stringify(step)).toEqual(items(doc.info()));
+      }
+      expect(items(doc.info())).toEqual([
+        ...['Plan', '1. Rent', 'a. Find', '2. Sign', 'a. Hire', '1. Open', 'The end.', '1. Then'],
+      ]);
+    });
+    it('puts bullets below bullets, and knows them again', async () => {
+      const { access } = open(['Plan', 'The end.']);
+      const paragraphs = [0, 1, 1, 0, 1].map((depth, i) => listed(`Point ${i}`, depth, false));
+      await done(access, [{ do: 'add', at: 1, side: 'after', was: 'Plan', paragraphs }]);
+      const more = [listed('Point 5', 1, false)];
+      await done(access, [{ do: 'add', at: 6, side: 'after', was: 'Point 4', paragraphs: more }]);
+      const own = await access.overview();
+      expect(own.paragraphs.flatMap(({ item }) => item ?? [])).toMatchObject(
+        [0, 1, 1, 0, 1, 1].map((depth) => ({ depth, ordered: false })),
+      );
+    });
+    it('gives the first item no level, but the others', async () => {
+      const { access } = open(['Plan', 'The end.']);
+      const paragraphs = [listed('One', 1), listed('Two', 1), listed('Three', 0)];
+      await done(access, [{ do: 'add', at: 1, side: 'after', was: 'Plan', paragraphs }]);
+      expect(items(await access.overview()).slice(1, 4)).toEqual(
+        name === 'Word for Mac'
+          ? ['1. One', 'a. Two', '2. Three']
+          : ['a. One', 'b. Two', '1. Three'],
+      );
+    });
+    it('takes the next one of the styles for lists, which have one level each', async () => {
+      const { access } = open([
+        { text: 'One', style: 'List Bullet' },
+        { text: 'Two', style: 'List Bullet' },
+      ]);
+      await done(access, [{ do: 'dress', at: 2, was: 'Two', item: { depth: 1, ordered: false } }]);
+      const { paragraphs } = await access.overview();
+      expect(paragraphs.map(({ style }) => style)).toEqual(['List Bullet', 'List Bullet 2']);
+      expect(paragraphs.map(({ item }) => item?.depth)).toEqual([0, 1]);
+      await done(access, [{ do: 'dress', at: 2, was: 'Two', item: { depth: 0, ordered: false } }]);
+      expect((await access.overview()).paragraphs[1]).toMatchObject({
+        ...{ style: 'List Bullet', item: { depth: 0 } },
+      });
+    });
+    it('takes a list away with the style that is given to an item', async () => {
+      const given: Given[] = ['Plan', '- North', '- South'];
+      const { access } = open(given);
+      const doc = documentWith(given);
+      const step: Step = { do: 'dress', at: 2, was: 'North', style: { key: 'quote' } };
+      await done(access, [step]);
+      await carry(doc, [step], false);
+      expect(told(await access.overview())).toEqual(told(doc.info()));
+      expect(doc.info().paragraphs[1].item).toBeUndefined();
+    });
+    it('makes a table whose cells are plain text, and like the others', async () => {
+      const given: Given[] = [{ text: 'Said by Ann.', style: 'quote' }, [['a', 'b']], 'The end.'];
+      const { word, access } = open(given);
+      const rows = [['x', 'y']];
+      const place = { at: 1, side: 'after', was: 'Said by Ann.' } as const;
+      await done(access, [{ do: 'addTable', ...place, rows }]);
+      const at = (await access.overview()).paragraphs.length;
+      await done(access, [{ do: 'addTable', at, side: 'after', was: 'The end.', rows }]);
+      const { paragraphs } = await access.overview();
+      const cells = paragraphs.filter(({ cell }) => cell);
+      expect(cells.map(({ key }) => key)).toEqual(Array(6).fill('normal'));
+      expect(word.tables().map(({ table }) => table.style)).toEqual(Array(3).fill('Table Grid'));
     });
 
     it('gives a style of the document’s own by its name', async () => {

@@ -864,6 +864,8 @@ export class MemoryDocument implements DocumentAccess {
     if (style) {
       para.style = this.nameOf(style);
       para.look = {};
+      // So does a list that was given to it by hand.
+      para.item = undefined;
       // What more than half of the words have goes with it, as in Word.
       const all = MemoryDocument.textOf(para).length;
       for (const key of Object.keys(PLAIN) as (keyof Look)[]) {
