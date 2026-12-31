@@ -65,17 +65,27 @@ function Conversation({
 }
 
 /** A saved request with its name, and the fields to change both. */
-function Request({ request, kept }: { request: SavedRequest; kept: Kept }) {
+function Request({
+  request,
+  kept,
+  attempt,
+}: {
+  request: SavedRequest;
+  kept: Kept;
+  /** Does something with it, and says whether that went well. The page tells when it didn't. */
+  attempt: (work: Promise<unknown>) => Promise<boolean>;
+}) {
   const id = useId();
   const [draft, setDraft] = useState<{ name: string; words: string }>();
   const { name, words } = request;
   const change = (next: Partial<typeof draft>) => setDraft((own) => own && { ...own, ...next });
   const isWhole = draft && draft.name.trim() && draft.words.trim();
-  function save(event: FormEvent) {
+  async function save(event: FormEvent) {
     event.preventDefault();
     if (!draft || !isWhole) return;
-    void kept.save({ id: request.id, name: draft.name.trim(), words: draft.words });
-    setDraft(undefined);
+    const changed = { id: request.id, name: draft.name.trim(), words: draft.words };
+    // What was typed stays until it is saved.
+    if (await attempt(kept.save(changed))) setDraft(undefined);
   }
   if (draft)
     return (
@@ -132,7 +142,7 @@ function Request({ request, kept }: { request: SavedRequest; kept: Kept }) {
         size="compact"
         label={t(`删除“${name}”`, `Delete “${name}”`)}
         icon={<Trash2 size={16} />}
-        onClick={() => void kept.forget(request.id)}
+        onClick={() => void attempt(kept.forget(request.id))}
       />
     </li>
   );
@@ -160,8 +170,14 @@ export function HistoryPage({
   const failed = () => t('没有完成，请重试。', 'That didn’t work. Try again.');
   const attempt = (work: Promise<unknown>) =>
     work.then(
-      () => setProblem(undefined),
-      () => setProblem(() => failed),
+      () => {
+        setProblem(undefined);
+        return true;
+      },
+      () => {
+        setProblem(() => failed);
+        return false;
+      },
     );
 
   const wanted = search.trim().toLowerCase();
@@ -203,7 +219,7 @@ export function HistoryPage({
         {t('历史对话', 'Conversation history')}
       </h1>
       {problem && <MessageBar intent="error">{problem()}</MessageBar>}
-      {conversations.length >= MANY && (
+      {(conversations.length >= MANY || search) && (
         <input
           type="search"
           className="history-search"
@@ -252,7 +268,7 @@ export function HistoryPage({
         <h2 id={`${id}-requests`}>{t('常用要求', 'Saved requests')}</h2>
         <ul>
           {requests.map((request) => (
-            <Request key={request.id} request={request} kept={kept} />
+            <Request key={request.id} {...{ request, kept, attempt }} />
           ))}
         </ul>
       </section>

@@ -9,7 +9,13 @@ import {
   buildEditingFollowUp,
   type EditingTurn,
 } from '../../core/editing-conversation';
-import { checkAnswer, generalMessages, nextHistory, withHistory } from '../../core/conversation';
+import {
+  checkAnswer,
+  converses,
+  generalMessages,
+  nextHistory,
+  withHistory,
+} from '../../core/conversation';
 import { checkFigures } from '../../core/figures';
 import { blankIn, keepAnswer, nameFor, type KeptTurn } from '../../core/kept';
 import {
@@ -364,7 +370,7 @@ export function Assistant({
   const uiLanguage = useUiLanguage();
   // The box is a conversation about the whole file. A Word or Excel that is too old keeps its
   // actions.
-  const chats = host === 'powerpoint' || Boolean(bridge.workbook || bridge.document);
+  const chats = converses(bridge);
   const tasks = tasksFor(host, chats);
   const [modelId, setModelId] = useState(
     profiles.activeId || (bridge.mode === 'demo' ? DEMO_MODEL : ''),

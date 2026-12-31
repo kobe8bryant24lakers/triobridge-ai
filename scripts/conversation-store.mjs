@@ -209,9 +209,19 @@ export function createConversationStore({
       return {};
     });
 
+  /** What a program that died left half written has words of documents in it, too. */
+  async function sweep(names) {
+    for (const name of names.filter((one) => one.endsWith('.tmp'))) {
+      const file = join(directory, name);
+      const { mtimeMs } = await stat(file).catch(() => ({ mtimeMs: Date.now() }));
+      if (Date.now() - mtimeMs > LEFT_BEHIND) await rm(file, { force: true }).catch(() => {});
+    }
+  }
   /** The heads of all conversations, the last one first, without those whose time is over. */
   async function heads() {
-    const ids = (await readdir(directory))
+    const names = await readdir(directory);
+    await sweep(names);
+    const ids = names
       .filter((name) => name.endsWith('.jsonl'))
       .map((name) => name.slice(0, -'.jsonl'.length))
       .filter((id) => ID.test(id));
@@ -296,7 +306,7 @@ export function createConversationStore({
       check(all === true ? id === undefined : ID.test(id));
       return alone(async () => {
         const names = all
-          ? (await readdir(directory)).filter((name) => name.endsWith('.jsonl'))
+          ? (await readdir(directory)).filter((name) => /\.(?:jsonl|tmp)$/.test(name))
           : [`${id}.jsonl`];
         for (const name of names) await rm(join(directory, name), { force: true });
         return {};

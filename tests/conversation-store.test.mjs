@@ -301,6 +301,27 @@ test('a lock that a program left behind is out of the way soon', async () => {
   assert.equal((await kept('read', { id })).turns.length, 1);
 });
 
+test('what a program that died left half written goes, too', async () => {
+  const kept = store();
+  await kept('write', { ...about(randomUUID()), turn: turn('One') });
+  const left = join(folder, `.${randomUUID()}.tmp`);
+  const listed = async () => (await kept('list', { host: 'word' })).conversations.length;
+  await writeFile(left, 'words of a document');
+  // Another program may be writing it right now.
+  assert.equal(await listed(), 1);
+  assert.equal((await stat(left)).isFile(), true);
+  await utimes(left, new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+  assert.equal(await listed(), 1);
+  await assert.rejects(stat(left), { code: 'ENOENT' });
+  // Nobody else writes while everything is deleted.
+  await writeFile(left, 'words of a document');
+  await kept('delete', { all: true });
+  assert.deepEqual(
+    (await readdir(folder)).filter((name) => /jsonl|tmp/.test(name)),
+    [],
+  );
+});
+
 test('the folder is beside the one of the models', () => {
   assert.match(
     conversationsDirectory('darwin'),

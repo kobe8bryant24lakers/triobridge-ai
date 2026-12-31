@@ -55,8 +55,8 @@ afterEach(() => {
 });
 
 /** Opens the pane beside a file, as Office does. */
-function open(file: OpenFile | undefined = LEASE, host: HostKind = 'word') {
-  const demo = createDemoBridge(host, vi.fn());
+function open(file: OpenFile | undefined = LEASE, host: HostKind = 'word', older = false) {
+  const demo = createDemoBridge(host, vi.fn(), 'basic', older);
   const asked = vi.fn(async () => file);
   const bridge: HostBridge = { ...demo, mode: 'office', file: asked, kept: kept.client };
   render(<App officeBridge={bridge} />);
@@ -317,6 +317,16 @@ describe('where nothing is kept', () => {
   });
 });
 
+describe('an older Word, which has no conversation', () => {
+  it('keeps nothing, and has no page for it', async () => {
+    const { user } = open(LEASE, 'word', true);
+    await user.click(screen.getByRole('button', { name: 'More options' }));
+    await screen.findByRole('menuitem', { name: 'User guide' });
+    expect(screen.queryByRole('menuitem', { name: 'Conversation history' })).toBeNull();
+    expect(disk.asked).toEqual([]);
+  });
+});
+
 describe('the separate window on a Mac', () => {
   /** The list has been read, and what follows from it is done. */
   const settled = async () => {
@@ -361,6 +371,16 @@ describe('the page with earlier conversations', () => {
     expect(await row('One')).toHaveTextContent('1 request');
   });
 
+  it('says where to find the conversation about a file that was never saved', async () => {
+    const { user } = open({ name: 'Document1', place: 'Document1' });
+    await say('One');
+    expect(await screen.findByText(/^Conversations are kept/)).toHaveTextContent(
+      'Conversations are kept on this computer now. This one will be under Conversation history.',
+    );
+    await history(user);
+    expect(await row('One')).toHaveTextContent('Document1');
+  });
+
   it('deletes the conversation in the pane from there as well', async () => {
     const { user } = open();
     await say('One');
@@ -392,8 +412,12 @@ describe('the page with earlier conversations', () => {
     await user.type(screen.getByRole('searchbox', { name: 'Search conversations' }), 'fo');
     expect(await row('Fox')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Cat/ })).toBeNull();
-    await user.type(screen.getByRole('searchbox'), 'nd');
-    expect(screen.getByText('Nothing found.')).toBeInTheDocument();
+    // One fewer isn't many any more. What is searched for stays in its field.
+    await user.click(screen.getByRole('button', { name: 'Delete “Fox”' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('Nothing found.')).toBeInTheDocument();
+    await user.clear(screen.getByRole('searchbox'));
+    expect(await row('Cat')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Delete all conversations…' }));
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(async () =>
@@ -452,6 +476,28 @@ describe('a saved request', () => {
     const { selectionStart, selectionEnd } = box() as HTMLTextAreaElement;
     expect([selectionStart, selectionEnd]).toEqual([15, 16]);
     expect(reply.mock.calls).toHaveLength(calls);
+  });
+
+  it('stays as it was when it can’t be changed, and so do the words that were typed', async () => {
+    const { user } = open();
+    await say('Sum it up');
+    await user.click(screen.getByRole('button', { name: 'Save this request' }));
+    await screen.findByRole('button', { name: 'Saved. Remove it' });
+    await history(user);
+    const { save } = kept.client!;
+    kept.client!.save = kept.client!.forget = () => Promise.reject(new Error('HTTP 503'));
+    const list = await screen.findByRole('region', { name: 'Saved requests' });
+    await user.click(within(list).getByRole('button', { name: 'Delete “Sum it up”' }));
+    expect(await screen.findByText('That didn’t work. Try again.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Change “Sum it up”' }));
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Summary' } });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('That didn’t work. Try again.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('Summary');
+    kept.client!.save = save;
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByRole('button', { name: 'Change “Summary”' })).toBeInTheDocument();
+    expect(screen.queryByText('That didn’t work. Try again.')).toBeNull();
   });
 
   it('is in “+” during a conversation, and goes into the box from there', async () => {

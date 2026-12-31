@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { converses } from '../core/conversation';
 import type { KeptConversation, KeptList, KeptTurn, SavedRequest } from '../core/kept';
 import type { HostBridge, OpenFile } from '../core/types';
 import { updateKind } from '../core/updates';
@@ -47,9 +48,10 @@ export interface Kept {
 const newId = () => crypto.randomUUID();
 const hasPlace = (file?: OpenFile) => /[\\/:]/.test(file?.place ?? '');
 
-/** Nothing, where nothing is kept: in the demo, and where the app isn't installed. */
+/** Nothing, where nothing is kept: in the demo, in an app without a conversation, and not installed. */
 export function useKept(bridge: HostBridge): Kept | undefined {
-  const { host, kept: client } = bridge;
+  const { host } = bridge;
+  const client = converses(bridge) ? bridge.kept : undefined;
   const [list, setList] = useState<KeptList>();
   const [resumed, setResumed] = useState<Resumed>();
   const [news, setNews] = useState(false);

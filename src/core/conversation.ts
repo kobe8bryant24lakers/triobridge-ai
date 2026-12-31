@@ -1,7 +1,14 @@
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
 import { ModelError } from './model-client';
 import { HOST_NAMES, MAX_INSTRUCTION_LENGTH } from './tasks';
-import type { ChatMessage, HostKind } from './types';
+import type { ChatMessage, HostBridge, HostKind } from './types';
+
+/**
+ * Whether the box is a conversation about the whole file. An older Word or Excel can't be read and
+ * changed as a whole: there each request is one of its own.
+ */
+export const converses = ({ host, workbook, document }: HostBridge): boolean =>
+  host === 'powerpoint' || Boolean(workbook || document);
 
 /** One earlier question and its answer, as text: what a follow-up sends as history. */
 export interface AskTurn {

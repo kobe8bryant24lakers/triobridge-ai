@@ -159,10 +159,15 @@ export default function App({ officeBridge }: Props) {
     updates && page !== 'settings' && updateNotice(updates, { busy, comesBack: kept?.comesBack });
   const news = kept?.news && page === 'work' && (
     <MessageBar intent="info" onDismiss={kept.dismissNews}>
-      {t(
-        '对话会保留在这台电脑上，下次打开这个文件可以接着说。',
-        'Conversations are kept on this computer now, so you can go on with this one the next time you open the file.',
-      )}
+      {kept.comesBack
+        ? t(
+            '对话会保留在这台电脑上，下次打开这个文件可以接着说。',
+            'Conversations are kept on this computer now, so you can go on with this one the next time you open the file.',
+          )
+        : t(
+            '对话会保留在这台电脑上，以后可以在“历史对话”里找到。',
+            'Conversations are kept on this computer now. This one will be under Conversation history.',
+          )}
       <div className="update-notice__actions">
         <Button size="compact" disabled={busy} onClick={() => navigate('history')}>
           {t('查看或关闭', 'See or turn off')}
