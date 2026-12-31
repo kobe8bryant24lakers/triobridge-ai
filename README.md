@@ -33,7 +33,7 @@ On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the 
 
 ### Updating
 
-When a newer version is out, the workbench and the pane say so. **Update** downloads it from GitHub, checks that it was signed for this project, and installs it. The conversation in that window isn't kept. Saved models, keys, themes and templates are.
+When a newer version is out, the workbench and the pane say so. **Update** downloads it from GitHub, checks that it was signed for this project, and installs it. The conversation about a saved file is there again afterwards. Saved models, keys, themes and templates are.
 
 - **Mac** The window opens again by itself. A pane inside Office loads again while Office stays open. Updating one updates the other as well, except a separate window that is open: it offers the update itself. macOS doesn't ask for **Open Anyway** again, but may ask once more whether TrioBridge AI may control the Office app.
 - **Windows** Once the update is ready, save your documents and close Word, Excel, PowerPoint and TrioBridge AI. It then installs by itself and says when it is done.
@@ -42,7 +42,7 @@ TrioBridge AI looks for a newer version once a day. It reads one small file from
 
 v0.20.0 and earlier can't do this. To upgrade them, or to upgrade by hand, close the workbench and Office and install from the new ZIP. For the Mac pane, also run **Enable-Embedded-Taskpane.command** again.
 
-**Uninstall** in the package removes the workbench and keeps your models and keys. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
+**Uninstall** in the package removes the workbench and keeps your models, keys and conversations. To delete the conversations as well, do that under **Conversation history** first. To remove both Mac entry points, run **Disable-Embedded-Taskpane.command** before **Uninstall.command**.
 
 ## Model settings
 
@@ -60,6 +60,8 @@ Each app has one request box, pinned below the conversation. Start from a sugges
 
 - **Nothing is read until you send.** **Send** reads the whole document in Word, the whole workbook in Excel and the whole deck in PowerPoint. Your message shows what it read. The answer appears under it.
 - **Just keep going:** “shorter”, “as a table”, “only for March”, “undo that”.
+- **Go on later:** a file that you open again within a week shows its last conversation, and the assistant knows what was said and changed. **Conversation history**, in the ⋯ menu or the top bar, has the others, to be searched, opened and deleted. Changes from before can’t be undone there any more.
+- **Save what you ask often:** the star under a request puts it among the starters and into **+**. With “…” in it, it waits in the box for you to fill in.
 - **When something goes wrong,** the card says why and has the way out: **Update the key** opens a refused key in Model settings, and **Try again** sends the same request.
 - **Ask as well:** a question about the file, or about how to use this add-in, is answered from what is there, and changes nothing.
 
@@ -69,6 +71,8 @@ The assistant remembers what was said and changed, and decides by itself how to 
 - **Undo** under an answer, or saying “undo that”, takes back everything that request did, and leaves alone what you have changed since.
 - The **thought process** shows as it works: what it read, how it decided and why, what it reconsidered, and what a look at the result found. Afterwards it folds into one line that you can open.
 - A question is only answered, in Auto-edit too.
+
+**Conversations are kept only on this computer,** in a folder that your account alone can open, and are sent nowhere. They quote your files; files, attachments and pictures aren’t kept. Those you haven’t used for 90 days go by themselves. **Conversation history** has the switch to keep none, and **Delete all conversations…**.
 
 In each app:
 

@@ -235,7 +235,7 @@ A service is recognised by its address and format, whatever the model (`serviceO
 
 ### Navigation
 
-The header owns navigation. On the work page it holds the title 三桥 AI, 新对话 (New conversation) once the thread has content, and the model button, which names the current model and opens a menu of models plus 模型设置… (Model settings…). In the pane, the overflow menu ⋯ holds 模型设置 and 使用指南, the language item (named in the language it switches to, so a reader of either language can find it) and, in the browser demo, the app choice. From 960px the pages are buttons in the top bar (设置, 指南) beside the language. Other pages show a back button (返回工作台) and their title. Inside Office the app is fixed, so it isn't shown. Menus follow the ARIA menu-button pattern. While a request or write runs, 新对话, the model menu, the app choice, the page items and Back are disabled.
+The header owns navigation. On the work page it holds the title 三桥 AI, 新对话 (New conversation) once the thread has content, and the model button, which names the current model and opens a menu of models plus 模型设置… (Model settings…). In the pane, the overflow menu ⋯ holds 历史对话 (Conversation history, where conversations are kept), 模型设置 and 使用指南, the language item (named in the language it switches to, so a reader of either language can find it) and, in the browser demo, the app choice. From 960px the pages are buttons in the top bar (历史, 设置, 指南) beside the language. Other pages show a back button (返回工作台) and their title. Inside Office the app is fixed, so it isn't shown. Menus follow the ARIA menu-button pattern. While a request or write runs, 新对话, the model menu, the app choice, the page items and Back are disabled.
 
 After navigating, focus moves to the new page's h1 without scrolling, so the page is announced and its remembered scroll position kept; it never moves on first load. Each page's h1 is visually hidden, because the header shows the title, and Back focuses the work page's. Visiting Settings or the Guide keeps the conversation as it was.
 
@@ -247,6 +247,7 @@ In a PowerPoint card or tool, the toolbar holds tools, not navigation. Each togg
 - Word: 校对全文, 在开头加摘要, 统一标题和格式, 写一篇新内容… and 这份文档有什么问题？.
 - Excel: 整理这张表, 汇总并画图…, 新建一张表… and 这些数据说明什么？.
 - PowerPoint: 改进整份演示稿, 改进选中的页, 做一份新的… and 检查演示稿. Each is a request in plain words, which the message then shows; one with … puts its beginning into the box to be finished.
+- 常用要求 (Saved requests), when there are any: up to six on a card of their own under these, the latest first, with a star on the tile. One with … in it goes into the box with that selected; the others are sent.
 
 **One name per action.** A starter, the action menu, the sent message and 换成… all use the task's `label` (`src/core/tasks.ts`), in sentence case in English; … marks a starter that waits for words. The tuned prompts were written with some older names, which stay in `promptName`: changing a label never changes a prompt, and `tests/task-names.test.tsx` holds both.
 
@@ -273,11 +274,14 @@ Its menu lists those and every action of the app. A chosen action applies to the
 - the action that ran, such as 改写润色, 翻译 → 英语 or 追问. A request sent without words shows it as the bubble instead, once;
 - what was read, such as 选区 · 240 字 or 销售汇总!A1:D5 · 5 行 × 4 列, which opens a read-only view of exactly that text under the message;
 - attached files and, on a follow-up, the earlier questions sent with it (含前 2 轮问答);
+- where conversations are kept, a star in `muted`: 存为常用要求 (Save this request). Saved, it is filled and in `brand`, and pressing it again takes the request out;
 - on the live request, ⋯.
 
 A read error shows under the message in `danger` with an icon, and 重试 (Try again) reads again. In an older Word or Excel, ⋯ offers 换成… (Redo as…): the same words as another action, read afresh.
 
 **The thread** is a log (`role="log"`, `aria-live="polite"`) of runs, 16px apart. Only the latest run is live; a new request freezes it first. A finished run keeps its messages and folds its result to one line on the ground, inside a hairline: its title and what became of it (已写入, 已复制 or 未使用), with 展开 (Show) and 复制 (Copy). Earlier answers stay open in full, formatted as their card showed them, with Copy. 新对话 clears the thread. Nothing in the conversation is saved to browser storage.
+
+**An earlier conversation** comes back by itself with its file, for a week, and scrolls to its end, above the box. Its answers look as they did, without anything to press: no 撤销, no places to go to. The last four requests are shown, and 显示更早的 N 次要求 above them shows the others. It ends in one `muted` 12px line across: 上次对话 and its day, and the file when it isn't the open one, with a note under it on what is different from here on.
 
 ### The assistant
 
@@ -408,7 +412,9 @@ PowerPoint's full tools are a page inside the pane, opened from + › 更多工�
 
 **Settings** reads as one card per section, each under its heading, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接, which is 你用哪家的模型？ for a new model (see Setting up a model), 配置管理 (import, export and delete, with what each did beside it) and 关于 (the version). 模型 appears with the first model. From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
 
-**Guide** has no hero: four numbered steps on one card (连接模型, 提供上下文, 提问, 检查后写入), then a card for each short section (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
+**历史对话** (Conversation history) reads the same way: a card for 这个文件 and one for 其他文件, a row per conversation with its first words over one muted line (the file, the day, how many requests, 正在进行 for the one in the pane) and a bin at its end; from eight on, a search field on the ground above them. Then 常用要求, whose pencil opens name and words in the row, and 保留对话, with the switch, what is kept in three sentences, and 删除全部对话…. Deleting asks in a dialog that begins on 保留.
+
+**Guide** has no hero: five numbered steps on one card (连接模型, 提供上下文, 提问, 检查后写入, 接着以前的对话), then a card for each short section (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
 
 **Empty states** are one sentence with the next action, such as 页面工具's 读取页面后，填写编辑要求并生成修改方案。
 
