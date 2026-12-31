@@ -280,6 +280,47 @@ textarea.assistant-input:disabled {
   padding: 0;
   color: var(--muted);
 }
+/* The star of a request, filled once it is saved. */
+.assistant-star.ui-icon-button {
+  width: 24px;
+  min-width: 24px;
+  height: 24px;
+  min-height: 24px;
+  color: var(--muted);
+}
+.assistant-star.ui-icon-button[aria-pressed='true'] {
+  color: var(--brand);
+}
+/* Where an earlier conversation ends: its day on a line across. */
+.assistant-earlier {
+  color: var(--muted);
+  font-size: 12px;
+  text-align: center;
+}
+.assistant-earlier > p {
+  margin: 0;
+}
+.assistant-earlier > p:first-child {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.assistant-earlier > p:first-child::before,
+.assistant-earlier > p:first-child::after {
+  content: '';
+  flex: 1;
+  min-width: 12px;
+  height: 1px;
+  background: var(--line);
+}
+.assistant-earlier > .field-help {
+  margin-top: 4px;
+}
+.assistant-earlier-more {
+  justify-self: center;
+  align-self: center;
+  font-size: 13px;
+}
 .assistant-chip {
   justify-content: flex-start;
   gap: 2px;
@@ -640,6 +681,13 @@ textarea.assistant-paste {
   overflow-wrap: anywhere;
 }
 .chat-answer__earlier {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* New slides of an earlier conversation, by their titles. */
+.chat-answer__titles {
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
   color: var(--muted);
   font-size: 13px;
 }

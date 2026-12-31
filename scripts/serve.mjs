@@ -5,6 +5,7 @@ import { tlsOptions, createProxy } from './server-utils.mjs';
 import { isLocalCall } from './shared-model-http.mjs';
 import { createSharedModelRuntime } from './shared-model-runtime.mjs';
 import { installedUpdates } from './update-installer.mjs';
+import { createConversationStore } from './conversation-store.mjs';
 
 try {
   process.loadEnvFile('.env');
@@ -20,10 +21,12 @@ try {
 const port = 3000;
 const proxy = createProxy(process.env.MODEL_PROXY_TARGET, `https://localhost:${port}`);
 const version = JSON.parse(await readFile(resolve('package.json'), 'utf8')).version;
-// Only the service that the Mac installer set up can put a newer one in its place.
+// Only the service that the Mac installer set up can put a newer one in its place, and keeps what
+// is said to it.
 const installed = process.platform === 'darwin' && process.env.TRIOBRIDGE_INSTALLATION_ID;
 const sharedReady = createSharedModelRuntime(`https://localhost:${port}`, process.env, {
   updates: installed ? installedUpdates({ version, where: 'pane' }) : undefined,
+  kept: installed ? createConversationStore() : undefined,
 });
 async function shared(req, res, next) {
   if (!isLocalCall(req.url)) return next();

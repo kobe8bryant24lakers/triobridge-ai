@@ -32,6 +32,7 @@ async function fixture(
       { headers: { 'x-request-id': 'provider-request-id', 'x-private': 'do-not-return' } },
     ),
   updates,
+  kept,
 ) {
   const directory = await mkdtemp(join(tmpdir(), 'triobridge-shared-http-'));
   const keys = new Map();
@@ -63,7 +64,9 @@ async function fixture(
   await once(server, 'listening');
   const port = server.address().port;
   const origin = `https://localhost:${port}`;
-  handler = createSharedModelMiddleware({ store, allowedOrigin: origin, authToken, updates });
+  handler = createSharedModelMiddleware({
+    ...{ store, allowedOrigin: origin, authToken, updates, kept },
+  });
   t.after(async () => {
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
@@ -675,6 +678,33 @@ test('the installed pane asks about updates behind the same checks as for models
     401,
   );
   assert.equal(asked.length, 1);
+});
+
+test('the pane keeps conversations behind the same checks as models', async (t) => {
+  const asked = [];
+  const kept = async (action, data) => {
+    if (action === 'steal') throw new Error('未知的对话记录请求。');
+    asked.push([action, data]);
+    return { kept: true };
+  };
+  const { request, origin } = await fixture(t, undefined, undefined, kept);
+  const area = 'kept';
+  const response = await request('write', { id: '1' }, { area });
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(await response.json(), { kept: true });
+  assert.deepEqual(asked, [['write', { id: '1' }]]);
+  assert.equal((await request('steal', {}, { area })).status, 400);
+  const json = { 'Content-Type': 'application/json' };
+  assert.equal((await request('list', {}, { area, headers: json })).status, 403);
+  assert.equal(
+    (await request('list', {}, { area, headers: { ...json, Origin: origin } })).status,
+    401,
+  );
+  assert.equal(asked.length, 1);
+  // Nothing found is an answer, too.
+  const none = await fixture(t, undefined, undefined, async () => null);
+  assert.equal(await (await none.request('read', {}, { area })).json(), null);
 });
 
 test('a copy that wasn’t installed has nothing to say about updates', async (t) => {

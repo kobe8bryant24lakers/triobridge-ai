@@ -3,6 +3,7 @@ import type { ChatMessage } from '../../core/types';
 import { MATERIAL_LIMITS, packed } from '../../presentation/materials';
 import type { Noticed } from '../../document/noticed';
 import type { MaterialContext } from '../../presentation/types';
+import { aboutApp, aboutTitle, asksAboutApp } from '../shared/about';
 import { languageOf, past, type PastTurn, type Progress } from '../shared/conversation';
 import type { DocAbilities, Only } from './desk';
 import { docListing, namedIn, placeOf, placesOf, tellNoticed, type Listing } from './map';
@@ -74,7 +75,7 @@ EXAMPLES, from another document
 {"think":"You want a clean text that is still yours. I read all nine paragraphs, correct what is wrong and leave the rest as it is.","say":"I corrected two spelling mistakes and a missing word, and the partner is called “the Supplier” everywhere now. One sentence can be read in two ways, so I left a comment there.","changes":[{"op":"edit","p":2,"find":"recieve","with":"receive"},{"op":"edit","p":5,"find":"has to signed","with":"has to be signed"},{"op":"replace","find":"the vendor","with":"the Supplier"},{"op":"comment","p":7,"on":"they","text":"Who is meant: the Supplier or its staff?"}]}
 
 ABOUT TRIOBRIDGE AI
-If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text, limits a request to the selected text, or turns Track Changes for its edits off. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back, and Accept takes tracked ones over.`;
+${aboutApp('document')}`;
 }
 
 export interface Question {
@@ -262,6 +263,9 @@ export function docMessages(question: Question): { messages: ChatMessage[]; list
     ...(besides.length ? [`(Not shown: ${besides.join(', ')}.)`] : []),
     ...(looked ? [`YOU ASKED TO SEE\n${looked}`] : []),
     ...(files ? [`ATTACHED FILES\n${files}`] : []),
+    ...(question.question && asksAboutApp(words)
+      ? [`${aboutTitle('document')}\n${aboutApp('document')}`]
+      : []),
     // What comes last counts most: after a long text models fall back on the language of it.
     `(Write think and say in ${languageOf(words)}. Speak to them, not of “the user”.)`,
   ];

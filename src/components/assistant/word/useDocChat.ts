@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { DocTurn, type TurnOptions, type TurnState } from '../../../agent/doc/turn';
+import type { PastTurn } from '../../../agent/shared/conversation';
 import type { DocumentAccess } from '../../../document/types';
 import { t } from '../../../i18n';
 import { englishCount } from '../../presentation-runtime';
@@ -7,6 +8,8 @@ import { englishCount } from '../../presentation-runtime';
 /** The conversation about the open document: its turns, by the run each one is in the thread. */
 export function useDocChat(access: DocumentAccess | undefined) {
   const turns = useRef(new Map<number, DocTurn>());
+  /** Requests of a conversation that is gone on with, as later ones are told of them. */
+  const past = useRef<PastTurn[]>([]);
   const [states, setStates] = useState<Record<number, TurnState>>({});
   /** The latest turn whose changes are still there: only that one can be taken back. */
   const last = [...turns.current].reverse().find(([, turn]) => turn.canUndo)?.[0];
@@ -26,7 +29,7 @@ export function useDocChat(access: DocumentAccess | undefined) {
       const turn = new DocTurn({
         ...options,
         access,
-        turns: before.map((one) => one.past()),
+        turns: [...past.current, ...before.map((one) => one.past())],
         earlier: before,
         onChange: (state) => setStates((all) => ({ ...all, [id]: state })),
       });
@@ -60,7 +63,12 @@ export function useDocChat(access: DocumentAccess | undefined) {
     /** 新对话: the document stays as it is, and nothing earlier is known any more. */
     reset() {
       turns.current.clear();
+      past.current = [];
       setStates({});
+    },
+    /** Goes on with a conversation from before. What that changed can't be taken back here. */
+    resume(before: PastTurn[]) {
+      past.current = before;
     },
   };
 }

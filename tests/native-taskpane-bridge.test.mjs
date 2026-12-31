@@ -48,7 +48,14 @@ test('pane exposes the native workbench API only in its exact top-level page', (
     assert.equal(page(args).bridge, undefined);
   const current = page();
   assert.equal(current.bridge.host, 'word');
-  assert.deepEqual(Object.keys(current.bridge), ['host', 'model', 'cancel', 'office', 'app']);
+  assert.deepEqual(Object.keys(current.bridge), [
+    'host',
+    'model',
+    'cancel',
+    'office',
+    'app',
+    'kept',
+  ]);
   assert.ok(Object.isFrozen(current.bridge));
   assert.equal(
     Object.getOwnPropertyDescriptor(current.window, 'trioWorkbench').configurable,
@@ -61,8 +68,10 @@ test('pane correlates model and Office replies and preserves complete large outp
   const model = pane.bridge.model('request', 'complete', '{}');
   const office = pane.bridge.office('write', { token: 'selection', text: 'new content' });
   void pane.bridge.app('daily', { daily: false });
-  const [first, second, third] = pane.sent;
+  void pane.bridge.kept('read', { id: 'one' });
+  const [first, second, third, fourth] = pane.sent;
   assert.deepEqual([third.method, third.action, third.data.daily], ['app', 'daily', false]);
+  assert.deepEqual([fourth.method, fourth.action, fourth.data.id], ['kept', 'read', 'one']);
   assert.notEqual(first.id, second.id);
   assert.equal(first.method, 'model');
   assert.equal(first.requestId, 'request');

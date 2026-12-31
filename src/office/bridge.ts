@@ -1,5 +1,7 @@
 import { uiMessage } from '../i18n-errors';
 import { t } from '../i18n';
+import { keptByService } from '../core/kept';
+import { openFile } from './file';
 import { MAX_SOURCE_LENGTH } from '../core/tasks';
 import { parseFormula, parseOutline } from '../core/output';
 import { slideFontSize } from '../core/slide-layout';
@@ -802,6 +804,8 @@ export async function createOfficeBridge(host: HostKind): Promise<HostBridge> {
     ...(nativeTable ? { formulaTarget: excelFormulaTarget } : {}),
     host,
     mode: 'office',
+    file: async () => openFile(),
+    kept: keptByService(),
     capabilities: {
       read: nativeWord || nativeExcel || commonText,
       replace: canReplace,

@@ -727,7 +727,15 @@ internal class WindowsOfficeTests
         RejectDispatch(() => Office.Dispatch(word, original, "word", request),
                        "Switching active windows must invalidate pane operations before selection is read.");
         Check(word.ActiveDocument.Writes == 0, "Rejected pane dispatches must never write.");
-        Console.WriteLine("Windows pane dispatch: 8 scenarios passed.");
+        // Which file is in front is asked for when a page opens: nothing of what is in it is read.
+        foreach (string host in new[] { "word", "powerpoint" })
+        {
+            object application = host == "word" ? (object)WordApp() : App();
+            object file = Office.Dispatch(application, null, host,
+                                          new Dictionary<string, object> { { "host", host }, { "op", "file" } });
+            Check((file as string ?? "").StartsWith("Synthetic."), "The open file is told by its place: " + host);
+        }
+        Console.WriteLine("Windows pane dispatch: 10 scenarios passed.");
     }
     static void BackgroundScenarios()
     {

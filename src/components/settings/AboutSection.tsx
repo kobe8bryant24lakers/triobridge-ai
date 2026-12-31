@@ -1,6 +1,7 @@
 import { APP_VERSION } from '../../core/version';
 import { getUiLanguage, t } from '../../i18n';
 import { updateNotice, updateProblem } from '../../shell/UpdateNotice';
+import type { NextTime } from '../../shell/useKept';
 import type { Updates } from '../../shell/useUpdates';
 import { Button } from '../../ui/Button';
 import { MessageBar } from '../../ui/MessageBar';
@@ -14,7 +15,16 @@ const when = (time: number) =>
   });
 
 /** The version, and in an installed copy what there is to know about newer ones. */
-export function AboutSection({ updates, busy }: { updates?: Updates; busy: boolean }) {
+export function AboutSection({
+  updates,
+  busy,
+  nextTime,
+}: {
+  updates?: Updates;
+  busy: boolean;
+  /** Where the conversation in the pane is once it has loaded anew. */
+  nextTime?: NextTime;
+}) {
   const state = updates?.state;
   return (
     <section className="settings-section settings-about" aria-labelledby="about-title">
@@ -40,7 +50,7 @@ export function AboutSection({ updates, busy }: { updates?: Updates; busy: boole
           {updates.checkFailed && (
             <MessageBar intent="error">{updateProblem(updates.checkFailed)}</MessageBar>
           )}
-          {updateNotice(updates, { busy, settings: true })}
+          {updateNotice(updates, { busy, settings: true, nextTime })}
           <label className="checkbox-label">
             <input
               type="checkbox"

@@ -137,6 +137,30 @@ const isBackground = (fill) =>
 // What a helper says when every change it was given is for words edited since.
 const SLIDES_CHANGED = '页面或内容已变化，尚未应用改动。请重新读取并生成方案。';
 
+/**
+ * The name of a file and where it is, by what its helper tells it from others with. One that was
+ * never saved has its name in the place of a place.
+ */
+export function fileOf(guard) {
+  const [own, place] = Array.isArray(guard)
+    ? guard
+    : [undefined, typeof guard === 'string' ? guard : guard?.name];
+  if (typeof place !== 'string' || !place) return null;
+  let name =
+    own ||
+    place
+      .split(/[?#]/)[0]
+      .split(/[\\/:]/)
+      .pop();
+  if (!own && /^https?:/i.test(place))
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // Then it is told as it stands there.
+    }
+  return { name, place };
+}
+
 export function createOfficeSession(
   host,
   root,
@@ -161,10 +185,13 @@ export function createOfficeSession(
     targets.set(token, entry);
     return token;
   }
+  // How the file that was read last is told from others: the conversation is about that one.
+  let last;
   // Each presentation has an id of its own, and keeps it while others come to the front. The page
   // can tell whether a read and a place to insert are in the same one, and learns nothing else.
   const presentations = [];
   function documentId(guard) {
+    last = guard;
     let known = presentations.find((one) => isDeepStrictEqual(one.guard, guard));
     if (!known) {
       known = { guard, id: randomUUID() };
@@ -176,6 +203,7 @@ export function createOfficeSession(
   // name isn't open any more, the new one wasn't before, and it has the same sheets.
   const workbooks = [];
   function workbookId({ guard, open, info }) {
+    last = guard;
     const sheets = info.sheets.map(({ name }) => name).sort();
     const renamed = (one) =>
       !open.includes(one.guard) &&
@@ -194,6 +222,7 @@ export function createOfficeSession(
   let told;
   const has = (all, one) => all.some((other) => isDeepStrictEqual(other, one));
   function wordId({ guard, open, info }) {
+    last = guard;
     const texts = info.paragraphs.map(({ text }) => text).filter((text) => text.trim());
     const renamed = (one) => {
       const there = new Set(texts);
@@ -221,6 +250,7 @@ export function createOfficeSession(
       targets.delete(data.token);
       return;
     }
+    if (action === 'file' && last) return fileOf(last);
     if (busy) throw Error('上一项 Office 操作仍在进行。');
     busy = true;
     let temp;
@@ -300,6 +330,8 @@ export function createOfficeSession(
         const after = (await reread(() => office('presentation', { scope: 'all', ids })))?.snapshot;
         return after ? { after } : {};
       };
+      // Nothing has been read yet. That none is open is an answer, too.
+      if (action === 'file') return fileOf(await office('file').catch(() => null));
       if (action === 'selection' || action === 'target') {
         const kind = action === 'selection' ? 'replace' : data.kind;
         if (action === 'target' && !hosts[host].includes(kind))

@@ -39,6 +39,7 @@ import {
   TOO_LONG,
   type PastTurn,
   type Progress,
+  tooLateToUndo,
 } from '../shared/conversation';
 import { partsOf, tableParts, unknownFigures } from '../shared/figures';
 import { check, secondsSince } from '../shared/time';
@@ -480,6 +481,9 @@ export class DeckTurn {
       );
       return this.set({ phase: 'done', say });
     }
+    const { words, turns } = this.options;
+    const tooLate = !this.takeable.length && tooLateToUndo(words, turns, 'deck');
+    if (tooLate) return this.set({ phase: 'done', say: tooLate });
     this.set({ phase: 'reading' });
     const { access, editor } = this.options;
     const read = { ...(await readDeck(access)), known: editor.known };

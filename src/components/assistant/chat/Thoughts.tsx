@@ -1,13 +1,7 @@
 import { useId, useState } from 'react';
+import type { Thought } from '../../../agent/shared/shown';
 import { duration, t } from '../../../i18n';
 import { ChevronRight } from '../../../ui/icons';
-
-/** A step of the thought process: a line, and under it what the model thought. */
-export interface Thought {
-  text: string;
-  thought?: string;
-  seconds?: number;
-}
 
 /**
  * How an answer came about: what was read, thought, checked and made. It is open while that goes

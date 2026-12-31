@@ -1,10 +1,11 @@
 import { useId, useState, type ReactNode, type Ref } from 'react';
+import type { Thought } from '../../../agent/shared/shown';
 import { t } from '../../../i18n';
 import { Button } from '../../../ui/Button';
 import { AlertCircle, Check, Undo2 } from '../../../ui/icons';
 import { FailureNote, type FailureNoteProps } from '../../workbench/FailureNote';
 import { Waiting, type WaitingInfo } from '../../workbench/Waiting';
-import { Thoughts, type Thought } from './Thoughts';
+import { Thoughts } from './Thoughts';
 
 /** One line of what a turn does or did. */
 export interface ChatLine {
@@ -176,6 +177,8 @@ export interface ChatAnswerProps extends ChatRunning, ChatActions {
   /** What isn't as it was asked for, or doesn't look right. */
   notes: string[];
   proposal?: ChatProposal;
+  /** Changes of an earlier conversation that weren't applied: they have to be asked for again. */
+  proposed?: ChatLine[];
   /** The person turned the changes down. */
   discarded?: boolean;
   /** The tracked changes were taken over, in words. */
@@ -194,6 +197,7 @@ export function ChatAnswer({
   done,
   notes,
   proposal,
+  proposed,
   discarded,
   accepted,
   undone,
@@ -206,6 +210,7 @@ export function ChatAnswer({
   onAccept,
   ...actions
 }: ChatAnswerProps) {
+  const id = useId();
   return (
     <section
       ref={panelRef}
@@ -235,6 +240,16 @@ export function ChatAnswer({
       )}
       {proposal && !waiting && (
         <ProposalList proposal={proposal} busy={busy} go={go} {...actions} />
+      )}
+      {proposed && !discarded && (
+        <div role="group" aria-labelledby={`${id}-proposed`} className="chat-answer__proposal">
+          <h3 id={`${id}-proposed`}>{t('准备这样改，还没有应用', 'Proposed, not applied')}</h3>
+          <ul className="chat-answer__lines">
+            {proposed.map((line) => (
+              <Line key={line.ids[0]} line={line} go={go} lead={<span>{line.text}</span>} />
+            ))}
+          </ul>
+        </div>
       )}
       {discarded && <p className="field-help">{t('没有应用这些改动。', 'Not applied.')}</p>}
       {waiting && <Waiting {...waiting} lines={!say && !done.length} />}

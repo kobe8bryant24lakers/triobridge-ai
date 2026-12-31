@@ -1,4 +1,4 @@
-// Fluent System Icons (MIT), 16 and 20 Regular only, from the headless per-icon modules:
+// Fluent System Icons (MIT), 16 and 20 Regular (and a filled star), from the headless modules:
 // no CSS-in-JS runtime, and only the icons named here reach the bundle.
 // The exports keep the names the components already used.
 import type { ReactElement, SVGAttributes } from 'react';
@@ -176,6 +176,13 @@ import {
   Translate20Regular,
 } from '@fluentui/react-icons/headless/svg/translate';
 import { Warning16Regular, Warning20Regular } from '@fluentui/react-icons/headless/svg/warning';
+import { History16Regular, History20Regular } from '@fluentui/react-icons/headless/svg/history';
+import {
+  Star16Filled,
+  Star16Regular,
+  Star20Filled,
+  Star20Regular,
+} from '@fluentui/react-icons/headless/svg/star';
 
 export type IconProps = Omit<SVGAttributes<SVGElement>, 'width' | 'height'> & { size?: number };
 export type Icon = (props: IconProps) => ReactElement;
@@ -215,6 +222,7 @@ export const FileText = fluentIcon(DocumentText16Regular, DocumentText20Regular)
 export const FolderOpen = fluentIcon(FolderOpen16Regular, FolderOpen20Regular);
 export const Formula = fluentIcon(MathFormula16Regular, MathFormula20Regular);
 export const Grid2X2 = fluentIcon(Table16Regular, Table20Regular);
+export const History = fluentIcon(History16Regular, History20Regular);
 export const Info = fluentIcon(Info16Regular, Info20Regular);
 export const KeyRound = fluentIcon(Key16Regular, Key20Regular);
 export const Languages = fluentIcon(LocalLanguage16Regular, LocalLanguage20Regular);
@@ -245,6 +253,8 @@ export const Square = fluentIcon(Stop16Regular, Stop20Regular);
 export const TableAdd = fluentIcon(TableAdd16Regular, TableAdd20Regular);
 export const TextFont = fluentIcon(TextFont16Regular, TextFont20Regular);
 export const Translate = fluentIcon(Translate16Regular, Translate20Regular);
+export const Star = fluentIcon(Star16Regular, Star20Regular);
+export const StarFilled = fluentIcon(Star16Filled, Star20Filled);
 export const Trash2 = fluentIcon(Delete16Regular, Delete20Regular);
 export const Trending = fluentIcon(DataTrending16Regular, DataTrending20Regular);
 export const Undo2 = fluentIcon(ArrowUndo16Regular, ArrowUndo20Regular);

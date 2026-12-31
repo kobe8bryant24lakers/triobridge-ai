@@ -59,7 +59,7 @@ test(
         /Windows PowerPoint backgrounds and anchored insertion: 4 scenarios passed/,
       );
       assert.match(output, /Windows Word writing: 32 scenarios passed/);
-      assert.match(output, /Windows pane dispatch: 8 scenarios passed/);
+      assert.match(output, /Windows pane dispatch: 10 scenarios passed/);
       assert.match(output, /Windows Excel workbook: \d+ checks passed/);
     } finally {
       await rm(directory, { recursive: true, force: true });

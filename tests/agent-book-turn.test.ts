@@ -1470,6 +1470,24 @@ describe('a conversation', () => {
     expect(state.phase).toBe('done');
   });
 
+  it('says so when what is to be undone is from an earlier session', async () => {
+    const turns = [
+      { words: 'Add the margin', say: 'Added.', done: ['Shops!E1:E4 filled'], before: true },
+      { words: 'Thanks', say: 'You’re welcome.', done: [] },
+    ];
+    const { asked, state } = await run('Undo that', [], { turns });
+    expect(asked).toEqual([]);
+    expect(state.say).toBe(
+      'Those changes are from an earlier session, so they can’t be undone here any more. Say how it should be, and I’ll change it.',
+    );
+    // What was taken back then is no reason.
+    const undone = [{ ...turns[0], undone: true }];
+    const other = await run('Undo that', [{ say: 'There is nothing to undo.', changes: [] }], {
+      turns: undone,
+    });
+    expect(other.asked).toHaveLength(1);
+  });
+
   it('takes back what a request changed, in words or by an operation', async () => {
     const book = bookWith(shops());
     const first = await run('Add the margin', [{ say: 'Added.', changes: [margin] }], { book });

@@ -4,6 +4,7 @@ import { APP_VERSION } from '../core/version';
 import { getUiLanguage, t } from '../i18n';
 import { Button } from '../ui/Button';
 import { MessageBar, type MessageIntent } from '../ui/MessageBar';
+import type { NextTime } from './useKept';
 import type { Updates } from './useUpdates';
 
 /** Where a person can download the app without this one. */
@@ -29,12 +30,32 @@ export function updateProblem(error: string): string {
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
-function afterwards(kind: Updates['kind']): string {
+function afterwards(kind: Updates['kind'], nextTime?: NextTime): string {
   if (kind === 'windows')
     return t(
       '下载完成后，请关闭 Word、Excel、PowerPoint 和三桥 AI，更新会自动安装。',
       'Once it has downloaded, close Word, Excel, PowerPoint and TrioBridge AI, and it installs by itself.',
     );
+  if (nextTime === 'back')
+    return kind === 'window'
+      ? t(
+          '更新后窗口会重新打开，接着显示这次对话。',
+          'The window opens again afterwards, with this conversation.',
+        )
+      : t(
+          '更新后窗格会重新载入，接着显示这次对话。',
+          'The pane loads again afterwards, with this conversation.',
+        );
+  if (nextTime === 'listed')
+    return kind === 'window'
+      ? t(
+          '更新后窗口会重新打开，这次对话可以在“历史对话”里找到。',
+          'The window opens again afterwards. This conversation will be under Conversation history.',
+        )
+      : t(
+          '更新后窗格会重新载入，这次对话可以在“历史对话”里找到。',
+          'The pane loads again afterwards. This conversation will be under Conversation history.',
+        );
   return kind === 'window'
     ? t(
         '更新后窗口会重新打开，当前对话不会保留。',
@@ -52,7 +73,16 @@ function afterwards(kind: Updates['kind']): string {
  */
 export function updateNotice(
   updates: Updates,
-  { busy, settings = false }: { busy: boolean; settings?: boolean },
+  {
+    busy,
+    settings = false,
+    nextTime,
+  }: {
+    busy: boolean;
+    settings?: boolean;
+    /** Where the conversation in the pane is once it has loaded anew. */
+    nextTime?: NextTime;
+  },
 ): ReactNode {
   const { state, kind } = updates;
   const { latest = '', installing } = state;
@@ -95,9 +125,17 @@ export function updateNotice(
     return bar(
       <>
         {t(
-          `三桥 AI 已更新到 ${state.version}。重新载入窗格即可使用，当前对话不会保留。`,
-          `TrioBridge AI was updated to ${state.version}. Load the pane again to use it. This conversation isn’t kept.`,
+          `三桥 AI 已更新到 ${state.version}。重新载入窗格即可使用，`,
+          `TrioBridge AI was updated to ${state.version}. Load the pane again to use it. `,
         )}
+        {nextTime === 'back'
+          ? t('这次对话会接着显示。', 'This conversation comes back.')
+          : nextTime === 'listed'
+            ? t(
+                '这次对话可以在“历史对话”里找到。',
+                'This conversation will be under Conversation history.',
+              )
+            : t('当前对话不会保留。', 'This conversation isn’t kept.')}
         <div className="update-notice__actions">
           <Button size="compact" disabled={busy} onClick={reloadPage}>
             {t('重新载入', 'Load again')}
@@ -130,7 +168,7 @@ export function updateNotice(
         <strong>{t(`三桥 AI ${latest} 已发布。`, `TrioBridge AI ${latest} is available.`)}</strong>
         {t(`你用的是 ${APP_VERSION}。`, ` You have ${APP_VERSION}.`)}
         {news && <p>{news}</p>}
-        <p className="update-notice__after">{afterwards(kind)}</p>
+        <p className="update-notice__after">{afterwards(kind, nextTime)}</p>
         <div className="update-notice__actions">
           <Button
             variant="primary"

@@ -15,6 +15,8 @@ export interface NativeWorkbench {
   ): Promise<{ ok: boolean; value?: unknown; message?: string }>;
   /** What the installed app knows about newer versions (src/core/updates.ts). */
   app(action: string, data?: unknown): Promise<unknown>;
+  /** The conversations that are kept on this computer (src/core/kept.ts). */
+  kept(action: string, data?: unknown): Promise<unknown>;
 }
 declare global {
   interface Window {

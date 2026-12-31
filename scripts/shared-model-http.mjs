@@ -13,12 +13,16 @@ const fields = {
   complete: ['profileId', 'profileRevision', 'messages', 'purpose'],
 };
 
-const LOCAL_CALL = /^\/local-(models|app)\/(.*)$/s;
+const LOCAL_CALL = /^\/local-(models|app|kept)\/(.*)$/s;
 /** Whether the page asks this computer's own service for something. */
 export const isLocalCall = (url) => LOCAL_CALL.test(url ?? '');
 
-/** Models at /local-models/ and, in an installed copy, its `updates` at /local-app/. */
-export function createSharedModelMiddleware({ store, allowedOrigin, authToken, updates }) {
+/**
+ * Models at /local-models/, conversations that are `kept` at /local-kept/ and, in an installed
+ * copy, its `updates` at /local-app/.
+ */
+export function createSharedModelMiddleware({ store, allowedOrigin, authToken, updates, kept }) {
+  const others = { app: updates, kept };
   const origin = new URL(allowedOrigin);
   if (
     origin.protocol !== 'https:' ||
@@ -30,7 +34,7 @@ export function createSharedModelMiddleware({ store, allowedOrigin, authToken, u
     throw new Error('Shared models require a per-install local capability.');
   return async (req, res, next) => {
     const [, area, action] = LOCAL_CALL.exec(req.url ?? '') ?? [];
-    if (!area || (area === 'app' && !updates)) return next();
+    if (!area || (area !== 'models' && !others[area])) return next();
     const send = (status, value, requestId) => {
       if (res.destroyed) return;
       res.statusCode = status;
@@ -68,8 +72,8 @@ export function createSharedModelMiddleware({ store, allowedOrigin, authToken, u
       } catch {
         return error(400, 'request', '请求需要有效的 JSON。');
       }
-      if (area === 'app')
-        return await updates(action, input).then(
+      if (area !== 'models')
+        return await others[area](action, input).then(
           (state) => send(200, state),
           (failure) => error(400, 'request', failure.message),
         );

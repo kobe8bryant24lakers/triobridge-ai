@@ -1557,6 +1557,21 @@ describe('taking back what an earlier request did', () => {
     expect(state.say).toBe('There is nothing to undo.');
   });
 
+  it('says so when what is to be undone is from an earlier session', async () => {
+    const done = ['slide 1 #3: text (was “Revenue rose 12%”)'];
+    const turns = [{ words: 'Shorter', say: 'Done.', done, before: true }];
+    const { asked, state } = await run('Undo that', [], { turns });
+    expect(asked).toEqual([]);
+    expect(state.say).toMatch(/^那些改动是之前的对话里做的，已经不能在这里撤销。/);
+    // The model is told as well: it may be asked for the same in other words.
+    const other = await run('Put the old text back', [{ say: 'Which one?', changes: [] }], {
+      turns,
+    });
+    expect(other.asked[0][2].content).toBe(
+      'Done.\n[Changes made: slide 1 #3: text (was “Revenue rose 12%”). That was in an earlier session, so undo can’t take it back any more.]',
+    );
+  });
+
   it('knows what a text was, to put back a part of it', async () => {
     const { turns } = await after('Why?', [{ say: 'Because.' }]);
     expect(turns[0].past().done).toEqual(['slide 1 #3: text (was “Revenue rose 12%”)']);

@@ -319,7 +319,8 @@ public abstract class WebPage : UserControl
     model: (requestId, action, payload) => invoke('model', {requestId, action, payload}),
     cancel: requestId => { if (!disconnected) channel.postMessage({method: 'cancel', requestId}); },
     office: (action, data) => invoke('office', {action, data}),
-    app: (action, data) => invoke('app', {action, data})
+    app: (action, data) => invoke('app', {action, data}),
+    kept: (action, data) => invoke('kept', {action, data})
   }), writable: false, configurable: false});
 })();";
     }
@@ -350,8 +351,11 @@ public abstract class WebPage : UserControl
                     action == "delete" || action == "import" || action == "upsert");
         if (method == "app")
             return action == "state" || action == "check" || action == "daily" || action == "install";
+        if (method == "kept")
+            return action == "list" || action == "read" || action == "write" || action == "delete" ||
+                   action == "settings" || action == "save" || action == "forget";
         return method == "office" &&
-               (action == "release" || action == "selection" || action == "target" ||
+               (action == "release" || action == "file" || action == "selection" || action == "target" ||
                 action == "presentation" || action == "presentationOverview" ||
                 action == "presentationSlides" || action == "presentationDetails" ||
                 action == "presentationCopy" || action == "presentationTarget" || action == "write" ||

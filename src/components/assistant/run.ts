@@ -1,6 +1,7 @@
 import { t, getUiLanguage } from '../../i18n';
 import { uiMessage } from '../../i18n-errors';
 import type { AskTurn } from '../../core/conversation';
+import type { KeptTurn } from '../../core/kept';
 import { TRANSLATION_LANGUAGES } from '../../core/intent';
 import type {
   FormulaTarget,
@@ -73,6 +74,8 @@ export interface FrozenRun {
   answer?: boolean;
   /** A turn of PowerPoint's conversation stays as it was, with what it changed. */
   assist?: boolean;
+  /** It is of an earlier conversation: what was kept of it. */
+  kept?: KeptTurn;
 }
 
 const count = (length: number) =>

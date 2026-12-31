@@ -1141,6 +1141,12 @@ internal partial class Office
         Check(SameInstance((object)app.ActiveWindow, window),
               "当前 Office 窗口与此侧边栏不一致，请回到原窗口后重试。");
     }
+    // Which file is in front, by its place, and nothing of what is in it.
+    static string OpenFile(dynamic app, string host)
+    {
+        dynamic doc = host == "word" ? app.ActiveDocument : host == "excel" ? app.ActiveWorkbook : app.ActivePresentation;
+        return doc == null ? null : S(doc.FullName);
+    }
     // The embedded control invokes this on its Office UI thread, using the exact
     // application/window supplied by the ribbon. The standalone helper keeps its
     // existing active-application behavior by passing no bound window.
@@ -1152,6 +1158,7 @@ internal partial class Office
         if (window != null) CheckWindow(application, window);
         string op = S(Get(q, "op")), kind = S(Get(q, "kind"));
         dynamic app = application;
+        if (op == "file") return OpenFile(app, host);
         bool isWhole = op == "document" || op == "documentRun";
         return host == "word" ? isWhole ? WholeDocument(app, q, op, window != null) : Word(app, q, op, kind)
                : host != "excel" ? PowerPoint(app, q, op, kind)

@@ -124,6 +124,34 @@ test('a pane has no start of its own', async () => {
   }
 });
 
+test('a page keeps conversations, where there is a place for them', async () => {
+  const input = new PassThrough();
+  const output = new PassThrough();
+  const messages = createInterface({ input: output })[Symbol.asyncIterator]();
+  const closed = servePane({
+    ...{ host: 'word', root: '.', input, output },
+    kept: async (action, data) => ({ action, data }),
+  });
+  const send = (message) => input.write(JSON.stringify(message) + '\n');
+  try {
+    send({ id: 1, method: 'kept', action: 'read', data: { id: 'one' } });
+    assert.deepEqual(JSON.parse((await messages.next()).value), {
+      ...{ id: 1, ok: true },
+      value: { action: 'read', data: { id: 'one' } },
+    });
+  } finally {
+    input.end();
+    await closed;
+  }
+  const none = pane('word');
+  try {
+    none.send({ id: 1, method: 'kept', action: 'list' });
+    assert.equal((await none.read()).ok, false);
+  } finally {
+    await none.close();
+  }
+});
+
 test('a page asks about updates, and the window is asked to start again', async () => {
   const input = new PassThrough();
   const output = new PassThrough();

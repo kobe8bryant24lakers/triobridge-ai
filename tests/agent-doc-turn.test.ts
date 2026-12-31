@@ -217,6 +217,23 @@ describe('a request about a document', () => {
     expect(turns[0].state.undone).toBeDefined();
   });
 
+  it('says so when what is to be undone is from an earlier session', async () => {
+    const { doc, say, asked } = talk(['# Terms', long]);
+    const before = { words: 'Say 14 days', say: 'Done.', done: ['¶2: “21” → “14”'], before: true };
+    const more = { turns: [before] };
+    const turn = await say('undo that', [], more);
+    // A model would find something to do all the same.
+    expect(asked).toEqual([]);
+    expect(turn.state).toMatchObject({ phase: 'done', rounds: [], steps: [] });
+    expect(turn.state.say).toBe(
+      'Those changes are from an earlier session, so they can’t be undone here any more. Say how it should be, and I’ll change it. If they were tracked, you can still reject them in Word, under Review.',
+    );
+    expect(textsOf(doc)).toEqual(['Terms', long]);
+    // Said otherwise, the model decides, and knows that much.
+    await say('Say 21 days again', [{ think: 'x', say: 'Which one?', changes: [] }], more);
+    expect(asked).toHaveLength(1);
+  });
+
   it('goes on by itself while there is something left', async () => {
     const { doc, say, asked } = talk(['# Plan']);
     const turn = await say('Write three chapters', [

@@ -1,7 +1,14 @@
 import { getUiLanguage, t, type UiLanguage } from '../i18n';
 import { ModelError } from './model-client';
 import { HOST_NAMES, MAX_INSTRUCTION_LENGTH } from './tasks';
-import type { ChatMessage, HostKind } from './types';
+import type { ChatMessage, HostBridge, HostKind } from './types';
+
+/**
+ * Whether the box is a conversation about the whole file. An older Word or Excel can't be read and
+ * changed as a whole: there each request is one of its own.
+ */
+export const converses = ({ host, workbook, document }: HostBridge): boolean =>
+  host === 'powerpoint' || Boolean(workbook || document);
 
 /** One earlier question and its answer, as text: what a follow-up sends as history. */
 export interface AskTurn {
@@ -37,6 +44,7 @@ Verified plugin guidance:
 - There, select content first, then choose a suggestion or type a request and send it. Send reads the selection, and the result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. Paste text from the + menu to use it instead of a selection. Word can rewrite, summarize, translate, draft text, and write reports from attached reference files; with Report chosen, Outline first makes an outline to agree before the report.
 - Excel has one conversation about the whole workbook, and nothing has to be selected first. The person says what they need; the assistant there reads all sheets and what is selected, and decides by itself: it answers, writes values and formulas, adds columns and rows, cleans up spellings, dates and repeated rows, sorts, sums up by group on a new sheet, formats, colors cells by rules, and makes charts, tables, dropdowns and new sheets. Sums in its answers are worked out on this computer from all rows, and new columns and summaries are formulas. It remembers earlier messages. Beside +, Ask first lists the changes with the old and new values to pick and apply, and Auto-edit makes them at once. Undo under an answer takes back everything that request did, but for cells changed since; deleting a sheet can't be undone, so it always asks. Each request sends the contents of the workbook to the model: small tables whole, of large ones the header, some rows and what all rows have in common. The + menu has reference files, pasted text, Selected cells only, which sends just those, and two tools with cards of their own: Formula… and Create a table…. It can't make pivot tables or macros, protect sheets, or print. Older versions of Excel that lack this keep single actions for a selection.
 - PowerPoint has one conversation about the open deck, and nothing has to be chosen first. The person says what the deck needs; the assistant there reads the whole deck and what is selected, and decides by itself: it answers, changes texts, fonts, colors and places, makes slides again with cards, charts, dashboards, steps or comparisons, adds, moves or deletes slides, or makes a new deck of up to 20 slides. It remembers earlier messages. Beside +, Ask first lists the changes, with new slides drawn, to pick and apply, and Auto-edit makes them at once, step by step until the request is done. Undo under an answer takes back everything that request did. With objects selected on a slide, only those change unless more is asked for. Each request sends the text and layout of the whole deck to the model; pictures, notes and comments are not read. The + menu has reference files, pasted text and four tools for one purpose each: Make a deck, with a slide plan to edit first; Change selected slides, which sends only the selected slides; Redesign selected slides, which keeps the original; and Chart, which makes an editable chart from figures in text or a table. More tools… there holds Slide tools, Working copy and the Chart builder.
+- In an installed copy, conversations are kept on this computer only. A file that is opened again within a week shows its last conversation, and the assistant goes on from there. Conversation history, in the ⋯ menu or the top bar, lists the others, to be searched, opened and deleted, and turns keeping off; those not used for 90 days go by themselves. The star under a request saves it, to be used again from the starters or the + menu.
 - Browser demo content is synthetic. Real answers require a configured model.
 
 For presentation planning, help clarify the audience, objective, duration, main argument, slide sequence, supporting evidence, and speaker notes as useful. Use any facts already supplied, ask only necessary follow-up questions, and label missing facts or data instead of inventing them. Give concise, practical answers; use Markdown when helpful. If plugin behavior is not covered by the guidance, acknowledge uncertainty rather than inventing a button or capability. Older questions and answers may be omitted when the conversation grows; ask for missing context when needed.`
@@ -54,6 +62,7 @@ For presentation planning, help clarify the audience, objective, duration, main 
 - 在那里先选中内容，再点一个建议或输入要求后发送。点「发送」时才读取选区，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。也可以从「+」菜单粘贴文字代替选区。它支持改写、摘要、翻译、起草内容，以及根据参考文件写报告；选「写报告」后，可以打开旁边的「先列提纲」，先确认提纲再写。
 - Excel 里是关于整个工作簿的一段对话，不用先选中什么。用户直接说要做什么，那里的助手读取所有工作表和选中的单元格，自己决定怎么做：回答问题，写数值和公式，加列加行，统一写法和日期、删除重复行，排序，按类别汇总到新工作表，设置格式，按条件标颜色，做图表、表格、下拉选项和新工作表。回答里的合计在本机按全部行计算，新增的列和汇总用公式。它记得前面的对话。在「+」旁边选择：「先问我」列出改动和前后的数值，挑选后应用；「自动编辑」直接修改。回答下方的「撤销」把这次要求的改动全部还原，之后改过的单元格除外；删除工作表无法撤销，所以总会先问。每次发送都会把整个工作簿的内容发送给模型：小表格完整发送，大表格发送表头、部分行和各列的概况。「+」菜单里有参考文件、粘贴文字、「只看选中的单元格」（只发送这些单元格），以及两个有自己卡片的工具：「写公式…」和「新建表格…」。它不能做数据透视表和宏，不能保护工作表，也不能打印。较旧的 Excel 不支持这段对话，保留针对选区的单项操作。
 - PowerPoint 里是关于当前演示稿的一段对话，不用先选操作。用户直接说要做什么，那里的助手读取整份演示稿和选中的内容，自己决定怎么做：回答问题，修改文字、字体、颜色和位置，用卡片、图表、数据看板、流程或对比重做页面，增加、移动或删除页面，或做一份最多 20 页的新演示稿，并记得前面的对话。在「+」旁边选择：「先问我」列出改动（新页面直接画出来），挑选后应用；「自动编辑」直接修改，一步步做完整个要求。回答下方的「撤销」把这次要求的改动全部还原。在一页上选中几个对象后，只改这些对象，除非要求更多。每次发送都会把整份演示稿的文字和版面发送给模型，图片、备注和批注不读取。「+」菜单里有参考文件、粘贴文字和四个专门的工具：「做一份 PPT」（先看并修改页面规划）、「修改选中的页」（只发送选中的页）、「重做选中的页」（原页保留）和「数据图表」（用文字或表格里的数字做可编辑的图表）；其中的「更多工具…」有页面工具、工作副本和图表工具。
+- 安装到电脑后，对话只保留在这台电脑上。一周以内再次打开同一个文件，会接着显示上次的对话，助手也从那里继续。其他对话在「⋯」菜单（宽窗口在顶部栏）的「历史对话」里，可以搜索、打开和删除，也可以关闭保留；90 天没有用过的会自动删除。要求下方的星标把它存为常用要求，之后可以从开始页或「+」菜单里再用。
 - 浏览器演示使用合成样例；真实回答需要连接模型。
 
 整理 PPT 思路时，按需要帮助明确受众、目标、演讲时长、核心观点、页面顺序、证据和讲稿备注。利用已有信息，只追问必要的缺失信息；缺少的事实和数据标记待补充，不要编造。回答简洁实用，可使用 Markdown。插件用法超出上述已知范围时说明不确定，不要虚构按钮或能力。较早的问答可能因长度限制未提供，缺少上下文时请用户补充。`;

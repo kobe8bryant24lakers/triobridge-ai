@@ -18,6 +18,15 @@ import { MODEL_PRESETS } from '../src/core/model-presets';
 import type { ChatMessage, ModelProfile, SharedModelProfile } from '../src/core/types';
 
 describe("the general path's guidance", () => {
+  it('says where earlier conversations are', () => {
+    const zh = generalInstruction('word', 'zh-CN');
+    expect(zh).toContain('对话只保留在这台电脑上');
+    expect(zh).toContain('「历史对话」');
+    const en = generalInstruction('word', 'en');
+    expect(en).toContain('conversations are kept on this computer only');
+    expect(en).toContain('Conversation history, in the ⋯ menu or the top bar');
+  });
+
   it("describes the box's pages and language button, and no Chat page", () => {
     const zh = generalInstruction('word', 'zh-CN');
     for (const text of ['「设置」', '「指南」', '文A', '「返回工作台」'])

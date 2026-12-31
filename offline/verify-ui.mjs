@@ -50,6 +50,10 @@ const model = createServer(async (request, response) => {
   );
 });
 const home = await mkdtemp(join(tmpdir(), 'triobridge-window-'));
+const conversation = {
+  ...{ id: randomUUID(), host: 'word', file: { name: 'A.docx', place: '/Shared/A.docx' } },
+  turn: { id: randomUUID(), at: Date.now(), words: 'Proofread this' },
+};
 const windows = await packagedWindows({ unpacked, work, home });
 try {
   model.listen(0, '127.0.0.1');
@@ -103,6 +107,20 @@ try {
       assert.equal(opened.outside, 'blocked');
       for (const origin of opened.loaded)
         assert.ok(['null', new URL(windows.address).origin].includes(origin), origin);
+      // What one window keeps, the others find.
+      const listed = await run(
+        async (_page, { host, conversation }) => {
+          const { kept } = window.trioWorkbench;
+          if (host === 'word') await kept('write', conversation);
+          const { on, conversations } = await kept('list', {
+            host: 'word',
+            file: conversation.file,
+          });
+          return { on, titles: conversations.map(({ title, here }) => [title, here]) };
+        },
+        { host, conversation },
+      );
+      assert.deepEqual(listed, { on: true, titles: [['Proofread this', true]] });
 
       await run(async (page) => {
         await page.click('button', '模型设置');

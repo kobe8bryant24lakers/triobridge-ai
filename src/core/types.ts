@@ -90,6 +90,11 @@ export interface FormulaTarget {
   label: string;
 }
 
+/** A file in Office: its name, and where it is, however that app writes it. */
+export interface OpenFile {
+  name: string;
+  place?: string;
+}
 export interface HostBridge {
   presentation?: import('../presentation/types').PresentationAccess;
   /** The whole workbook, where this connection to Excel can read and change it. */
@@ -98,6 +103,10 @@ export interface HostBridge {
   document?: import('../document/types').DocumentAccess;
   host: HostKind;
   mode: 'office' | 'demo';
+  /** Which file the conversation is about: the one read last, or the one in front. */
+  file?: () => Promise<OpenFile | undefined>;
+  /** Where conversations are kept, if they can be. */
+  kept?: import('./kept').KeptClient;
   /** Excel: captures the selected cell as a formula's target, with the table around it. */
   formulaTarget?: () => Promise<FormulaTarget>;
   capabilities: {
