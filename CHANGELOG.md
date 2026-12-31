@@ -1,5 +1,31 @@
 # Changelog
 
+## 0.23.0 — 2026-12-31
+
+- **Word: one conversation for the whole document.** Nothing has to be selected or chosen first. Say what the document needs, such as “proofread this”, “add a summary at the top”, “make the termination clause clearer”, “put the milestones into a table” or “what are the risks for the tenant?”. The assistant reads the whole document and sees what is selected, and decides by itself how to go about it: it answers, corrects mistakes, rewrites, adds, moves and takes out text, sets headings, lists, tables and looks, and writes comments. Go on from there with “shorter”, “also in the appendix” or “undo that”.
+- **Word: changes are Word's own tracked changes,** word by word. What isn't touched keeps its formatting, links and footnotes. **Accept changes** under an answer takes over those of one request. **+ → Track changes** turns tracking off.
+- **Word: slips are found on your computer in every paragraph,** whatever the model overlooks: words that come twice, stray spaces, wrong punctuation, headings that are only bold, numbers out of order, one term in several spellings.
+- **Word: Ask first, Auto-edit and the thought process,** as in Excel and PowerPoint. **Ask first**, which a new installation starts with, lists the changes with the old and the new words. **Auto-edit** makes them at once, and still asks before it deletes something you didn't ask to delete, leaves less than half of a text that wasn't to be shortened, puts in figures that nothing accounts for, or accepts or rejects somebody else's tracked changes.
+- **Word: Undo takes back a whole request,** tracked or not. Paragraphs you have changed since stay as you left them, and the answer says so.
+- Word: questions are only answered. Paragraphs that an answer names can be clicked.
+- Word: long documents are worked through in parts, without being asked again.
+- **Word sends more to your model than before:** the text of the document and its comments with each request, and not only the selection. Headers, footers, footnotes and pictures aren't sent. **+ → Selected text only** sends just that.
+- Word: rewriting, translating, summarizing and drafting are asked for in words, without choosing an action first. **Report…** stays in **+**.
+- The task pane on a Mac needs Microsoft 365 or Office 2024 for this. Older versions keep the single actions for a selection.
+
+### 简体中文
+
+- **Word：一个对话处理整篇文档。** 不用先选中文字，也不用先选操作，直接说要做什么，例如“校对一遍”“在开头加一段摘要”“把解约条款写得更清楚”“把里程碑整理成表格”“这份合同对租户有哪些风险？”。助手会读整篇文档，也会看选中的内容，自己决定怎么做：回答问题，改正错误，改写，增加、移动和删除文字，设置标题、列表、表格和格式，写批注。可以接着说“再短一点”“附录也这样改”“改回去”。
+- **Word：改动就是 Word 自己的修订，** 精确到词。没有改到的文字保留原来的格式、链接和脚注。回答下方的**接受修订**采用这一次要求的全部修订。在**“+” → 用修订标出改动**里可以关闭。
+- **Word：每一段的小错都在本机找出来，** 不怕模型漏看：重复的字词、多余的空格、用错的标点、只是加粗的标题、乱掉的编号、同一个术语的几种写法。
+- **Word：先问我、自动编辑和思考过程，** 与 Excel 和 PowerPoint 一样。初次使用时是**先问我**：列出改动，并标出原来的和新的文字。**自动编辑**直接修改，但在这几种情况下仍会先问你：会删掉你没有要求删的内容，会把没有要求缩短的文字删去一半以上，会写入找不到出处的数字，或者会接受或拒绝别人的修订。
+- **Word：撤销可以还原整次要求，** 无论有没有用修订。你在这之后改过的段落保持原样，回答里会说明。
+- Word：提问只得到回答。回答里提到的段落可以点。
+- Word：长文档会分几部分处理完，不用再催。
+- **Word 发送给模型的内容比以前多：** 每次发送文档的正文和批注，不再只是选中的文字。页眉、页脚、脚注和图片不发送。**“+” → 只看选中的文字**只发送这些文字。
+- Word：改写、翻译、摘要和起草直接用话说，不用先选操作。**写报告…**仍在“+”里。
+- Mac 上的侧边栏需要 Microsoft 365 或 Office 2024。较旧的版本保留针对选区的单项操作。
+
 ## 0.22.0 — 2026-12-30
 
 - **Excel: one conversation for the whole workbook.** Nothing has to be selected or chosen first. Say what the workbook needs, such as “clean up this sheet”, “add a margin column and a chart”, “sum this up by department on a new sheet” or “why is there an error in B145?”. The assistant sees every sheet and what is selected, and decides by itself how to go about it: it answers, writes values and formulas, adds columns and rows, cleans up, sorts, filters, adds totals, formats, colors cells by rules, and makes summaries, charts, tables, dropdowns and new sheets. Go on from there with “as a line chart”, “only for March” or “undo that”.

@@ -712,3 +712,29 @@ test("the changelog's 0.22.0 notes cover the conversation, the figures, Undo, wh
     assert.match(zh, chinese);
   }
 });
+
+test("the changelog's 0.23.0 notes cover the conversation, tracked changes, Undo, what is sent and the pane's versions in both languages", () => {
+  const [en, zh = ''] = section(read('CHANGELOG.md'), '## 0.23.0 — 2026-12-31').split(
+    '### 简体中文',
+  );
+  for (const [english, chinese] of [
+    [/one conversation for the whole document/, /一个对话处理整篇文档/],
+    [/changes are Word's own tracked changes/, /改动就是 Word 自己的修订/],
+    [/\*\*Accept changes\*\* under an answer/, /回答下方的\*\*接受修订\*\*/],
+    [/slips are found on your computer in every paragraph/, /每一段的小错都在本机找出来/],
+    [/\*\*Ask first\*\*, which a new installation starts with/, /初次使用时是\*\*先问我\*\*/],
+    [
+      /\*\*Auto-edit\*\* makes them at once, and still asks/,
+      /\*\*自动编辑\*\*直接修改，但在这几种情况下仍会先问你/,
+    ],
+    [/Undo takes back a whole request/, /撤销可以还原整次要求/],
+    [/questions are only answered/, /提问只得到回答/],
+    [/text of the document and its comments with each request/, /每次发送文档的正文和批注/],
+    [/Headers, footers, footnotes and pictures aren't sent/, /页眉、页脚、脚注和图片不发送/],
+    [/Selected text only\*\* sends just that/, /只看选中的文字\*\*只发送这些文字/],
+    [/needs Microsoft 365 or Office 2024/, /需要 Microsoft 365 或 Office 2024/],
+  ]) {
+    assert.match(en, english);
+    assert.match(zh, chinese);
+  }
+});
