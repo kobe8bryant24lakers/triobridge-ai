@@ -98,7 +98,7 @@ function lookIn(desk: Desk, op: Fields): Look {
       ? 'none'
       : colorIn(op.fill, 'fill'),
   );
-  const size = Number(op.size);
+  const size = desk.read.info.wholeSizes ? Math.round(Number(op.size)) : Number(op.size);
   if (op.size !== undefined)
     put('size', size >= 4 && size <= 96 ? size : refuse('size has to be from 4 to 96'));
   if (typeof op.font === 'string' && op.font.trim()) put('font', op.font.trim().slice(0, 60));

@@ -57,8 +57,8 @@ test('steps go to the helper as they were checked, together', async () => {
     { do: 'removeSheet', name: '预算 2027' },
     { do: 'addTable', sheet: 'Shops', range: 'A1:C3', name: 'Sales_2', style: 'TableStyleLight9' },
     { do: 'resizeTable', sheet: 'Shops', name: 'Sales_2', range: 'A1:D3' },
-    { do: 'totals', sheet: 'Shops', name: 'Sales_2', on: true },
-    { do: 'totals', sheet: 'Shops', name: 'Sales_2', on: false },
+    { do: 'totals', sheet: 'Shops', name: 'Sales_2', range: 'A4:D4', on: true },
+    { do: 'totals', sheet: 'Shops', name: 'Sales_2', range: 'A4:D4', on: false },
     { do: 'removeTable', sheet: 'Shops', name: 'Sales_2' },
     {
       ...{ do: 'addChart', sheet: 'Shops' },
@@ -188,7 +188,7 @@ test('long ranges are read in parts, and come back as one', async () => {
       ],
     };
   });
-  const { replies, failed } = await run([cells('A2:C15001'), cells('A1:C1')]);
+  const { replies, failed } = await run([cells('A2:C45001'), cells('A1:C1')]);
   assert.equal(failed, undefined);
   assert.equal(asked.length > 2, true);
   for (const steps of asked)
@@ -196,17 +196,17 @@ test('long ranges are read in parts, and come back as one', async () => {
       steps.reduce((sum, { range }) => {
         const [from, to] = range.match(/\d+/g).map(Number);
         return sum + (to - from + 1) * 3;
-      }, 0) <= 20000,
+      }, 0) <= 60000,
       true,
     );
   const [{ values, formulas, formats }, header] = replies;
-  assert.equal(values.length, 15000);
-  assert.deepEqual([values[0][0], values[14999][0]], [2, 15001]);
+  assert.equal(values.length, 45000);
+  assert.deepEqual([values[0][0], values[44999][0]], [2, 45001]);
   assert.deepEqual(formulas[0], [0, 1, '=A2']);
   for (const [row, , formula] of formulas) assert.equal(formula, `=A${row + 2}`);
   assert.deepEqual(formats, [
-    { range: 'A2:A15001', code: '0' },
-    { range: 'B2:C15001', code: 'General' },
+    { range: 'A2:A45001', code: '0' },
+    { range: 'B2:C45001', code: 'General' },
   ]);
   assert.deepEqual(header.values, [[1, null, null]]);
 });
@@ -218,16 +218,16 @@ test('so are looks, and long texts are written in parts', async () => {
       : {},
   );
   const { replies } = await run([
-    { do: 'looks', sheet: 'Shops', range: 'A1:B30000', keys: ['bold'] },
-    { do: 'write', sheet: 'Shops', range: 'B1:B30000', cells: rows(30000) },
+    { do: 'looks', sheet: 'Shops', range: 'A1:B90000', keys: ['bold'] },
+    { do: 'write', sheet: 'Shops', range: 'B1:B90000', cells: rows(90000) },
     { do: 'select', sheet: 'Shops', range: 'A1' },
   ]);
-  assert.deepEqual(replies, [{ blocks: [{ range: 'A1:B30000', look: { bold: false } }] }, {}, {}]);
+  assert.deepEqual(replies, [{ blocks: [{ range: 'A1:B90000', look: { bold: false } }] }, {}, {}]);
   const written = asked.flat().filter((step) => step.do === 'write');
   assert.equal(written.length > 1, true);
   assert.deepEqual(
     written.flatMap((step) => step.cells),
-    rows(30000),
+    rows(90000),
   );
   assert.match(written[1].range, /^B\d+:B\d+$/);
 });
@@ -296,11 +296,11 @@ test('an outline stays with its block', async () => {
     ],
   }));
   const { replies } = await run([
-    { do: 'looks', sheet: 'Shops', range: 'A1:A40000', keys: ['lines'] },
+    { do: 'looks', sheet: 'Shops', range: 'A1:A120000', keys: ['lines'] },
   ]);
   assert.deepEqual(
     replies[0].blocks.map(({ range }) => range),
-    ['A1:A20000', 'B1:B40000', 'A20001:A40000'],
+    ['A1:A60000', 'B1:B120000', 'A60001:A120000'],
   );
 });
 
@@ -327,7 +327,7 @@ test('it stops where Excel refuses, and says what is done', async () => {
   // Of a long one that stops halfway, nothing counts as done.
   const long = helper((step) => (/^B1:/.test(step.range) ? {} : 'Excel 没有接受这项改动。'));
   assert.deepEqual(
-    await long.run([{ do: 'write', sheet: 'Shops', range: 'B1:B30000', cells: rows(30000) }]),
+    await long.run([{ do: 'write', sheet: 'Shops', range: 'B1:B90000', cells: rows(90000) }]),
     { replies: [], failed: 'Excel 没有接受这项改动。' },
   );
 });

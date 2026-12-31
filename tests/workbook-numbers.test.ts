@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  asDollars,
   codeFor,
   dateIn,
   fromParts,
@@ -9,7 +10,41 @@ import {
   numberIn,
   partsOf,
   shownAs,
+  signOf,
+  withOwnSign,
 } from '../src/workbook/numbers';
+
+describe('the sign of a currency', () => {
+  it('is known in all the ways that a code has it', () => {
+    for (const [code, sign] of [
+      ...[['$#,##0.00', '$'] as const, ['"¥"#,##0', '¥'] as const, ['\\€#,##0', '€'] as const],
+      ...[['[$$-409]#,##0.00', '$'] as const, ['[$€-2] #,##0.00', '€'] as const],
+      ['_("¥"* #,##0.00_);_("¥"* (#,##0.00)', '¥'] as const,
+    ])
+      expect(signOf(code)).toBe(sign);
+    for (const code of ['General', '0.00%', '[$-F800]dddd, mmmm dd, yyyy', '[Red]0', '#,##0 "pcs"'])
+      expect(signOf(code)).toBeUndefined();
+  });
+
+  it('is the one that is shown where Excel says $ for its own', () => {
+    expect(withOwnSign('$#,##0.00', '¥')).toBe('"¥"#,##0.00');
+    expect(withOwnSign('_($* #,##0_);_("$"* (#,##0)', '€')).toBe('_("€"* #,##0_);_("€"* (#,##0)');
+    for (const code of ['\\$0', '[$$-409]0', '"US$"0', 'General'])
+      expect(withOwnSign(code, '¥')).toBe(code);
+    expect(withOwnSign('$#,##0.00', '$')).toBe('$#,##0.00');
+    expect(withOwnSign('$#,##0.00', undefined)).toBe('$#,##0.00');
+  });
+
+  it('stays one of dollars where Excel would take it for another', () => {
+    expect(asDollars('$#,##0.00', '¥')).toBe('[$$-409]#,##0.00');
+    expect(asDollars('"$"#,##0;[Red]-"$"#,##0', '¥')).toBe('[$$-409]#,##0;[Red]-[$$-409]#,##0');
+    for (const code of ['\\$0', '[$$-409]0', '[$€-2] 0', '"US$"0', '¥#,##0', 'General'])
+      expect(asDollars(code, '¥')).toBe(code);
+    expect(asDollars('$#,##0.00', '$')).toBe('$#,##0.00');
+    expect(asDollars('$#,##0.00', undefined)).toBe('$#,##0.00');
+    expect(shownAs(1234.5, asDollars('$#,##0.00', '¥'))).toBe('$1,234.50');
+  });
+});
 
 describe('dates as Excel counts them', () => {
   it('go both ways', () => {

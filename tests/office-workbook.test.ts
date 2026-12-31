@@ -197,6 +197,33 @@ describe('the workbook of the pane', () => {
     expect([long.values!.length, long.values![11_999][0]]).toEqual([12_000, 12_000]);
   });
 
+  it('tells the sign of a currency that is shown, where Excel says $ for its own', async () => {
+    const answers = {
+      'workbook.name': 'Shop.xlsx',
+      'workbook.names.items': [],
+      'workbook.worksheets.items': [],
+      'S!B2:B3.values': [[12], [5]],
+      'S!B2:B3.formulas': [[12], [5]],
+      'S!B2:B3.numberFormat': [['$#,##0.00'], ['[$$-409]0']],
+    };
+    const sign = 'workbook.application.cultureInfo.numberFormat.currencySymbol';
+    const told = async (own: object) => {
+      excel({ ...answers, ...own });
+      const access = createWorkbookAccess()!;
+      const { currency } = await access.overview();
+      const { replies } = await access.run([{ do: 'cells', ...on, range: 'B2:B3' }], 'pane');
+      return [currency, ...replies[0].formats!.map(({ code }) => code)];
+    };
+    expect(await told({ [sign]: '¥' })).toEqual(['¥', '"¥"#,##0.00', '[$$-409]0']);
+    expect(await told({ [sign]: '$' })).toEqual(['$', '$#,##0.00', '[$$-409]0']);
+    // An older Excel can't say it.
+    const older = (version: string) => Number(version.split('.')[1]) < 17;
+    vi.stubGlobal('Office', {
+      context: { requirements: { isSetSupported: (_: string, one: string) => older(one) } },
+    });
+    expect(await told({ [sign]: '¥' })).toEqual([undefined, '$#,##0.00', '[$$-409]0']);
+  });
+
   it('writes, and leaves alone what isn’t given', async () => {
     const { log } = await done({ do: 'write', ...on, range: 'A1:B1', cells: [[null, "'00123"]] });
     expect(log).toEqual([`S!A1:B1.formulas = [[null,"'00123"]]`]);
@@ -285,7 +312,7 @@ describe('the workbook of the pane', () => {
       { do: 'sort', ...on, range: 'A2:B9', by: [{ column: 1, down: true }] },
       { do: 'likewise', ...on, range: 'C1:C9', from: 'B1:B9' },
       { do: 'addTable', ...on, range: 'A1:B9' },
-      { do: 'totals', ...on, name: 'Table1', on: true },
+      { do: 'totals', ...on, name: 'Table1', range: 'A10:B10', on: true },
       { do: 'removeTable', ...on, name: 'Table1' },
       { do: 'options', ...on, range: 'C1:C9', list: ['x', 'y'] },
       { do: 'freeze', ...on, rows: 0, columns: 1 },

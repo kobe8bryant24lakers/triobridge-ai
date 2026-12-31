@@ -158,7 +158,12 @@ function shiftBetween(
     : Math.max(before.area.bottom, now.area.bottom);
   const sizeOf = ({ area }: Grid) =>
     down ? { rows: area.bottom, columns: across } : { rows: across, columns: area.right };
-  const [old, own] = [linesOf(before, along, sizeOf(before)), linesOf(now, along, sizeOf(now))];
+  // Excel may count empty lines after the last one, too.
+  const filled = (lines: string[]) => {
+    while (lines.length && /^\[(?:null,?)*\]$/.test(lines[lines.length - 1])) lines.pop();
+    return lines;
+  };
+  const [old, own] = [before, now].map((grid) => filled(linesOf(grid, along, sizeOf(grid))));
   let first = 0;
   while (first < old.length && first < own.length && old[first] === own[first]) first++;
   let last = 0;

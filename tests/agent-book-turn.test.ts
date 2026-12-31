@@ -1429,6 +1429,21 @@ describe('changes that wait for a click in Auto-edit, too', () => {
     ]);
     expect(told.state.phase).toBe('done');
   });
+
+  it('and not for those that a copy takes from a column that is new as well', async () => {
+    const { book, state, said } = await run('Number the shops from 501, and copy them', [
+      {
+        say: 'Numbered and copied.',
+        changes: [
+          { op: 'column', table: 'Shops', name: 'Code', formula: '=ROW()+499' },
+          { op: 'copy', from: 'Shops', to: 'Again' },
+        ],
+      },
+    ]);
+    expect(() => said(1)).toThrow();
+    expect(state.phase).toBe('done');
+    expect(JSON.stringify(book.info().sheets.map(({ name }) => name))).toContain('Again');
+  });
 });
 
 describe('a conversation', () => {

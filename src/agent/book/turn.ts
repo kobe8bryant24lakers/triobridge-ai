@@ -4,6 +4,7 @@ import { asksNothing, undoAsked, undoesMore } from '../../core/intent';
 import { ModelError } from '../../core/model-client';
 import type { ChatMessage, CompletionPurpose } from '../../core/types';
 import type { MaterialContext } from '../../presentation/types';
+import { signOf } from '../../workbook/numbers';
 import {
   addressOf,
   cellAt,
@@ -264,18 +265,19 @@ function onceMore(one: Fields, sheets: string[]): Fields | undefined {
 }
 const leftOut = (change: string) => `left out by the person: ${change}`;
 
-/** The sign that amounts of money have in this workbook, or where nothing tells, that of the language. */
+/** The sign that amounts have in this workbook, or else that of the computer or the language. */
 function currencyOf(read: BookRead, words: string): string {
   const counts = new Map<string, number>();
   for (const blocks of read.blocks.values())
     for (const { columns } of blocks)
       for (const { formats } of columns)
         for (const [code, count] of formats) {
-          const sign = /[¥￥$€£₩₹]/.exec(code)?.[0];
+          const sign = signOf(code);
           if (sign) counts.set(sign, (counts.get(sign) ?? 0) + count);
         }
   const [most] = [...counts].sort((a, b) => b[1] - a[1]);
-  return most?.[0] ?? (/[\u3400-\u9fff]/.test(words) ? '¥' : '$');
+  const own = signOf(read.info.currency ?? '');
+  return most?.[0] ?? own ?? (/[\u3400-\u9fff]/.test(words) ? '¥' : '$');
 }
 
 /** The selected cells, as far as something is in them. */

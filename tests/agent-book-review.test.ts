@@ -4,7 +4,7 @@ import { readBook } from '../src/agent/book/read';
 import { brokenCells, drift, tellBroken } from '../src/agent/book/review';
 import { issueText } from '../src/agent/book/wording';
 import { setUiLanguage } from '../src/i18n';
-import { addressOf } from '../src/workbook/refs';
+import { addressOf, parseArea } from '../src/workbook/refs';
 import type { Step } from '../src/workbook/types';
 import { asked, bookWith, type SheetsGiven } from './helpers/book';
 
@@ -96,6 +96,20 @@ describe('what the person did in the meantime', () => {
     ).toMatchObject({ shifts: [{ area: { left: 2, right: 2 }, added: true, along: 'columns' }] });
     const typed = await after({ do: 'write', sheet: 'Sales', range: 'B3:C3', cells: [[7, null]] });
     expect(typed?.edited.map((area) => addressOf(area))).toEqual(['Sales!B3']);
+  });
+  it('isn’t an empty line below or beside the contents, which Excel may count as well', async () => {
+    const book = bookWith(shop());
+    const before = await readBook(book, words);
+    const overview = async () => {
+      const info = await book.overview();
+      const [first, ...others] = info.sheets;
+      const own = parseArea(first.used!, first.name)!;
+      const used = addressOf({ ...own, bottom: own.bottom + 1, right: own.right + 1 }, false);
+      return { ...info, sheets: [{ ...first, used }, ...others] };
+    };
+    const now = await readBook({ overview, run: (...given) => book.run(...given) }, words);
+    expect(drift(before, now)).toEqual({ shifts: [], edited: [] });
+    expect(drift(now, before)).toEqual({ shifts: [], edited: [] });
   });
   it('is too much when another sheet stands there', async () => {
     const other = Array.from({ length: 5 }, (_, r) =>

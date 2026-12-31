@@ -1649,11 +1649,10 @@ describe('totals', () => {
     const book = bookWith(orders([[], ['Note']]));
     await change(book, [{ op: 'table', range: 'Orders!A1:H4', name: 'Orders' }]);
     const { changes } = await change(book, [{ op: 'total', table: 'Orders' }]);
-    // There have to be free rows below it: what Excel does otherwise nobody can tell.
-    expect(changes.map(({ kind }) => kind)).toEqual(['insert', 'total']);
-    // To the person both are one.
+    // Excel makes the room for it.
+    expect(changes.map(({ kind }) => kind)).toEqual(['total']);
     expect(changeLines(changes)).toMatchObject([
-      { ids: ['c1', 'c1b'], text: 'Orders!A5:H5：合计行（Units、Revenue、Cost、Margin）' },
+      { ids: ['c1'], text: 'Orders!A5:H5：合计行（Units、Revenue、Cost、Margin）' },
     ]);
     expect(written(book, 'A4:H7')).toEqual([
       [3, 'East', 8, 5, '=C4*D4', 20, '=(E4-F4)/E4', 46050],
@@ -1857,6 +1856,85 @@ describe('contents', () => {
     expect(
       await only(sales(), { op: 'replace', range: 'A2:A4', find: 'th', with: 'x', whole: true }),
     ).toContain('no cell has only “th” in it, but 2 have it in their text, such as A2 “North”');
+  });
+});
+
+describe('what this Excel does otherwise', () => {
+  /** A workbook in an Excel with some peculiarities. */
+  const onChineseMac = (sheets: SheetsGiven) => {
+    const book = bookWith(sheets);
+    const { overview } = book;
+    book.overview = async () => ({ ...(await overview()), currency: '¥', wholeSizes: true });
+    return book;
+  };
+  const prices = (): SheetsGiven => ({
+    S: [
+      ['Item', 'Price'],
+      ['a', '$1,200'],
+      ['b', '$30'],
+    ],
+  });
+  const codes = (book: ReturnType<typeof bookWith>, range: string) =>
+    cellsOf(book, range).formats.map(({ code }) => code);
+
+  it('shows dollars as dollars where it would take $ for its own currency', async () => {
+    const book = onChineseMac(prices());
+    await change(book, [{ op: 'clean', range: 'S!B2:B3', do: ['number'] }]);
+    expect(codes(book, 'B2:B3')).toEqual(['[$$-409]#,##0']);
+    await change(book, [{ op: 'format', range: 'S!B2:B3', number: '$#,##0.00' }]);
+    expect(codes(book, 'B2:B3')).toEqual(['[$$-409]#,##0.00']);
+    await change(book, [{ op: 'format', range: 'S!B2:B3', number: '¥#,##0.00' }]);
+    expect(codes(book, 'B2:B3')).toEqual(['¥#,##0.00']);
+    // Elsewhere it is what it says.
+    const other = bookWith(prices());
+    await change(other, [{ op: 'format', range: 'S!B2:B3', number: '$#,##0.00' }]);
+    expect(codes(other, 'B2:B3')).toEqual(['$#,##0.00']);
+  });
+
+  it('loses the total of a native table that is written together with its rows', async () => {
+    const book = bookWith({
+      S: [
+        ['Item', 'Units'],
+        ['a', 1],
+        ['b', 3],
+      ],
+    });
+    await change(book, [{ op: 'table', range: 'S', name: 'T' }]);
+    await change(book, [{ op: 'total', table: 'T' }]);
+    const { changes } = await change(book, [
+      { op: 'column', table: 'T', name: 'Share', formula: '=[Units]/SUM(T[Units])' },
+      { op: 'column', table: 'T', name: 'Twice', before: 'Units', formula: '=[Units]*2' },
+      {
+        op: 'append',
+        table: 'T',
+        rows: [
+          ['c', null, 5],
+          ['d', null, 6],
+        ],
+      },
+    ]);
+    const writes = changes.map(({ steps }) =>
+      steps.flatMap((step) => (step.do === 'write' ? [step.range] : [])),
+    );
+    expect(writes.slice(0, 2)).toEqual([
+      ['C1', 'C1:C3', 'C4'],
+      ['B1:B3', 'B4'],
+    ]);
+    // New rows stand above the total row, which has moved down.
+    expect(writes[2][0]).toBe('A4:D5');
+    expect(written(book, 'A6:D6')).toEqual([
+      ['Total', '=SUBTOTAL(109,B2:B5)', '=SUBTOTAL(109,C2:C5)', '=SUBTOTAL(109,D2:D5)'],
+    ]);
+  });
+
+  it('gets font sizes it can have', async () => {
+    const book = onChineseMac(prices());
+    const { changes } = await change(book, [{ op: 'format', range: 'S!A1:B1', size: 10.5 }]);
+    expect(changes).toMatchObject([{ look: { size: 11 } }]);
+    const [{ blocks }] = book.carryOut([
+      { do: 'looks', sheet: 'S', range: 'A1:B1', keys: ['size'] },
+    ]);
+    expect(blocks).toEqual([{ range: 'A1:B1', look: { size: 11 } }]);
   });
 });
 

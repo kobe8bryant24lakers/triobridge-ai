@@ -1,5 +1,5 @@
 import type { BlockInfo } from '../../workbook/profile';
-import { isoOf } from '../../workbook/numbers';
+import { asDollars, isoOf } from '../../workbook/numbers';
 import { isSameLabel, plainly as plainLabel } from '../../workbook/labels';
 import { columnNamed, plainWhere } from '../../workbook/query';
 import {
@@ -141,7 +141,8 @@ export type BookChange = {
       called: string;
     }
   | { kind: 'unchart'; sheet: string; name: string; called: string }
-  | { kind: 'sheet'; name: string; area: Area; entries: Entry[][] }
+  /** With `copied`, its rows are those of other tables. */
+  | { kind: 'sheet'; name: string; area: Area; entries: Entry[][]; copied?: boolean }
   | { kind: 'rename'; from: string; to: string }
   | { kind: 'drop'; name: string }
   /**
@@ -770,6 +771,34 @@ function mergedBy(change: BookChange, was: BookRead, is: BookRead): Merged[] {
   }
   return [...all.values()].sort((a, b) => b.count - a.count);
 }
+/** A step in a way that Excel does with it what is meant. */
+function asExcelTakesIt(step: Step, { info }: BookRead): Step[] {
+  if (step.do === 'style' && step.look.number)
+    return [
+      { ...step, look: { ...step.look, number: asDollars(step.look.number, info.currency) } },
+    ];
+  if (step.do !== 'write') return [step];
+  // The total row of a native table: written together with rows above it, Excel leaves it empty.
+  const { sheet, top, bottom, left, right } = parseArea(step.range, step.sheet)!;
+  const tables = info.sheets.find(({ name }) => name === sheet)?.tables ?? [];
+  const total = tables.flatMap(({ range, totals }) => {
+    const own = parseArea(range, sheet)!;
+    const beside = left <= own.right + 1 && right >= own.left;
+    return totals && beside && own.bottom > top && own.bottom <= bottom ? [own.bottom] : [];
+  })[0];
+  if (total === undefined) return [step];
+  return [
+    [top, total - 1],
+    [total, total],
+    [total + 1, bottom],
+  ].flatMap(([from, to]): Step[] => {
+    const cells = step.cells.slice(from - top, to - top + 1);
+    const says = cells.some((row) => row.some((entry) => entry !== null));
+    return says
+      ? [{ ...step, ...stepOn({ sheet, top: from, bottom: to, left, right }), cells }]
+      : [];
+  });
+}
 /** Works out the operations of an answer, each as far as it can be made. */
 export function resolveChanges(
   operations: unknown,
@@ -820,6 +849,7 @@ export function resolveChanges(
       };
       [run(desk, op)].flat().forEach((made, part) => {
         const change = { ...made, id: number(part), op: i, ...(also && { also }) } as BookChange;
+        change.steps = change.steps.flatMap((step) => asExcelTakesIt(step, draft.read));
         const allowed = only?.flatMap((area) => areaNow(area, draft.shifts) ?? []);
         if (allowed && !touched(change).every((area) => allowed.some((one) => contains(one, area))))
           return void beyond.push(change);

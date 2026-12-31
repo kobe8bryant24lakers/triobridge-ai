@@ -185,12 +185,54 @@ describe('what was done to a workbook', () => {
     ]);
   });
 
+  it('takes back in one go what needs no look at the workbook', async () => {
+    const book = bookWith(shop());
+    const before = stateOf(book);
+    const { undo } = await apply(book, [
+      { op: 'rename', sheet: 'Orders', to: 'Sold' },
+      { op: 'view', sheet: 'Sold', freeze: true },
+      { op: 'highlight', range: 'Sold!B2:B4', when: '> 1', bold: true },
+    ]);
+    const { run } = book;
+    const runs: number[] = [];
+    let refuse = true;
+    book.run = async (steps, id) => {
+      runs.push(steps.length);
+      // One that is refused leaves those before it done, and it goes on from there.
+      if (!refuse) return run(steps, id);
+      refuse = false;
+      return { ...(await run(steps.slice(0, 1), id)), failed: 'Excel is busy.' };
+    };
+    await expect(takeBack(book, 'book', undo)).rejects.toThrow('Excel is busy.');
+    expect(await takeBack(book, 'book', undo)).toEqual({ left: 0, stays: [] });
+    expect(runs).toEqual([3, 2]);
+    expect(stateOf(book)).toEqual(before);
+  });
+
+  it('leaves no heading behind that Excel gave a new column of a native table', async () => {
+    const book = bookWith({
+      S: [[null, 'Name', 'Units'], [null, 'a', 1], [null, 'b', 2], [], [null, '=SUM(C2:C3)']],
+    });
+    await apply(book, [{ op: 'table', range: 'S!B1:C3', name: 'Units' }]);
+    const before = stateOf(book);
+    for (const operation of [
+      { op: 'column', table: 'Units', name: 'Twice', formula: '=[Units]*2' },
+      { op: 'column', table: 'Units', name: 'No.', before: 'Name', values: [1, 2] },
+      { op: 'append', table: 'Units', rows: [['c', 3]] },
+    ]) {
+      const { undo } = await apply(book, [operation]);
+      expect(stateOf(book)).not.toEqual(before);
+      expect(await takeBack(book, 'book', undo)).toEqual({ left: 0, stays: [] });
+      expect(stateOf(book)).toEqual(before);
+    }
+  });
+
   it('takes the total row of a native table away, with the room that was made for it', async () => {
     const book = bookWith({ S: [['Name', 'Units'], ['a', 1], ['b', 2], [], ['Note']] });
     await apply(book, [{ op: 'table', range: 'S!A1:B3', name: 'Units' }]);
     const before = stateOf(book);
     const { done, undo } = await apply(book, [{ op: 'total', table: 'Units' }]);
-    expect(done.map(({ kind }) => kind)).toEqual(['insert', 'total']);
+    expect(done.map(({ kind }) => kind)).toEqual(['total']);
     expect(written(book, 'A3:B6')).toEqual([
       ...[
         ['b', 2],

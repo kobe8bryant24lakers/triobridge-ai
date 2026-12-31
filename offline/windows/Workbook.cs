@@ -5,6 +5,7 @@ using System.Globalization;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace TrioBridge
 {
@@ -46,6 +47,7 @@ internal partial class Office
                 return new { guard = key, open, info = BookInfo(app, book) };
             }
             Same(q["guard"], key, OtherBook);
+            spills = Spills(book);
             return CarryOut(app, book, A(q["steps"]).Select(D).ToList(), inside ? SecondsInside : SecondsOutside);
         }
         catch (COMException error)
@@ -62,6 +64,12 @@ internal partial class Office
         var clock = Stopwatch.StartNew();
         bool updating = app.ScreenUpdating;
         app.ScreenUpdating = false;
+        // Excel lets a table grow over what is written next to it, and fills a formula down its
+        // column. The steps say all of it themselves.
+        dynamic habits = app.AutoCorrect;
+        bool expands = habits.AutoExpandListRange, fills = habits.AutoFillFormulasInLists;
+        if (expands) habits.AutoExpandListRange = false;
+        if (fills) habits.AutoFillFormulasInLists = false;
         try
         {
             foreach (var step in steps)
@@ -88,11 +96,33 @@ internal partial class Office
         }
         finally
         {
+            if (expands) habits.AutoExpandListRange = true;
+            if (fills) habits.AutoFillFormulasInLists = true;
             app.ScreenUpdating = updating;
         }
         return new { replies, failed };
     }
     static readonly string[] Reads = { "cells", "looks", "select" };
+    // In the older way, that of an Excel before 2021, no formula fills several cells: =UNIQUE(A2:A9)
+    // would become =@UNIQUE(A2:A9), and give one value.
+    static bool spills;
+    static bool Spills(dynamic book)
+    {
+        try
+        {
+            object formula = book.Worksheets[1].Range["A1"].Formula2;
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+    static void Put(dynamic range, object entries)
+    {
+        if (spills) range.Formula2 = entries;
+        else range.Formula = entries;
+    }
     static string Refusal(Exception error)
     {
         if (error is InvalidOperationException && !(error is Microsoft.CSharp.RuntimeBinder.RuntimeBinderException))
@@ -136,7 +166,19 @@ internal partial class Office
             catch (Exception) { }
         }
         return new { name = S(book.Name), sheets, active = names.Contains(front) ? front : names[0], selected,
-                     names = known, manual = I(app.Calculation) == -4135, since1904 = (bool)book.Date1904 };
+                     names = known, manual = I(app.Calculation) == -4135, since1904 = (bool)book.Date1904,
+                     currency = S(app.International[25]) };
+    }
+    // A number format with the sign that is shown: Excel says $ for the currency of the computer.
+    static object Code(dynamic range)
+    {
+        object code = range.NumberFormat;
+        var text = code as string;
+        if (text == null || !text.Contains("$")) return code;
+        string sign = S(range.Application.International[25]);
+        if (sign == "" || sign == "$") return code;
+        return Regex.Replace(text, "\"[^\"]*\"|\\\\.|\\[[^\\]]*\\]|\\$", (MatchEvaluator)(part =>
+            part.Value == "$" || part.Value == "\"$\"" ? "\"" + sign + "\"" : part.Value));
     }
     static object SheetInfo(dynamic app, dynamic sheet, bool inFront)
     {
@@ -179,8 +221,6 @@ internal partial class Office
     {
         dynamic used = sheet.UsedRange;
         if (Convert.ToDouble(app.WorksheetFunction.CountA(used)) == 0) return null;
-        double rows = Convert.ToDouble(used.Rows.Count), columns = Convert.ToDouble(used.Columns.Count);
-        if (rows * columns <= 50000) return Plain(used.Address);
         dynamic lastRow = used.Find("*", Type.Missing, -4123, 2, 1, 2, false);
         dynamic lastColumn = used.Find("*", Type.Missing, -4123, 2, 2, 2, false);
         if ((object)lastRow == null || (object)lastColumn == null) return Plain(used.Address);
@@ -366,7 +406,7 @@ internal partial class Office
     }
     static object ReadCells(dynamic range, Func<bool> goOn)
     {
-        object[,] values = Matrix(range.Value2), written = Matrix(range.Formula);
+        object[,] values = Matrix(range.Value2), written = Matrix(spills ? range.Formula2 : range.Formula);
         int rows = values.GetLength(0), columns = values.GetLength(1);
         var all = new List<object[]>();
         var formulas = new List<object[]>();
@@ -385,7 +425,7 @@ internal partial class Office
         }
         var formats = new List<object>();
         List<string> rest = Split(range, goOn, (Func<dynamic, bool>)(part => {
-            object code = part.NumberFormat;
+            object code = Code(part);
             if (!(code is string)) return false;
             formats.Add(new { range = Plain(part.Address), code });
             return true;
@@ -441,7 +481,7 @@ internal partial class Office
             object value = null;
             switch (key)
             {
-                case "number": value = part.NumberFormat; break;
+                case "number": value = Code(part); break;
                 case "bold": value = font.Bold; break;
                 case "italic": value = font.Italic; break;
                 case "underline":
@@ -515,7 +555,7 @@ internal partial class Office
         int rows = cells.Count, columns = cells[0].Length;
         if (cells.All(row => row.All(entry => entry != null)))
         {
-            range.Formula = Entries(cells, 0, rows, 0, columns);
+            Put(range, Entries(cells, 0, rows, 0, columns));
             return;
         }
         // Nothing leaves a cell as it is, so only what is given is written, column by column.
@@ -525,7 +565,7 @@ internal partial class Office
                 if (cells[r][c] == null) continue;
                 int end = r;
                 while (end < rows && cells[end][c] != null) end++;
-                range.Cells[r + 1, c + 1].Resize[end - r, 1].Formula = Entries(cells, r, end, c, c + 1);
+                Put(range.Cells[r + 1, c + 1].Resize[end - r, 1], Entries(cells, r, end, c, c + 1));
                 r = end;
             }
     }

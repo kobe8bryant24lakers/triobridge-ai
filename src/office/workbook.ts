@@ -2,6 +2,7 @@
 // elsewhere (agent/book): here each step is only carried out, and says what was there before.
 import { t } from '../i18n';
 import { blocksOf } from '../workbook/blocks';
+import { withOwnSign } from '../workbook/numbers';
 import {
   addressOf,
   columnsOf,
@@ -35,6 +36,8 @@ const has = (version: string) => Office.context.requirements.isSetSupported('Exc
 const AT_ONCE = 10_000;
 /** The pane belongs to one workbook: no other can be in front of it. */
 const ID = 'pane';
+/** The sign of the computer’s currency, which Excel says $ for in the formats of cells. */
+let ownSign: string | undefined;
 
 const CHARTS: Record<ChartType, `${Excel.ChartType}`> = {
   column: 'ColumnClustered',
@@ -71,9 +74,13 @@ async function overview(): Promise<BookInfo> {
     worksheets.load('items/name,items/visibility');
     names.load('items/name,items/formula,items/visible,items/type');
     application.load('calculationMode');
+    const culture = has('1.17') ? application.cultureInfo.numberFormat : undefined;
+    culture?.load('currencySymbol');
     const active = worksheets.getActiveWorksheet();
     active.load('name');
     await context.sync();
+    const sign: unknown = culture?.currencySymbol;
+    ownSign = typeof sign === 'string' && sign ? sign : undefined;
     const found = worksheets.items.map((sheet) => {
       const used = sheet.getUsedRangeOrNullObject(true);
       used.load('address');
@@ -120,6 +127,7 @@ async function overview(): Promise<BookInfo> {
       active: active.name,
       selected,
       manual: application.calculationMode === 'Manual',
+      ...(ownSign && { currency: ownSign }),
       names: names.items
         .filter(({ visible, type }) => visible && type === 'Range')
         .map(({ name, formula }) => ({ name, refers: String(formula) })),
@@ -268,7 +276,8 @@ function doing(step: Step): Doing {
             });
             values.push(row.map((value) => (value === '' ? null : value)));
           });
-          codes.push(...(range.numberFormat as string[][]));
+          for (const row of range.numberFormat as string[][])
+            codes.push(row.map((code) => withOwnSign(code, ownSign)));
         }
         return { values, formulas, formats: formatsOf(area, codes) };
       };
@@ -286,7 +295,9 @@ function doing(step: Step): Doing {
               row.map((cell, c) =>
                 lookOf(
                   cell,
-                  step.keys.includes('number') ? range.numberFormat[r][c] : undefined,
+                  step.keys.includes('number')
+                    ? withOwnSign(range.numberFormat[r][c], ownSign)
+                    : undefined,
                   step.keys,
                 ),
               ),

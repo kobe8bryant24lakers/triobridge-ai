@@ -598,8 +598,25 @@ export async function takeBack(
   while (undo.length) {
     const [one] = undo;
     let count = 1;
-    if (one.kind === 'steps') await run(one.steps);
-    else if (one.kind === 'cells') {
+    if (one.kind === 'steps') {
+      const other = undo.findIndex(({ kind }) => kind !== 'steps');
+      const all = undo
+        .slice(0, other < 0 ? undo.length : other)
+        .map((next) => ('steps' in next ? next.steps : []));
+      const steps = all.flat();
+      const { replies, failed } = steps.length
+        ? await access.run(steps, book)
+        : { replies: [], failed: undefined };
+      // Those before one that is refused are done.
+      let done = replies.length;
+      count = 0;
+      while (count < all.length && (!failed || all[count].length <= done))
+        done -= all[count++].length;
+      if (failed) {
+        undo.splice(0, count);
+        throw new Error(failed);
+      }
+    } else if (one.kind === 'cells') {
       // Several that don’t touch each other are looked at together.
       const some = [one];
       for (const next of undo.slice(1)) {

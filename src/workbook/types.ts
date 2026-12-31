@@ -39,6 +39,10 @@ export interface BookInfo {
   manual?: boolean;
   /** Dates are counted from 1904. */
   since1904?: boolean;
+  /** The sign of the computer’s own currency, which Excel takes $ for in a number format. */
+  currency?: string;
+  /** Font sizes can only be whole numbers over this connection. */
+  wholeSizes?: boolean;
 }
 
 /** A line around cells: its kind and its color, such as “thin #BFBFBF”, or none. */
@@ -129,8 +133,11 @@ export type Step =
   | { do: 'addTable'; sheet: string; range: string; name?: string; style?: string }
   | { do: 'removeTable'; sheet: string; name: string }
   | { do: 'resizeTable'; sheet: string; name: string; range: string }
-  /** The total row of a table: below it, where there is a free row, or none. */
-  | { do: 'totals'; sheet: string; name: string; on: boolean }
+  /**
+   * The total row of a table, which has this range: Excel puts it in below the table, whatever is
+   * there, and takes it out again. Only the columns of the table move.
+   */
+  | { do: 'totals'; sheet: string; name: string; range: string; on: boolean }
   | { do: 'addChart'; sheet: string; chart: ChartSpec }
   | { do: 'removeChart'; sheet: string; name: string }
   /** Another kind or title for a chart that is there. */

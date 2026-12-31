@@ -186,8 +186,6 @@ function below(desk: Desk, block: BlockInfo, rows: Entry[][], figures: Figure[][
     block,
     cells.map(({ at }) => at),
   );
-  const room = roomFor(grid, own);
-  const insert: Step[] = room ? [{ do: 'insert', ...stepOn(room), move: 'down' }] : [];
   const numbers = cells.flatMap(({ at, column, as }): Step[] => {
     const code = as === 'count' ? COUNTED : grid.format(body.bottom, column);
     return (table || as === 'count') && code !== 'General' ? [numberStep(at, code)] : [];
@@ -196,13 +194,13 @@ function below(desk: Desk, block: BlockInfo, rows: Entry[][], figures: Figure[][
     ...{ kind: 'total' as const, area: own, at: own, entries: rows },
     of: namesOf(block, figures.flat()),
   };
+  // Excel makes room for the total row of a native table.
   if (table)
     return [
-      ...(room ? [{ kind: 'insert' as const, area: room, at: room, steps: insert }] : []),
       {
         ...change,
         steps: [
-          { do: 'totals', sheet: own.sheet, name: table, on: true },
+          { do: 'totals', ...stepOn(own), name: table, on: true },
           ...numbers,
           // Excel puts figures of its own into the row.
           { do: 'write', ...stepOn(own), cells: rows.map((row) => row.map((one) => one ?? '')) },
@@ -211,11 +209,12 @@ function below(desk: Desk, block: BlockInfo, rows: Entry[][], figures: Figure[][
       },
     ];
   const from = addressOf({ ...own, top: body.bottom, bottom: body.bottom }, false);
+  const room = roomFor(grid, own);
   return [
     {
       ...change,
       steps: [
-        ...insert,
+        ...(room ? [{ do: 'insert' as const, ...stepOn(room), move: 'down' as const }] : []),
         ...rows.map((_, r): Step => ({ do: 'likewise', ...stepOn(lineAt(r)), from })),
         { do: 'style', ...stepOn(own), look: total === undefined ? TOTAL : { bold: true } },
         ...numbers,

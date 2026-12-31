@@ -135,7 +135,8 @@ export function unheardNumbers(
   const entries = changes.flatMap((change) => {
     if (change.kind === 'set' || change.kind === 'rows' || change.kind === 'total')
       return change.entries.flat();
-    const isNew = change.kind === 'sheet' && !examples;
+    // A copy takes what is there, or what another change has just worked out.
+    const isNew = change.kind === 'sheet' && !change.copied && !examples;
     return isNew || (change.kind === 'column' && !change.formula) ? writtenBy(change) : [];
   });
   return unheard(entries, told, read);
@@ -143,7 +144,7 @@ export function unheardNumbers(
 /** Whether new sheets have numbers that only the person can know: they stand for the real ones. */
 export const hasExamples = (changes: BookChange[], told: string[], read: BookRead): boolean =>
   unheard(
-    changes.flatMap((change) => (change.kind === 'sheet' ? writtenBy(change) : [])),
+    changes.flatMap((one) => (one.kind === 'sheet' && !one.copied ? writtenBy(one) : [])),
     told,
     read,
   ).length > 0;

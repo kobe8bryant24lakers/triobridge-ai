@@ -12,6 +12,7 @@ import {
   cellAt,
   columnsOf,
   contains,
+  mapped,
   MOST_COLUMNS,
   overlaps,
   parseArea,
@@ -62,6 +63,8 @@ interface Stored {
   stale?: boolean;
   /** The cells its formula refers to. */
   needs?: Area[];
+  /** A heading that Excel has given, since there was none. */
+  named?: boolean;
 }
 interface Sheet {
   name: string;
@@ -129,8 +132,8 @@ const MOST_TIME = 1500;
 
 /** What Excel makes of something typed into a cell with this format. */
 function typed(entry: string, look: Look): Pick<Stored, 'value' | 'formula'> & { number?: string } {
-  if (look.number === '@') return { value: entry };
   if (entry.startsWith("'")) return { value: entry.slice(1) };
+  if (look.number === '@') return { value: entry };
   if (/^=./.test(entry)) return { value: undefined, formula: entry };
   if (/^(?:true|false)$/i.test(entry)) return { value: /^t/i.test(entry) };
   if (isError(entry.toUpperCase())) return { value: entry.toUpperCase() };
@@ -345,6 +348,7 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
   function enter(sheet: Sheet, row: number, column: number, entry: Entry) {
     if (entry === null) return;
     const cell = cellOf(sheet, row, column);
+    cell.named = undefined;
     if (typeof entry !== 'string' || entry === '') {
       cell.value = entry === '' ? null : cell.look.number === '@' ? String(entry) : entry;
       setFormula(cell, undefined);
@@ -355,6 +359,60 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
     // Excel writes a sheet's name as the sheet has it.
     setFormula(cell, formula && withSheets(formula, (name) => sheetNamed(name)?.name ?? name));
     if (number) cell.look = { ...cell.look, number };
+  }
+  /** The headings of a table are texts, and Excel names those that say nothing. */
+  function nameColumns(sheet: Sheet, { top, left, right }: Area) {
+    const columns = Array.from({ length: right - left + 1 }, (_, i) => left + i);
+    const names = columns.map((column) => shownAt(sheet, top, column));
+    const taken = new Set(names.map((name) => String(name).toLowerCase()));
+    let count = 0;
+    columns.forEach((column, i) => {
+      const cell = cellOf(sheet, top, column);
+      const given = names[i] === null;
+      do count += given ? 1 : 0;
+      while (given && taken.has(`column${count}`));
+      if (given) cell.named = true;
+      cell.value = given ? `Column${count}` : String(names[i]);
+      setFormula(cell, undefined);
+    });
+    altered({ sheet: sheet.name, top, bottom: top, left, right });
+  }
+  /**
+   * Gives a table another size. Formulas anywhere that take all of its rows take all of them
+   * afterwards, and the names that Excel gave go with their columns.
+   */
+  function resize(sheet: Sheet, table: Sheet['tables'][number], area: Area) {
+    settle();
+    const old = table.area;
+    const total = table.totals ? 1 : 0;
+    const takesAll = (own: Area) =>
+      own.sheet === sheet.name &&
+      own.bottom === old.bottom - total &&
+      (own.top === old.top || (own.top === old.top + 1 && own.bottom > old.top)) &&
+      own.left >= old.left &&
+      own.right <= old.right;
+    if (area.bottom !== old.bottom)
+      for (const one of book.sheets)
+        for (const cell of one.cells.values()) {
+          if (!cell.formula) continue;
+          const next = mapped(cell.formula, one.name, (own) =>
+            takesAll(own) ? { ...own, bottom: area.bottom - total } : own,
+          );
+          if (next === cell.formula) continue;
+          setFormula(cell, next);
+          cell.stale = true;
+          touch(one);
+          unsettled = true;
+        }
+    for (let column = old.left; column <= old.right; column++) {
+      const cell = sheet.cells.get(key(old.top, column));
+      if (cell?.named && (column < area.left || column > area.right)) {
+        cell.value = null;
+        cell.named = undefined;
+      }
+    }
+    table.area = area;
+    nameColumns(sheet, area);
   }
   /** Cells got other contents, all at once. */
   function altered(area: Area) {
@@ -694,21 +752,14 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
         if (taken.includes(name.toLowerCase()))
           throw new Error(`There is a table ${name} already.`);
         sheet.tables.push({ name, area: area!, style: step.style });
-        for (let column = area!.left; column <= area!.right; column++) {
-          const cell = cellOf(sheet, area!.top, column);
-          cell.value = String(
-            shownAt(sheet, area!.top, column) ?? `Column${column - area!.left + 1}`,
-          );
-          setFormula(cell, undefined);
-        }
-        altered({ ...area!, bottom: area!.top });
+        nameColumns(sheet, area!);
         return { name };
       }
       case 'removeTable':
       case 'resizeTable': {
         const table = sheet.tables.find(({ name }) => name === step.name);
         if (!table) throw new Error(`There is no table ${step.name}.`);
-        if (step.do === 'resizeTable') table.area = area!;
+        if (step.do === 'resizeTable') resize(sheet, table, area!);
         else sheet.tables = sheet.tables.filter((one) => one !== table);
         sheet.version++;
         return {};
@@ -719,15 +770,16 @@ function bookOf(sheets: Sheet[], base: BookInfo, draft: boolean): MemoryWorkbook
         if (Boolean(table.totals) === step.on) return {};
         const { area: own } = table;
         const row = own.bottom + (step.on ? 1 : 0);
-        table.area = { ...own, bottom: step.on ? row : row - 1 };
-        table.totals = step.on;
+        shift([{ area: { ...own, top: row, bottom: row }, added: step.on, along: 'rows' }]);
+        // The table is another object by now.
+        const now = sheet.tables.find(({ name }) => name === step.name)!;
+        now.totals = step.on;
+        if (!step.on) return {};
+        now.area = { ...own, bottom: row };
         // Excel names the row and adds up the last column.
         const last = { ...own, top: own.top + 1, left: own.right };
-        for (let column = own.left; column <= own.right; column++) enter(sheet, row, column, '');
-        if (step.on) {
-          enter(sheet, row, own.left, 'Total');
-          enter(sheet, row, own.right, `=SUBTOTAL(109,${addressOf(last, false)})`);
-        }
+        enter(sheet, row, own.left, 'Total');
+        enter(sheet, row, own.right, `=SUBTOTAL(109,${addressOf(last, false)})`);
         altered({ ...own, top: row, bottom: row });
         return {};
       }
