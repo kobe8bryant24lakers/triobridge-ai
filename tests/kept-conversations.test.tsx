@@ -13,11 +13,8 @@ import { textsOf } from './helpers/document';
 import { keptOnDisk, type KeptOnDisk } from './helpers/kept';
 import { openPage } from './helpers/shell';
 
+/** What the pane has: where conversations are kept, and whether it is a window of its own. */
 const kept = vi.hoisted(() => ({ client: undefined as KeptClient | undefined, kind: 'pane' }));
-vi.mock('../src/core/kept', async (original) => ({
-  ...(await original<typeof import('../src/core/kept')>()),
-  keptClient: () => kept.client,
-}));
 vi.mock('../src/core/updates', async (original) => ({
   ...(await original<typeof import('../src/core/updates')>()),
   updateKind: () => kept.kind,
@@ -61,7 +58,7 @@ afterEach(() => {
 function open(file: OpenFile | undefined = LEASE, host: HostKind = 'word') {
   const demo = createDemoBridge(host, vi.fn());
   const asked = vi.fn(async () => file);
-  const bridge: HostBridge = { ...demo, mode: 'office', file: asked };
+  const bridge: HostBridge = { ...demo, mode: 'office', file: asked, kept: kept.client };
   render(<App officeBridge={bridge} />);
   return { doc: demo.document as MemoryDocument, asked, user: userEvent.setup() };
 }
@@ -238,6 +235,62 @@ describe('a conversation that is kept', () => {
   });
 });
 
+describe('in Excel and PowerPoint', () => {
+  const details = () => answers()[0].querySelector('.chat-answer__values')!.textContent;
+
+  it('cells are shown as they were before and after', async () => {
+    const shop = { name: 'Shop.xlsx', place: '/Users/ann/Shop.xlsx' };
+    open(shop, 'excel');
+    await say('Name the month', {
+      say: 'It has its name now.',
+      changes: [{ op: 'set', range: 'A2', value: 'January 2026' }],
+    });
+    const shown = details();
+    expect(shown).toContain('January 2026');
+    again(shop, 'excel');
+    expect(await screen.findByText('It has its name now.')).toBeInTheDocument();
+    expect(details()).toBe(shown);
+    await say('Bold', { say: 'Bold.', changes: [] });
+    expect(String(sent(1)[2].content)).toContain('[Changes made: ');
+    expect(String(sent(1).slice(-1)[0].content)).toContain('LAST CHANGED\n');
+  });
+
+  it('slides are named, and texts are shown as they were before and after', async () => {
+    const plan = { name: 'Plan.pptx', place: '/Users/ann/Plan.pptx' };
+    const slide = { title: 'What comes next', layout: 'statement', subtitle: 'One line.' };
+    open(plan, 'powerpoint');
+    await say('Shorter title, and add a slide with what comes next', {
+      say: 'Both are done.',
+      changes: [
+        { op: 'set', slide: 1, object: 'title', text: 'Faster answers' },
+        { op: 'add', after: 1, as: [slide] },
+      ],
+    });
+    const shown = details();
+    expect(shown).toContain('Faster answers');
+    again(plan, 'powerpoint');
+    expect(await screen.findByText('Both are done.')).toBeInTheDocument();
+    expect(details()).toBe(shown);
+    expect(screen.getByText('What comes next', { selector: 'li' })).toBeInTheDocument();
+  });
+
+  it('a tool’s card is kept as its text', async () => {
+    const shop = { name: 'Shop.xlsx', place: '/Users/ann/Shop.xlsx' };
+    const { user } = open(shop, 'excel');
+    await user.click(screen.getByRole('button', { name: 'Add content' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Formula…' }));
+    reply.mockResolvedValueOnce('=SUM(B2:B5)');
+    fireEvent.change(box(), { target: { value: 'Add these up' } });
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => expect(disk.asked).toContain('write'));
+    again(shop, 'excel');
+    expect(await screen.findByText('Add these up')).toBeInTheDocument();
+    const card = screen.getByRole('group', { name: /Not used$/ });
+    await userEvent.click(within(card).getByRole('button', { name: 'Show' }));
+    expect(within(card).getByText('=SUM(B2:B5)')).toBeInTheDocument();
+  });
+});
+
 describe('where nothing is kept', () => {
   it('the pane works as before, without a page for it', async () => {
     kept.client = undefined;
@@ -265,26 +318,24 @@ describe('where nothing is kept', () => {
 });
 
 describe('the separate window on a Mac', () => {
+  /** The list has been read, and what follows from it is done. */
+  const settled = async () => {
+    await waitFor(() => expect(disk.asked.slice(-1)).toEqual(['list']));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+  };
+
   it('asks Office for the open file only once a window has done so before', async () => {
-    kept.kind = 'window';
     open();
     await say('One');
-    await disk.client.remove({ all: true });
-    const pane = again();
-    kept.kind = 'pane';
-    await waitFor(() => expect(starters()).toBeInTheDocument());
-    expect(pane.asked).not.toHaveBeenCalled();
-
-    again();
-    await say('Two');
     kept.kind = 'window';
     const first = again();
-    await waitFor(() => expect(disk.asked.slice(-1)).toEqual(['list']));
+    await settled();
+    // macOS would ask the person whether it may.
     expect(first.asked).not.toHaveBeenCalled();
     expect(starters()).toBeInTheDocument();
-    await say('Three');
+    await say('Two');
     const second = again();
-    expect(await screen.findByText('Did “Three”.')).toBeInTheDocument();
+    expect(await screen.findByText('Did “Two”.')).toBeInTheDocument();
     expect(second.asked).toHaveBeenCalled();
   });
 });

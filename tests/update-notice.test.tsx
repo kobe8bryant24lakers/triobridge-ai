@@ -77,6 +77,23 @@ describe('a newer version', () => {
     expect(bar).toHaveTextContent('可以改整份演示稿。');
   });
 
+  it('says that the conversation comes back, where it is kept and its file has a place', async () => {
+    const list = { on: true, told: true, conversations: [], requests: [] };
+    const kept = { list: async () => list } as unknown as HostBridge['kept'];
+    const file = { name: 'Lease.docx', place: '/Users/ann/Lease.docx' };
+    const view = render(<App officeBridge={{ ...bridge, kept, file: async () => file }} />);
+    const text = 'The pane loads again afterwards, with this conversation.';
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    view.unmount();
+    // One that was never saved is another one the next time.
+    render(<App officeBridge={{ ...bridge, kept, file: async () => undefined }} />);
+    await screen.findByText(`TrioBridge AI ${NEXT} is available.`);
+    expect(screen.queryByText(text)).toBeNull();
+    expect(
+      screen.getByText('The pane loads again afterwards. This conversation isn’t kept.'),
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ['window', 'The window opens again afterwards. This conversation isn’t kept.'],
     [

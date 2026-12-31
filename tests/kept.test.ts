@@ -3,7 +3,7 @@ import { deckShown } from '../src/agent/deck/shown';
 import type { TurnState as DeckState } from '../src/agent/deck/turn';
 import { docShown } from '../src/agent/doc/shown';
 import type { Shown } from '../src/agent/shared/shown';
-import { keepAnswer, keptClient, readConversation, type KeptTurn } from '../src/core/kept';
+import { keepAnswer, keptByService, readConversation, type KeptTurn } from '../src/core/kept';
 import * as capability from '../src/core/local-capability';
 import { setUiLanguage } from '../src/i18n';
 import { does, talk } from './helpers/doc-talk';
@@ -47,6 +47,16 @@ describe('what is kept of an answer', () => {
     expect(done).toEqual([]);
     expect(proposed).toHaveLength(1);
     expect(JSON.stringify(proposed![0].more)).toContain('"how":"gone"');
+  });
+
+  it('has new paragraphs and tables of a document as they were shown', async () => {
+    const { say } = talk(['# Terms', 'We pay on receipt.']);
+    const text = '# Summary\n\nWe **pay**.\n\n| Who | What |\n| --- | --- |\n| Ann | Pays |';
+    const turn = await say('Add a summary', [does('Added.', { op: 'insert', at: 'end', text })]);
+    const { done } = keepAnswer(docShown(turn.state));
+    const { more } = docShown(turn.state).done[0][0];
+    expect(more!.made).toHaveLength(3);
+    expect(done[0].more).toEqual(more);
   });
 
   it('names new slides, and leaves their pictures out', () => {
@@ -117,7 +127,7 @@ describe('what is read again', () => {
 
 describe('asking for it', () => {
   it('goes to the service of the pane, with its token', async () => {
-    expect(keptClient()).toBeUndefined();
+    expect(keptByService()).toBeUndefined();
     vi.spyOn(capability, 'getLocalCapability').mockReturnValue('test-token');
     const sent: [string, unknown, unknown][] = [];
     vi.stubGlobal('fetch', async (url: string, { headers, body }: RequestInit) => {
@@ -125,7 +135,7 @@ describe('asking for it', () => {
       sent.push([url, JSON.parse(String(body)), token]);
       return new Response(JSON.stringify({ kept: true }));
     });
-    const kept = keptClient()!;
+    const kept = keptByService()!;
     const file = { name: 'Lease.docx', place: '/Lease.docx' };
     const turn = { id: 'a', at: 5, words: 'Shorter' };
     expect(await kept.write({ id: 'c', host: 'word', file }, turn)).toBe(true);

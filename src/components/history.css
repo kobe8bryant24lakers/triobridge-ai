@@ -7,8 +7,8 @@
   width: 100%;
   margin-bottom: 12px;
 }
-.history-section {
-  padding-bottom: 6px;
+.settings-section.history-section {
+  padding-bottom: 4px;
 }
 .history-section > h2 {
   margin-bottom: 6px;

@@ -23,11 +23,15 @@ export function useKeeping(
       known.current.set(id, own);
       if (!write || busy || own.state === state) continue;
       own.state = state;
-      const now = turn();
-      const last = JSON.stringify(now);
-      if (!now || last === own.last) continue;
-      own.last = last;
-      void write({ id: own.id, at: own.at, ...now });
+      try {
+        const now = turn();
+        const last = JSON.stringify(now);
+        if (!now || last === own.last) continue;
+        own.last = last;
+        void write({ id: own.id, at: own.at, ...now });
+      } catch {
+        // The conversation itself matters more than what is kept of it.
+      }
     }
   });
 }

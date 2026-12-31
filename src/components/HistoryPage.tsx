@@ -119,7 +119,7 @@ function Request({ request, kept }: { request: SavedRequest; kept: Kept }) {
     <li className="history-row">
       <div className="history-row__open">
         <span className="history-row__title">{name}</span>
-        <span className="history-row__about">{words}</span>
+        {words.trim() !== name && <span className="history-row__about">{words}</span>}
       </div>
       <IconButton
         size="compact"

@@ -105,6 +105,8 @@ export interface HostBridge {
   mode: 'office' | 'demo';
   /** Which file the conversation is about: the one read last, or the one in front. */
   file?: () => Promise<OpenFile | undefined>;
+  /** Where conversations are kept, if they can be. */
+  kept?: import('./kept').KeptClient;
   /** Excel: captures the selected cell as a formula's target, with the table around it. */
   formulaTarget?: () => Promise<FormulaTarget>;
   capabilities: {

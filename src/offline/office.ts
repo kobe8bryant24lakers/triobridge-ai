@@ -3,6 +3,7 @@ import { EMPTY_RANGE, NO_SELECTION } from '../office/bridge';
 import type { HostBridge, OpenFile, SelectionSnapshot, WriteKind } from '../core/types';
 import type { DocumentAccess, DocumentInfo, Reply as DocumentReply } from '../document/types';
 import type { BookInfo, Reply, WorkbookAccess } from '../workbook/types';
+import { keptBy } from '../core/kept';
 import { parseFormula, parseOutline } from '../core/output';
 import { parseReport, parseTable, tableMatrix, NUMBER_FORMATS } from '../core/structured-output';
 import { inBreaksOf, nothingTaken, outcome, shapeOf } from '../presentation/apply-check';
@@ -118,6 +119,7 @@ export function createNativeBridge(native: NativeWorkbench): HostBridge {
     host,
     mode: 'office',
     file: async () => (await call<OpenFile | null>('file')) ?? undefined,
+    kept: keptBy((action, data) => native.kept(action, data)),
     capabilities: {
       read: true,
       replace: word,

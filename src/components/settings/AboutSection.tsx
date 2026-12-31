@@ -14,7 +14,16 @@ const when = (time: number) =>
   });
 
 /** The version, and in an installed copy what there is to know about newer ones. */
-export function AboutSection({ updates, busy }: { updates?: Updates; busy: boolean }) {
+export function AboutSection({
+  updates,
+  busy,
+  comesBack,
+}: {
+  updates?: Updates;
+  busy: boolean;
+  /** The conversation in the pane is there again after it has loaded anew. */
+  comesBack?: boolean;
+}) {
   const state = updates?.state;
   return (
     <section className="settings-section settings-about" aria-labelledby="about-title">
@@ -40,7 +49,7 @@ export function AboutSection({ updates, busy }: { updates?: Updates; busy: boole
           {updates.checkFailed && (
             <MessageBar intent="error">{updateProblem(updates.checkFailed)}</MessageBar>
           )}
-          {updateNotice(updates, { busy, settings: true })}
+          {updateNotice(updates, { busy, settings: true, comesBack })}
           <label className="checkbox-label">
             <input
               type="checkbox"

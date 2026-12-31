@@ -1,12 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  keptClient,
-  type KeptConversation,
-  type KeptList,
-  type KeptTurn,
-  type SavedRequest,
-} from '../core/kept';
-import type { HostBridge } from '../core/types';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeptConversation, KeptList, KeptTurn, SavedRequest } from '../core/kept';
+import type { HostBridge, OpenFile } from '../core/types';
 import { updateKind } from '../core/updates';
 
 /** So long after it was last used, a conversation is there again by itself. */
@@ -28,6 +22,8 @@ export interface Resumed {
 export interface Kept {
   list: KeptList;
   resumed?: Resumed;
+  /** The one in the pane is there again when its file is opened the next time. */
+  comesBack: boolean;
   /** The person hasn't seen yet that conversations are kept. */
   news: boolean;
   dismissNews: () => void;
@@ -49,14 +45,16 @@ export interface Kept {
 }
 
 const newId = () => crypto.randomUUID();
+const hasPlace = (file?: OpenFile) => /[\\/:]/.test(file?.place ?? '');
 
 /** Nothing, where nothing is kept: in the demo, and where the app isn't installed. */
 export function useKept(bridge: HostBridge): Kept | undefined {
-  const { host } = bridge;
-  const client = useMemo(() => (bridge.mode === 'office' ? keptClient() : undefined), [bridge]);
+  const { host, kept: client } = bridge;
   const [list, setList] = useState<KeptList>();
   const [resumed, setResumed] = useState<Resumed>();
   const [news, setNews] = useState(false);
+  /** The open file has a place of its own. One that was never saved has only a name. */
+  const [isPlaced, setPlaced] = useState(false);
   const current = useRef('');
   current.current ||= newId();
   const known = useRef(list);
@@ -70,7 +68,10 @@ export function useKept(bridge: HostBridge): Kept | undefined {
     async (now = known.current) => {
       const mayAsk =
         updateKind() !== 'window' || now?.conversations.some(({ window }) => window) === true;
-      return mayAsk ? bridge.file?.().catch(() => undefined) : undefined;
+      if (!mayAsk) return undefined;
+      const file = await bridge.file?.().catch(() => undefined);
+      setPlaced(hasPlace(file));
+      return file;
     },
     [bridge],
   );
@@ -90,8 +91,8 @@ export function useKept(bridge: HostBridge): Kept | undefined {
       const all = await kept.list(host);
       if (over) return;
       setList(all);
-      const file = all.conversations.length ? await fileNow(all) : undefined;
-      if (over || !file) return;
+      const file = await fileNow(all);
+      if (over || !file || !all.conversations.length) return;
       const now = await kept.list(host, file);
       if (over) return;
       setList(now);
@@ -111,7 +112,9 @@ export function useKept(bridge: HostBridge): Kept | undefined {
     async (turn: KeptTurn) => {
       const id = current.current;
       try {
+        // What was read last is known, so nobody is asked for it.
         const file = await bridge.file?.().catch(() => undefined);
+        setPlaced(hasPlace(file));
         const window = updateKind() === 'window';
         if (!(await client!.write({ id, host, file, window }, turn))) return;
         if (known.current?.told !== false) return;
@@ -133,6 +136,7 @@ export function useKept(bridge: HostBridge): Kept | undefined {
   };
   return {
     ...{ list, resumed, news, write, reload },
+    comesBack: list.on && isPlaced,
     dismissNews: () => setNews(false),
     goOn: (id) => (current.current = id),
     begin: () => (current.current = newId()),

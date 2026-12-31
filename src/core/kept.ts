@@ -1,6 +1,5 @@
 import type { PastTurn } from '../agent/shared/conversation';
 import type { Shown, Thought } from '../agent/shared/shown';
-import { nativeWorkbench } from '../offline/transport';
 import { getLocalCapability } from './local-capability';
 import type { HostKind, OpenFile } from './types';
 
@@ -112,18 +111,14 @@ export interface KeptClient {
 const MOST = { more: 20_000, thought: 4000, answer: 150_000 };
 const sizeOf = (value: unknown) => JSON.stringify(value)?.length ?? 0;
 
-/** What is to be seen of new slides goes without their pictures: their titles say which they are. */
+/**
+ * New slides are drawn from all that is on them. What is kept are their titles: these say which they
+ * are. Everything else is as it is.
+ */
 function moreOf(more: unknown): unknown {
-  const {
-    made,
-    size: _size,
-    ...rest
-  } = more as {
-    made?: { slides: { title: string }[] };
-    size?: unknown;
-  };
-  if (!made) return more;
-  return { ...rest, slides: made.slides.map(({ title }) => title) };
+  const { made, size: _size, ...rest } = more as { made?: unknown; size?: unknown };
+  const { slides } = (made ?? {}) as { slides?: { title: string }[] };
+  return Array.isArray(slides) ? { ...rest, slides: slides.map(({ title }) => title) } : more;
 }
 
 /** What an answer shows, to be kept. */
@@ -228,7 +223,7 @@ export function readConversation(value: unknown): KeptConversation | undefined {
 }
 
 type Ask = (action: string, data: unknown) => Promise<unknown>;
-/** What the page does with it, by whatever way the questions go. */
+/** What the page does with it, by whatever way the questions go: a window has its own. */
 export const keptBy = (ask: Ask): KeptClient => ({
   list: async (host, file) => (await ask('list', { host, ...(file && { file }) })) as KeptList,
   read: async (id) => readConversation(await ask('read', { id })),
@@ -247,10 +242,8 @@ export const keptBy = (ask: Ask): KeptClient => ({
   forget: async (id) => void (await ask('forget', { id })),
 });
 
-/** Asks the installed app; the demo in the browser and a hosted page keep nothing. */
-export function keptClient(): KeptClient | undefined {
-  const native = nativeWorkbench();
-  if (native) return keptBy((action, data) => native.kept(action, data));
+/** Asks the service that was installed for the pane. A pane from a website keeps nothing. */
+export function keptByService(): KeptClient | undefined {
   const token = getLocalCapability();
   if (!token) return undefined;
   return keptBy(async (action, data) => {

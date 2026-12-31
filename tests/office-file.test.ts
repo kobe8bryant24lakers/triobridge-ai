@@ -43,4 +43,14 @@ describe('which file is open', () => {
     value = null;
     expect(await open!()).toBeUndefined();
   });
+
+  it('has its conversations in the window that shows it', async () => {
+    const native: NativeWorkbench = {
+      ...{ host: 'word', model: vi.fn(), cancel: vi.fn(), app: vi.fn(), office: vi.fn() },
+      kept: vi.fn(async () => null),
+    };
+    const { kept } = createNativeBridge(native);
+    expect(await kept!.read('one')).toBeUndefined();
+    expect(native.kept).toHaveBeenCalledWith('read', { id: 'one' });
+  });
 });

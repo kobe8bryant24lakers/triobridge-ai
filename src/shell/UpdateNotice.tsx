@@ -29,12 +29,22 @@ export function updateProblem(error: string): string {
 
 const megabytes = (bytes: number) => Math.round(bytes / 1e6);
 
-function afterwards(kind: Updates['kind']): string {
+function afterwards(kind: Updates['kind'], comesBack: boolean): string {
   if (kind === 'windows')
     return t(
       '下载完成后，请关闭 Word、Excel、PowerPoint 和三桥 AI，更新会自动安装。',
       'Once it has downloaded, close Word, Excel, PowerPoint and TrioBridge AI, and it installs by itself.',
     );
+  if (comesBack)
+    return kind === 'window'
+      ? t(
+          '更新后窗口会重新打开，接着显示这次对话。',
+          'The window opens again afterwards, with this conversation.',
+        )
+      : t(
+          '更新后窗格会重新载入，接着显示这次对话。',
+          'The pane loads again afterwards, with this conversation.',
+        );
   return kind === 'window'
     ? t(
         '更新后窗口会重新打开，当前对话不会保留。',
@@ -52,7 +62,16 @@ function afterwards(kind: Updates['kind']): string {
  */
 export function updateNotice(
   updates: Updates,
-  { busy, settings = false }: { busy: boolean; settings?: boolean },
+  {
+    busy,
+    settings = false,
+    comesBack = false,
+  }: {
+    busy: boolean;
+    settings?: boolean;
+    /** The conversation in the pane is there again after it has loaded anew. */
+    comesBack?: boolean;
+  },
 ): ReactNode {
   const { state, kind } = updates;
   const { latest = '', installing } = state;
@@ -94,10 +113,15 @@ export function updateNotice(
   if (updates.outdated)
     return bar(
       <>
-        {t(
-          `三桥 AI 已更新到 ${state.version}。重新载入窗格即可使用，当前对话不会保留。`,
-          `TrioBridge AI was updated to ${state.version}. Load the pane again to use it. This conversation isn’t kept.`,
-        )}
+        {comesBack
+          ? t(
+              `三桥 AI 已更新到 ${state.version}。重新载入窗格即可使用，这次对话会接着显示。`,
+              `TrioBridge AI was updated to ${state.version}. Load the pane again to use it. This conversation comes back.`,
+            )
+          : t(
+              `三桥 AI 已更新到 ${state.version}。重新载入窗格即可使用，当前对话不会保留。`,
+              `TrioBridge AI was updated to ${state.version}. Load the pane again to use it. This conversation isn’t kept.`,
+            )}
         <div className="update-notice__actions">
           <Button size="compact" disabled={busy} onClick={reloadPage}>
             {t('重新载入', 'Load again')}
@@ -130,7 +154,7 @@ export function updateNotice(
         <strong>{t(`三桥 AI ${latest} 已发布。`, `TrioBridge AI ${latest} is available.`)}</strong>
         {t(`你用的是 ${APP_VERSION}。`, ` You have ${APP_VERSION}.`)}
         {news && <p>{news}</p>}
-        <p className="update-notice__after">{afterwards(kind)}</p>
+        <p className="update-notice__after">{afterwards(kind, comesBack)}</p>
         <div className="update-notice__actions">
           <Button
             variant="primary"

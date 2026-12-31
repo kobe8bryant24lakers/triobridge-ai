@@ -255,14 +255,32 @@ function runOf(kept: KeptTurn, id: number): FrozenRun {
     outcome: card?.outcome ?? 'unused',
   };
 }
-/** When an earlier conversation was held, and about which file if that isn't the open one. */
-function earlierLabel({ used, name }: { used?: number; name?: string }): string {
+/**
+ * Where an earlier conversation ends: when that was, about which file if it isn't the open one, and
+ * what is different from here on.
+ */
+function EarlierEnd({ used, name, changed }: { used?: number; name?: string; changed: boolean }) {
   const when =
     used &&
     new Date(used).toLocaleString(getUiLanguage(), {
       ...{ month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' },
     });
-  return [t('上次对话', 'Earlier'), when, name].filter(Boolean).join(' · ');
+  const notes = [
+    name &&
+      t('接下来的要求针对现在打开的文件。', 'What you send now is about the file that is open.'),
+    changed &&
+      t('以前的改动不能再在这里撤销。', 'Changes from before can’t be undone here any more.'),
+  ].filter(Boolean);
+  return (
+    <div className="assistant-earlier">
+      <p>
+        <span>{[t('上次对话', 'Earlier'), when, name].filter(Boolean).join(' · ')}</span>
+      </p>
+      {notes.length > 0 && (
+        <p className="field-help">{notes.join(getUiLanguage() === 'en' ? ' ' : '')}</p>
+      )}
+    </div>
+  );
 }
 /** An outline slide with more text than this may shrink when PowerPoint fits it. */
 const DENSE_SLIDE = 450;
@@ -526,11 +544,10 @@ export function Assistant({
   // Of a conversation from before the last requests are shown.
   const keptRuns = frozen.filter((run) => run.kept);
   const hidden = before && !before.all ? Math.max(0, keptRuns.length - MOST_EARLIER) : 0;
-  const lastKept = keptRuns.some(
-    ({ kept: turn }) => turn?.answer?.done.length && !turn.answer.undone,
-  )
-    ? keptRuns[keptRuns.length - 1]
-    : undefined;
+  const lastKept = keptRuns[keptRuns.length - 1];
+  const changedBefore = keptRuns.some(
+    ({ kept: { answer } = {} }) => answer?.done.length && !answer.undone,
+  );
 
   // A card takes a reply while it shows a plan, deck, proposal or chart that can take one.
   const refinable = Boolean(live) && (live?.card ? Boolean(cardStatus?.ready) : hasResult);
@@ -2724,22 +2741,17 @@ export function Assistant({
             aria-live="polite"
             aria-label={t('对话记录', 'Conversation')}
           >
-            {before && (
-              <p className="assistant-earlier">
-                {earlierLabel(before)}
-                {hidden > 0 && (
-                  <button
-                    type="button"
-                    className="text-button"
-                    onClick={() => setBefore({ ...before, all: true })}
-                  >
-                    {t(
-                      `显示更早的 ${hidden} 次要求`,
-                      `Show ${englishCount(hidden, 'earlier request')}`,
-                    )}
-                  </button>
+            {before && hidden > 0 && (
+              <button
+                type="button"
+                className="text-button assistant-earlier-more"
+                onClick={() => setBefore({ ...before, all: true })}
+              >
+                {t(
+                  `显示更早的 ${hidden} 次要求`,
+                  `Show ${englishCount(hidden, 'earlier request')}`,
                 )}
-              </p>
+              </button>
             )}
             {frozen.slice(hidden).map((run) => (
               <div key={run.id} className="assistant-run assistant-run--frozen">
@@ -2754,14 +2766,7 @@ export function Assistant({
                 )}
                 {run.result &&
                   (run.answer ? <FrozenAnswer run={run} /> : <FrozenSummary run={run} />)}
-                {run === lastKept && (
-                  <p className="field-help assistant-earlier-end">
-                    {t(
-                      '以前的改动不能再在这里撤销。',
-                      'Changes from before can’t be undone here any more.',
-                    )}
-                  </p>
-                )}
+                {before && run === lastKept && <EarlierEnd {...before} changed={changedBefore} />}
               </div>
             ))}
             {live && (

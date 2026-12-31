@@ -155,7 +155,8 @@ export default function App({ officeBridge }: Props) {
       )
     );
   // Settings says the same under About.
-  const notice = updates && page !== 'settings' && updateNotice(updates, { busy });
+  const notice =
+    updates && page !== 'settings' && updateNotice(updates, { busy, comesBack: kept?.comesBack });
   const news = kept?.news && page === 'work' && (
     <MessageBar intent="info" onDismiss={kept.dismissNews}>
       {t(
@@ -230,7 +231,7 @@ export default function App({ officeBridge }: Props) {
               fix={fix}
               onConnected={backConnected}
             />
-            <AboutSection updates={updates} busy={busy} />
+            <AboutSection updates={updates} busy={busy} comesBack={kept?.comesBack} />
           </>
         ) : page === 'help' ? (
           <GuidePage />
