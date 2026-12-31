@@ -284,8 +284,8 @@ export function HistoryPage({
         </label>
         <p className="field-help">
           {t(
-            '只有你的账户能打开，不会发送到任何地方。对话会引用文档里的文字，但不保存文档、附件和图片。90 天没有用过的会自动删除。',
-            'Only your account can open them, and they are sent nowhere. They quote your files, but files, attachments and pictures aren’t kept. Those you haven’t used for 90 days go by themselves.',
+            '只有你的账户能打开。接着说时，最近几次的要求和回答会发给你的模型，此外不会发送。对话会引用文档里的文字，但不保存文档、附件和图片。90 天没有用过的会自动删除。',
+            'Only your account can open them. When you go on with one, its latest requests and answers go to your model; nothing else is sent. They quote your files, but files, attachments and pictures aren’t kept. Those you haven’t used for 90 days go by themselves.',
           )}
         </p>
         {conversations.length > 0 && (

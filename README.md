@@ -72,7 +72,7 @@ The assistant remembers what was said and changed, and decides by itself how to 
 - The **thought process** shows as it works: what it read, how it decided and why, what it reconsidered, and what a look at the result found. Afterwards it folds into one line that you can open.
 - A question is only answered, in Auto-edit too.
 
-**Conversations are kept only on this computer,** in a folder that your account alone can open, and are sent nowhere. They quote your files; files, attachments and pictures aren’t kept. Those you haven’t used for 90 days go by themselves. **Conversation history** has the switch to keep none, and **Delete all conversations…**.
+**Conversations are kept only on this computer,** in a folder that your account alone can open. When you go on with one, its latest requests and answers go to your model with the new one; nothing else is sent. They quote your files; files, attachments and pictures aren’t kept. Those you haven’t used for 90 days go by themselves. **Conversation history** has the switch to keep none, and **Delete all conversations…**.
 
 In each app:
 
