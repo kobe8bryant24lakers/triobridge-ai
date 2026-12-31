@@ -865,8 +865,10 @@ export function wordWith(
             props: {
               level: () => at().item!.depth,
               listString: () => {
-                const { paragraphs } = doc.info();
-                return paragraphs[numberOf(para) - 1]?.item?.sign ?? '•';
+                const item = doc.info().paragraphs[numberOf(para) - 1]?.item;
+                // Word's bullets: signs of a font that has only such ones, and the letter o.
+                if (!item?.ordered) return ['\uf0b7', 'o', '\uf0a7'][(item?.depth ?? 0) % 3];
+                return item.sign;
               },
             },
             set: { level: (value: number) => listed({ ...at().item!, depth: value }) },

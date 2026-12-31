@@ -54,6 +54,9 @@ class Refused extends Error {}
 /** Signs in Word's texts that stand for a footnote, a picture, a field, a page break and the like. */
 const SIGNS = /[\u0000-\u0008\u000c\u000e-\u001f\ufffc]/g;
 const plain = (text: string) => text.replace(SIGNS, '').replace(/[\r\n]+$/, '');
+/** Whether what stands before an item is a number. Word's bullet of the second level is the letter o. */
+const isNumber = (sign: string) =>
+  sign !== 'o' && /[\p{L}\p{N}]/u.test(sign.replace(/[\ue000-\uf8ff]/g, ''));
 const each = (from: number, to: number) =>
   Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
@@ -528,9 +531,8 @@ class Page {
     const list = above?.listOrNullObject;
     list?.load('id');
     await this.context.sync();
-    const isOrdered = (sign: string) => /[\p{L}\p{N}]/u.test(sign.replace(/[\ue000-\uf8ff]/g, ''));
     const fits =
-      !now.isNullObject && item && !item.first && isOrdered(now.listString) === item.ordered;
+      !now.isNullObject && item && !item.first && isNumber(now.listString) === item.ordered;
     if (!now.isNullObject && !fits) para.detachFromList();
     if (!item) return;
     if (!fits) {
@@ -539,7 +541,7 @@ class Page {
         other &&
         !list.isNullObject &&
         !item.first &&
-        isOrdered(other.listString) === item.ordered;
+        isNumber(other.listString) === item.ordered;
       if (joins) return void para.attachToList(list.id, item.depth);
       const made = para.startNewList();
       if (item.ordered) made.setLevelNumbering(item.depth, 'Arabic', [item.depth, '.']);
@@ -911,7 +913,7 @@ class Page {
           !item.isNullObject && {
             item: {
               ...{ depth: item.level, sign: sign || '•' },
-              ordered: /[\p{L}\p{N}]/u.test(sign),
+              ordered: isNumber(sign),
             },
           }),
         ...(cell && { cell }),

@@ -108,6 +108,46 @@ describe('the document of the pane', () => {
     expect(own).toEqual({ ...wanted, id: 'pane', name: 'Lease draft.docx' });
   });
 
+  it('takes the letter o for the bullet that it is below another one', async () => {
+    const doc = documentWith(['- North', '- South', '- East', '- West', '1. First', '1. Second']);
+    const wants = (at: number, was: string, depth: number, ordered = false): Step => ({
+      ...{ do: 'dress', at, was, item: { depth, ordered } },
+    });
+    await carry(doc, [wants(2, 'South', 1), wants(3, 'East', 2), wants(6, 'Second', 1, true)]);
+    wordWith(doc);
+    const access = accessOf();
+    const items = async () => (await access.overview()).paragraphs.map(({ item }) => item);
+    const now = await items();
+    expect(now.map((item) => [item!.depth, item!.ordered])).toEqual([
+      ...[
+        [0, false],
+        [1, false],
+        [2, false],
+        [0, false],
+      ],
+      ...[
+        [0, true],
+        [1, true],
+      ],
+    ]);
+    // A number instead of it is something else, and so is one below it.
+    await done(access, [
+      wants(2, 'South', 1, true),
+      wants(3, 'East', 1),
+      wants(4, 'West', 1, true),
+    ]);
+    expect((await items()).slice(0, 4).map((item) => [item!.depth, item!.ordered])).toEqual([
+      ...[
+        [0, false],
+        [1, true],
+      ],
+      ...[
+        [1, false],
+        [1, true],
+      ],
+    ]);
+  });
+
   it('tells where nothing is selected in the text, and what can’t be changed', async () => {
     const doc = documentWith(['A']);
     doc.selected = undefined;
@@ -304,9 +344,12 @@ describe.each([
         }));
       expect(told(now.paragraphs), JSON.stringify(step)).toEqual(told(wanted.paragraphs));
     }
-    // What it reads afterwards is what is there.
+    // What it reads afterwards is what is there. The signs of bullets are Word's own.
     const { id: _id, name: _name, ...info } = own.info();
-    expect(await access.overview()).toEqual({ ...info, id: 'pane', name: 'Lease draft.docx' });
+    const read = await access.overview();
+    for (const { item } of [...read.paragraphs, ...info.paragraphs])
+      if (item && !item.ordered) item.sign = '•';
+    expect(read).toEqual({ ...info, id: 'pane', name: 'Lease draft.docx' });
     const { paragraphs, comments } = own.info();
     expect(paragraphs[2].look).toMatchObject({ align: 'justify' });
     expect(own.partsAt(3).map(({ text, look, link }) => [text, look?.bold, link])).toEqual([
