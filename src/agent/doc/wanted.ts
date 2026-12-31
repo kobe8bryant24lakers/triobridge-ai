@@ -369,14 +369,14 @@ export class Wanted {
       });
     });
   }
-  /** How much new text there is right where something was taken out. */
-  private inPlaceOf(ids: string[], { ids: now, after }: Pick<Resolved, 'ids' | 'after'>): number {
+  /** The new text right where something was taken out. */
+  private inPlaceOf(ids: string[], { ids: now, after }: Pick<Resolved, 'ids' | 'after'>): string {
     let above = Math.min(...ids.map((id) => Number(id.slice(1)) || 1)) - 1;
     while (above > 0 && !now.includes(`p${above}`)) above--;
-    let size = 0;
+    const texts: string[] = [];
     for (let i = above ? now.indexOf(`p${above}`) + 1 : 0; now[i]?.startsWith('n'); i++)
-      size += sizeOf(after.paragraphs[i].text);
-    return size;
+      texts.push(after.paragraphs[i].text);
+    return texts.join('\n');
   }
   /**
    * Changes that take away what nobody wants out: whole paragraphs, or most of one. Where something
@@ -396,9 +396,11 @@ export class Wanted {
       if (one.kind === 'remove') {
         const text = one.texts.join('\n');
         if (one.empty || !text.trim()) return Boolean(one.table);
-        // It says the same in another form, or was written anew.
-        if (now && this.inPlaceOf(one.ids, now) >= sizeOf(text) / 2) return false;
-        return keptIn(text, others) < 0.5;
+        const instead = now ? this.inPlaceOf(one.ids, now) : '';
+        if (sizeOf(instead) < sizeOf(text) / 2) return keptIn(text, others) < 0.5;
+        // It says the same in another form, or was written anew. When it is a part of the old one
+        // word for word, as after a split, the rest has to be there as well.
+        return keptIn(instead, text) > 0.9 && keptIn(text, instead) < 0.8;
       }
       // Where they can't be answered, one that is dealt with is taken out.
       if (one.kind === 'uncomment')

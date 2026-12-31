@@ -437,6 +437,31 @@ describe('what a request for a document wants', () => {
     expect(await gone('Say it in your own words', given, anew(4))).toBe(true);
   });
 
+  it('misses what a paragraph loses that is split', async () => {
+    const [first, second] = [
+      '当然，这个办法并不适合所有的团队。值班的同事仍然需要轮班，遇到紧急故障的时候，规则也要让步。',
+      '但是，大多数时候，我们缺的不是时间，而是一段不被打断的时间。',
+    ];
+    const gone = async (...texts: string[]) => {
+      const operations = [
+        { op: 'delete', p: 2 },
+        ...texts.map((text) => ({ op: 'insert', after: 2, text })),
+      ];
+      const given = ['# 总结', first + second, '谢谢。'];
+      const { wanted, changes, resolved } = await wants('这段太长了，拆成两段', given, operations);
+      return wanted.unasked(changes, resolved).length > 0;
+    };
+    // The second half is gone, and nobody says so.
+    expect(await gone(first)).toBe(true);
+    expect(await gone(second)).toBe(true);
+    expect(await gone(first, second)).toBe(false);
+    expect(
+      await gone(
+        '这个办法不是每个团队都能用：有人要值班，有急事也得处理。真正难得的是整块的时间。',
+      ),
+    ).toBe(false);
+  });
+
   it('notices texts that are for other paragraphs', async () => {
     const letter = ['Dear Mr. Lindqvist,', terms, 'Hausmann GmbH'];
     const wrong = async (words: string, ...texts: string[]) => {
