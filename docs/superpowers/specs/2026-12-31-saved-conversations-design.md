@@ -44,7 +44,7 @@ The newest 200 conversations are kept, for 90 days since they were last used. Wh
 ## What comes back, and what doesn't
 
 - The model gets the earlier turns as it does now: the latest ten within 16,000 characters.
-- **Changes from before can't be taken back with Undo after a restart.** What they changed is known by numbers that Office gives anew each time. The answer says so. In Word tracked changes can still be rejected one by one, and Office's own history is not touched.
+- **Changes from before can't be taken back with Undo after a restart.** What they changed is known by numbers that Office gives anew each time. The answer says so. In Word tracked changes can still be rejected one by one, and Office's own history is not touched. Asked in words, "undo that", the assistant says the same without asking the model, which would make something up; and the model is told which changes are from an earlier session.
 - Proposed changes that weren't applied are shown, but have to be asked for again: the document may have changed since. "Yes" does that.
 
 ## Where the code goes
