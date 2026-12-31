@@ -5,7 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { REFUSED } from '../src/document/messages';
 import type { DocumentInfo, Step } from '../src/document/types';
 import { setUiLanguage } from '../src/i18n';
@@ -17,6 +17,9 @@ import {
   WindowsWord,
   type WindowsUnknowns,
 } from './helpers/word-windows';
+
+// A program of its own answers here, which takes several seconds for a test with many documents.
+vi.setConfig({ testTimeout: 60_000 });
 
 const isWindows = process.platform === 'win32';
 const compiled = process.env.TRIOBRIDGE_REMOTE_WORD?.split(' ');

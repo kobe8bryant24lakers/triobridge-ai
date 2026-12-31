@@ -919,7 +919,7 @@ export function wholeDocuments<Unknowns>({ name, ways, open, anew, other }: Suit
           expect(shownIn(accepted), said).toEqual(shownIn(done));
         }
       },
-      60_000,
+      180_000,
     );
   });
 }
