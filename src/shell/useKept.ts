@@ -19,12 +19,15 @@ export interface Resumed {
   asked: boolean;
 }
 
+/** The conversation comes back with its file, or it is in the list: its file was never saved. */
+export type NextTime = 'back' | 'listed';
+
 /** The conversations and saved requests on this computer, as the pane uses them. */
 export interface Kept {
   list: KeptList;
   resumed?: Resumed;
-  /** The one in the pane is there again when its file is opened the next time. */
-  comesBack: boolean;
+  /** Where the one in the pane is the next time. Without an answer, it is gone. */
+  nextTime?: NextTime;
   /** The person hasn't seen yet that conversations are kept. */
   news: boolean;
   dismissNews: () => void;
@@ -138,7 +141,7 @@ export function useKept(bridge: HostBridge): Kept | undefined {
   };
   return {
     ...{ list, resumed, news, write, reload },
-    comesBack: list.on && isPlaced,
+    nextTime: !list.on ? undefined : isPlaced ? 'back' : 'listed',
     dismissNews: () => setNews(false),
     goOn: (id) => (current.current = id),
     begin: () => (current.current = newId()),

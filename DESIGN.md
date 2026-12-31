@@ -145,7 +145,7 @@ The confirmed identity is TrioBridge AI / 三桥 AI with Chinese as the primary 
 - One frame per thing: a result sits on its card, never in a box inside it.
 - One solid indigo button per card, for the write.
 - One request box, always in view at the bottom of the window: starters above it, then a conversation of requests and result cards.
-- Nothing is read before Send, and nothing is written before a click. Each sent message shows what was read.
+- Nothing in a file is read before Send, and nothing is written before a click. Only which file is open is looked up, for its conversation to be there. Each sent message shows what was read.
 - Explicit read, written, error and focus states.
 - One centred column, at most 760px wide, in the pane and the desktop window. PowerPoint's More tools uses columns from 960px.
 - Light and dark, following Office; slides and charts keep their output colours.
@@ -412,7 +412,7 @@ PowerPoint's full tools are a page inside the pane, opened from + › 更多工�
 
 **Settings** reads as one card per section, each under its heading, in a column at most 760px wide: 模型 (the saved models, the one in use marked 当前使用, and 新增), 连接, which is 你用哪家的模型？ for a new model (see Setting up a model), 配置管理 (import, export and delete, with what each did beside it) and 关于 (the version). 模型 appears with the first model. From 960px labels sit in a 180px column beside their fields, with help lines and actions lined up under the fields; in the pane they stack. A help line sits close under its field without relying on `:has()`.
 
-**历史对话** (Conversation history) reads the same way: a card for 这个文件 and one for 其他文件, a row per conversation with its first words over one muted line (the file, the day, how many requests, 正在进行 for the one in the pane) and a bin at its end; from eight on, a search field on the ground above them. Then 常用要求, whose pencil opens name and words in the row, and 保留对话, with the switch, what is kept in three sentences, and 删除全部对话…. Deleting asks in a dialog that begins on 保留.
+**历史对话** (Conversation history) reads the same way: a card for 这个文件 and one for 其他文件, a row per conversation with its first words over one muted line (the file, the day, how many requests, 正在进行 for the one in the pane) and a bin at its end; from eight on, a search field on the ground above them. Then 常用要求, whose pencil opens name and words in the row, and 保留对话, with the switch, what is kept in three sentences, and 删除全部对话…. Deleting asks in a dialog that begins on 保留. The first time something is kept, a message bar above the work page says so, once, with 查看或关闭, which leads here.
 
 **Guide** has no hero: five numbered steps on one card (连接模型, 提供上下文, 提问, 检查后写入, 接着以前的对话), then a card for each short section (从桌面 Office 打开, 本地模型与隐私), ending with 图文指南, which links both illustrated PPTX guides on the Pages site and the README. The native window can't open web links, so it shows none.
 
@@ -447,7 +447,7 @@ The homepage ([docs/index.html](docs/index.html), [docs/zh-CN.html](docs/zh-CN.h
 
 - **Do** use the tokens in `src/ui/tokens.css`; never write a colour literal in another stylesheet.
 - **Do** retain labels, icons, and focus outlines alongside color states.
-- **Do** read nothing before Send, and show on each sent message what was read.
+- **Do** read nothing in a file before Send, and show on each sent message what was read.
 - **Do** keep the whole request box in view from the first screen on, and never let it cover a focused field.
 - **Do** give each action one name, and keep the name the model is sent in `promptName`.
 - **Do** keep long confirmation content scrollable and keyboard-focusable.

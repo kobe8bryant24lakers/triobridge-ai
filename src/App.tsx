@@ -156,10 +156,10 @@ export default function App({ officeBridge }: Props) {
     );
   // Settings says the same under About.
   const notice =
-    updates && page !== 'settings' && updateNotice(updates, { busy, comesBack: kept?.comesBack });
+    updates && page !== 'settings' && updateNotice(updates, { busy, nextTime: kept?.nextTime });
   const news = kept?.news && page === 'work' && (
     <MessageBar intent="info" onDismiss={kept.dismissNews}>
-      {kept.comesBack
+      {kept.nextTime === 'back'
         ? t(
             '对话会保留在这台电脑上，下次打开这个文件可以接着说。',
             'Conversations are kept on this computer now, so you can go on with this one the next time you open the file.',
@@ -236,7 +236,7 @@ export default function App({ officeBridge }: Props) {
               fix={fix}
               onConnected={backConnected}
             />
-            <AboutSection updates={updates} busy={busy} comesBack={kept?.comesBack} />
+            <AboutSection updates={updates} busy={busy} nextTime={kept?.nextTime} />
           </>
         ) : page === 'help' ? (
           <GuidePage />

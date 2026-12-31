@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import App from '../src/App';
 import type { UpdateState } from '../src/core/updates';
 import { APP_VERSION } from '../src/core/version';
+import { memoryDocument } from '../src/document/memory';
 import { setUiLanguage } from '../src/i18n';
 import type { HostBridge } from '../src/core/types';
 import { openPage } from './helpers/shell';
@@ -77,20 +78,28 @@ describe('a newer version', () => {
     expect(bar).toHaveTextContent('可以改整份演示稿。');
   });
 
-  it('says that the conversation comes back, where it is kept and its file has a place', async () => {
+  it('says what becomes of the conversation, where they are kept', async () => {
     const list = { on: true, told: true, conversations: [], requests: [] };
     const kept = { list: async () => list } as unknown as HostBridge['kept'];
     const file = { name: 'Lease.docx', place: '/Users/ann/Lease.docx' };
-    const view = render(<App officeBridge={{ ...bridge, kept, file: async () => file }} />);
-    const text = 'The pane loads again afterwards, with this conversation.';
-    expect(await screen.findByText(text)).toBeInTheDocument();
+    const document = memoryDocument(['One.']);
+    const beside = { ...bridge, document, kept, file: async () => file };
+    const view = render(<App officeBridge={beside} />);
+    expect(
+      await screen.findByText('The pane loads again afterwards, with this conversation.'),
+    ).toBeInTheDocument();
     view.unmount();
     // One that was never saved is another one the next time.
-    render(<App officeBridge={{ ...bridge, kept, file: async () => undefined }} />);
-    await screen.findByText(`TrioBridge AI ${NEXT} is available.`);
-    expect(screen.queryByText(text)).toBeNull();
+    const unsaved = render(<App officeBridge={{ ...beside, file: async () => undefined }} />);
+    const listed = 'This conversation will be under Conversation history.';
     expect(
-      screen.getByText('The pane loads again afterwards. This conversation isn’t kept.'),
+      await screen.findByText(`The pane loads again afterwards. ${listed}`),
+    ).toBeInTheDocument();
+    unsaved.unmount();
+    const off = { list: async () => ({ ...list, on: false }) } as unknown as HostBridge['kept'];
+    render(<App officeBridge={{ ...beside, kept: off }} />);
+    expect(
+      await screen.findByText('The pane loads again afterwards. This conversation isn’t kept.'),
     ).toBeInTheDocument();
   });
 
