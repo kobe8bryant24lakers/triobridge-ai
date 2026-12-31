@@ -33,7 +33,7 @@ On Mac, quit Office and run **Enable-Embedded-Taskpane.command** to install the 
 
 ### Updating
 
-When a newer version is out, the workbench and the pane say so. **Update** downloads it from GitHub, checks that it was signed for this project, and installs it. The conversation about a saved file is there again afterwards. Saved models, keys, themes and templates are.
+When a newer version is out, the workbench and the pane say so. **Update** downloads it from GitHub, checks that it was signed for this project, and installs it. The conversation about a saved file is there again afterwards, and so are your models, keys, themes and templates.
 
 - **Mac** The window opens again by itself. A pane inside Office loads again while Office stays open. Updating one updates the other as well, except a separate window that is open: it offers the update itself. macOS doesn't ask for **Open Anyway** again, but may ask once more whether TrioBridge AI may control the Office app.
 - **Windows** Once the update is ready, save your documents and close Word, Excel, PowerPoint and TrioBridge AI. It then installs by itself and says when it is done.
