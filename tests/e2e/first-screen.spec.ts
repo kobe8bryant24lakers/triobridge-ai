@@ -2,7 +2,6 @@
 // request box is whole and in view, and every starter above it can be reached.
 import { expect, test, type Page } from '@playwright/test';
 import {
-  chooseAction,
   openPlus,
   pickTool,
   send,
@@ -66,8 +65,8 @@ test('the box keeps its place when a conversation starts', async ({ page }) => {
     return request.y + request.height;
   };
   const before = await bottom();
-  await startWith(page, '改写润色');
-  await expect(page.getByRole('region', { name: '草稿', exact: true })).toBeVisible();
+  await startWith(page, '校对全文');
+  await expect(page.getByRole('region', { name: '回答', exact: true })).toBeVisible();
   expect(Math.abs((await bottom()) - before)).toBeLessThanOrEqual(1);
 });
 
@@ -146,22 +145,18 @@ for (const language of ['zh-CN', 'en'] as const)
       expect(await cut()).toBe('');
       const [request, result] =
         host === 'word'
-          ? ['更简短', /^(草稿|Draft)$/]
+          ? ['改正错别字', /^(回答|Answer)$/]
           : host === 'excel'
             ? ['加一列合计', /^(回答|Answer)$/]
             : ['标题短一点', /^(回答|Answer)$/];
       await send(page, request as string);
       await expect(page.getByRole('region', { name: result as RegExp })).toBeVisible();
       expect(await cut()).toBe('');
+      // A tool with a longer example gets a second line for it.
       if (host === 'powerpoint') await pickTool(page, '做一份 PPT|Make a deck');
       else if (host === 'excel') await pickTool(page, '写公式|Formula');
-      else await chooseAction(page, /^(自动|Auto)$/);
+      else await pickTool(page, '写报告|Report');
       expect(await cut()).toBe('');
-      // An action with a longer example gets a second line for it.
-      if (host === 'word') {
-        await chooseAction(page, /^(写报告|Report)$/);
-        expect(await cut()).toBe('');
-      }
     });
 
 test('a starter partly under the request box takes a slow click', async ({ page }) => {
@@ -175,7 +170,7 @@ test('a starter partly under the request box takes a slow click', async ({ page 
   await page.getByRole('textbox', { name: '参考内容' }).fill('九月收入 1840 万。');
   await frames();
   // Put its end under the box, as a list scrolled part of the way leaves one.
-  const starter = page.getByRole('button', { name: '写报告…', exact: true });
+  const starter = page.getByRole('button', { name: '写一篇新内容…', exact: true });
   await starter.evaluate((element) => {
     const edge = document.querySelector('.assistant-composer')!.getBoundingClientRect().top;
     window.scrollBy(0, element.getBoundingClientRect().bottom - edge - 18);
@@ -190,5 +185,5 @@ test('a starter partly under the request box takes a slow click', async ({ page 
   await page.mouse.down();
   await frames();
   await page.mouse.up();
-  await expect(page.getByRole('button', { name: '先列提纲' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: '输入要求' })).toHaveValue('写一篇约一页的');
 });

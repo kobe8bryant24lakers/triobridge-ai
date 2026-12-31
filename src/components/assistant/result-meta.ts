@@ -301,7 +301,12 @@ export function taskPlaceholder(taskId: string, host: HostKind, chats = false): 
           : t('例如：哪个区域增长最快？', 'e.g. which region leads?')
         : host === 'powerpoint'
           ? t('例如：把第 3 页讲得更清楚', 'e.g. make slide 3 clearer')
-          : t('例如：更正式一些', 'e.g. make it more formal');
+          : chats
+            ? t(
+                '例如：把第二段改短，并统一标题格式',
+                'e.g. shorten the second paragraph and fix the headings',
+              )
+            : t('例如：更正式一些', 'e.g. make it more formal');
     case 'deck':
       return t(
         '例如：季度经营汇报，10 页，面向管理层',

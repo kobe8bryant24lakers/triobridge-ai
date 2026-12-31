@@ -9,7 +9,7 @@ import { askTask } from '../src/core/tasks';
 import type { ChatMessage, HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION } from '../src/office/bridge';
-import { createDemoBridge } from '../src/office/demo';
+import { olderWord } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -238,7 +238,7 @@ describe('follow-ups', () => {
   it('inserting an answer turns the default back to 自动', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce('重点是收入增长。');
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     say('这段的重点是什么？');
     await answered('重点是收入增长');
     expect(screen.getByRole('button', { name: '操作：追问' })).toBeInTheDocument();
@@ -253,7 +253,7 @@ describe('follow-ups', () => {
   });
 
   it('the demo model answers follow-ups too', async () => {
-    renderAssistant(createDemoBridge('word', vi.fn()), demoModel);
+    renderAssistant(olderWord(vi.fn()), demoModel);
     say('这段的重点是什么？');
     await answered('演示回答');
     say('举个例子？');

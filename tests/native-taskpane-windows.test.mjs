@@ -50,6 +50,7 @@ test(
           ...[
             '../offline/windows/Office.cs',
             '../offline/windows/Workbook.cs',
+            '../offline/windows/Document.cs',
             '../offline/windows/WebPage.cs',
             '../offline/windows/TaskPane.cs',
             './native-taskpane-windows.cs',

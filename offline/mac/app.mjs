@@ -37,7 +37,7 @@ export async function buildMacApp({ app, arch, version, stageApp }) {
     await mkdir(join(contents, folder), { recursive: true });
   await stageApp(join(resources, 'app'));
   // One script: it can't load another.
-  const helper = ['office-mac.js', 'workbook-mac.js'].map((file) =>
+  const helper = ['office-mac.js', 'workbook-mac.js', 'document-mac.js'].map((file) =>
     readFile(join(here, file), 'utf8'),
   );
   await writeFile(

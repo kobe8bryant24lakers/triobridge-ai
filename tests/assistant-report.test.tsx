@@ -7,8 +7,8 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION } from '../src/office/bridge';
-import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
+import { olderWord } from './helpers/older';
 
 // Word reports from reference files, with an optional outline first.
 vi.mock('../src/core/model-client', async (original) => ({
@@ -267,7 +267,7 @@ describe('Outline first', () => {
 
   it('outlines and builds in the demo without a model', async () => {
     const user = userEvent.setup();
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await attach(notes());
     await user.click(screen.getByRole('button', { name: '写报告…' }));
     await user.click(screen.getByRole('button', { name: '先列提纲' }));

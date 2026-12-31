@@ -1,4 +1,12 @@
 // Text returned by Office.js and the native Office bridges. Input and document values are never translated.
+import {
+  HAS_OBJECTS,
+  LOCKED,
+  OTHER_DOCUMENT,
+  PARAGRAPH_CHANGED,
+  REFUSED,
+} from '../document/messages';
+
 export const officeUiMessages: Readonly<Record<string, string>> = {
   '当前 Office 无法读取准确页面尺寸，请下载 PPT 后手动导入。':
     'Office could not read the slide size. Download the deck and import the slides manually.',
@@ -200,6 +208,20 @@ export const officeUiMessages: Readonly<Record<string, string>> = {
   '未知 Excel 操作。': 'This isn’t something Excel can be asked to do.',
   '要对工作簿做的改动无效。': 'These changes to the workbook aren’t valid.',
   '要改动的工作簿无效。': 'The workbook to change isn’t known. Send the request again.',
+  // The whole document.
+  '请先在 Word 中打开一个文档。': 'Open a document in Word first.',
+  'Word 里开着一个对话框。请先关闭它，再试一次。':
+    'A dialog is open in Word. Close it, then try again.',
+  [OTHER_DOCUMENT]:
+    'Another document is in front, so nothing was changed. Go back to the first one and try again.',
+  [PARAGRAPH_CHANGED]: 'This text has changed in the meantime, so it was left alone.',
+  [HAS_OBJECTS]:
+    'There is a footnote, a picture or a field between these words, so they were left alone.',
+  [LOCKED]: 'The document can’t be edited. Allow editing first, then try again.',
+  [REFUSED]: 'Word didn’t accept this change.',
+  'Word 没有完成这项操作。': 'Word didn’t carry this out.',
+  '要对文档做的改动无效。': 'These changes to the document aren’t valid.',
+  '要改动的文档无效。': 'The document to change isn’t known. Send the request again.',
   '单元格里的内容过长，读不出来。': 'There is too much text in these cells to read it.',
   '数据表尺寸无效。': 'Invalid table dimensions.',
   '数据表的列数不一致。': 'The rows have different numbers of columns.',

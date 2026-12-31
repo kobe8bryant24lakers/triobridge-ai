@@ -8,8 +8,8 @@ import { emptyProfile, type ProfileState } from '../src/core/profile-store';
 import type { HostBridge, SelectionSnapshot } from '../src/core/types';
 import { setUiLanguage } from '../src/i18n';
 import { NO_SELECTION } from '../src/office/bridge';
-import { DEMO_SOURCES, createDemoBridge } from '../src/office/demo';
-import { olderExcel } from './helpers/excel';
+import { DEMO_SOURCES } from '../src/office/demo';
+import { olderExcel, olderWord } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -61,7 +61,7 @@ const userMessage = (call = 0) => JSON.parse(String(reply.mock.calls[call][1][1]
 describe('sending reads the selection, routes the request and shows the result', () => {
   it('a starter reads the selection, shows what was read, and answers in a card', async () => {
     const user = userEvent.setup();
-    const bridge = createDemoBridge('word', vi.fn());
+    const bridge = olderWord(vi.fn());
     renderAssistant(bridge);
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     const thread = log();
@@ -83,7 +83,7 @@ describe('sending reads the selection, routes the request and shows the result',
   it('a starter that sends moves focus to the box, however soon the answer comes', async () => {
     const user = userEvent.setup();
     reply.mockResolvedValueOnce('改写后的文字。');
-    renderAssistant(createDemoBridge('word', vi.fn()), withModel);
+    renderAssistant(olderWord(vi.fn()), withModel);
     // The starter goes away as the conversation starts; focus must not go with it.
     await user.click(screen.getByRole('button', { name: '改写润色' }));
     expect(await screen.findByRole('region', { name: '草稿' })).toHaveTextContent('改写后的文字');
@@ -93,7 +93,7 @@ describe('sending reads the selection, routes the request and shows the result',
   it('sent messages and earlier results follow a language switch', async () => {
     const user = userEvent.setup();
     act(() => setUiLanguage('en'));
-    renderAssistant(createDemoBridge('word', vi.fn()));
+    renderAssistant(olderWord(vi.fn()));
     await user.click(screen.getByRole('button', { name: 'Rewrite' }));
     await screen.findByRole('region', { name: 'Draft' });
     // A new request with Auto files the draft away as a one-line summary.

@@ -11,12 +11,14 @@ import { ModelSettings } from './components/ModelSettings';
 import { AboutSection } from './components/settings/AboutSection';
 import type { SettingsFix } from './components/settings/ConnectionForm';
 import { Assistant } from './components/assistant/Assistant';
+import { DemoDocument } from './components/DemoDocument';
 import { DemoWorkbook } from './components/DemoWorkbook';
 import { WordTextPreview } from './components/WordTextPreview';
 import { HOST_NAMES } from './core/tasks';
 import { createProfileController, type LocalProfileState } from './core/profile-store';
 import type { HostBridge, HostKind } from './core/types';
 import { createDemoBridge } from './office/demo';
+import type { MemoryDocument } from './document/memory';
 import type { MemoryWorkbook } from './workbook/memory';
 import type { DemoScenario } from './office/complex-samples';
 
@@ -50,9 +52,13 @@ export default function App({ officeBridge }: Props) {
   const updates = useUpdates();
   const [demoDocument, setDemoDocument] = useState('');
   const [demoScenario, setDemoScenario] = useState<DemoScenario>('basic');
+  // ?demo-office=older shows what a Word or Excel has that can't give its whole file.
+  const [older] = useState(
+    () => new URLSearchParams(window.location.search).get('demo-office') === 'older',
+  );
   const bridge = useMemo(
-    () => officeBridge || createDemoBridge(host, setDemoDocument, demoScenario),
-    [host, officeBridge, demoScenario],
+    () => officeBridge || createDemoBridge(host, setDemoDocument, demoScenario, older),
+    [host, officeBridge, demoScenario, older],
   );
   useEffect(() => () => bridge.dispose?.(), [bridge]);
   useEffect(() => {
@@ -122,23 +128,25 @@ export default function App({ officeBridge }: Props) {
     if (page === 'work') scrollRoot().scrollTop = 0;
     else navigate('work');
   }
-  // The browser demo's document: Excel's is there to be looked at, others once they have changed.
-  const demoBook =
-    bridge.mode === 'demo' && bridge.workbook ? (bridge.workbook as MemoryWorkbook) : undefined;
-  const demo = demoBook ? (
-    <DemoWorkbook key={demoScenario} book={demoBook} />
-  ) : (
-    demoDocument && (
-      <details className="demo-document">
-        <summary>{t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}</summary>
-        {host === 'word' ? (
-          <WordTextPreview text={demoDocument} data-theme="light" />
-        ) : (
-          <pre data-theme="light">{demoDocument}</pre>
-        )}
-      </details>
-    )
-  );
+  // The browser demo's file: Word's and Excel's are there to be looked at, a deck once it changed.
+  const isDemo = bridge.mode === 'demo';
+  const demo =
+    isDemo && bridge.workbook ? (
+      <DemoWorkbook key={demoScenario} book={bridge.workbook as MemoryWorkbook} />
+    ) : isDemo && bridge.document ? (
+      <DemoDocument key={demoScenario} doc={bridge.document as MemoryDocument} />
+    ) : (
+      demoDocument && (
+        <details className="demo-document">
+          <summary>{t('查看模拟文档 · 已应用的内容', 'Demo document · applied changes')}</summary>
+          {host === 'word' ? (
+            <WordTextPreview text={demoDocument} data-theme="light" />
+          ) : (
+            <pre data-theme="light">{demoDocument}</pre>
+          )}
+        </details>
+      )
+    );
   // Settings says the same under About.
   const notice = updates && page !== 'settings' && updateNotice(updates, { busy });
   // The work page: the assistant, for every app.

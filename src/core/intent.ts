@@ -79,7 +79,7 @@ const WISH =
 const CHECK =
   /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:(?:检查|核对|审阅|审核|评估|评价|点评|分析|总结|概括|列出|指出)|(?:看看|看一?下|看一看|找找?|找出)[^。！!]*(?:有没有|有无|是否|是不是|对不对|哪|什么|怎么样|几|吗))|^\s*(?:please\s+)?(?:check|review|assess|evaluate|critique|analy[sz]e|proofread|summari[sz]e|point out|list|look (?:over|through))\b/i;
 const CHANGE =
-  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
+  /改|修|调|优化|统一|更正|替换|换|删|去掉|加|添|放|移|插入|做成|写成|译|拆|合并|重排|重做|美化|突出|缩|精简|\b(?:fix|correct|improve|change|rewrite|adjust|replace|shorten|delete|remove|add(?! up\b)|make|turn|put|apply|edit|update|move|insert|new)\b|\b(?:on|in|into) (?:a|an|one|two|the (?:first|last))\b.{0,12}\bslides?\b/i;
 const NOT_YET =
   /(?:先)?(?:不要|不用|不必|别(?!字))(?:先)?[^，。]{0,3}[改动]|(?:don['’]t|do not|without) chang\w+/gi;
 // “我只想看哪个月亏了”, “I just want to know which month lost money”.
@@ -143,6 +143,31 @@ export function asksOfBook(text: string): boolean {
     !CHANGE.test(said.replace(NOT_YET, '')) &&
     !WISH.test(said)
   );
+}
+
+// “Compare both clauses and list questions for legal”, “解释一下第四条”: something to be told.
+const TELL =
+  /^\s*(?:请|帮我|帮忙|麻烦|你)*\s*(?:对比|比较|比一?比|分析|解读|解释|说明|说说|讲讲|看看|评估|归纳|梳理|(?:给|想|提|列)(?:我|出)?(?:出|几|一些|[一两三四五\d]+)[^，。]{0,8}(?:建议|想法|选择|方案|标题|例子|问题|说法|写法|表达|版本|备选))|^\s*(?:please\s+)?(?:compare|contrast|analy[sz]e|interpret|examine|look into|explain|suggest|propose|tell me|identify|find|(?:give|show) me (?:some |a few |two |three |four |five |\d+ )?(?:(?:other|more|better|different|alternative|possible|new) )?(?:ways|wordings|versions|variants|names|ideas|options|suggestions|alternatives|examples|titles|headlines|reasons|questions))\b/i;
+/** Several are wanted to choose from. */
+const TO_CHOOSE =
+  /(?:给|供|让)我(?:来)?(?:选|挑)|备选|\b(?:to choose from|to pick from|so (?:that )?I can (?:choose|pick))\b/i;
+/** Where in a document it is to be, or as what: then it is no answer in words. */
+const IN_TEXT =
+  /(?:加|写|插|放|添|补)[^，。]{0,6}?[到在入进上]|[在到](?:开头|结尾|末尾|文末|文首|最后|附录|正文|文中|文档里|标题下)|(?:一|新)[节段章]|批注|\b(?:at|to|on|under|below|above|before|after) (?:the )?(?:very )?(?:top|end|beginning|start|bottom|title|heading)\b|\b(?:in|into|to) (?:the|this|my|an?) (?:document|text|doc|file|appendix|section|table|list)\b|\b(?:in|with) (?:brackets|parentheses|footnotes|comments?)\b|\bwrite\b|\badd\b(?! up\b)/i;
+/** Whether a request about a document is only to be answered, and changes nothing in it. */
+export function asksOfText(text: string): boolean {
+  const said = text
+    .replace(/“[^”]*”|"[^"]*"|「[^」]*」/g, '…')
+    .replace(NOT_YET, '…')
+    .replace(/^[\s…，,、。；;]+/, '');
+  if (WISH.test(said)) return false;
+  if (TO_CHOOSE.test(said) && !IN_TEXT.test(said)) return true;
+  // “Is there a deadline? If not, add one.”
+  const [first] = /^[^?？]*[?？]/.exec(said) ?? [];
+  const rest = first ? said.slice(first.length) : '';
+  if (/\S/.test(rest) && (CHANGE.test(rest) || IN_TEXT.test(rest))) return false;
+  if (first ? asksOnly(first) : asksOnly(said)) return isQuestion(said) || !IN_TEXT.test(said);
+  return TELL.test(said) && !IN_TEXT.test(said) && !CHANGE.test(said);
 }
 
 // An answer to “Change it like this?”, without its spaces, signs and courtesies.
@@ -579,11 +604,32 @@ export const speaksOfNumbers = (text: string): boolean =>
   /页码|页号|第几页|[每各][一]?[页张][^，。]{0,4}(?:编号|标号|编上号)|\b(?:page|slide)\s*numbers?\b|\bnumber\s+(?:(?:all|the|every|each|these|my|of)\s+)*(?:slides?|pages?)\b/i.test(
     text,
   );
+/** Whether a request may mean to take something back, or to have something else in its place. */
+export const mayGoBack = (text: string): boolean =>
+  /撤|恢复|还原|复原|[改换变]回|回到|回去|退回|原来|原样|原先|之前的?(?:版本|样子)|刚才|上一?版|第一版|上个?版本|[旧老]版|重新(?!编号|排)|重来|重做|另[一外]|不要|不对|不行|不好|不满意|算了|取消|^\s*no\b|\b(?:undo|revert\w*|restore|back|original(?:ly)?|(?:as|like|was) (?:it was )?before|(?:first|last|previous|earlier|old) (?:version|one|text)|redo|instead|(?:an)?other way|differently|rather|wrong|not (?:like|what)|never ?mind|cancel|forget)\b/i.test(
+    text,
+  );
 /** Whether a request to take something back means more than the last change. */
 export const undoesMore = (text: string): boolean =>
   /[两二三四五六七八九十2-9]\s*[次步个]|都|全部|所有|一切|最(?:开始|初|早)|一开始|原来的?(?:样子|那样)|\b(?:last|previous) (?:two|three|four|five|[2-9])\b|\b(?:two|three|four|five|[2-9]) (?:changes|requests|steps|edits|times)\b|\b(?:both|all|everything|twice|original(?:ly)?|beginning|start)\b/i.test(
     text,
   );
+/** How something is to be, and not what: “shorter”, “more formal”, “as three bullet points”. */
+const HOW_EN = [
+  '(?:much |a (?:bit|little) |even |still |slightly |somewhat )*(?:short|long|brief|simpl|clear|friendl|warm|polit|strong|soft|formal|casual|crisp|concise|bigg|small|larg|plain|bold|tight|punch|live)\\w*',
+  '(?:much |a (?:bit|little) |even |still |slightly )*(?:more|less) \\w+(?: (?:and|but|or) (?:more |less )?\\w+)?',
+  'as (?:an? |one |two |three |four |five |six |\\d+ )?[a-z -]{3,24}',
+  'in (?:one|two|three|four|five|\\d+) \\w+',
+  'in (?:plain |simple |proper )?[A-Z][a-z]+',
+].join('|');
+const GOES_ON_EN = new RegExp(
+  `^\\W*(?:(?:please|now|and|ok(?:ay)?|good|great|nice|fine|perfect|thanks?|yes|but|then|make (?:it|that|this|them)|keep (?:it|that)|turn (?:it|that|them) into|rewrite (?:it|that)|(?:can|could) you make (?:it|that)|put (?:it|that|them)|i want (?:it|that)|say (?:it|that))\\W+)*(?:${HOW_EN})(?:\\W+(?:please|now|again|too|though))*\\W*$`,
+  'i',
+);
+const GOES_ON_ZH =
+  /^[\s，,。.!！]*(?:(?:请|麻烦|那就?|好的?|不错|但是?|不过|再|更|还要|还是|稍微?|有点|一点|把它|它|改|改成|改得|改为|写得|写成|弄|变成|做成|换成|翻译?成|译成|要|太|能不能|可以|用)[\s，,]*)*(?:短|长|简|精[简炼]|口语|正式|客气|礼貌|委婉|强硬|通俗|易懂|清楚|友好|亲切|有力|具体|详细|活泼|生动|轻松|严肃|[英中日韩德法]文|列表|要点|表格|一句话|[一二两三四五六七八九十\d]+[句条段点个行])[^，。,；;]{0,6}[\s。.!！]*$/;
+/** Whether a request only says how something is to be: it goes on with what was done last. */
+export const goesOn = (text: string): boolean => GOES_ON_EN.test(text) || GOES_ON_ZH.test(text);
 /** Whether a request wants two things to change places. */
 export const asksToSwap = (text: string): boolean =>
   /互换|对调|交换|调换|换个?(?:位置|顺序)|\b(?:swap|switch|exchange)\b/i.test(text);

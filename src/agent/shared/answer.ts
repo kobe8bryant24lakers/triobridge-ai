@@ -14,6 +14,8 @@ export interface GivenAnswer {
   more?: string;
   /** The request means more than what is selected. */
   beyond?: boolean;
+  /** Of a file that is shown in parts, the next one is wanted. */
+  next?: boolean;
   /** Operations that can't be read, and where they stop making sense. */
   broken: string[];
 }
@@ -131,6 +133,38 @@ class Loose {
   }
 }
 
+const TEXT = /"(?:[^"\\]|\\.)*"/y;
+/**
+ * An answer in which every operation has brackets of its own. A model may go on with the next one
+ * without them, and of two names in one object JSON only keeps the second: an “insert” that is
+ * followed by a “delete” would be nothing but the “delete”.
+ */
+function apart(raw: string): string {
+  const open: { isObject: boolean; named: boolean }[] = [];
+  let now = '';
+  let from = 0;
+  for (let at = 0; at < raw.length; at++) {
+    const one = raw[at];
+    if (one === '{' || one === '[') open.push({ isObject: one === '{', named: false });
+    else if (one === '}' || one === ']') open.pop();
+    if (one !== '"') continue;
+    TEXT.lastIndex = at;
+    const text = TEXT.exec(raw)?.[0];
+    if (!text) break;
+    const end = at + text.length;
+    const own = open[open.length - 1];
+    if (own?.isObject && text === '"op"' && /^\s*:/.test(raw.slice(end, end + 8))) {
+      if (own.named) {
+        now += `${raw.slice(from, at).replace(/,\s*$/, '')}},{`;
+        from = at;
+      }
+      own.named = true;
+    }
+    at = end - 1;
+  }
+  return now + raw.slice(from);
+}
+
 /** The object in a text, however loosely it is written; nothing when there is none. */
 export function readObject(raw: string): Record<string, unknown> | undefined {
   const [from, to] = [raw.indexOf('{'), raw.lastIndexOf('}')];
@@ -185,10 +219,38 @@ function inParts(raw: string, marks: string[]): Record<string, unknown> & { brok
     read: part('read'),
     more: part('more'),
     beyond: part('beyond'),
+    next: part('next'),
     ...(changes.length > 0 && { changes }),
     broken,
   };
 }
+
+const LABEL = /^\s*\**(think|say|changes|read|next|more|beyond)\**[ \t]*[:：][ \t]*/m;
+/** The parts of an answer that has labels where its brackets were to be: “think: … say: …”. */
+function labelled(raw: string, marks: string[]): Record<string, unknown> | undefined {
+  if (!/^\s*\**think\**\s*[:：]/.test(raw)) return undefined;
+  const parts = raw.split(LABEL);
+  const own = new Map<string, string>();
+  for (let i = 1; i < parts.length; i += 2) own.set(parts[i], parts[i + 1].trim());
+  if (!own.has('say')) return undefined;
+  const list = (name: string): unknown[] => {
+    const text = own.get(name) ?? '';
+    try {
+      const all: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
+      return Array.isArray(all) ? all : [];
+    } catch {
+      const { changes } = inParts(text, marks);
+      return Array.isArray(changes) ? changes : [];
+    }
+  };
+  return {
+    ...{ think: own.get('think'), say: own.get('say'), changes: list('changes') },
+    ...{ read: list('read'), more: own.get('more'), next: own.get('next') === 'true' },
+  };
+}
+/** What the conversation notes for the model behind an answer: some models write it, too. */
+const NOTES =
+  /(?:\s*\[(?:No changes were made to|Changes made|Proposed, not applied|Not done yet|It was stopped)[^\]]*\])+\s*$/;
 
 /** A model may speak about the person. Where it begins so, it speaks to them instead. */
 const toThem = (thought: string) =>
@@ -226,32 +288,35 @@ export function readGiven(
   raw: string,
   { plainly, marks = ['op'], gathered = (all) => all }: Kind,
 ): GivenAnswer | undefined {
-  const [from, to] = [raw.indexOf('{'), raw.lastIndexOf('}')];
-  if (from < 0)
-    return raw.trim()
-      ? { raw, think: '', say: raw.trim(), changes: [], read: [], broken: [] }
-      : undefined;
+  const given = apart(raw);
+  const [from, to] = [given.indexOf('{'), given.lastIndexOf('}')];
+  const byLabels = labelled(given, marks);
+  if (from < 0 && !byLabels) {
+    const say = raw.replace(NOTES, '').trim();
+    return say ? { raw, think: '', say, changes: [], read: [], broken: [] } : undefined;
+  }
   let value: Record<string, unknown>;
   let broken: string[] = [];
   try {
-    value = JSON.parse(raw.slice(from, to + 1)) as Record<string, unknown>;
+    value = byLabels ?? (JSON.parse(given.slice(from, to + 1)) as Record<string, unknown>);
   } catch {
-    ({ broken, ...value } = inParts(raw, marks));
+    ({ broken, ...value } = inParts(given, marks));
   }
-  const { think, say, changes, read, beyond } = value;
+  const { think, say, changes, read, beyond, next } = value;
   // A question to the person, or an offer, is no work that is left.
   const more = typeof value.more === 'string' && /[?？]\s*$/.test(value.more) ? '' : value.more;
   if (typeof say !== 'string' && !Array.isArray(changes) && !Array.isArray(read)) return undefined;
   return {
     raw,
     think: typeof think === 'string' ? plainly(toThem(think.trim())) : '',
-    say: typeof say === 'string' ? plainly(say.trim()) : '',
+    say: typeof say === 'string' ? plainly(say.replace(NOTES, '').trim()) : '',
     changes: Array.isArray(changes) ? gathered(changes).filter((one) => one !== BROKEN) : changes,
     read: [read ?? []].flat(),
     ...(typeof more === 'string' && more.trim()
       ? { more: more.trim() }
       : more === true && { more: 'the rest' }),
     ...(beyond === true && { beyond }),
+    ...(next === true && { next }),
     broken,
   };
 }

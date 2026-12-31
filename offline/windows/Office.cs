@@ -1152,7 +1152,8 @@ internal partial class Office
         if (window != null) CheckWindow(application, window);
         string op = S(Get(q, "op")), kind = S(Get(q, "kind"));
         dynamic app = application;
-        return host == "word" ? Word(app, q, op, kind)
+        bool isWhole = op == "document" || op == "documentRun";
+        return host == "word" ? isWhole ? WholeDocument(app, q, op, window != null) : Word(app, q, op, kind)
                : host != "excel" ? PowerPoint(app, q, op, kind)
                : op == "workbook" || op == "workbookRun" ? Workbook(app, q, op, window != null)
                : Excel(app, q, op, kind);

@@ -1,6 +1,18 @@
 // The steps that the page asks for in a workbook (src/workbook/types.ts). They are checked here:
 // nothing else reaches Excel. A helper has 95 seconds and may say so much, so what is too much for
 // one is asked for in parts, and put together again.
+import {
+  fields,
+  isColor,
+  like,
+  listOf,
+  maybe,
+  number,
+  oneOf,
+  text,
+  whole,
+  yesOrNo,
+} from './checks.mjs';
 
 const invalid = () => Error('要对工作簿做的改动无效。');
 const ROWS = 1_048_576;
@@ -42,35 +54,7 @@ const named = ({ top, bottom, left, right }) => {
   return from === to ? from : `${from}:${to}`;
 };
 
-const text =
-  (most, least = 0) =>
-  (value) =>
-    typeof value === 'string' && value.length >= least && value.length <= most;
-const number = (least, most) => (value) =>
-  Number.isFinite(value) && value >= least && value <= most;
-const whole = (least, most) => (value) =>
-  Number.isSafeInteger(value) && value >= least && value <= most;
-const oneOf =
-  (...all) =>
-  (value) =>
-    all.includes(value);
-const yesOrNo = (value) => typeof value === 'boolean';
-const like = (pattern) => (value) => typeof value === 'string' && pattern.test(value);
-const listOf =
-  (is, least = 1, most = 1000) =>
-  (value) =>
-    Array.isArray(value) && value.length >= least && value.length <= most && value.every(is);
-const maybe = (is) => (value) => value === undefined || value === null || is(value);
-/** An object with these fields, each as it should be, and with none of any other name. */
-const fields = (all, only) => (value) =>
-  value !== null &&
-  typeof value === 'object' &&
-  !Array.isArray(value) &&
-  Object.entries(all).every(([key, is]) => is(value[key])) &&
-  (!only || Object.keys(value).every((key) => key in all));
-
 const isRange = (value) => areaOf(value) !== undefined;
-const isColor = like(/^#[0-9a-f]{6}$/i);
 const isLine = like(/^(?:none|(?:thin|medium|thick|double) #[0-9a-f]{6})$/i);
 const isEntry = (value) =>
   value === null || typeof value === 'boolean' || Number.isFinite(value) || text(32_767)(value);
@@ -375,13 +359,4 @@ export async function carryOut(office, guard, steps) {
     replies: steps.slice(0, done).map((step, at) => together(step, replies[at])),
     ...(failed !== undefined && { failed }),
   };
-}
-
-/** An object without the fields that have nothing in them, and so for all that is in it. */
-export function withoutNulls(value) {
-  if (Array.isArray(value)) return value.map(withoutNulls);
-  if (value === null || typeof value !== 'object') return value;
-  return Object.fromEntries(
-    Object.entries(value).flatMap(([key, one]) => (one === null ? [] : [[key, withoutNulls(one)]])),
-  );
 }

@@ -59,7 +59,7 @@ final class PageWindow: NSObject {
             "release", "selection", "target", "presentation", "presentationOverview",
             "presentationSlides", "presentationDetails", "presentationCopy", "presentationTarget",
             "write", "edit", "create", "append", "duplicate", "remove", "restore",
-            "writeTexts", "eraseShapes", "workbook", "workbookRun",
+            "writeTexts", "eraseShapes", "workbook", "workbookRun", "document", "documentRun",
         ],
         "app": ["state", "check", "daily", "install"],
     ]

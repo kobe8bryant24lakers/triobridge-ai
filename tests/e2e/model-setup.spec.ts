@@ -2,7 +2,6 @@
 // keyboard, and the first model leads straight to an answer.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
-  chooseAction,
   chooseService,
   lowContrast,
   openAdvanced,
@@ -196,7 +195,6 @@ test('the first model leads straight to an answer', async ({ page }) => {
   await page.keyboard.press('Enter');
   const request = page.getByRole('textbox', { name: '输入要求' });
   await expect(request).toBeFocused();
-  await chooseAction(page, '对话');
   await send(page, '你能做什么？');
   await expect(page.getByRole('region', { name: '回答' })).toContainText('可以，直接问我。');
   expect(asked.map(({ url, key }) => [url, key])).toEqual([

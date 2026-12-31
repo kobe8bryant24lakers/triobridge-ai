@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { askFormula, send, startWith } from './shell-helpers';
+import { OLDER_WORD, askFormula, send, startWith } from './shell-helpers';
 
 // Word and Excel: a request in English, then back to Chinese. The thread and the result stay,
 // and the labels on the messages and the card follow the language.
@@ -7,7 +7,7 @@ for (const host of ['word', 'excel'] as const)
   test(`${host} runs its English demo and keeps the thread when switching back to Chinese`, async ({
     page,
   }) => {
-    await page.goto('/?demo-host=' + host);
+    await page.goto(host === 'word' ? OLDER_WORD : '/?demo-host=excel');
     const language = page.getByRole('button', { name: /Switch interface language/ });
     await language.click();
     if (host === 'word') await startWith(page, 'Rewrite');

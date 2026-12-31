@@ -1,10 +1,10 @@
 import { test, expect } from '@playwright/test';
-import { askTable, chooseAction, chooseApp, send, startWith } from './shell-helpers';
+import { OLDER_WORD, askTable, chooseAction, chooseApp, send, startWith } from './shell-helpers';
 
 test('Word structured report: inspect, edit paragraphs and tables, and write it as reviewed', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await page.getByLabel('示例文档').selectOption('complex');
   await startWith(page, '写报告…');
   await send(page, '生成分节验收报告，保留所有指标和待办表格');
@@ -67,7 +67,7 @@ test('Excel complex table: typed cell editing cannot silently lose an unapplied 
 test('the conversation survives Settings and the Guide, and a stopped request keeps the last result', async ({
   page,
 }) => {
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await startWith(page, '改写润色');
   const card = page.getByRole('region', { name: '草稿', exact: true });
   await expect(card.getByText('固定演示样例 · 未调用 AI')).toBeVisible();
@@ -97,7 +97,7 @@ test('oversized paste is retained and clearing the result never removes its edit
   // Filling 4,000 lines through the browser's native insertText path can exceed
   // 30s on CI even in a plain textarea. Keep assertion deadlines unchanged.
   test.setTimeout(90_000);
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await page.getByRole('button', { name: '添加内容' }).click();
   await page.getByRole('menuitem', { name: '粘贴文字' }).click();
   const large = '多语言文本🙂\n'.repeat(4000);
@@ -152,7 +152,7 @@ test('a failed mocked remote-model refinement keeps the last successful result a
       body: JSON.stringify({ choices: [{ message: { content: '第一次成功结果' } }] }),
     });
   });
-  await page.goto('/');
+  await page.goto(OLDER_WORD);
   await page.getByRole('button', { name: '添加内容' }).click();
   await page.getByRole('menuitem', { name: '粘贴文字' }).click();
   await page.getByLabel('参考内容').fill('仅此内容可以发送');

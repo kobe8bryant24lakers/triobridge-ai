@@ -669,16 +669,44 @@ code {
   top: 44px;
   bottom: 0;
   width: 62%;
-  padding: 8% 17% 0 7%;
+  padding: 6.5% 17% 0 7%;
   overflow: hidden;
-  font-size: 0.9375rem;
-  line-height: 1.75;
+  font-size: 0.875rem;
+  line-height: 1.65;
 }
 .chapter-word .paper b {
   font-size: 1.375rem;
 }
+.chapter-word .paper strong {
+  display: block;
+  margin-top: 0.9em;
+  color: var(--brand);
+  font-size: 1rem;
+  font-weight: 600;
+}
 .chapter-word .paper p {
-  margin-top: 1em;
+  position: relative;
+  margin-top: 0.7em;
+}
+.chapter-word .paper strong + p {
+  margin-top: 0.2em;
+}
+/* Tracked changes as Word shows them: new words underlined, old ones struck, and a line beside them. */
+.paper ins {
+  color: var(--brand);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.22em;
+}
+.paper del {
+  color: var(--muted);
+}
+.paper .changed::before {
+  content: '';
+  position: absolute;
+  inset-block: 0.35em;
+  left: -14px;
+  width: 2px;
+  background: var(--brand);
 }
 .chapter-word .pane {
   position: relative;

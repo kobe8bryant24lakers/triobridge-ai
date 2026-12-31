@@ -12,8 +12,8 @@ describe('workflow boundaries', () => {
     expect(screen.getByRole('textbox', { name: '输入要求' })).toHaveValue('');
     expect(screen.queryByRole('log', { name: '对话记录' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: '发送' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: '改写润色' }));
-    expect(await screen.findByRole('button', { name: /^选区 · / })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '校对全文' }));
+    expect(await screen.findByText(/^整篇文档 · \d+ 字$/)).toBeInTheDocument();
   });
   it('saves a model and exposes validation without leaking keys to export', async () => {
     const user = userEvent.setup();
@@ -35,7 +35,7 @@ describe('workflow boundaries', () => {
         <App />
       </StrictMode>,
     );
-    await userEvent.click(screen.getByRole('button', { name: '改写润色' }));
-    expect(await screen.findByText('固定演示样例 · 未调用 AI')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: '校对全文' }));
+    expect(await screen.findByText('固定演示内容，未调用模型。')).toBeInTheDocument();
   });
 });

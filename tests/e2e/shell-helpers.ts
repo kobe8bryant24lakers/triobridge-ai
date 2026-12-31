@@ -18,6 +18,14 @@ export async function openPage(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitem', { name, exact: true }).click();
 }
 
+/**
+ * The demo of a Word that can't give its whole document. It has single actions, each with a card
+ * for its result.
+ */
+export const OLDER_WORD = '/?demo-host=word&demo-office=older';
+/** The same inside Office. */
+export const OLDER_PANE = '/tests/e2e/fixtures/office-pane.html?host=word&office=older';
+
 /** Switches the browser demo to Word, Excel or PowerPoint. */
 export async function chooseApp(page: Page, name: string): Promise<void> {
   if (isWide(page)) {

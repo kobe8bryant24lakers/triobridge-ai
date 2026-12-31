@@ -31,11 +31,11 @@ function wordDocumentKeys(a) {
   // Word can return null entries for documents.name() after Save As, even
   // though the corresponding indexed document exposes both name and fullName.
   const keys = [];
-  for (let i = 0; i < a.documents.length; i++) keys.push(documentKey(a.documents[i]));
+  const count = a.documents.length;
+  for (let i = 0; i < count; i++) keys.push(documentKey(a.documents[i]));
   return keys;
 }
-function wordDocument(a, key) {
-  const keys = wordDocumentKeys(a);
+function wordDocument(a, key, keys = wordDocumentKeys(a)) {
   const matches = keys.filter((entry) => entry[1] === key[1]);
   if (!key[1] || matches.length !== 1)
     fail('无法唯一定位目标 Word 文档，请关闭重复副本后重试。');
@@ -71,6 +71,7 @@ function col(n) {
 }
 
 function word(a, q) {
+  if (q.op.startsWith('document')) return wordAll(a, q);
   const doc = a.activeDocument,
     sel = a.selection;
   function current() {

@@ -9,6 +9,7 @@ import { setUiLanguage, t } from '../src/i18n';
 import { createDemoBridge } from '../src/office/demo';
 import { stubDialogMethods } from './helpers/dialog';
 import { pickTool } from './helpers/shell';
+import { olderWord } from './helpers/older';
 
 vi.mock('../src/core/model-client', async (original) => ({
   ...(await original<typeof import('../src/core/model-client')>()),
@@ -313,7 +314,7 @@ const WRITES: Write[] = [
   [
     'anything in the browser demo',
     async () => {
-      const user = renderAssistant(createDemoBridge('word', vi.fn()), {
+      const user = renderAssistant(olderWord(vi.fn()), {
         profiles: [],
         activeId: '',
       });
