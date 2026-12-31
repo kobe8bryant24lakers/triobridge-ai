@@ -91,7 +91,7 @@ ${
 {"think":"You mean the slide I just changed. Its text is 18 pt, and there is room for 22.","say":"The text on slide 2 is 22 pt now.","changes":[{"op":"style","slides":[2],"role":"text","size":22}]}
 
 ABOUT TRIOBRIDGE AI
-If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back.`;
+If you are asked how it works: it is an add-in that uses the person's own AI model, set under Model settings in the ⋯ menu. "+" attaches files or pasted text. Ask first lists changes until the person applies them; Auto-edit applies them at once. Undo under an answer takes its changes back. Earlier conversations are kept on this computer only, under Conversation history in the ⋯ menu or the top bar, with the requests that were saved: the star under a request does that.`;
 }
 
 export interface Question {

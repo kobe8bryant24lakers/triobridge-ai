@@ -29,8 +29,8 @@ export function GuidePage() {
           <h2>{t('提供上下文', 'Choose the source')}</h2>
           <p>
             {t(
-              'Word 中先选中内容，点「发送」时才读取选区。在 Excel 和 PowerPoint 中不用先选什么：点「发送」时读取整个工作簿，或整份演示稿的文字和版面，连同你选中的内容。在 Excel 中只想发送几格时，用「+」菜单里的「只看选中的单元格」。「+」菜单还可以添加参考文件或粘贴文字。文件先在本机解析，发送时才把勾选的内容交给模型；图片理解需另外开启。',
-              'In Word, select the content first: Send reads the selection. In Excel and PowerPoint nothing has to be selected: Send reads the whole workbook, or the text and layout of the whole deck, along with what you selected. To send only some cells in Excel, use Selected cells only in the + menu. The + menu also adds reference files or pasted text. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content.',
+              '不用先选什么：点「发送」时才读取整篇文档的文字和批注、整个工作簿，或整份演示稿的文字和版面，连同你选中的内容。只想发送一部分时，用「+」菜单里的「只看选中的文字」（Word）或「只看选中的单元格」（Excel）。「+」菜单还可以添加参考文件或粘贴文字。文件先在本机解析，发送时才把勾选的内容交给模型；图片理解需另外开启。较旧的 Word 和 Excel 只读取你选中的内容。',
+              'Nothing has to be selected. Send reads the text and comments of the whole document, the whole workbook, or the text and layout of the whole deck, along with what you selected. To send only some of it, use Selected text only in Word or Selected cells only in Excel, both in the + menu. The + menu also adds reference files or pasted text. Files are parsed locally, and Send passes only the checked ones to your model. Turn on image analysis separately to include image content. Older versions of Word and Excel read only what you select.',
             )}
           </p>
         </li>
@@ -38,8 +38,8 @@ export function GuidePage() {
           <h2>{t('提问', 'Ask questions')}</h2>
           <p>
             {t(
-              '在输入框里直接提问。在 Excel 和 PowerPoint 中，关于工作簿或演示稿的问题直接问；Excel 回答里的合计在本机按全部行计算，提到的单元格可以点。在 Word 中选中内容后提问，回答就根据选中的内容；没有选中内容时直接回答，也能解答插件怎么用。Word 中选「对话」时不读取文档。回答之后继续输入，会连同之前的问答一起发送。',
-              'Ask right in the box. In Excel and PowerPoint, just ask about the workbook or the deck. Sums in an answer about a workbook are worked out on this computer from all rows, and the cells it names can be clicked. In Word, with something selected, the answer comes from it; with nothing selected, the box answers directly, including how to use this add-in, and Chat never reads the document. Typing after an answer sends the earlier questions and answers too.',
+              '在输入框里直接提问：关于文档、工作簿或演示稿的问题，或者这个插件怎么用。提问只得到回答，文件不会改动。Excel 回答里的合计在本机按全部行计算；提到的单元格和段落可以点。回答之后继续输入，会连同之前的问答一起发送。',
+              'Ask right in the box about the document, the workbook or the deck, or about how to use this add-in. A question only gets an answer, and changes nothing. Sums in an answer about a workbook are worked out on this computer from all rows, and the cells and paragraphs an answer names can be clicked. Typing after an answer sends the earlier questions and answers too.',
             )}
           </p>
         </li>
@@ -47,8 +47,17 @@ export function GuidePage() {
           <h2>{t('检查后写入', 'Review and write')}</h2>
           <p>
             {t(
-              'Word 点一个建议或输入要求后发送，结果以卡片显示在对话中；检查后点卡片上的写入按钮即直接写入，可用 Office 撤销。在 Excel 和 PowerPoint 中直接说要做什么，助手自己决定怎么做，并记得前面说过的话。Excel：改单元格、加列、整理、排序、汇总、设置格式，做图表和新工作表。PowerPoint：改文字、换版式、加页、复制、移动或删除页面，或做一份新的演示稿；选中几个对象后再说，就只改它们。「思考过程」会写明它读了什么、怎么判断。「先问我」列出改动，由你挑选后应用；「自动编辑」直接修改，在「+」旁边切换。回答下方的「撤销」把这次要求的改动全部还原。「+」菜单里还有专门的工具：Excel 的「写公式…」和「新建表格…」，PowerPoint 的「做一份 PPT」「修改选中的页」「重做选中的页」「数据图表」和「更多工具…」。',
-              "In Word, choose a suggestion or type a request and send it. The result appears as a card in the conversation. After review, the card's write button writes it at once, and Office Undo reverses it. In Excel and PowerPoint, just say what you need. The assistant decides by itself how to do it, and remembers what was said before. In Excel it changes cells, adds columns, cleans up, sorts, sums up, formats, and makes charts and new sheets. In PowerPoint it changes texts, uses new layouts, adds, copies, moves or deletes slides, or makes a new deck; with a few objects selected, only those change. Its thought process shows what it read and how it decided. Ask first lists the changes for you to pick and apply; Auto-edit makes them at once. Switch beside +. Undo under an answer takes back everything that request did. The + menu also has tools for one purpose each: Formula… and Create a table… in Excel, and Make a deck, Change selected slides, Redesign selected slides, Chart and More tools… in PowerPoint.",
+              '直接说要做什么，助手自己决定怎么做，并记得前面说过的话。Word：校对、改写，增加、移动或删除段落，整理标题、列表和表格，写批注；改动写成修订，可以逐处接受或拒绝。Excel：改单元格、加列、整理、排序、汇总、设置格式，做图表和新工作表。PowerPoint：改文字、换版式、加页、复制、移动或删除页面，或做一份新的演示稿；选中几个对象后再说，就只改它们。「思考过程」会写明它读了什么、怎么判断。「先问我」列出改动，由你挑选后应用；「自动编辑」直接修改，在「+」旁边切换。回答下方的「撤销」把这次要求的改动全部还原，Word 里的「接受修订」把它们一起接受。「+」菜单里还有专门的工具：Word 的「写报告…」，Excel 的「写公式…」和「新建表格…」，PowerPoint 的「做一份 PPT」「修改选中的页」「重做选中的页」「数据图表」和「更多工具…」。',
+              'Just say what you need. The assistant decides by itself how to do it, and remembers what was said before. In Word it proofreads, rewrites, adds, moves or takes out paragraphs, puts headings, lists and tables in order, and writes comments. Its changes are tracked changes, to accept or reject one by one. In Excel it changes cells, adds columns, cleans up, sorts, sums up, formats, and makes charts and new sheets. In PowerPoint it changes texts, uses new layouts, adds, copies, moves or deletes slides, or makes a new deck; with a few objects selected, only those change. Its thought process shows what it read and how it decided. Ask first lists the changes for you to pick and apply; Auto-edit makes them at once. Switch beside +. Undo under an answer takes back everything that request did, and in Word, Accept changes takes all of it over. The + menu also has tools for one purpose each: Report… in Word, Formula… and Create a table… in Excel, and Make a deck, Change selected slides, Redesign selected slides, Chart and More tools… in PowerPoint.',
+            )}
+          </p>
+        </li>
+        <li>
+          <h2>{t('接着以前的对话', 'Go on from before')}</h2>
+          <p>
+            {t(
+              '安装到电脑后，再次打开同一个文件时，一周以内的对话会接着显示，助手也记得当时说过和改过什么。更早的对话在「历史对话」里，可以搜索、打开和删除。要求下方的星标把它存为常用要求，之后可以从开始页或「+」菜单里再用；写上“…”，它会先放进输入框等你补全。对话只保留在这台电脑上，90 天没有用过的会自动删除；在「历史对话」里可以关闭。',
+              'In the installed app, a file that you open again within a week shows its last conversation, and the assistant knows what was said and changed. Earlier ones are under Conversation history, to be searched, opened and deleted. The star under a request saves it, to be used again from the starters or the + menu; with “…” in it, it waits in the box for you to fill in. Conversations are kept only on this computer, and go by themselves after 90 days without use. You can turn that off under Conversation history.',
             )}
           </p>
         </li>

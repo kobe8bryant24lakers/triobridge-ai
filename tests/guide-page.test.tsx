@@ -27,55 +27,62 @@ describe('the guide', () => {
       '提供上下文',
       '提问',
       '检查后写入',
+      '接着以前的对话',
       '从桌面 Office 打开',
       '本地模型与隐私',
     ])
       expect(screen.getByRole('heading', { level: 2, name })).toBeInTheDocument();
   });
 
-  it('explains asking, 对话 and follow-ups, after the source and before writing', () => {
+  const step = (name: string) =>
+    screen.getByRole('heading', { level: 2, name }).closest('li')!.textContent!;
+
+  it('says what is read in every app, that nothing has to be selected, and how to send less', () => {
     render(<GuidePage />);
-    const steps = screen
-      .getAllByRole('heading', { level: 2 })
-      .map((heading) => heading.textContent);
-    expect(steps.slice(0, 4)).toEqual(['连接模型', '提供上下文', '提问', '检查后写入']);
-    const text = screen.getByRole('heading', { level: 2, name: '提问' }).closest('li')?.textContent;
-    expect(text).toContain('在 Excel 和 PowerPoint 中，关于工作簿或演示稿的问题直接问');
-    expect(text).toContain('回答里的合计在本机按全部行计算');
-    expect(text).toContain('在 Word 中选中内容后提问，回答就根据选中的内容');
-    expect(text).toContain('没有选中内容时直接回答，也能解答插件怎么用');
-    expect(text).toContain('选「对话」时不读取文档');
-    expect(text).toContain('回答之后继续输入，会连同之前的问答一起发送');
+    const read = step('提供上下文');
+    expect(read).toContain('不用先选什么');
+    expect(read).toContain('读取整篇文档的文字和批注、整个工作簿，或整份演示稿的文字和版面');
+    expect(read).toContain('「只看选中的文字」');
+    expect(read).toContain('「只看选中的单元格」');
+    expect(step('提问')).toContain('回答里的合计在本机按全部行计算');
+    expect(step('提问')).toContain('提到的单元格和段落可以点');
+    expect(step('提问')).toContain('回答之后继续输入，会连同之前的问答一起发送');
+    const writes = step('检查后写入');
+    expect(writes).toContain('写成修订，可以逐处接受或拒绝');
+    for (const name of ['「先问我」', '「自动编辑」', '「撤销」', '「接受修订」', '「写报告…」'])
+      expect(writes).toContain(name);
+    // That was the Word before it had a conversation.
+    expect(document.body.textContent).not.toMatch(/先选中内容，点|点卡片上的写入按钮|选「对话」/);
   });
 
-  it('explains asking, Chat and follow-ups in English', () => {
+  it('says the same in English', () => {
     setUiLanguage('en');
     render(<GuidePage />);
-    const steps = screen
-      .getAllByRole('heading', { level: 2 })
-      .map((heading) => heading.textContent);
-    expect(steps.slice(0, 4)).toEqual([
-      'Connect a model',
-      'Choose the source',
-      'Ask questions',
-      'Review and write',
-    ]);
-    const text = screen
-      .getByRole('heading', { level: 2, name: 'Ask questions' })
-      .closest('li')?.textContent;
-    expect(text).toContain('In Excel and PowerPoint, just ask about the workbook or the deck');
-    expect(text).toContain('worked out on this computer from all rows');
-    expect(text).toContain('In Word, with something selected, the answer comes from it');
-    expect(text).toContain('the box answers directly, including how to use this add-in');
-    expect(text).toContain('Chat never reads the document');
-    expect(text).toContain('Typing after an answer sends the earlier questions and answers too');
+    const read = step('Choose the source');
+    expect(read).toContain('Nothing has to be selected');
+    expect(read).toContain('the text and comments of the whole document, the whole workbook');
+    expect(read).toContain('Selected text only');
+    expect(read).toContain('Selected cells only');
+    expect(step('Ask questions')).toContain('worked out on this computer from all rows');
+    expect(step('Ask questions')).toContain('sends the earlier questions and answers too');
+    const writes = step('Review and write');
+    expect(writes).toContain('tracked changes, to accept or reject one by one');
+    for (const name of ['Ask first', 'Auto-edit', 'Undo', 'Accept changes', 'Report…'])
+      expect(writes).toContain(name);
+    expect(document.body.textContent).not.toMatch(/select the content first|Chat never reads/);
   });
 
-  it('says Word and Excel write from the result card, and when they ask first', () => {
+  it('says how to go on with an earlier conversation, and where it is kept', () => {
+    const { unmount } = render(<GuidePage />);
+    const again = step('接着以前的对话');
+    for (const words of ['「历史对话」', '星标', '常用要求', '只保留在这台电脑上', '90 天'])
+      expect(again).toContain(words);
+    unmount();
+    setUiLanguage('en');
     render(<GuidePage />);
-    expect(screen.getByText(/点「发送」时才读取选区/)).toBeInTheDocument();
-    expect(screen.getByText(/点卡片上的写入按钮即直接写入/)).toBeInTheDocument();
-    expect(screen.queryByText(/Word \/ Excel 可读取选区/)).not.toBeInTheDocument();
+    const english = step('Go on from before');
+    for (const words of ['Conversation history', 'star', 'only on this computer', '90 days'])
+      expect(english).toContain(words);
   });
 
   it("describes PowerPoint's box: a deck, the selected slides and More tools", () => {
