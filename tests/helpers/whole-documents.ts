@@ -325,27 +325,31 @@ export function wholeDocuments<Unknowns>({ name, ways, open, other }: Suite<Unkn
   });
 
   describe(`requests by chance in ${name}`, () => {
-    it.each(ways)('are carried out and taken back (%s)', async (_, unknowns) => {
-      for (let seed = 0; seed < 60; seed++) {
-        const own = random(seed + 300);
-        const track = seed % 3 > 0;
-        const given = documentOf(own);
-        const doc = documentWith(given);
-        const { access } = open(given, unknowns);
-        const before = await access.overview();
-        const read = await readDocument(access);
-        const operations = operationsOn(doc, own);
-        const said = `seed ${seed + 300}, ${track ? '' : 'not '}tracked: ${JSON.stringify(operations)}`;
-        const { changes, after } = resolveChanges(operations, read, { track });
-        const { rounds, refused } = await applyChanges(access, changes, read, { track });
-        expect(refused, said).toEqual([]);
-        expect(textsIn(await access.overview()), said).toEqual(textsIn(after));
-        const { left } = await takeBack(access, read.info.id, rounds);
-        expect(left, said).toBe(0);
-        const now = await access.overview();
-        expect(textsIn(now), said).toEqual(textsIn(before));
-        if (track) expect(now.tracked, said).toBe(0);
-      }
-    }, 60_000);
+    it.each(ways)(
+      'are carried out and taken back (%s)',
+      async (_, unknowns) => {
+        for (let seed = 0; seed < 60; seed++) {
+          const own = random(seed + 300);
+          const track = seed % 3 > 0;
+          const given = documentOf(own);
+          const doc = documentWith(given);
+          const { access } = open(given, unknowns);
+          const before = await access.overview();
+          const read = await readDocument(access);
+          const operations = operationsOn(doc, own);
+          const said = `seed ${seed + 300}, ${track ? '' : 'not '}tracked: ${JSON.stringify(operations)}`;
+          const { changes, after } = resolveChanges(operations, read, { track });
+          const { rounds, refused } = await applyChanges(access, changes, read, { track });
+          expect(refused, said).toEqual([]);
+          expect(textsIn(await access.overview()), said).toEqual(textsIn(after));
+          const { left } = await takeBack(access, read.info.id, rounds);
+          expect(left, said).toBe(0);
+          const now = await access.overview();
+          expect(textsIn(now), said).toEqual(textsIn(before));
+          if (track) expect(now.tracked, said).toBe(0);
+        }
+      },
+      60_000,
+    );
   });
 }
