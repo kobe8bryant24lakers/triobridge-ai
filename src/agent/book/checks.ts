@@ -1,3 +1,4 @@
+import { signOf } from '../../workbook/numbers';
 import { addressOf, cellAt, sheetPrefix, shifted, type Area } from '../../workbook/refs';
 import type { GivenAnswer } from '../shared/answer';
 import { DONE } from '../shared/words';
@@ -277,7 +278,7 @@ export function foreseen(
     one.kind === 'format' && one.look.number ? [{ op: one.op, code: one.look.number }] : [],
   );
   const [, sign] = CURRENCIES.find(([words]) => words.test(checking.words)) ?? [];
-  if (sign && codes.length && !codes.some(({ code }) => /[¥￥$€£]/.test(code)) && firstTime('sign'))
+  if (sign && codes.length && !codes.some(({ code }) => signOf(code)) && firstTime('sign'))
     problems.push({
       ...{ once: true, why: 'sign', about: codes.map(({ op }) => op) },
       text: `The request asks for ${sign}, and ${codes[0].code} doesn’t show it. Write the sign into the code, such as "${sign}#,##0" or "${sign}#,##0.00".`,

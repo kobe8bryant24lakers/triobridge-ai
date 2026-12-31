@@ -69,6 +69,13 @@ describe('a workbook in memory', () => {
       { range: 'F4', code: 'yyyy-mm-dd' },
       { range: 'F5', code: '0%' },
     ]);
+    // A cell for texts keeps them as they are, but for the sign that says that it is one.
+    await run(
+      book,
+      { do: 'style', sheet: 'Sales', range: 'G1:G3', look: { number: '@' } },
+      { do: 'write', sheet: 'Sales', range: 'G1:G3', cells: [["'012"], ['012'], ['=1+1']] },
+    );
+    expect(await values(book, 'Sales', 'G1:G3')).toEqual([['012'], ['012'], ['=1+1']]);
     // Nothing leaves a cell as it is, and an empty text empties it.
     await run(book, { do: 'write', sheet: 'Sales', range: 'F1:F2', cells: [[null], ['']] });
     expect(await values(book, 'Sales', 'F1:F2')).toEqual([[123], [null]]);
@@ -99,6 +106,86 @@ describe('a workbook in memory', () => {
     expect((await run(book, { do: 'cells', sheet: 'Sales', range: 'D4' }))[0].formulas).toEqual([
       [0, 0, '=SUM(D2:D3)'],
     ]);
+  });
+
+  it('puts a table’s total row in below it, as Excel does, and takes it out again', async () => {
+    const cells = [
+      ['Name', 'Units', 'beside 1'],
+      ['a', 1, 'beside 2'],
+      ['b', 2, 'beside 3'],
+      [null, null, 'beside 4'],
+      ['below', '=SUM(B2:B3)', 'beside 5'],
+    ];
+    const book = memoryWorkbook([{ name: 'S', cells }]);
+    const total = { do: 'totals', sheet: 'S', name: 'T', range: 'A4:B4' } as const;
+    await run(
+      book,
+      { do: 'addTable', sheet: 'S', range: 'A1:B3', name: 'T' },
+      { ...total, on: true },
+    );
+    // Only what is below the table moves, however much room there is.
+    expect(await values(book, 'S', 'A3:C6')).toEqual([
+      ['b', 2, 'beside 3'],
+      ['Total', 3, 'beside 4'],
+      [null, null, 'beside 5'],
+      ['below', 3, null],
+    ]);
+    const tables = async () => (await book.overview()).sheets[0].tables;
+    expect(await tables()).toEqual([{ name: 'T', range: 'A1:B4', totals: true }]);
+    await run(book, { ...total, on: false });
+    expect(await values(book, 'S', 'A3:C6')).toEqual([
+      ['b', 2, 'beside 3'],
+      [null, null, 'beside 4'],
+      ['below', 3, 'beside 5'],
+      [null, null, null],
+    ]);
+    expect(await tables()).toEqual([{ name: 'T', range: 'A1:B3' }]);
+  });
+
+  it('names the columns of a table that have no name, as Excel does', async () => {
+    const book = memoryWorkbook([{ name: 'S', cells: [['A', null, 'C', null, 'Column1']] }]);
+    await run(book, { do: 'addTable', sheet: 'S', range: 'A1:E3', name: 'T' });
+    expect(await values(book, 'S', 'A1:E1')).toEqual([['A', 'Column2', 'C', 'Column3', 'Column1']]);
+    // The names it gave go again with the columns, and no others.
+    await run(
+      book,
+      { do: 'resizeTable', sheet: 'S', name: 'T', range: 'A1:G3' },
+      { do: 'write', sheet: 'S', range: 'F1', cells: [['Column9']] },
+      { do: 'resizeTable', sheet: 'S', name: 'T', range: 'A1:C3' },
+    );
+    expect(await values(book, 'S', 'A1:G1')).toEqual([
+      ['A', 'Column2', 'C', null, 'Column1', 'Column9', null],
+    ]);
+  });
+
+  it('stretches formulas over the rows of a table that grows, and back, as Excel does', async () => {
+    const cells = [
+      ['Name', 'Units'],
+      ['a', 1],
+      ['b', 2],
+    ];
+    const book = memoryWorkbook([{ name: 'S', cells }]);
+    const formulas = (last: number) => [
+      [`=SUM(B2:B${last})`],
+      [`=SUM(B1:B${last})`],
+      [`=SUM($B$2:$B$${last})`],
+      [`=SUM(A2:B${last})`],
+      ...[['=B3'], ['=SUM(B2:B2)'], ['=SUM(B3:B3)'], ['=SUM(B2:B4)'], ['=SUM(B:B)']],
+      [`=COUNTA(A1:B${last})`],
+    ];
+    await run(
+      book,
+      { do: 'write', sheet: 'S', range: 'D1:D10', cells: formulas(3) },
+      { do: 'addTable', sheet: 'S', range: 'A1:B3', name: 'T' },
+      { do: 'resizeTable', sheet: 'S', name: 'T', range: 'A1:B5' },
+    );
+    const told = async () =>
+      (await run(book, { do: 'cells', sheet: 'S', range: 'D1:D10' }))[0].formulas?.map(
+        ([, , formula]) => [formula],
+      );
+    expect(await told()).toEqual(formulas(5));
+    await run(book, { do: 'resizeTable', sheet: 'S', name: 'T', range: 'A1:C3' });
+    expect(await told()).toEqual(formulas(3));
   });
 
   it('sorts rows with their formulas and looks', async () => {

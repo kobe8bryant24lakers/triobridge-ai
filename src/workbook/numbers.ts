@@ -140,6 +140,24 @@ export function shownAs(value: number, code: string): string | undefined {
   return (value < 0 && at === 0 ? '-' : '') + body;
 }
 
+/** The sign of the currency that a format shows: $ in [$$-409]#,##0, and none in [$-F800]dddd. */
+export const signOf = (code: string): string | undefined =>
+  /[¥￥$€£₩₹]/.exec(code.replace(/\[\$([^\]-]*)[^\]]*\]/g, '$1'))?.[0];
+// In a format, Excel says $ or "$" for the currency of the computer, whose sign is `own`, and takes
+// them for it: dollars would be shown as yuan on one that is set to China.
+const insteadOf$ = (code: string, own: string | undefined, sign: string): string =>
+  !own || own === '$'
+    ? code
+    : code.replace(/"[^"]*"|\\.|\[[^\]]*\]|\$/g, (part) =>
+        part === '$' || part === '"$"' ? sign : part,
+      );
+/** A format with a $ that stays one. */
+export const asDollars = (code: string, own: string | undefined): string =>
+  insteadOf$(code, own, '[$$-409]');
+/** A format as Excel tells it, with the sign that is shown. */
+export const withOwnSign = (code: string, own: string | undefined): string =>
+  insteadOf$(code, own, `"${own}"`);
+
 const CURRENCY = /[$€£¥￥₩₹]|元|人民币|\b(?:RMB|CNY|USD|EUR)\b/i;
 /**
  * The number that a text says: 1,200, 12%, ¥30 or (45). Not one that only looks like it, such as a

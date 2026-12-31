@@ -167,3 +167,21 @@ Pivot tables, macros, queries and links to other files, protecting sheets, comme
 - **A single figure is no column, and numbers of other sheets are referred to,** not written out. The model is asked once in both cases.
 - **The names of columns work in any cell of the sheet.** `=SUM([Units])` below or beside a table had been refused.
 - **A column may be called like what it marks,** such as Late with "late" in some rows. The whole table had lost its names by that.
+
+## What real Excel does otherwise
+
+On 2026-12-30 the separate window was tried with Excel 16.115.2 for Mac, on new, unsaved workbooks and with answers written beforehand: every step held against the workbook in memory, a conversation of nine requests about 400 rows, one of seven about a native table, all kinds of charts, rules, dropdowns and filters, and five requests about 20,000 rows. Everything that was undone was as before: values, formulas, formats, fonts, fills and lines. What had to change:
+
+- **Excel makes and deletes little for a script.** Tables, charts and rules are made by the names that scripting has for them. Deleting anything, adding a series to a chart and saying where a sheet goes only work from AppleScript, so the helper runs a line of it for these.
+- **Looks are read from the XML that Excel writes of a range.** Asked for one thing after the other, it says of cells that differ that they aren't bold, aren't italic and don't wrap, and tells the lines of the last one. A heading had been read as not bold. The XML is exact, and takes 0.2 seconds for 200,000 cells. Its large numbers are wrong, so values never come from it.
+- **An error is an empty text there,** and had been read as an empty cell. It is told by the XML now.
+- **`$` is the currency of the computer.** On a Mac set to China `$#,##0.00` shows ¥, so dollars would have become yuan. Formats with a dollar are written as `[$$-409]`, and what is read has the sign that is shown. This holds for all connections.
+- **The total row of a native table is put in, not filled in.** What is below moves down, however much room there is, and moves back up when the row goes. The app had made room itself, and would have been off by one row below the table.
+- **A native table grows over what is written next to it, and fills a formula down its column.** Both habits pause while steps are carried out.
+- **Excel gives headings to columns without one,** which would have stayed after an undo. The heading is written before the table grows. The total of a new column is written on its own, since Excel leaves it empty otherwise.
+- **Formulas that fill several cells** such as `=UNIQUE(A2:A9)` need the newer way of writing them, in both separate windows. In the older one they give their first value only.
+- **Cells that only look like something aren't contents.** A row that had been formatted once counted as one that somebody had added, and formulas came back one row too long.
+- **Each question takes 16 milliseconds.** Cleaning 5,000 scattered cells took 84 seconds, near the limit of a helper. They go over together now, in about one. Texts that look different in parts, formulas and errors in between stay untouched.
+- **Font sizes are whole numbers** over this connection, so the app rounds them there.
+
+Untried: the pane inside Excel, Windows, and a large model.

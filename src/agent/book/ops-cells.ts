@@ -658,9 +658,11 @@ export function column(desk: Desk, op: Fields): Made {
       ...(inserted
         ? [{ do: 'insert' as const, ...stepOn(shift.area), move: 'right' as const }]
         : []),
-      // Between two of its columns it is in the table by itself.
+      // Between two of its columns it is in the table by itself. With a heading from the beginning
+      // Excel gives it none, which would stay when all of this is taken back.
       ...(table && (at > area.right || at === area.left)
         ? [
+            { do: 'write' as const, ...stepOn({ ...own, bottom: top }), cells: [[kept(name)]] },
             {
               do: 'resizeTable' as const,
               sheet,

@@ -18,7 +18,7 @@ const invalid = () => Error('要对工作簿做的改动无效。');
 const ROWS = 1_048_576;
 const COLUMNS = 16_384;
 /** As many cells as one helper reads or writes, and as many steps as it is given. */
-const CELLS = 20_000;
+const CELLS = 60_000;
 const STEPS = 400;
 
 const columnOf = (letters) =>
@@ -134,7 +134,7 @@ const KINDS = {
   },
   removeTable: onSheet,
   resizeTable: { ...onSheet, range: isRange },
-  totals: { ...onSheet, on: yesOrNo },
+  totals: { ...onSheet, range: isRange, on: yesOrNo },
   addChart: {
     sheet: isSheet,
     chart: fields(

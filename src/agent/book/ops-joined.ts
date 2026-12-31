@@ -164,7 +164,7 @@ export function copy(desk: Desk, op: Fields): Made {
   const area: Area = { ...cellAt(name, 1, 1), bottom: entries.length, right: width };
   return {
     kind: 'sheet',
-    ...{ name, area, entries, at: area },
+    ...{ name, area, entries, at: area, copied: true },
     steps: [
       { ...{ do: 'addSheet', name }, after: sources[sources.length - 1].block.body.sheet },
       ...columns.flatMap(({ places }, c) => {

@@ -28,6 +28,9 @@ public class XlApp
     public bool ScreenUpdating = true, DisplayAlerts = true;
     public int Calculation = -4105, HWND = 7;
     public XlFunctions WorksheetFunction = new XlFunctions();
+    public XlHabits AutoCorrect = new XlHabits();
+    public XlSigns International = new XlSigns();
+    public bool Old;
     public XlRange ActiveCell;
     public string Converted = "";
     public object ConvertFormula(object formula, int from, int to, object absolute, object at)
@@ -36,6 +39,9 @@ public class XlApp
         return to == 1 ? "=$D9>0" : "=RC4>0";
     }
 }
+// The sign of the currency of the computer is the 25th.
+public class XlSigns { public string Currency = "$"; public object this[int at] { get { return at == 25 ? Currency : "?"; } } }
+public class XlHabits { public bool AutoExpandListRange = true, AutoFillFormulasInLists = true; }
 public class XlFunctions { public double CountA(XlRange range) { return range.All.Count(cell => cell.Written.ToString() != ""); } }
 public class XlWindow
 {
@@ -50,6 +56,7 @@ public class XlBook
     public XlSheets Worksheets;
     public XlSheet ActiveSheet;
     public XlName[] Names = { };
+    public XlApp App;
 }
 public class XlName { public string Name, RefersTo; public bool Visible = true; }
 public class XlSheets : IEnumerable
@@ -120,13 +127,15 @@ public class XlSheet
         for (int r = 0; r <= Rows; r++) for (int c = 0; c <= Columns; c++) Grid[r, c] = new XlCell();
     }
     public XlRanges Range { get { return new XlRanges { Sheet = this }; } }
+    public XlCells Cells { get { return new XlCells { Of = new XlRange(this, 1, 1, Rows, Columns) }; } }
     public XlRange UsedRange
     {
         get
         {
+            // Excel counts cells that only look like something, too.
             int bottom = 1, right = 1;
             for (int r = 1; r <= Rows; r++) for (int c = 1; c <= Columns; c++)
-                if (Grid[r, c].Written.ToString() != "") { bottom = Math.Max(bottom, r); right = Math.Max(right, c); }
+                if (Grid[r, c].Written.ToString() != "" || Grid[r, c].Bold) { bottom = Math.Max(bottom, r); right = Math.Max(right, c); }
             return new XlRange(this, 1, 1, bottom, right);
         }
     }
@@ -223,23 +232,35 @@ public class XlRange
         return all;
     }
     public object Value2 { get { return Matrix(cell => cell.Value); } }
+    // An older Excel only has the older way, in which no formula fills several cells.
+    public object Formula2
+    {
+        get { if (Sheet.Book.App != null && Sheet.Book.App.Old) throw new COMException("Unknown name"); return Matrix(cell => cell.Written); }
+        set { if (Sheet.Book.App != null && Sheet.Book.App.Old) throw new COMException("Unknown name"); Enter(value); }
+    }
     public object Formula
     {
-        get { return Matrix(cell => cell.Written); }
-        set
+        get { if (!Sheet.Book.App.Old) throw new Exception("The older way"); return Matrix(cell => cell.Written); }
+        set { if (!Sheet.Book.App.Old) throw new Exception("The older way"); Enter(value); }
+    }
+    void Enter(object value)
+    {
+        var all = value as object[,];
+        for (int r = Row; r <= Bottom; r++) for (int c = Column; c <= Right; c++)
         {
-            var all = value as object[,];
-            for (int r = Row; r <= Bottom; r++) for (int c = Column; c <= Right; c++)
-            {
-                object entry = all[r - Row, c - Column];
-                var text = entry as string;
-                XlCell cell = Sheet.Grid[r, c];
-                if (text != null && text.StartsWith("=BAD")) throw new COMException("Unable to set the Formula property of the Range class");
-                cell.Formula = text != null && text.StartsWith("=") ? text : null;
-                cell.Value = cell.Formula != null ? 1d : text == "" ? null : text != null && text.StartsWith("'") ? text.Substring(1) : entry;
-            }
-            Sheet.Log.Add("write " + AddressText);
+            object entry = all[r - Row, c - Column];
+            var text = entry as string;
+            XlCell cell = Sheet.Grid[r, c];
+            if (text != null && text.StartsWith("=BAD")) throw new COMException("Unable to set the Formula property of the Range class");
+            cell.Formula = text != null && text.StartsWith("=") ? text : null;
+            cell.Value = cell.Formula != null ? 1d : text == "" ? null : text != null && text.StartsWith("'") ? text.Substring(1) : entry;
         }
+        Sheet.Log.Add("write " + AddressText);
+        // Excel lets a table grow over what is written right below it.
+        if (Sheet.Book.App != null && Sheet.Book.App.AutoCorrect.AutoExpandListRange)
+            foreach (XlTable table in Sheet.ListObjects.Items)
+                if (Row == table.Range.Bottom + 1 && Column <= table.Range.Right && Right >= table.Range.Column)
+                    table.Range = new XlRange(Sheet, table.Range.Row, table.Range.Column, Bottom, table.Range.Right);
     }
     public object Same(Func<XlCell, object> of)
     {
@@ -247,6 +268,7 @@ public class XlRange
         return All.All(cell => Equals(of(cell), first)) ? first : DBNull.Value;
     }
     public void Each(Action<XlCell> act) { foreach (XlCell cell in All) act(cell); }
+    public XlApp Application { get { return Sheet.Book.App; } }
     public object NumberFormat { get { return Same(cell => cell.Number); } set { Each(cell => cell.Number = (string)value); } }
     public object WrapText { get { return Same(cell => cell.Wrap); } set { Each(cell => cell.Wrap = (bool)value); } }
     public object HorizontalAlignment { get { return Same(cell => cell.Align); } set { Each(cell => cell.Align = (int)value); } }
@@ -263,6 +285,15 @@ public class XlRange
         return null;
     }
     public void Select() { Sheet.Log.Add("select " + AddressText); }
+    // The last cell with something in it, by rows (1) or by columns (2).
+    public XlRange Find(string what, object after, int lookIn, int lookAt, int order, int direction, bool matchCase)
+    {
+        if (what != "*" || lookIn != -4123 || lookAt != 2 || direction != 2) throw new COMException("Another search");
+        XlRange last = null;
+        for (int r = Row; r <= Bottom; r++) for (int c = Column; c <= Right; c++)
+            if (Sheet.Grid[r, c].Written.ToString() != "" && (last == null || order == 1 || c >= last.Column)) last = new XlRange(Sheet, r, c, r, c);
+        return last;
+    }
     public XlTable ListObject { get { return null; } }
     public XlRules FormatConditions { get { return new XlRules { Of = this }; } }
     public XlValidation Validation { get { return new XlValidation { Sheet = Sheet }; } }
@@ -441,11 +472,12 @@ public static class WindowsWorkbookTests
         foreach (string name in new[] { "Shops", "My notes" }) book.Worksheets.Items.Add(new XlSheet(book, name));
         XlSheet shops = book.Worksheets.Items[0];
         book.ActiveSheet = shops;
-        shops.Range["A1:C3"].Formula = new object[,] { { "Shop", "Sales", "Share" }, { "Mitte", 1200d, "=B2/B4" }, { "Nord", "'0123", "" } };
+        shops.Range["A1:C3"].Formula2 = new object[,] { { "Shop", "Sales", "Share" }, { "Mitte", 1200d, "=B2/B4" }, { "Nord", "'0123", "" } };
         shops.Grid[2, 3].Value = -2146826281;
         shops.Log.Clear();
         shops.Range["B2:B3"].NumberFormat = "#,##0";
         var app = new XlApp { ActiveWorkbook = book, ActiveCell = shops.Range["B9"] };
+        book.App = app;
         app.Workbooks.Add(book);
         app.Workbooks.Add(new XlBook { FullName = "C:\\Other.xlsx" });
         app.ActiveWindow.RangeSelection = shops.Range["A1:B2"];
@@ -487,11 +519,24 @@ public static class WindowsWorkbookTests
         app.ActiveWindow.SplitRow = 1;
         Is(Ask(app, new { host = "excel", op = "workbook" })["info"],
            "{'name':'Shop.xlsx','sheets':[{'name':'Shops','used':'A1:C3','tables':[{'name':'Table1','range':'A1:C3','totals':false}],'charts':[],'frozen':{'rows':1,'columns':0}}," +
-           "{'name':'My notes','locked':true,'tables':[],'charts':[]}],'active':'Shops','selected':['A1:B2'],'names':[],'manual':false,'since1904':false}",
+           "{'name':'My notes','locked':true,'tables':[],'charts':[]}],'active':'Shops','selected':['A1:B2'],'names':[],'manual':false,'since1904':false,'currency':'$'}",
            "The overview tells what is in the workbook.");
 
         Is(Ask(app, new { host = "excel", op = "workbook" })["open"], "['C:\\\\Shop.xlsx','C:\\\\Other.xlsx']", "And which others are open.");
+        shops.Grid[9, 6].Bold = true;
+        Check(Text(Ask(app, new { host = "excel", op = "workbook" })["info"]).Contains("'used':'A1:C3'"), "Cells that only look like something aren't contents.");
 
+        app = App();
+        shops = app.ActiveWorkbook.Worksheets.Items[0];
+        app.Old = true;
+        Run(app, new { @do = "write", sheet = "Shops", range = "E1", cells = new object[][] { new object[] { "=UNIQUE(A2:A9)" } } });
+        Is(D(Run(app, new { @do = "cells", sheet = "Shops", range = "E1" })[0])["formulas"], "[[0,0,'=UNIQUE(A2:A9)']]", "An older Excel gets its formulas in the older way.");
+        app = App();
+        shops = app.ActiveWorkbook.Worksheets.Items[0];
+        app.International.Currency = "¥";
+        shops.Grid[2, 1].Number = "$#,##0;[Red]-\"$\"#,##0"; shops.Grid[2, 2].Number = "[$$-409]0 \"US$\"";
+        Is(((object[])D(Run(app, new { @do = "cells", sheet = "Shops", range = "A2:B2" })[0])["formats"]).Select(one => D(one)["code"]),
+           "[''¥'#,##0;[Red]-'¥'#,##0','[$$-409]0 'US$'']", "The sign of a currency is the one that is shown.");
         app = App();
         shops = app.ActiveWorkbook.Worksheets.Items[0];
         Is(Run(app, new { @do = "cells", sheet = "Shops", range = "A1:C3" })[0],
@@ -548,6 +593,10 @@ public static class WindowsWorkbookTests
         Is(Run(app, new { @do = "addTable", sheet = "Shops", range = "A1:C3", name = "Sales" }, new { @do = "resizeTable", sheet = "Shops", name = "Sales", range = "A1:D3" })[0],
            "{'name':'Sales'}", "A table has a name.");
         Check(shops.ListObjects["Sales"].Range.AddressText == "$A$1:$D$3", "A table grows.");
+        Run(app, new { @do = "write", sheet = "Shops", range = "A4", cells = new object[][] { new object[] { "Note" } } });
+        Ask(app, new { host = "excel", op = "workbookRun", guard = GuardOf(app), steps = new[] { new { @do = "write", sheet = "Shops", range = "A4", cells = new object[][] { new object[] { "=BAD(" } } } } });
+        Check(shops.ListObjects["Sales"].Range.AddressText == "$A$1:$D$3" && app.AutoCorrect.AutoExpandListRange && app.AutoCorrect.AutoFillFormulasInLists,
+              "It doesn't grow over what is written next to it, and Excel's habits stay as they were.");
         Run(app, new { @do = "totals", sheet = "Shops", name = "Sales", on = true });
         Check(shops.ListObjects["Sales"].ShowTotals, "A table gets its total row.");
         Run(app, new { @do = "totals", sheet = "Shops", name = "Sales", on = false });
